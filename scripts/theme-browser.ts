@@ -124,7 +124,9 @@ async function themeApplied(page: Page, theme: Theme) {
   }
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), expectedBody);
   if (theme === "amoled") {
-    const ground = await page.evaluate(() => {
+    // Wait for the paint, as the body check above does: right after client navigation the
+    // nearest painted ancestor of <main> can still be the previous route's surface.
+    const groundOf = () => {
       let node: Element | null = document.querySelector("main");
       while (node) {
         const color = getComputedStyle(node).backgroundColor;
@@ -132,7 +134,9 @@ async function themeApplied(page: Page, theme: Theme) {
         node = node.parentElement;
       }
       return "transparent";
-    });
+    };
+    await page.waitForFunction(`(${groundOf.toString()})() === "${GROUNDS.amoled}"`, undefined, { timeout: 10_000 }).catch(() => undefined);
+    const ground = await page.evaluate(`(${groundOf.toString()})()`);
     assert.equal(ground, GROUNDS.amoled, "The visible primary surface must be true black");
   }
 }

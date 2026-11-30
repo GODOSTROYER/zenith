@@ -12,6 +12,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSessionUser } from "@/lib/auth/session";
 import { safeNextPath, waitlistDestination } from "@/lib/auth/destination";
+import { publicOrigin } from "@/lib/auth/public-origin";
 import { resolveAuthDestination } from "@/lib/auth/server-destination";
 import { getWaitlistAccess } from "@/lib/waitlist/access";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
@@ -19,7 +20,8 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  const { searchParams, origin } = request.nextUrl;
+  const { searchParams } = request.nextUrl;
+  const origin = publicOrigin(request);
   const next = searchParams.get("next");
 
   const user = await getSessionUser();

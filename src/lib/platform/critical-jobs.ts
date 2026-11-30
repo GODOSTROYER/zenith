@@ -123,21 +123,22 @@ export async function runCriticalJob<T>(db: Sql, job: CriticalJobName, source: J
 /** The three jobs the durable maintenance schedule runs. Each is a thin call into the existing implementation. */
 /**
  * Legacy-product passes (engine, alerts, outbox): same functions and same snapshot loader as the HTTP
- * route (ensureBoot + inCronScope primes the unfiltered snapshot and awaits the write-back). A boot
- * failure throws, so the run is recorded failed; nothing is skipped silently.
+ * route (ensureBoot + inCronScopeIfWork, which primes the unfiltered snapshot and awaits the write-back
+ * only when there is work). An idle pass is a successful run with zero counts. A boot failure throws, so
+ * the run is recorded failed; nothing is skipped silently.
  */
 async function productPass<T extends object>(run: (cron: typeof import("@/lib/server/cron")) => Promise<T>): Promise<JobOutcome<T>> {
   const { ensureBoot } = await import("@/lib/server/boot");
   await ensureBoot();
   const cron = await import("@/lib/server/cron");
-  const value = await cron.inCronScope(() => run(cron));
+  const value = await run(cron);
   return { value, performed: true, counts: countsOf(value) };
 }
 
 export const MAINTENANCE_JOBS = {
-  engine: () => productPass((c) => c.engineTickPass(15_000)),
-  alerts: () => productPass((c) => c.alertTickPass()),
-  outbox: () => productPass((c) => c.outboxTickPass()),
+  engine: () => productPass((c) => c.inCronScopeIfWork("engine", c.IDLE_PASS.engine(), () => c.engineTickPass(15_000))),
+  alerts: () => productPass((c) => c.inCronScopeIfWork("alerts", c.IDLE_PASS.alerts(), c.alertTickPass)),
+  outbox: () => productPass((c) => c.inCronScopeIfWork("outbox", c.IDLE_PASS.outbox(), c.outboxTickPass)),
   async housekeeping(db: Sql): Promise<JobOutcome<import("./housekeeping").HousekeepingResult>> {
     const { housekeepingPass } = await import("./housekeeping");
     const r = await housekeepingPass(db);

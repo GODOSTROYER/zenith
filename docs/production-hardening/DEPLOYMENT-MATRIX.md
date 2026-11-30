@@ -143,9 +143,9 @@ before this row is signed off.
 snapshot and an unprimed `db()` refuses — a throw from `setInterval` is a process exit. `boot()`
 returns before `engine.resumeInFlight()`, `replayOutbox()` and `startAlertEvaluator()` for the
 same reason. What replaces both is `startCronScheduler()` (`src/lib/server/cron.ts`), which
-`boot()` starts on exactly this row: an unref'd 2 s interval running the engine pass every tick
-and the alerts and outbox passes every 8th, each inside `inCronScope()` (an unfiltered primed
-snapshot and an awaited write-back), single-flight, and logging rather than throwing on failure.
+`boot()` starts on exactly this row: an unref'd 20 s interval running the engine,
+alerts and outbox passes, each through `inCronScopeIfWork()` (one-id queries first; an unfiltered
+primed snapshot and an awaited write-back only when there is work), single-flight, and logging rather than throwing on failure.
 `nudge()` also runs on this row now, closing the gap between passes for a person watching a
 deploy. **An external scheduler against `/api/internal/tick/*` is therefore optional here, and
 required on row 2.** Setting `CRON_SECRET` and pointing something at the tick routes as well is

@@ -294,7 +294,7 @@ Three topologies, three answers. Get this wrong and a deployment sits in
 | Host | Store | What advances deployments, evaluates alerts, drains the outbox |
 | --- | --- | --- |
 | long-lived (`npm start`, Docker, a VM) | `file` | the engine's **250 ms ticker**, the alert evaluator's 15 s timer, and boot's outbox replay — all in-process, all started by `boot()` |
-| long-lived | `postgres` | the **in-process scheduler**: an unref'd 2 s interval that runs the same passes the tick routes run, inside a primed snapshot. No ticker, no boot catch-up |
+| long-lived | `postgres` | the **in-process scheduler**: an unref'd 20 s interval that runs the same passes the tick routes run; a pass with nothing to do loads no snapshot. No ticker, no boot catch-up |
 | serverless (Vercel) | either | **nothing in-process.** An external schedule must call the tick routes below; `nudge()` covers the gap on the request path |
 
 On `ZENITH_STORE=postgres` the 250 ms ticker is off deliberately: `db()` reads a
@@ -302,8 +302,9 @@ snapshot loaded before the caller ran, a timer callback has no caller, and an
 unprimed read is a fault rather than a silent answer from somewhere else. So the
 work moved into passes that prime a snapshot first — `startCronScheduler()` in
 `src/lib/server/cron.ts` on a long-lived host, and the five routes below
-anywhere. The scheduler runs the engine pass every tick and the alerts and
-outbox passes every eighth, is single-flight (a pass that overruns its period is
+anywhere. The scheduler runs the engine, alerts and outbox passes every
+tick. Each first asks the database, with one-id queries, whether it has anything
+to do, and loads the install-wide snapshot only when it does. It is single-flight (a pass that overruns its period is
 never doubled up), and logs a failing pass rather than throwing out of a timer.
 Its log line at boot says which scheduler this install has:
 `{"msg":"durable catch-up deferred to the scheduler","scheduler":"in-process"}`

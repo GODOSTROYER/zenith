@@ -359,6 +359,48 @@ function processSnapshot(): Snapshot {
   throw new Error(UNPRIMED_SNAPSHOT_ERROR);
 }
 
+/** The background passes that read the product store. */
+export type StorePass = "engine" | "alerts" | "outbox";
+
+/**
+ * Whether a background pass has anything to do, without loading a snapshot.
+ *
+ * An unfiltered snapshot is every row of every table, and a scheduler that
+ * loaded one to discover it had nothing to do is what spent a hosted project's
+ * egress quota. This asks for at most one id per question instead.
+ *
+ * It must never answer "no" where the pass would have acted, so it names every
+ * row each pass reads as work, not only a running deployment:
+ *
+ *  - engine: a deployment being applied, verified or rolled back, or an
+ *    environment holding a lease (`resumeInFlight()` drops stale ones);
+ *  - alerts: any rule at all, since a rule is re-evaluated to resolve as well
+ *    as to open;
+ *  - outbox: a delivery waiting, or claimed and possibly abandoned.
+ *
+ * A failed read throws: an unreachable store is a failed pass, not an idle one.
+ */
+export async function storePassHasWork(pass: StorePass): Promise<boolean> {
+  const from = (table: string) => pgClient().from(table).select("id");
+  const questions =
+    pass === "engine"
+      ? [
+          { table: "deployments", query: from("deployments").in("status", ["applying", "verifying", "rolling_back"]).limit(1) },
+          { table: "environments", query: from("environments").not("active_deployment_id", "is", null).limit(1) },
+        ]
+      : pass === "alerts"
+        ? [{ table: "alert_rules", query: from("alert_rules").limit(1) }]
+        : [{ table: "alert_outbox", query: from("alert_outbox").in("status", ["pending", "sending"]).limit(1) }];
+  const answers = await Promise.all(
+    questions.map(async ({ table, query }) => {
+      const { data, error } = await query;
+      if (error) throw storeError(table, "read", error.message);
+      return Array.isArray(data) && data.length > 0;
+    })
+  );
+  return answers.some(Boolean);
+}
+
 /** Load the process-global snapshot from Postgres. Awaited by scripts and tests. */
 export async function primeProcessSnapshot(
   user: { id: string; email: string } | null = null

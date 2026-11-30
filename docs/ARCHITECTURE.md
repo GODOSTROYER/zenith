@@ -282,8 +282,8 @@ idempotently → events appended (replayable) → verify phase (honest health) �
    *The change feed is a table, not an emitter.* `onChange` cannot be an
    in-process `EventEmitter` once more than one instance serves the app, so each
    flush bumps `workspace_versions` for the workspaces it touched and records
-   which projects moved; listeners poll that one narrow table at the SSE tick
-   (300 ms), at most once per window, and only while a listener exists.
+   which projects moved; listeners poll that one narrow table every
+   2 s, at most once per window, and only while a listener exists.
 
    *It is no longer a hybrid.* Phase 2 moved the organisational slice, and
    Phase 3 (below) moved the rest: revisions and their manifests, deployments,

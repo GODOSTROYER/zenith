@@ -79,20 +79,20 @@ export async function ensurePlatformCron(): Promise<boolean> {
   return ensurePlatformApp();
 }
 
-async function reapPlatformJobs(): Promise<void> {
+async function reapPlatformJobs(scheduled = false): Promise<void> {
   if (!(await ensurePlatformCron())) return;
   // Same lease, record and durable-deferral as the Temporal maintenance schedule (PROD-OBS-04).
   const { runFallbackJob, MAINTENANCE_JOBS } = await import("@/lib/platform/critical-jobs");
-  await runFallbackJob("runner-reaper", (db) => MAINTENANCE_JOBS["runner-reaper"](db), { ran: false, jobs: 0 });
+  await runFallbackJob("runner-reaper", (db) => MAINTENANCE_JOBS["runner-reaper"](db), { ran: false, jobs: 0 }, { remember: scheduled });
 }
 
 /** Control-store-only pass; authentication belongs to the calling cron route. */
-export async function housekeepingTickPass(): Promise<import("@/lib/platform/housekeeping").HousekeepingResult> {
+export async function housekeepingTickPass(scheduled = false): Promise<import("@/lib/platform/housekeeping").HousekeepingResult> {
   if (!(await ensurePlatformCron())) return { ran: false, idempotencyKeys: 0, nonces: 0, uncertain: 0, expired: 0 };
   try {
     const { runFallbackJob, MAINTENANCE_JOBS } = await import("@/lib/platform/critical-jobs");
     const idle = { ran: false, idempotencyKeys: 0, nonces: 0, uncertain: 0, expired: 0 };
-    const { deferred: _deferred, ...result } = await runFallbackJob("housekeeping", (db) => MAINTENANCE_JOBS.housekeeping(db), idle);
+    const { deferred: _deferred, ...result } = await runFallbackJob("housekeeping", (db) => MAINTENANCE_JOBS.housekeeping(db), idle, { remember: scheduled });
     return result;
   } catch {
     throw new ApiError("Platform housekeeping could not complete; check control store connectivity and schema.", 503);
@@ -100,10 +100,10 @@ export async function housekeepingTickPass(): Promise<import("@/lib/platform/hou
 }
 
 /** Signed-runbook schedules and due runs; control-store only, bounded, lease-guarded. */
-export async function runbookTickPass(): Promise<import("@/lib/platform/runbooks").RunbookTickResult> {
+export async function runbookTickPass(scheduled = false): Promise<import("@/lib/platform/runbooks").RunbookTickResult> {
   if (!(await ensurePlatformCron())) return { ran: false, created: 0, missed: 0, blocked: 0, executed: 0 };
   const { runFallbackJob, MAINTENANCE_JOBS } = await import("@/lib/platform/critical-jobs");
-  const { deferred: _deferred, ...result } = await runFallbackJob("runbooks", () => MAINTENANCE_JOBS.runbooks(), { ran: false, created: 0, missed: 0, blocked: 0, executed: 0 });
+  const { deferred: _deferred, ...result } = await runFallbackJob("runbooks", () => MAINTENANCE_JOBS.runbooks(), { ran: false, created: 0, missed: 0, blocked: 0, executed: 0 }, { remember: scheduled });
   return result;
 }
 
@@ -375,18 +375,18 @@ export const SCHEDULER_ENGINE_BUDGET_MS = 15_000;
  * Not a plugin point: production reads these passes in this order, and
  * `/api/internal/tick/*` calls the same functions directly. `jobTickPass()` is
  * deliberately absent — the hosted job runner reads the hosted authority, not
- * the product snapshot, so it never lost its own 250 ms ticker
+ * the product snapshot, so it never lost its own ticker
  * (`startHostedJobRunner()`, called by `ensureHosted()` before boot's Postgres
  * return). Adding it here would tick it twice.
  */
 export const scheduledPasses = {
   // Same lease, run record and durable-deferral as the HTTP routes (PROD-OBS-04); the result shape is unchanged.
   // Each opens its own scope, after the deferral: a pass Temporal already covers loads nothing.
-  engine: (budgetMs?: number) => fallbackPass("engine", async () => ({ ...(await inCronScopeIfWork("engine", IDLE_PASS.engine(), () => engineTickPass(budgetMs))) })) as unknown as Promise<EngineTickResult>,
-  alerts: () => fallbackPass("alerts", async () => ({ ...(await inCronScopeIfWork("alerts", IDLE_PASS.alerts(), alertTickPass)) })) as unknown as Promise<AlertTickResult>,
-  outbox: () => fallbackPass("outbox", async () => ({ ...(await inCronScopeIfWork("outbox", IDLE_PASS.outbox(), outboxTickPass)) })) as unknown as Promise<OutboxTickResult>,
-  housekeeping: housekeepingTickPass,
-  runbooks: runbookTickPass,
+  engine: (budgetMs?: number) => fallbackPass("engine", async () => ({ ...(await inCronScopeIfWork("engine", IDLE_PASS.engine(), () => engineTickPass(budgetMs))) }), true) as unknown as Promise<EngineTickResult>,
+  alerts: () => fallbackPass("alerts", async () => ({ ...(await inCronScopeIfWork("alerts", IDLE_PASS.alerts(), alertTickPass)) }), true) as unknown as Promise<AlertTickResult>,
+  outbox: () => fallbackPass("outbox", async () => ({ ...(await inCronScopeIfWork("outbox", IDLE_PASS.outbox(), outboxTickPass)) }), true) as unknown as Promise<OutboxTickResult>,
+  housekeeping: () => housekeepingTickPass(true),
+  runbooks: () => runbookTickPass(true),
 };
 
 export interface SchedulerPassResult {
@@ -433,7 +433,7 @@ export async function runScheduledPass(): Promise<SchedulerPassResult | null> {
       if (slow) {
         result.alerts = await scheduledPasses.alerts();
         result.outbox = await scheduledPasses.outbox();
-        await reapPlatformJobs();
+        await reapPlatformJobs(true);
         result.housekeeping = await scheduledPasses.housekeeping();
         // a runbook failure must never take the engine pass down with it
         try { result.runbooks = await scheduledPasses.runbooks(); } catch { log.warn("runbook pass failed", { scope: "cron" }); }
@@ -505,11 +505,11 @@ export const cronSchedulerRunning = (): boolean =>
 /* --------------------------------- routing -------------------------------- */
 
 /** Engine/alerts/outbox are durable-first (PROD-OBS-04): the HTTP trigger shares the lease and run record and defers while Temporal is current. */
-async function fallbackPass(name: string, run: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
+async function fallbackPass(name: string, run: () => Promise<Record<string, unknown>>, scheduled = false): Promise<Record<string, unknown>> {
   if (!isStorePass(name)) return run();
   if (!(await ensurePlatformCron())) return run();
   const { runFallbackJob, countsOf } = await import("@/lib/platform/critical-jobs");
-  return runFallbackJob(name, async () => { const value = await run(); return { value, performed: true, counts: countsOf(value) }; }, {} as Record<string, unknown>);
+  return runFallbackJob(name, async () => { const value = await run(); return { value, performed: true, counts: countsOf(value) }; }, {} as Record<string, unknown>, { remember: scheduled });
 }
 
 /**

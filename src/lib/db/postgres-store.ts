@@ -40,7 +40,7 @@
  * `onChange` cannot be an in-process EventEmitter once more than one instance
  * serves the app. Each flush bumps `workspace_versions` for the workspaces it
  * touched and records which projects moved; `onChange` polls that one narrow
- * table at the SSE tick (300 ms), at most once per window per workspace, and
+ * table every 2 s, at most once per window per workspace, and
  * only while a listener is attached.
  *
  * ## What Postgres is the authority for
@@ -714,8 +714,12 @@ function rebaseline(snap: Snapshot, captured: Captured): void {
 
 /* ------------------------------ change events ------------------------------ */
 
-/** The SSE tick. Polling faster than the consumer reads buys nothing. */
-const POLL_MS = 300;
+/**
+ * How often another process's writes are looked for while a stream is open. Every
+ * look is a network read, and this process's own writes do not wait for it
+ * (`announce()`), so it is slower than the SSE tick.
+ */
+const POLL_MS = 2_000;
 
 type GFeed = typeof globalThis & {
   __zenithPgListeners?: Set<(c: StoreChange) => void>;
@@ -794,7 +798,7 @@ function onChange(fn: (c: StoreChange) => void): () => void {
  * for its own reasons and the emitter came along. Nothing writes `state.json`
  * in Postgres mode any more, so the notification is raised here instead —
  * synchronously, so an in-process save reaches its own stream without waiting
- * for the 300 ms feed poll to bring the round trip back.
+ * for the 2 s feed poll to bring the round trip back.
  */
 function announce(projectId?: string): void {
   if (listeners().size === 0) return;

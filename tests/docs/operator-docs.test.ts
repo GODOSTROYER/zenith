@@ -904,7 +904,7 @@ describe("operator claims match current wiring", () => {
     const jobs = source("src/lib/platform/critical-jobs.ts");
     expect(jobs).toContain('async "runner-reaper"(db: Sql)');
     expect(jobs).toContain("await reapRunnerJobs(db)");
-    expect([...cron.matchAll(/await reapPlatformJobs\(\)/g)]).toHaveLength(2);
+    expect([...cron.matchAll(/await reapPlatformJobs((?:true)?)/g)]).toHaveLength(2);
     const app = source("src/lib/platform/app.ts");
     expect(app).toContain("return db.tx(async (tx)");
     expect(app).toContain("await reapExpiredJobs(runnerPorts(tx))");

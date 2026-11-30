@@ -418,9 +418,9 @@ idempotently → events appended (replayable) → verify phase (honest health) �
    long-lived process that nobody points a cron at — which is exactly the row
    `DEPLOYMENT-MATRIX.md` §3 calls supported. So `startCronScheduler()`
    (`src/lib/server/cron.ts`), started by `boot()` on that row alone, runs the
-   same passes on an unref'd 2 s interval: the engine pass every tick, alerts
-   and the outbox every eighth, each inside `inCronScope()` so it holds the same
-   primed unfiltered snapshot a tick route would, single-flight so an
+   same passes on an unref'd 20 s interval, each through `inCronScopeIfWork()`:
+   one-id queries ask whether the pass has anything to do, and only then does it
+   hold the same primed unfiltered snapshot a tick route would, single-flight so an
    overrunning pass is never doubled up, and logging rather than throwing on
    failure. It leaves the inherited async context first
    (`outsideSnapshot()`), because the interval is created inside `boot()`, which

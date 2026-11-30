@@ -333,8 +333,9 @@ if ticks stop, look there first.
 it is not yours. You do not need a replacement: the in-process scheduler covers
 the engine, alerts and outbox passes on a long-lived host, and the hosted
 publish-job pass is not in it because it does not need to be — `ensureHosted()`
-starts the job runner's own 250 ms ticker on that host (it reads the hosted
-authority, not the product snapshot, so it never lost its timer). Pointing cron
+starts the job runner's own ticker on that host (it reads the hosted authority,
+not the product snapshot, so it never lost its timer): 250 ms while anything is
+queued, 15 s while the queue is empty. A job the same process admits wakes it. Pointing cron
 at your own `/api/internal/tick/*` as well is safe: the passes are the same and
 the in-process one is single-flight. Run one process, though — two copies means
 two schedulers, and the coordination that would make that correct (leases across

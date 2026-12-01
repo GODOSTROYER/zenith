@@ -36,6 +36,8 @@ const Launch = z.object({
   stackName: z.string().max(128),
   parameters: z.record(z.string().regex(/^[A-Za-z0-9]{1,255}$/), z.string().max(2048)),
   url: z.string().max(8192).startsWith("https://").optional(),
+  /** why one-click is unavailable although a template is configured (shown instead of the generic text) */
+  notice: z.string().max(500).optional(),
 });
 const QuickCreated = Created.extend({
   mode: z.enum(["oidc_web_identity", "aws_assume_role"]),
@@ -59,6 +61,8 @@ export interface AwsLaunchSettings {
   brokerPrincipalArn?: string;
   /** whether the bootstrap template is published for one-click links */
   oneClickReady: boolean;
+  /** set when a template is configured but Zenith could not verify its content */
+  oneClickNotice?: string;
 }
 
 export function AwsConnectionFlow({ workspaceId, viewerRole, launch = { oneClickReady: false } }: { workspaceId: string; viewerRole: RoleName; launch?: AwsLaunchSettings }) {
@@ -120,7 +124,7 @@ function QuickConnect({ workspaceId, viewerRole, launch }: { workspaceId: string
         setCheck({ state: "ok", attempts, detail: response.result.summary });
         return;
       }
-      if (attempts >= CHECK_ATTEMPTS) { setCheck({ state: "fail", attempts, detail: "Zenith still cannot reach the read-only role. Check that the stack finished with CREATE_COMPLETE in the same account and region, then check again." }); return; }
+      if (attempts >= CHECK_ATTEMPTS) { setCheck({ state: "fail", attempts, detail: "Zenith still cannot reach the roles. Check that the stack finished with CREATE_COMPLETE in the same account and region, then check again." }); return; }
       setCheck({ state: "waiting", attempts });
       timer.current = setTimeout(() => void verifyOnce(attempts + 1), CHECK_INTERVAL_MS);
     } catch (failure) {
@@ -155,7 +159,7 @@ function QuickConnect({ workspaceId, viewerRole, launch }: { workspaceId: string
             <Button variant="primary" onClick={() => void connect()} busy={pending} disabled={Boolean(blocked)} disabledReason={blocked}>Connect AWS</Button>
             {blocked && <span className="text-[12.5px] text-ink-mute">{blocked}</span>}
           </div>
-          {!launch.oneClickReady && <p className="text-[12.5px] text-ink-mute">One-click setup is not enabled on this installation yet. After you connect, Zenith shows the exact values to enter in AWS.</p>}
+          {!launch.oneClickReady && <p className="text-[12.5px] text-ink-mute">{launch.oneClickNotice ?? "One-click setup is not enabled on this installation yet."} After you connect, Zenith shows the exact values to enter in AWS.</p>}
           {error && <Callout tone="err">{error.text}{error.mfa && <> <a className="underline" href={MFA_RETURN}>Confirm with two-factor</a></>}</Callout>}
         </>}
 
@@ -163,7 +167,7 @@ function QuickConnect({ workspaceId, viewerRole, launch }: { workspaceId: string
           <Callout tone="info" title={`Connection saved for account ${created.accountId} in ${created.region}`}>
             {created.launch.url
               ? "Open AWS, tick the box that allows IAM resources, then click Create stack. This page checks the connection automatically."
-              : "One-click setup is not enabled on this Zenith installation yet. Create the stack with the values below, then check the connection."}
+              : `${created.launch.notice ?? "One-click setup is not enabled on this Zenith installation yet."} Create the stack with the values below, then check the connection.`}
           </Callout>
           {created.launch.url
             ? <div className="flex flex-wrap items-center gap-3">
@@ -171,9 +175,15 @@ function QuickConnect({ workspaceId, viewerRole, launch }: { workspaceId: string
                 <span className="text-[12.5px] text-ink-mute">Sign in to account {created.accountId} if AWS asks.</span>
               </div>
             : <ManualParameters created={created} />}
+          {created.mode === "oidc_web_identity" && created.launch.parameters.CreateOidcProvider && <p className="text-[12.5px] text-ink-mute">
+            <code className="font-mono text-[12px] text-ink">CreateOidcProvider</code> is set to <strong className="font-medium text-ink">{created.launch.parameters.CreateOidcProvider}</strong>.
+            {created.launch.parameters.CreateOidcProvider === "no"
+              ? " An AWS account has one OIDC provider per issuer, and this workspace already uses it in this account, so this stack reuses it. Leave it at no unless that provider no longer exists."
+              : " An AWS account has one OIDC provider per issuer. This stack creates it, and deleting the stack later breaks any other connection that relies on it. If the provider already exists in this account, change it to no."}
+          </p>}
           <div aria-live="polite" className="space-y-2">
             {check.state === "waiting" && <p className="text-[13px] text-ink-mute">Waiting for the stack. Zenith checks every {CHECK_INTERVAL_MS / 1000} seconds{check.attempts > 0 ? ` (check ${check.attempts} of ${CHECK_ATTEMPTS})` : ""}.</p>}
-            {check.state === "ok" && <Callout tone="ok" title="AWS connected">Zenith reached account {created.accountId} with the read-only role. The deploy role is checked when you first deploy.</Callout>}
+            {check.state === "ok" && <Callout tone="ok" title="AWS connected">Zenith reached account {created.accountId} with both the read-only and the deploy role.</Callout>}
             {(check.state === "fail" || check.state === "stopped") && <Callout tone="err" title="Not connected yet">{check.detail}{check.detail?.includes("Two-factor") && <> <a className="underline" href={MFA_RETURN}>Confirm with two-factor</a></>}</Callout>}
             {check.state !== "ok" && <Button onClick={checkNow} disabled={viewerRole === "viewer" || viewerRole === "none"} disabledReason="An editor or admin must check the connection.">Check now</Button>}
           </div>

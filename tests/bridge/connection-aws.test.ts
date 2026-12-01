@@ -1,4 +1,5 @@
 /** Real PGlite connection repositories; verification transport is explicitly fake. */
+import { createHash } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlatformDbHandle } from "@/lib/controlplane/db";
 import type { AwsConnectionConfig } from "@/lib/credentials/types";
@@ -11,19 +12,21 @@ const { ensureEngine } = await import("@/lib/engine/engine");
 const { openPlatformDb, repos } = await import("@/lib/controlplane/db");
 const { setBridgeDepsForTests } = await import("@/lib/bridge/deps");
 const { isExternalId } = await import("@/lib/credentials/aws/arn");
+const { resetTemplateCheckCache } = await import("@/lib/credentials/aws/template-check");
 await import("@/lib/actions/defs");
 const input = { accountId: "123456789012", region: "us-east-1", observeRoleArn: "arn:aws:iam::123456789012:role/ZenithObserve", deployRoleArn: "arn:aws:iam::123456789012:role/ZenithDeploy" };
 const exec = async (action: string, value: unknown = input, actorId = ctx.actor.id) => (await runAction(action, { ...ctx, actor: { ...ctx.actor, id: actorId } }, value, { mode: "execute" })).result!;
 const plan = async (value: unknown = input) => (await runAction("connection.createAws", ctx, value, { mode: "plan" })).plan!;
 let sql: PlatformDbHandle;
-const verify = vi.fn(async () => ({ ok: true, detail: "Assumed the observe role in account 123456789012." }));
+const verify = vi.fn(async (_role?: "observe" | "deploy") => ({ ok: true, detail: "Assumed the observe role in account 123456789012." }));
 beforeAll(async () => { sql = await openPlatformDb({ kind: "pglite" }); }, 60_000);
 afterAll(async () => { await sql?.close(); });
 beforeEach(() => {
   seed(); ensureEngine(); vi.clearAllMocks();
   verify.mockResolvedValue({ ok: true, detail: "Assumed the observe role in account 123456789012." });
   vi.stubEnv("ZENITH_OIDC_ISSUER", "https://bridge.example.com/api/oidc");
-  setBridgeDepsForTests({ connectionSql: async () => sql, credentialBroker: async (resolve) => ({ verifyConnection: async (id, opts) => { expect((await resolve(id))?.workspaceId).toBe(opts.workspaceId); return verify(); } }) });
+  resetTemplateCheckCache();
+  setBridgeDepsForTests({ connectionSql: async () => sql, credentialBroker: async (resolve) => ({ verifyConnection: async (id, opts) => { expect((await resolve(id))?.workspaceId).toBe(opts.workspaceId); return verify(opts.role); } }) });
 });
 afterEach(() => { setBridgeDepsForTests(null); vi.unstubAllEnvs(); });
 
@@ -77,8 +80,12 @@ it("assume-role generates distinct valid ExternalIds and names ZenithPrincipalAr
 });
 describe("one-click connection", () => {
   const minimal = { accountId: "123456789012", region: "ap-south-1" };
-  const TEMPLATE = "https://zenith-templates.s3.us-east-1.amazonaws.com/aws/connection/9d9d799f.yaml";
-  type Data = { connectionId: string; subject: string; mode: string; bootstrapNameSuffix: string; roleArns: Record<string, string>; launch: { stackName: string; parameters: Record<string, string>; url?: string; templateUrl?: string }; zenithPrincipalArn?: string; externalId?: string };
+  const BYTES = new TextEncoder().encode("AWSTemplateFormatVersion: '2010-09-09'\n");
+  const DIGEST = createHash("sha256").update(BYTES).digest("hex");
+  const TEMPLATE = `https://zenith-templates.s3.us-east-1.amazonaws.com/aws/connection/${DIGEST}.yaml`;
+  const publish = (bytes: Uint8Array<ArrayBuffer> = BYTES) => { const fetchMock = vi.fn(async () => new Response(bytes, { status: 200 })); vi.stubGlobal("fetch", fetchMock); vi.stubEnv("ZENITH_AWS_CONNECTION_TEMPLATE_SHA256", DIGEST); return fetchMock; };
+  afterEach(() => { vi.unstubAllGlobals(); });
+  type Data = { connectionId: string; subject: string; mode: string; bootstrapNameSuffix: string; roleArns: Record<string, string>; launch: { stackName: string; parameters: Record<string, string>; url?: string; templateUrl?: string; notice?: string }; zenithPrincipalArn?: string; externalId?: string };
 
   it("derives the role ARNs from the account and a generated suffix, and saves exactly those", async () => {
     const r = await exec("connection.createAws", minimal); expect(r.ok).toBe(true);
@@ -100,7 +107,7 @@ describe("one-click connection", () => {
     expect(without.launch.url).toBeUndefined();
     expect(without.launch).toMatchObject({ stackName: `zenith-connection${without.bootstrapNameSuffix}`, parameters: { ZenithIssuerHost: "bridge.example.com/api/oidc", ZenithOidcSubject: without.subject, CreateOidcProvider: "yes", NameSuffix: without.bootstrapNameSuffix } });
 
-    vi.stubEnv("ZENITH_AWS_CONNECTION_TEMPLATE_URL", TEMPLATE);
+    vi.stubEnv("ZENITH_AWS_CONNECTION_TEMPLATE_URL", TEMPLATE); publish();
     const data = (await exec("connection.createAws", minimal)).data as Data;
     const url = new URL(data.launch.url!);
     expect(url.host).toBe("ap-south-1.console.aws.amazon.com");
@@ -111,7 +118,7 @@ describe("one-click connection", () => {
 
   it("defaults to AssumeRole with the server's principal when the installation has a broker role", async () => {
     vi.stubEnv("ZENITH_AWS_BROKER_PRINCIPAL_ARN", "arn:aws:iam::210987654321:role/zenith-broker");
-    vi.stubEnv("ZENITH_AWS_CONNECTION_TEMPLATE_URL", TEMPLATE);
+    vi.stubEnv("ZENITH_AWS_CONNECTION_TEMPLATE_URL", TEMPLATE); publish();
     const r = await exec("connection.createAws", minimal); expect(r.ok).toBe(true);
     const data = r.data as Data;
     expect(data.mode).toBe("aws_assume_role");
@@ -122,6 +129,29 @@ describe("one-click connection", () => {
     expect(platform?.config).toMatchObject({ mode: "aws_assume_role", externalId: data.externalId });
     // An explicit choice still wins.
     expect(((await exec("connection.createAws", { ...minimal, mode: "oidc_web_identity" })).data as Data).mode).toBe("oidc_web_identity");
+  });
+
+  it("fails closed to the manual path when the published bytes do not match the digest in the URL", async () => {
+    vi.stubEnv("ZENITH_AWS_CONNECTION_TEMPLATE_URL", TEMPLATE); publish(new TextEncoder().encode("tampered"));
+    const r = await exec("connection.createAws", minimal); expect(r.ok).toBe(true);
+    const data = r.data as Data;
+    expect(data.launch.url).toBeUndefined(); expect(data.launch.templateUrl).toBeUndefined(); expect(data.launch.notice).toContain("manual setup");
+    expect(data.launch.parameters.NameSuffix).toBe(data.bootstrapNameSuffix);
+  });
+
+  it("defaults CreateOidcProvider to no only when this workspace already verified an OIDC connection for the account", async () => {
+    const first = (await exec("connection.createAws", minimal)).data as Data;
+    expect(first.launch.parameters.CreateOidcProvider).toBe("yes");
+    expect((await exec("connection.verifyAws", { connectionId: first.connectionId })).ok).toBe(true);
+    expect(((await exec("connection.createAws", minimal)).data as Data).launch.parameters.CreateOidcProvider).toBe("no");
+    expect(((await exec("connection.createAws", { ...minimal, accountId: "210987654321" })).data as Data).launch.parameters.CreateOidcProvider).toBe("yes");
+  });
+
+  it("never lets another workspace's connection change the default", async () => {
+    const config = { provider: "aws", mode: "oidc_web_identity", accountId: "333333333333", region: "ap-south-1", observeRoleArn: "arn:aws:iam::333333333333:role/o", deployRoleArn: "arn:aws:iam::333333333333:role/d", bootstrapNameSuffix: "" } as AwsConnectionConfig;
+    const foreign = await repos.connections.create(sql, { workspaceId: "other", createdBy: "other", config });
+    await repos.connections.recordVerification(sql, { workspaceId: "other", id: foreign.id, ok: true });
+    expect(((await exec("connection.createAws", { ...minimal, accountId: "333333333333" })).data as Data).launch.parameters.CreateOidcProvider).toBe("yes");
   });
 
   it("refuses half-derived input and a caller-chosen principal", async () => {
@@ -152,9 +182,23 @@ it("editor cannot create and viewer cannot verify", async () => {
 it.each([true, false])("verification projects both records (ok=%s)", async (ok) => {
   const r = await exec("connection.createAws"); const { connectionId } = r.data as { connectionId: string };
   verify.mockResolvedValue({ ok, detail: ok ? "Observe identity verified." : "Trust was denied." });
-  const verified = await exec("connection.verifyAws", { connectionId }, "editor"); expect(verified.ok).toBe(ok); expect(verify).toHaveBeenCalledTimes(1);
+  const verified = await exec("connection.verifyAws", { connectionId }, "editor"); expect(verified.ok).toBe(ok); expect(verify.mock.calls.map(([role]) => role)).toEqual(ok ? ["observe", "deploy"] : ["observe"]);
   expect(q.connection(connectionId)).toMatchObject({ status: ok ? "healthy" : "disconnected", lastCheckedAt: expect.any(String) });
-  expect(await repos.connections.get(sql, ctx.workspaceId, connectionId)).toMatchObject({ status: ok ? "verified" : "failed", verificationDetail: ok ? "Observe identity verified." : "Trust was denied." });
+  expect(await repos.connections.get(sql, ctx.workspaceId, connectionId)).toMatchObject({ status: ok ? "verified" : "failed", verificationDetail: ok ? "Observe identity verified. Observe identity verified." : "Observe role: Trust was denied." });
+});
+it("a deploy-role failure keeps the connection unhealthy and names the deploy role", async () => {
+  const { connectionId } = (await exec("connection.createAws")).data as { connectionId: string };
+  verify.mockImplementation(async (role) => role === "deploy" ? { ok: false, detail: "The deploy role belongs to account 999999999999, but the connection is configured for 123456789012." } : { ok: true, detail: "Assumed the observe role in account 123456789012." });
+  const result = await exec("connection.verifyAws", { connectionId }); expect(result.ok).toBe(false); expect(result.error).toMatch(/^Deploy role: /);
+  expect(q.connection(connectionId)).toMatchObject({ status: "disconnected" });
+  expect(await repos.connections.get(sql, ctx.workspaceId, connectionId)).toMatchObject({ status: "failed" });
+});
+it("an observe-only connection (no deploy role) still verifies", async () => {
+  const id = "observe-only-1"; const config = { provider: "aws", mode: "oidc_web_identity", accountId: "123456789012", region: "us-east-1", observeRoleArn: input.observeRoleArn, deployRoleArn: "", bootstrapNameSuffix: "" } as AwsConnectionConfig;
+  await repos.connections.create(sql, { id, legacyConnectionId: id, workspaceId: ctx.workspaceId, createdBy: ctx.actor.id, config });
+  db().connections.push({ id, workspaceId: ctx.workspaceId, provider: "aws", label: "observe only", region: "us-east-1", status: "connecting", grantedPermissions: [], platformConnectionId: id, createdAt: new Date().toISOString() });
+  const result = await exec("connection.verifyAws", { connectionId: id }); expect(result.ok).toBe(true);
+  expect(verify.mock.calls.map(([role]) => role)).toEqual(["observe"]);
 });
 it("foreign ids and revoked platform connections cannot verify", async () => {
   const r = await exec("connection.createAws"); const { connectionId } = r.data as { connectionId: string };

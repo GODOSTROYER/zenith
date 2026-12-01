@@ -1,0 +1,14 @@
+{
+  "name": "zenith-film",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test4k": "node tools/render.mjs --test",
+    "render": "node tools/render.mjs",
+    "render1080": "node tools/render.mjs --1080",
+    "preview": "node tools/assemble.mjs && npx --yes hyperframes@0.8.157 preview"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

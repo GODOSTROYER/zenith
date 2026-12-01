@@ -1,0 +1,463 @@
+<template>
+  <style>
+    @font-face { font-family: "Manrope V"; src: url("assets/fonts/manrope.woff2") format("woff2"); font-weight: 200 800; }
+    @font-face { font-family: "JB Mono"; src: url("assets/fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; }
+    #root { position: absolute; inset: 0; overflow: hidden; }
+    [data-composition-id="s05-plan"] .s05-bg { position: absolute; inset: 0; background: #F6F4EE; }
+    [data-composition-id="s05-plan"] .s05-cv { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: block; }
+    [data-composition-id="s05-plan"] .s05-wrap { position: absolute; inset: 0; overflow: hidden; perspective: 1800px; perspective-origin: 50% 50%; visibility: hidden; }
+    [data-composition-id="s05-plan"] .s05-card { position: absolute; overflow: hidden; background: #FAF9F5; }
+    [data-composition-id="s05-plan"] .s05-img { position: absolute; width: 2880px; height: 1800px; display: block; max-width: none; }
+    [data-composition-id="s05-plan"] .s05-map { left: -140px; top: -55px; width: 2200px; height: 1190px; border-radius: 34px; box-shadow: -18px 30px 0 #B8391C, -36px 60px 0 #3A0E04; transform-origin: 50% 50%; }
+    [data-composition-id="s05-plan"] .s05-map .s05-img { left: -560px; top: -600px; }
+    [data-composition-id="s05-plan"] .s05-hit { position: absolute; border: 9px dashed #F4552E; border-radius: 18px; }
+    [data-composition-id="s05-plan"] .s05-ref { left: 0; top: 0; width: 1920px; height: 1406px; border-radius: 16px; box-shadow: -14px 18px 0 #37001A; transform-origin: 0 0; }
+    [data-composition-id="s05-plan"] .s05-ref .s05-img { left: 0; top: 0; width: 1920px; height: 1406px; }
+    [data-composition-id="s05-plan"] .s05-box { position: absolute; left: 30px; top: 471px; width: 1860px; height: 184px; border: 8px solid #E3156F; border-radius: 12px; }
+  </style>
+  <div id="root" data-composition-id="s05-plan" data-width="1920" data-height="1080">
+    <div class="s05-bg clip" data-start="0" data-duration="14" data-track-index="0"></div>
+    <canvas class="s05-cv s05-base" width="1920" height="1080"></canvas>
+    <div class="s05-wrap s05-w1"><div class="s05-card s05-map"><img class="s05-img" src="assets/ui/map-proposed-light-4x.png" alt=""><div class="s05-hit s05-h1" style="left:826px;top:490px;width:524px;height:236px"></div><div class="s05-hit s05-h2" style="left:1584px;top:652px;width:524px;height:236px"></div></div></div>
+    <div class="s05-wrap s05-w2"><div class="s05-card s05-ref"><img class="s05-img" src="assets/ui/refused-6x.png" alt=""><div class="s05-box"></div></div></div>
+    <div class="s05-wrap s05-w3"><div class="s05-card s05-ref"><img class="s05-img" src="assets/ui/refused-6x.png" alt=""><div class="s05-box"></div></div></div>
+    <canvas class="s05-cv s05-top" width="1920" height="1080"></canvas>
+  </div>
+  <script>
+    (() => {
+      const Z = window.ZK, { C, SKIN, NODES, seg, lerp, ease: E, hash } = Z;
+      const root = document.querySelector('[data-composition-id="s05-plan"]');
+      const $ = (s) => root.querySelector(s);
+      const W = 1920, H = 1080, DUR = 14;
+      if (window.__filmDense) document.querySelectorAll('[data-composition-id="s05-plan"] .s05-wrap').forEach((w) => window.__filmDense(w, 2.5));
+      const base = $('.s05-base').getContext('2d', { willReadFrequently: true });
+      const top = $('.s05-top').getContext('2d', { willReadFrequently: true });
+      const off = document.createElement('canvas'); off.width = W / 2; off.height = H / 2;
+      const octx = off.getContext('2d', { willReadFrequently: true });
+      const acc = document.createElement('canvas'); acc.width = W / 2; acc.height = H / 2;
+      const actx = acc.getContext('2d', { willReadFrequently: true });
+      octx.setTransform(0.5, 0, 0, 0.5, 0, 0);
+      const el = { w1: $('.s05-w1'), w2: $('.s05-w2'), w3: $('.s05-w3'), map: $('.s05-map'), h1: $('.s05-h1'), h2: $('.s05-h2'),
+        r2: $('.s05-w2 .s05-ref'), r3: $('.s05-w3 .s05-ref'), b2: $('.s05-w2 .s05-box'), b3: $('.s05-w3 .s05-box') };
+      const rad = Math.PI / 180, cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+      const lin = (x) => x;
+      const backOut = (s) => (x) => 1 + (s + 1) * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2);
+      const bk = backOut(1.9);
+      const decay = (t, a, k, w) => (t < a ? 0 : Math.exp(-(t - a) * k) * Math.cos((t - a) * w));
+      const SEAM = Math.SQRT1_2;
+
+      /* ---------- camera: a fold of moves over a base pose ---------- */
+      const BASE = { x: 0, y: 0.4, z: 0, dist: 24, pitch: 48, yaw: -18, roll: 0, cx: 960, cy: 540 };
+      const MOVES = [
+        [0, 2.3, { yaw: -13, dist: 22.4 }, lin],
+        [0.4, 1.4, { y: 0.9 }, E.io],
+        [2.3, 2.95, { x: 2.2, y: 1.15, z: -1.5, dist: 15.4, pitch: 35, yaw: -34 }, E.io],
+        [2.95, 4.45, { yaw: -16, dist: 17.4, pitch: 39 }, lin],
+        [4.4, 5.0, { x: 1.4, y: 1.2, z: -0.4, dist: 25.2, pitch: 37, yaw: -24, cx: 1290, cy: 735 }, E.io],
+        [5.0, 6.15, { yaw: -18, dist: 24.4 }, lin],
+        [6.0, 6.5, { x: 1.6, y: 0.8, z: -0.9, dist: 20.4, pitch: 54, yaw: -12, cx: 1010, cy: 585 }, E.io],
+        [6.5, 7.2, { yaw: -8, dist: 19.8 }, lin],
+        [7.12, 7.42, { x: 0, y: 0, z: 0.4, dist: 22, pitch: 90, yaw: 0, cx: 960, cy: 540 }, E.io],
+      ];
+      const BASE2 = { x: 4.0, y: 1.5, z: 0.2, dist: 13.8, pitch: 27, yaw: -46, roll: 0, cx: 960, cy: 560 };
+      const MOVES2 = [
+        [8.5, 9.8, { yaw: -38, pitch: 23 }, lin],
+        [8.5, 9.4, { roll: -13, y: 2.1, dist: 13.2 }, E.out],
+        [9.74, 10.02, { x: 34, roll: -6, yaw: -20 }, E.inn],
+      ];
+      const SHAKES = [[1.0, 16], [1.5, 5], [3.0, 10], [3.5, 10], [5.0, 8], [5.5, 24], [7.5, 18], [8.5, 22], [9.0, 14], [9.5, 14], [10.0, 16], [11.0, 46]];
+      const shake = (t) => {
+        let x = 0, y = 0;
+        SHAKES.forEach(([a, m], i) => { if (t >= a && t < a + 0.5) { const d = Math.exp(-(t - a) * 11) * m; x += d * Math.cos((t - a) * 88 + i); y += d * Math.sin((t - a) * 74 + i * 2); } });
+        return [x, y];
+      };
+      const pose = (t) => {
+        const second = t >= 8.4, p = { ...(second ? BASE2 : BASE) };
+        (second ? MOVES2 : MOVES).forEach(([a, b, to, e]) => { if (t <= a) return; const u = seg(t, a, b, e); for (const k in to) p[k] = lerp(p[k], to[k], u); });
+        const [sx, sy] = shake(t);
+        return Z.cam({ target: [p.x, p.y, p.z], dist: p.dist, pitch: p.pitch, yaw: p.yaw, roll: p.roll, cx: p.cx + sx, cy: p.cy + sy });
+      };
+
+      /* ---------- helpers ---------- */
+      const path = (c, cam, pts) => { c.beginPath(); pts.forEach((q, i) => { const p = cam.project(q); i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); }); };
+      const PLATE = Z.roundRect(19, 12.5, 1.2, 8);
+      const CIRC = Z.circle(1, 44);
+      const ringW = (c, cam, x, y, z, r, color, w, a = 1) => {
+        if (a <= 0.01 || r <= 0) return;
+        path(c, cam, CIRC.map(([u, v]) => [x + u * r, y, z + v * r])); c.closePath();
+        c.globalAlpha = a; c.lineWidth = w; c.strokeStyle = color; c.stroke(); c.globalAlpha = 1;
+      };
+      const hitRing = (c, cam, t, a, x, y, z, color, r = 4, dur = 0.7) => {
+        [0, 0.09].forEach((d, i) => { const u = (t - a - d) / dur; if (u <= 0 || u >= 1) return; ringW(c, cam, x, y, z, 0.8 + (r - i * 1.2) * E.expo(u), color, (i ? 7 : 14) * (1 - u), 1 - u * u); });
+      };
+      // tone-on-tone "/" slabs drifting across a flat field
+      const slabs = (c, t, color, seed = 0, n = 5) => {
+        c.fillStyle = color;
+        for (let i = 0; i < n; i++) {
+          const w = 110 + hash(i + seed) * 190, sp = 22 + hash(i + seed + 9) * 34, span = 3600;
+          const x = ((i * (span / n) + hash(i + seed + 3) * 240 + t * sp) % span) - 700;
+          c.beginPath(); c.moveTo(x + 1180, -50); c.lineTo(x + 1180 + w, -50); c.lineTo(x + w, 1130); c.lineTo(x, 1130); c.fill();
+        }
+      };
+      const halfPlane = (c, k) => { // everything with x + y < k
+        c.beginPath(); c.moveTo(-60, -60); c.lineTo(k + 60, -60); c.lineTo(-60, k + 60); c.closePath();
+      };
+      const regMarks = (c, cam, ox, oy, oz, color) => {
+        c.strokeStyle = color;
+        [[-8.3, -5.1], [8.3, -5.1], [8.3, 5.1], [-8.3, 5.1]].forEach(([x, z]) => {
+          const a = 0.55; x += ox; z += oz;
+          c.lineWidth = 4;
+          [[[x - a, z], [x + a, z]], [[x, z - a], [x, z + a]]].forEach((s) => { path(c, cam, s.map(([u, v]) => [u, oy, v])); c.stroke(); });
+          ringW(c, cam, x, oy, z, 0.32, color, 4);
+        });
+      };
+
+      /* ---------- the proposed sheet ---------- */
+      const sheetAt = (t) => {
+        let d, y = 0.05;
+        if (t < 1.0) { const u = seg(t, 0.5, 1.0, lin); d = lerp(26, 0.2, 1 - Math.pow(1 - u, 1.7)); y = 0.05 + 5.6 * (1 - Math.pow(u, 2.6)); }
+        else { d = 0.85 - 0.65 * decay(t, 1.0, 6, 13) + 0.3 * decay(t, 1.5, 9, 22) - 0.22 * decay(t, 2.0, 9, 22) + 0.05 * Math.sin(t * 1.7); y = 0.05 + 0.35 * Math.abs(decay(t, 1.0, 7, 12)); }
+        return { d, y };
+      };
+      const footprints = { route: CIRC.map(([a, b]) => [a * 1.15, b * 1.15]), api: Z.roundRect(2.3, 2.3, 0.35), uploads: Z.roundRect(2.45, 2.45, 0.2), results: CIRC.map(([a, b]) => [a * 1.2, b * 1.2]) };
+      const shiftPos = (d) => { const o = {}; for (const k in NODES) o[k] = { x: NODES[k].x + d, z: NODES[k].z + d }; return o; };
+      const trace = (c, cam, pts) => { pts.forEach((q, i) => { const p = cam.project(q); i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); }); c.closePath(); };
+      // a tracing sheet with a stencil hole for everything that already stands there
+      const sheetPath = (c, cam, S, holes) => {
+        c.beginPath(); trace(c, cam, PLATE.map(([x, z]) => [x + S.d, S.y, z + S.d]));
+        holes.forEach((id) => { const N = NODES[id]; trace(c, cam, footprints[id].map(([x, z]) => [x * 1.3 + N.x + S.d * 0.45, S.y, z * 1.3 + N.z + S.d * 0.45])); });
+      };
+      const drawSheet = (c, cam, t, S, col, o = {}) => {
+        const holes = o.holes ?? ['route', 'api', 'uploads', 'results'];
+        sheetPath(c, cam, S, holes);
+        c.globalAlpha = o.alpha ?? 0.84; c.fillStyle = col; c.fill('evenodd'); c.globalAlpha = 1;
+        if (!fast) { c.save(); c.clip('evenodd'); // hatch parallel to the seam
+        c.globalAlpha = 0.2; c.strokeStyle = C.ink; c.lineWidth = 3;
+        for (let k = -16; k <= 16; k += 1.6) { path(c, cam, [[k - 8 + S.d, S.y, -8 + S.d], [k + 8 + S.d, S.y, 8 + S.d]]); c.stroke(); }
+        c.restore(); c.globalAlpha = 1; }
+        sheetPath(c, cam, S, holes); c.lineJoin = 'round'; c.lineWidth = 5; c.strokeStyle = o.edge ?? SKIN.vermilion[0]; c.stroke();
+        regMarks(c, cam, S.d, S.y, S.d, o.mark ?? C.cream);
+      };
+
+      /* ---------- price tag: hangs and swings from its hole ---------- */
+      const tag = (c, x, y, s, text, small, o = {}) => {
+        c.save(); c.translate(x, y); c.scale(s, s); c.rotate((o.rot ?? 0) * rad); if (o.sx != null) c.scale(o.sx, 1);
+        c.font = '700 44px "JB Mono"'; const tw = text.length * 26.4, w = Math.max(tw + 64, small ? 190 : 0), h = small ? 118 : 96;
+        const str = o.string ?? 34;
+        c.strokeStyle = o.line ?? C.ink; c.lineWidth = 5; c.lineCap = 'round'; c.beginPath(); c.moveTo(0, 0); c.lineTo(0, str); c.stroke();
+        c.fillStyle = SKIN.amber[2]; c.beginPath(); c.roundRect(-w / 2 - 6, str - 14 + 8, w, h, 30); c.fill();
+        c.fillStyle = C.amber; c.beginPath(); c.roundRect(-w / 2, str - 14, w, h, 30); c.fill();
+        c.fillStyle = C.ink; c.beginPath(); c.arc(0, str + 3, 8, 0, 7); c.fill();
+        c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText(text, 0, str + 58);
+        if (small) { c.font = '600 25px "JB Mono"'; c.fillText(small, 0, str + 90); }
+        c.restore(); c.textAlign = 'left';
+      };
+      const TAGS = [['api', '$7', 5.0, 0], ['uploads', '$2.50', 5.0, 0], ['results', '$12', 5.0, 0], ['worker', '$7', 5.25, 1], ['jobs', '$1', 5.5, 1]];
+
+      /* ---------- main 3D picture ---------- */
+      // a ghost: one dashed silhouette with a faint fill, never a solid
+      const hull = (P) => {
+        P = [...P].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+        const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+        const half = (Q) => { const h = []; for (const p of Q) { while (h.length > 1 && cr(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop(); h.push(p); } h.pop(); return h; };
+        return half(P).concat(half(P.reverse()));
+      };
+      const ghostShape = (c, cam, id, o) => {
+        const h = NODES[id].h * o.grow, a = o.ry * rad, ca = Math.cos(a), sa = Math.sin(a);
+        const parts = id === 'worker' ? [[Z.gear(1.35, 8), h]] : [1, 0, -1].map((k) => [Z.roundRect(0.62, 2.2, 0.2).map(([x, z]) => [x + k * 0.82, z]), h * (1 - 0.18 * Math.abs(k))]);
+        const poly = (P) => { c.beginPath(); P.forEach((q, i) => (i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]))); c.closePath(); };
+        c.lineCap = 'butt'; c.lineJoin = 'round'; c.strokeStyle = C.cream;
+        parts.forEach(([pl, hh]) => {
+          const at = (y) => pl.map(([x, z]) => cam.project([x * ca - z * sa + o.x, o.y + y, x * sa + z * ca + o.z]));
+          const lo = at(0), hi = at(hh), H2 = hull([...lo, ...hi]);
+          poly(H2); c.globalAlpha = 0.34; c.fillStyle = C.vermilionDeep; c.fill(); c.globalAlpha = 0.22; c.fillStyle = C.peach; c.fill();
+          poly(hi); c.globalAlpha = 0.5; c.fillStyle = C.peach; c.fill(); c.globalAlpha = 1;
+          c.lineWidth = 6; c.setLineDash([18, 12]); poly(H2); c.stroke();
+          c.lineWidth = 4; c.setLineDash([12, 9]); poly(hi); c.stroke();
+          if (id === 'worker') { const ci = CIRC.map(([x, z]) => cam.project([x * 0.5 + o.x, o.y + hh, z * 0.5 + o.z])); poly(ci); c.fillStyle = SKIN.vermilion[3]; c.globalAlpha = 0.85; c.fill(); c.globalAlpha = 1; }
+        });
+        c.setLineDash([]);
+      };
+      const GHOST_IN = { worker: 3.0, jobs: 3.5 };
+      const PL = Z.PROPOSED.links, LIVE = [['route', 'api'], ['api', 'uploads'], ['api', 'results']];
+      const PIPS = [['n', 'worker'], ['n', 'jobs'], ['l', 0], ['l', 1], ['l', 2], ['l', 3]];
+      const IDS = ['route', 'api', 'uploads', 'results'];
+      let fast = false; // blur samples skip fine texture nobody can see
+      const floor = (c, cam, o) => { if (!fast) return Z.ground(c, cam, o); path(c, cam, PLATE.map(([x, z]) => [x, 0, z])); c.closePath(); c.fillStyle = C.ink2; c.fill(); };
+      const plateBody = (c, cam, shadow) => {
+        path(c, cam, PLATE.map(([x, z]) => [x - 1.1, -2.2, z - 0.9])); c.closePath(); c.fillStyle = shadow; c.fill();
+        const L = Z.list(cam); Z.prism(L, PLATE, -0.7, -0.01, { skin: [C.ink2, '#24252B', '#0D0E11', C.ink] }); Z.paint(c, L);
+      };
+
+      function cityPlan(c, t) {
+        const cam = pose(t), S = sheetAt(t);
+        plateBody(c, cam, 'rgba(13,14,17,0.11)');
+        floor(c, cam);
+        regMarks(c, cam, 0, 0.02, 0, '#6A6B73');
+        LIVE.forEach(([a, b], i) => {
+          Z.link(c, cam, a, b, { color: C.teal });
+          if (t < 1.1) [0, 0.5].forEach((k) => Z.dot(c, cam, a, b, (t * 0.55 + i * 0.29 + k) % 1, { color: C.cream }));
+        });
+        const beat = (id) => 1 + 0.06 * Math.max(0, decay(t, 0.5 + IDS.indexOf(id) * 0.05, 7, 12)) - 0.05 * Math.max(0, decay(t, 1.0, 8, 10));
+        const under = S.y < 3.2; // once it is down, the blocks stand up through it
+        if (t > 0.5 && under) {
+          drawSheet(c, cam, t, S, C.vermilion);
+          LIVE.forEach(([a, b], i) => { Z.link(c, cam, a, b, { color: C.teal, width: 0.15, lift: S.y });
+            [0, 0.5].forEach((k) => Z.dot(c, cam, a, b, (t * 0.55 + i * 0.29 + k) % 1, { color: C.cream })); });
+        }
+        hitRing(c, cam, t, 0.5, 0, 0.08, 2.1, C.teal, 5, 0.8);
+        hitRing(c, cam, t, 1.0, 0.4, 0.1, 0.4, C.cream, 11, 0.8);
+        const L = Z.list(cam);
+        IDS.forEach((id) => Z.node(L, id, { skin: 'teal', scale: beat(id) }));
+        Z.paint(c, L);
+        if (t > 0.5 && !under) drawSheet(c, cam, t, S, C.vermilion);
+        // new connections
+        const pos = shiftPos(S.d);
+        PL.forEach(([a, b], i) => {
+          const at = 3.5 + i * 0.25, u = seg(t, at, at + 0.3, E.io);
+          if (u <= 0) return;
+          Z.link(c, cam, a, b, { color: C.cream, dash: [22, 36], t1: u, lift: S.y + 0.02, pos, width: 0.15, dashOffset: -t * 40 });
+          if (u < 1) { const pts = Z.linkPoints(a, b, 28, pos), q = pts[Math.round(u * 28)], p = cam.project([q[0], S.y + 0.1, q[2]]); c.fillStyle = C.cream; c.beginPath(); c.arc(p[0], p[1], 0.24 * p[3], 0, 7); c.fill(); }
+        });
+        // ghosts
+        const gl = [];
+        ['worker', 'jobs'].forEach((id) => {
+          const at = GHOST_IN[id]; if (t < at - 0.12) return;
+          const u = seg(t, at - 0.12, at + 0.34, backOut(2.6));
+          gl.push([id, { x: NODES[id].x + S.d, z: NODES[id].z + S.d, y: S.y + 0.03 + 0.5 * Math.max(0, u - 1), grow: Math.max(0.02, u), ry: id === 'worker' ? t * 22 : 0 }]);
+        });
+        gl.forEach(([id, o]) => ghostShape(c, cam, id, o));
+        ['worker', 'jobs'].forEach((id) => hitRing(c, cam, t, GHOST_IN[id], NODES[id].x + S.d, S.y + 0.05, NODES[id].z + S.d, C.cream, 3.6, 0.6));
+
+        // price tags hang over every priced block
+        if (t > 4.6 && t < 6.6) TAGS.forEach(([id, txt, at, prop], i) => {
+          const u = seg(t, at - 0.28, at, E.inn); if (u <= 0) return;
+          const outU = seg(t, 6.1 + i * 0.03, 6.4 + i * 0.03, E.inn);
+          const N = NODES[id], y = N.h + 0.9 + (prop ? S.y : 0), d = prop ? S.d : 0;
+          const p = cam.project([N.x + d, y, N.z + d]);
+          const up = id === 'uploads' ? 46 : 0, bounce = t > at ? 26 * Math.abs(Math.cos((t - at) * 14)) * Math.exp(-(t - at) * 7) : 0;
+          tag(c, p[0], p[1] - 120 - up - (1 - u) * 900 - bounce - outU * 900, 1.02, txt, null, { rot: 24 * decay(t, at, 2.4, 10.5) * (i % 2 ? -1 : 1), line: prop ? C.cream : C.ink });
+        });
+
+        // risk pips: six changed things, six calm answers
+        if (t > 6.2) PIPS.forEach(([k, v], i) => {
+          const at = 6.5 + i * 0.125, show = seg(t, 6.2 + i * 0.03, 6.45 + i * 0.03, bk);
+          if (show <= 0) return;
+          let q;
+          if (k === 'n') q = [NODES[v].x + S.d, S.y + NODES[v].h + 0.5, NODES[v].z + S.d];
+          else { const pts = Z.linkPoints(PL[v][0], PL[v][1], 28, pos); const m = pts[[17, 11, 19, 19][v]]; q = [m[0], S.y + 0.1, m[2]]; }
+          const p = cam.project(q), pop = t > at ? 1 + 0.5 * Math.exp(-(t - at) * 12) : 1, r = (k === 'n' ? 62 : 46) * show * pop, on = t >= at;
+          c.fillStyle = on ? C.tealDeep : '#000'; c.beginPath(); c.arc(p[0] - 5, p[1] + 9, r, 0, 7); c.fill();
+          c.fillStyle = on ? C.teal : C.ink3; c.beginPath(); c.arc(p[0], p[1], r, 0, 7); c.fill();
+          if (on) {
+            c.strokeStyle = C.ink; c.lineWidth = r * 0.2; c.lineCap = 'round'; c.lineJoin = 'round';
+            const g = seg(t, at, at + 0.12, lin); c.beginPath(); c.moveTo(p[0] - r * 0.4, p[1] + r * 0.02);
+            c.lineTo(p[0] - r * 0.1, p[1] + r * 0.32); c.lineTo(p[0] - r * 0.1 + r * 0.52 * g, p[1] + r * 0.32 - r * 0.62 * g); c.stroke();
+            const ru = (t - at) / 0.4; if (ru < 1) { c.globalAlpha = 1 - ru; c.strokeStyle = C.teal; c.lineWidth = 9 * (1 - ru); c.beginPath(); c.arc(p[0], p[1], r * (1 + 1.1 * E.expo(ru)), 0, 7); c.stroke(); c.globalAlpha = 1; }
+          } else { c.fillStyle = C.cream; c.beginPath(); c.arc(p[0], p[1], r * 0.2, 0, 7); c.fill(); }
+        });
+      }
+
+      /* ---------- the destructive change ---------- */
+      const PINK = SKIN.berry[0];
+      const lift = (t) => 0.9 * seg(t, 8.5, 8.8, backOut(2)) + 0.75 * seg(t, 9.0, 9.25, backOut(2)) + 0.6 * seg(t, 9.5, 9.75, backOut(2)) + 0.05 * Math.sin(t * 46) * seg(t, 8.6, 9.2, lin);
+      function cityBreak(c, t) {
+        const cam = pose(t), S = sheetAt(t), ly = lift(t), D = NODES.results;
+        plateBody(c, cam, C.berryDeep);
+        floor(c, cam, { dot: '#33343B' });
+        drawSheet(c, cam, t, S, C.berryDeep, { alpha: 0.6, edge: C.berry, mark: PINK, holes: [] });
+        // the hole where the drum stood
+        path(c, cam, CIRC.map(([a, b]) => [D.x + a * 1.25, 0.06, D.z + b * 1.25])); c.closePath(); c.fillStyle = C.ink; c.fill();
+        c.lineWidth = 8; c.strokeStyle = PINK; c.setLineDash([18, 14]); c.lineDashOffset = -t * 60; c.stroke(); c.setLineDash([]);
+        [['route', 'api'], ['api', 'uploads'], ['api', 'jobs'], ['worker', 'jobs'], ['worker', 'uploads']].forEach(([a, b]) => Z.link(c, cam, a, b, { color: C.berry, lift: 0.04, width: 0.12 }));
+        hitRing(c, cam, t, 8.5, D.x, 0.1, D.z, C.cream, 9, 0.8);
+        hitRing(c, cam, t, 9.0, D.x, 0.1, D.z, PINK, 7, 0.6);
+        hitRing(c, cam, t, 9.5, D.x, 0.1, D.z, PINK, 7, 0.6);
+        const L = Z.list(cam), strain = seg(t, 8.5, 9.7, E.out);
+        ['route', 'api', 'worker', 'uploads', 'jobs'].forEach((id) => {
+          const N = NODES[id], dist = Math.hypot(N.x - D.x, N.z - D.z), k = t >= 8.5 + dist * 0.028 ? 1 : 0;
+          const pull = id === 'api' || id === 'worker';
+          const wob = pull ? 1.1 * Math.sin(t * 42 + N.z) * strain : 0;
+          Z.node(L, id, { skin: Z.skinMix('teal', 'berry', k), tiltZ: pull ? -(10 * strain) + wob : 0, dx: pull ? 0.35 * strain : 0, tiltX: pull ? (N.z > 0 ? -3 : 3) * strain : 0 });
+        });
+        Z.paint(c, L);
+        // its two connections, stretched up to the drum
+        ['api', 'worker'].forEach((a, n) => {
+          const A = NODES[a], pts = [];
+          for (let i = 0; i <= 30; i++) {
+            const u = i / 30, s = u * u * (3 - 2 * u), v = Math.sin(u * Math.PI) * 0.07 * Math.sin(t * 60 + u * 9 + n) * strain;
+            pts.push([lerp(A.x + 1.2, D.x - 1.15, u), lerp(0.5, ly + 0.75, u * u) + v - Math.sin(u * Math.PI) * 0.35 * (1 - strain), lerp(A.z, D.z, s) + v]);
+          }
+          const mid = cam.project(pts[15]), w = lerp(0.2, 0.13, strain) * mid[3];
+          c.lineCap = 'round'; c.lineJoin = 'round';
+          path(c, cam, pts); c.lineWidth = w + 10; c.strokeStyle = C.ink; c.stroke();
+          path(c, cam, pts); c.lineWidth = w; c.strokeStyle = PINK; c.stroke();
+          const so = cam.project(pts[0]); c.fillStyle = C.ink; c.beginPath(); c.arc(so[0], so[1], w * 1.15 + 5, 0, 7); c.fill(); c.fillStyle = C.cream; c.beginPath(); c.arc(so[0], so[1], w * 0.5, 0, 7); c.fill();
+          const jag = cam.project(pts[26]);
+          if (t > 9.0) for (let i = 0; i < 5; i++) { const a2 = -2.4 + i * 0.5 + n, r1 = 24 + 34 * (0.4 + 0.6 * hash(Math.floor(t * 20) + i + n * 7)); c.strokeStyle = C.cream; c.lineWidth = 5; c.beginPath(); c.moveTo(jag[0] + Math.cos(a2) * 24, jag[1] + Math.sin(a2) * 24); c.lineTo(jag[0] + Math.cos(a2) * r1, jag[1] + Math.sin(a2) * r1); c.stroke(); }
+        });
+        const R = Z.list(cam), sk = Z.skinMix('teal', 'berry', t >= 8.5 ? 1 : 0);
+        Z.node(R, 'results', { skin: sk, y: ly, tiltZ: 5 * Math.sin(t * 9) * strain });
+        Z.paint(c, R);
+        // the hand: a cream claw from outside the frame
+        const K = Z.list(cam), ky = ly + D.h - 0.75 + lerp(5, 0, seg(t, 8.42, 8.5, E.out));
+        [-1.5, 1.5].forEach((dx) => Z.prism(K, Z.roundRect(0.42, 0.8, 0.14), -0.5, 1.5, { skin: 'cream', x: D.x + dx, z: D.z, y: ky }));
+        Z.prism(K, Z.roundRect(3.6, 0.9, 0.3), 1.5, 2.0, { skin: 'cream', x: D.x, z: D.z, y: ky, bias: -1 });
+        Z.prism(K, Z.circle(0.34, 20), 2.0, 12, { skin: 'cream', x: D.x, z: D.z, y: ky, bias: -0.5 });
+        Z.paint(c, K);
+        // the saving, twisting off worthless
+        const p = cam.project([D.x + 2.3, ly + 1.9, D.z]), f = seg(t, 9.0, 9.95, E.inn);
+        tag(c, p[0] + 60 + 330 * f, p[1] - 40 + 780 * f * f - 160 * Math.sin(f * 3.1), 1.9 - 0.2 * f, '-$12', '/mo est.', { rot: 5 + 16 * decay(t, 8.5, 2.2, 9) + 250 * f, sx: Math.cos(f * 13), string: f > 0 ? 18 : 34, line: C.cream });
+      }
+
+      /* ---------- backgrounds ---------- */
+      function backdrop(c, t) {
+        if (t < 7.5) {
+          c.fillStyle = C.cream; c.fillRect(0, 0, W, H); slabs(c, t + 4, '#EEEADF', 1);
+          const a = seg(t, 4.62, 5.0, E.expo), b = seg(t, 6.12, 6.5, E.inn), k = lerp(-120, 1500 + 24 * decay(t, 5.0, 6, 16), a) - 1800 * b;
+          if (a > 0 && k > -100) {
+            halfPlane(c, k + 46); c.fillStyle = C.ink; c.fill();
+            halfPlane(c, k); c.fillStyle = C.amber; c.fill();
+            c.save(); halfPlane(c, k); c.clip(); slabs(c, t, '#F7B52F', 5, 4); c.restore();
+          }
+        } else if (t < 8.4) { c.fillStyle = C.vermilion; c.fillRect(0, 0, W, H); slabs(c, t * 2, '#E84B25', 3); }
+        else if (t < 11.0) { c.fillStyle = C.berry; c.fillRect(0, 0, W, H); slabs(c, t * 3, '#CF0F63', 7); }
+        else { c.fillStyle = C.ink; c.fillRect(0, 0, W, H); }
+      }
+      // counter: an odometer, $22 -> $30
+      function counter(c, t) {
+        if (t < 4.7 || t > 6.55) return;
+        const inn = seg(t, 4.72, 5.0, E.expo), outU = seg(t, 6.12, 6.45, E.inn);
+        const u = seg(t, 5.0, 5.5, (x) => x * x * (3 - 2 * x)), v = 22 + 8 * u, kick = 1 + 0.07 * Math.max(0, decay(t, 5.5, 8, 14));
+        const [sx, sy] = shake(t), x0 = 78 - 900 * (1 - inn) - 1300 * outU + sx, y0 = 500 - 500 * outU + sy, fs = 420;
+        c.save(); c.translate(x0, y0); c.scale(kick, kick);
+        c.fillStyle = C.ink; c.textBaseline = 'alphabetic'; c.font = '800 420px "Manrope V"';
+        const cw = 244;
+        c.textAlign = 'left'; c.fillText('$', -8, 0);
+        const roll = (p, x) => {
+          const n = Math.floor(p), fr = p - n; c.textAlign = 'center';
+          c.save(); c.beginPath(); c.rect(x - cw / 2 - 14, -fs * 0.76, cw + 28, fs * 0.8); c.clip();
+          c.fillText(String(n % 10), x, fr * fs * 0.84); if (fr > 0.001) c.fillText(String((n + 1) % 10), x, (fr - 1) * fs * 0.84);
+          c.restore();
+        };
+        roll(Math.floor(v / 10) + cl((v % 10) - 9, 0, 1), 374); roll(v, 374 + cw + 4);
+        c.textAlign = 'left'; c.font = '600 46px "JB Mono"'; c.fillText('/mo est.', 262, 72);
+        c.restore();
+      }
+      function plusEight(c, t) {
+        if (t < 5.3 || t > 6.55) return;
+        const [sx, sy] = shake(t);
+        // +$8 slams on a vermilion slab
+        const s = seg(t, 5.32, 5.5, E.inn);
+        if (s > 0) {
+          const rec = t > 5.5 ? 1 + 0.12 * decay(t, 5.5, 7, 18) : lerp(3.4, 1.12, s), o2 = seg(t, 6.1, 6.4, E.inn);
+          c.save(); c.globalAlpha = cl(s * 3); c.translate(420 - 1200 * o2 + sx * 1.4, 756 + sy * 1.4); c.scale(rec, rec);
+          const w = 338, h = 92;
+          const para = (dx, dy, col) => { c.fillStyle = col; c.beginPath(); c.moveTo(-w + h + dx, -h + dy); c.lineTo(w + h + dx, -h + dy); c.lineTo(w - h + dx, h + dy); c.lineTo(-w - h + dx, h + dy); c.closePath(); c.fill(); };
+          para(-12, 16, SKIN.vermilion[3]); para(0, 0, C.vermilion);
+          c.fillStyle = C.ink; c.font = '800 176px "Manrope V"'; c.textAlign = 'left'; c.fillText('+$8', -262, 62); c.font = '600 38px "JB Mono"'; c.fillText('/mo est.', 52, 58);
+          c.restore();
+        }
+        c.textAlign = 'left'; c.globalAlpha = 1;
+      }
+      function scene(c, t) {
+        backdrop(c, t);
+        if (t < 7.5) { counter(c, t); cityPlan(c, t); plusEight(c, t); }
+        else if (t >= 8.4 && t < 10.02) cityBreak(c, t);
+      }
+      const WHIPS = [[2.52, 2.76, 3, 0.012], [4.6, 4.84, 4, 0.014], [6.14, 6.36, 4, 0.012], [7.2, 7.34, 4, 0.013], [9.86, 10.02, 4, 0.018]];
+
+      /* ---------- real screens (DOM 3D) ---------- */
+      function screens(t) {
+        const f = (v) => v.toFixed(2), [sx, sy] = shake(t);
+        const on1 = t >= 7.34 && t < 8.62;
+        el.w1.style.visibility = on1 ? 'visible' : 'hidden';
+        {
+          const a = seg(t, 7.34, 7.5, (x) => 1 - Math.pow(1 - x, 1.5)), s = decay(t, 7.5, 6, 13), dr = seg(t, 7.5, 8.35, lin), fl = seg(t, 8.28, 8.56, E.inn);
+          const sl = (1 - a) * 1900, z = lerp(420, 0, a) + 26 * s + 60 * dr, rx = lerp(8, 20, a) + 4 * s - 5 * dr + 96 * fl, rz = lerp(0, -3.2, a) + 1.5 * s + 1.8 * dr;
+          el.map.style.transform = 'translate3d(' + f(sx + sl) + 'px,' + f(sy - sl - 48 - 360 * fl) + 'px,' + f(z - 185) + 'px) rotateX(' + f(rx) + 'deg) rotateZ(' + f(rz) + 'deg)';
+          [[el.h1, 7.75], [el.h2, 8.0]].forEach(([h, at]) => { const u = seg(t, at - 0.1, at + 0.2, bk); h.style.opacity = f(u > 0 ? 1 : 0); h.style.transform = 'scale(' + (u > 0 ? lerp(1.25, 1, u) : 1).toFixed(3) + ')'; });
+        }
+        const on2 = t >= 9.78 && t < 11.62, cut = t >= 11.0;
+        el.w2.style.visibility = on2 ? 'visible' : 'hidden';
+        el.w3.style.visibility = on2 && cut ? 'visible' : 'hidden';
+        {
+          const a = seg(t, 9.78, 10.0, (x) => 1 - Math.pow(1 - x, 2)), s = decay(t, 10, 6, 12), dr = seg(t, 10.0, 11.0, lin);
+          const sc = lerp(2.0, 2.42, E.out(dr)), ry = lerp(-46, 12, a) + 3 * s - 2.5 * dr, rz = lerp(6, -3, a) + 0.8 * dr;
+          const x = lerp(2600, 96, a) - 34 * s - 12 * dr, y = -545 - 40 * dr;
+          const tr = 'translate3d(' + f(x + (cut ? 0 : sx)) + 'px,' + f(y - 545 * (sc - 2.0) + (cut ? 0 : sy)) + 'px,0) rotateX(5deg) rotateY(' + f(ry) + 'deg) rotateZ(' + f(rz) + 'deg) scale(' + sc.toFixed(4) + ')';
+          el.r2.style.transform = tr; el.r3.style.transform = tr;
+          const bu = t >= 10.46, pulse = 8 + 5 * Math.max(0, decay(t, 10.5, 5, 14));
+          [el.b2, el.b3].forEach((b) => { b.style.opacity = bu ? '1' : '0'; b.style.borderWidth = f(pulse) + 'px'; });
+          el.w2.style.clipPath = cut ? 'polygon(-100px -100px, 1600px -100px, -100px 1600px)' : 'none';
+          el.w3.style.clipPath = 'polygon(2100px -600px, 2100px 1700px, -200px 1700px)';
+          const d = cut ? 26 * seg(t, 11.0, 11.06, E.out) + 1300 * seg(t, 11.16, 11.6, E.inn) : 0;
+          el.w2.style.transform = cut ? 'translate(' + f(-d + sx) + 'px,' + f(-d + sy) + 'px)' : 'none';
+          el.w3.style.transform = 'translate(' + f(d + sx) + 'px,' + f(d + sy) + 'px)';
+        }
+      }
+
+      /* ---------- overlay ---------- */
+      function rail(c, t) {
+        if (t >= 9.8) return;
+        const onAmber = t > 4.75 && t < 6.35, onVerm = t >= 7.5 && t < 8.45, onBerry = t >= 8.45 && t < 9.9;
+        const strong = onAmber || onVerm ? C.ink : onBerry ? C.cream : C.vermilion, weak = onBerry || (t > 7.2 && t < 7.48) ? C.cream : C.ink;
+        for (let i = 0; i < 5; i++) {
+          const x = 96 + i * 26, y = 84, d = 34 * SEAM;
+          c.globalAlpha = i === 1 ? 1 : 0.25; c.strokeStyle = i === 1 ? strong : weak; c.lineWidth = 12; c.lineCap = 'butt';
+          c.beginPath(); c.moveTo(x + d, y); c.lineTo(x, y + d); c.stroke();
+        }
+        c.globalAlpha = 1;
+      }
+      function overlay(c, t) {
+        c.clearRect(0, 0, W, H);
+        if (t >= 10.8) {
+          const [sx, sy] = shake(t);
+          const head = seg(t, 10.82, 11.0, E.inn), thin = seg(t, 11.2, 11.52, E.inn);
+          if (thin < 1 && head > 0) {
+            const bw = (430 + 60 * decay(t, 11.0, 9, 20)) * (1 - thin);
+            c.save(); c.translate(960 + sx, 540 + sy); c.rotate(-45 * rad); // local +x runs up-right along the seam
+            const len = lerp(0, 2700, head);
+            c.fillStyle = SKIN.berry[3]; c.fillRect(1400 - len, -bw / 2 + 26 * (1 - thin), len, bw);
+            c.fillStyle = C.berryDeep; c.fillRect(1400 - len, -bw / 2, len, bw);
+            c.fillStyle = C.berry; c.fillRect(1400 - len, -bw / 2, len, bw * 0.86);
+            if (t > 11.0 && t < 11.3) { c.globalAlpha = 1 - (t - 11) / 0.3; c.fillStyle = C.cream; c.fillRect(-1400, -bw / 2, 2800, 14); c.globalAlpha = 1; }
+            c.restore();
+            const u = (t - 11.0) / 0.5;
+            if (u > 0 && u < 1) for (let i = 0; i < 18; i++) { // chips thrown off the slam
+              const a = hash(i) * 6.28, r = 260 + 900 * E.expo(u) * (0.4 + 0.6 * hash(i + 50)), q = (hash(i + 20) - 0.5) * 1500, s2 = 10 + 26 * hash(i + 80);
+              c.save(); c.translate(960 + q * SEAM + Math.cos(a) * r * 0.4, 540 - q * SEAM + Math.sin(a) * r * 0.4 + 300 * u * u); c.rotate(a + u * 7); c.globalAlpha = 1 - u; c.fillStyle = i % 3 ? PINK : C.cream; c.fillRect(-s2 / 2, -s2 / 4, s2, s2 / 2); c.restore();
+            }
+          }
+          if (t >= 11.5) {
+            const u = seg(t, 11.5, 12.3, E.expo), br = 0.32 * Math.sin((t - 11.5) * 2.1) * seg(t, 12, 12.6, lin), g = seg(t, 11.5, 11.85, lin);
+            Z.mark(c, 960, 540, 520 * (1 + 0.006 * Math.sin((t - 11.5) * 2.1 + 0.8)), { upper: C.cream, lower: C.vermilion, alpha: g, shift: lerp(10, 4, u) + br });
+          }
+        }
+        rail(c, t);
+        [[5.5, 0.5], [7.5, 0.5], [8.5, 0.85], [11.0, 0.7]].forEach(([a, m]) => { if (t >= a && t < a + 0.03) { c.globalAlpha = m; c.fillStyle = C.cream; c.fillRect(0, 0, W, H); c.globalAlpha = 1; } });
+      }
+
+      function draw(t) {
+        const w = WHIPS.find(([a, b]) => t > a && t < b);
+        if (w) {
+          const n = w[2]; fast = true;
+          for (let i = 0; i < n; i++) { scene(octx, t - w[3] * (1 - i / (n - 1))); actx.globalAlpha = 1 / (i + 1); actx.drawImage(off, 0, 0); }
+          base.imageSmoothingQuality = 'medium'; base.drawImage(acc, 0, 0, W, H); fast = false;
+        } else scene(base, t);
+        screens(t);
+        overlay(top, t);
+      }
+      root.s05draw = draw;
+      const clock = { t: 0 };
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo(clock, { t: 0 }, { t: DUR, duration: DUR, ease: 'none', onUpdate: () => draw(clock.t) }, 0);
+      draw(0);
+      const again = () => draw(clock.t);
+      Promise.all([document.fonts.load('800 40px "Manrope V"'), document.fonts.load('700 40px "JB Mono"'), document.fonts.load('600 40px "JB Mono"')]).then(again, again);
+      document.fonts.ready.then(again);
+      root.querySelectorAll('img').forEach((i) => i.decode().then(again, () => {}));
+      window.__timelines['s05-plan'] = tl;
+    })();
+  </script>
+</template>

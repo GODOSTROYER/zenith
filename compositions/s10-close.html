@@ -1,0 +1,365 @@
+<template>
+<style>
+@font-face { font-family: "Manrope V"; src: url("assets/fonts/manrope.woff2") format("woff2"); font-weight: 200 800; }
+@font-face { font-family: "Serif Z"; src: url("assets/fonts/instrument-serif-italic-latin.woff2") format("woff2"); font-style: italic; }
+#root { position:absolute; inset:0; overflow:hidden; }
+[data-composition-id="s10-close"] .s10-bg { position:absolute; inset:0; background:#0D0E11; }
+[data-composition-id="s10-close"] .s10-cv { position:absolute; left:0; top:0; width:1920px; height:1080px; display:block; }
+</style>
+<div id="root" data-composition-id="s10-close" data-width="1920" data-height="1080">
+<div class="clip s10-bg" data-start="0" data-duration="10" data-track-index="0"></div>
+<canvas class="s10-cv" width="1920" height="1080"></canvas>
+</div>
+<script>
+(() => {
+const ID = 's10-close', DUR = 10, W = 1920, H = 1080, Z = window.ZK, C = Z.C, RAD = Math.PI / 180;
+const { lerp, hash, mixHex, NODES } = Z;
+const main = document.querySelector('[data-composition-id="s10-close"] .s10-cv'), M = main.getContext('2d', { willReadFrequently: true });
+const buf = document.createElement('canvas'); buf.width = W; buf.height = H;
+const bufX = buf.getContext('2d', { willReadFrequently: true });
+let G = M;
+const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+const E = {}; const ez = (n) => E[n] || (E[n] = gsap.parseEase(n));
+const seg = (t, a, b, e = 'none') => ez(e)(clamp((t - a) / (b - a)));
+const kf = (t, k) => {
+  if (t <= k[0][0]) return k[0][1];
+  for (let i = 1; i < k.length; i++) if (t <= k[i][0]) return lerp(k[i - 1][1], k[i][1], ez(k[i][2] || 'sine.inOut')((t - k[i - 1][0]) / (k[i][0] - k[i - 1][0])));
+  return k[k.length - 1][1];
+};
+const mixSkin = (a, b, u) => a.map((c, i) => mixHex(c, b[i], clamp(u)));
+const shake = (t, l) => { let x = 0, y = 0; for (const [t0, a, k, f] of l) { const d = t - t0; if (d < 0 || d > 1) continue; const m = a * Math.exp(-k * d); x += m * Math.sin(f * d + 1.3) * 0.7; y += m * Math.cos(f * 0.83 * d + 0.2); } return [x, y]; };
+const font = (s) => '800 ' + s + 'px "Manrope V", sans-serif';
+
+// radial pools are baked once and blitted: full-screen gradients are the expensive part of a frame
+const pool = (hw, hh, r0, R, stops) => { const c = document.createElement('canvas'); c.width = hw * 2; c.height = hh * 2; const x = c.getContext('2d', { willReadFrequently: true }), g = x.createRadialGradient(hw, hh, r0, hw, hh, R); stops.forEach(([o, v]) => g.addColorStop(o, v)); x.fillStyle = g; x.fillRect(0, 0, hw * 2, hh * 2); return c; };
+const P_FOG = pool(1300, 1000, 0, 1250, [[0, mixHex(C.ink, C.tealDeep, 0.95)], [0.35, mixHex(C.ink, C.tealDeep, 0.5)], [1, C.ink]]);
+const P_NIGHT = pool(1400, 1150, 160, 1120, [[0, 'rgba(13,14,17,0)'], [0.45, 'rgba(13,14,17,.1)'], [0.8, 'rgba(13,14,17,.5)'], [1, 'rgba(13,14,17,.8)']]);
+const P_WARM = pool(1600, 1150, 0, 1500, [[0, mixHex(C.ink, C.vermilionDeep, 0.62)], [0.4, mixHex(C.ink, C.vermilionDeep, 0.24)], [1, C.ink]]);
+// the last sky: ink overhead, vermilion horizon; per-pixel with a fine fixed grain, so it never bands
+const SKYW = 2080, SKYH = 1240, P_DAWN = document.createElement('canvas'); P_DAWN.width = SKYW; P_DAWN.height = SKYH;
+{
+  const x = P_DAWN.getContext('2d', { willReadFrequently: true }), im = x.createImageData(SKYW, SKYH), px = im.data, h3 = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const A = h3(C.ink), B = h3(C.vermilionDeep), V = h3(C.vermilion); let n = 12345;
+  for (let j = 0, o = 0; j < SKYH; j++) for (let i = 0; i < SKYW; i++, o += 4) {
+    const dx = (i - SKYW / 2) / 1520, dy = (j - 80 - 1085) / 610, k = Math.pow(Math.max(0, 1 - Math.sqrt(dx * dx + dy * dy)), 1.5);
+    n = (Math.imul(n, 1664525) + 1013904223) | 0; const g = ((n >>> 16) / 65536 - 0.5) * 2.4;
+    for (let c = 0; c < 3; c++) px[o + c] = (k < 0.5 ? A[c] + (B[c] - A[c]) * (k / 0.5) : B[c] + (V[c] - B[c]) * ((k - 0.5) / 0.5)) + g + 0.5;
+    px[o + 3] = 255;
+  }
+  x.putImageData(im, 0, 0);
+}
+const blit = (c, x, y, a) => { // only the on-screen part, on whole pixels
+  const sx = Math.max(0, Math.round(c.width / 2 - x - 40)), sy = Math.max(0, Math.round(c.height / 2 - y - 40)), dx = sx - Math.round(c.width / 2 - x), dy = sy - Math.round(c.height / 2 - y);
+  const w = Math.min(2000, c.width - sx), h = Math.min(1160, c.height - sy); if (w <= 0 || h <= 0) return;
+  G.globalAlpha = a; G.drawImage(c, sx, sy, w, h, dx, dy, w, h); G.globalAlpha = 1;
+};
+
+// ================= A. street level, the crane, the convergence =================
+const FOG = mixHex(C.ink, C.tealDeep, 0.5), TEALS = Z.SKIN.teal;
+const S_CREAM = [C.cream, '#CFC9BA', '#A59E8D', C.ink], S_VERM = [C.vermilion, C.vermilionDeep, '#8A2912', C.ink];
+const K = 0.5; // world units per mark unit
+
+// Near-plane clipped ground polygon
+const NEAR = 0.12;
+const clipView = (vs) => {
+  const o = [];
+  for (let i = 0; i < vs.length; i++) {
+    const a = vs[i], b = vs[(i + 1) % vs.length], ai = a[2] >= NEAR, bi = b[2] >= NEAR;
+    if (ai) o.push(a);
+    if (ai !== bi) { const u = (NEAR - a[2]) / (b[2] - a[2]); o.push([lerp(a[0], b[0], u), lerp(a[1], b[1], u), NEAR]); }
+  }
+  return o;
+};
+const gpoly = (cam, pts, fill, alpha = 1) => {
+  const v = clipView(pts.map((p) => cam.view(p))); if (v.length < 3) return;
+  G.globalAlpha = alpha; G.fillStyle = fill; G.beginPath();
+  v.forEach((q, i) => { const k = cam.F / q[2], x = 960 + q[0] * k, y = cam.cyy - q[1] * k; i ? G.lineTo(x, y) : G.moveTo(x, y); });
+  G.closePath(); G.fill(); G.globalAlpha = 1;
+};
+// Cable as a true perspective ribbon on the ground
+const ribbon = (cam, P, w, u0, u1, fill, alpha) => {
+  const n = P.length - 1, at = (u) => { const f = clamp(u) * n, i = Math.min(n - 1, Math.floor(f)), k = f - i; return [lerp(P[i][0], P[i + 1][0], k), lerp(P[i][2], P[i + 1][2], k)]; };
+  const m = Math.max(2, Math.ceil((u1 - u0) * 26)), pl = [], pr = [];
+  for (let i = 0; i <= m; i++) {
+    const u = lerp(u0, u1, i / m), a = at(u - 0.01), b = at(u + 0.01), c = at(u), dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+    pl.push([c[0] - (dz / l) * w, 0.03, c[1] + (dx / l) * w]); pr.push([c[0] + (dz / l) * w, 0.03, c[1] - (dx / l) * w]);
+  }
+  gpoly(cam, [...pl, ...pr.reverse()], fill, alpha);
+};
+
+// Footprint morphs: node silhouette -> one parallelogram slice of the mark
+// A footprint is a rounded quad: corners square up first, then the four corners travel, so every edge stays straight.
+const quadPoly = (b, u, round) => {
+  const r = Math.max(0.0005, b.r * round), Q = b.Q0.map((p, i) => [lerp(p[0], b.Q1[i][0], u), lerp(p[1], b.Q1[i][1], u)]);
+  return Z.roundRect(b.w, b.d, r, b.r > 1 ? 8 : 4).map(([x, z]) => { const s = x / b.w + 0.5, v = 0.5 - z / b.d; return [0, 1].map((k) => lerp(lerp(Q[0][k], Q[1][k], s), lerp(Q[3][k], Q[2][k], s), v)); });
+};
+const slice = (pts) => { // mark units -> centre + local polygon (counter-clockwise from above)
+  const w = pts.map(([x, y]) => [(x - 16) * K, -(y - 16) * K]), cx = w.reduce((s, p) => s + p[0], 0) / w.length, cz = w.reduce((s, p) => s + p[1], 0) / w.length;
+  return { c: [cx, cz], quad: w.map(([x, z]) => [x - cx, z - cz]) };
+};
+// each body: node, source polygon, offset inside node, y0..y1, mark slice, half (-1 upper, +1 lower)
+const BODIES = [];
+const body = (id, [w, d, r], off, y0, y1, pts, half, delay) => { const s = slice(pts); BODIES.push({ id, w, d, r, Q0: [[-w / 2, d / 2], [w / 2, d / 2], [w / 2, -d / 2], [-w / 2, -d / 2]], Q1: s.quad, off, y0, y1, c: s.c, half, delay }); };
+body('route', [2.3, 2.3, 1.15], 0, 0, 1.0, [[3, 4], [13, 4], [5, 12], [3, 12]], -1, 0.08);
+body('api', [2.3, 2.3, 0.35], 0, 0, 3.1, [[13, 4], [21, 4], [13, 12], [5, 12]], -1, 0);
+body('uploads', [2.2, 2.2, 0.18], 0, 0, 1.5, [[21, 4], [29, 4], [21, 12], [13, 12]], -1, 0.05);
+[0, 1, 2].forEach((k) => body('results', [2.4, 2.4, 1.2], 0, (2 / 3) * k, (2 / 3) * (k + 1) - 0.1, [[20, 14], [29, 14], [23, 20], [14, 20]], 1, 0.1));
+body('worker', [2.7, 2.7, 1.35], 0, 0, 2.2, [[11, 20], [17, 20], [9, 28], [3, 28]], 1, 0.15);
+[-1, 0, 1].forEach((k) => { const a = 17 + (k + 1) * 2; body('jobs', [0.62, 2.2, 0.2], k * 0.82, 0, 1.4 * (1 - 0.18 * Math.abs(k)), [[a, 20], [a + 2, 20], [a - 6, 28], [a - 8, 28]], 1, 0.18); });
+const T_CV = 3.86, T_LAND = 4.5, SLAB = 1.1;
+const RANK = { route: 3, api: 2, uploads: 1, results: 0, worker: 1, jobs: 2 };
+BODIES.forEach((b) => { b.rank = RANK[b.id] + (b.off > 0 ? 2 : b.id === 'jobs' && !b.off ? 1 : 0); });
+const FIRST = {}; BODIES.forEach((b) => { FIRST[b.id] = FIRST[b.id] || b; });
+const bodyU = (b, t) => seg(t, T_CV + b.delay * 0.5, T_LAND - 0.1 + b.delay * 0.55, 'power3.inOut');
+const shiftA = (t) => kf(t, [[4.2, 5.5], [4.62, 2.5, 'power3.out'], [5, 2.2, 'none']]);
+const place = (b, t, u) => {
+  const N = NODES[b.id], x1 = b.c[0] + b.half * shiftA(t) * K, z1 = b.c[1];
+  const a = Math.sin(u * Math.PI) * -0.12, x = lerp(N.x, x1, u), z = lerp(N.z, z1, u);
+  return [x * Math.cos(a) - z * Math.sin(a), x * Math.sin(a) + z * Math.cos(a)];
+};
+
+const camAt = (t) => {
+  const u = seg(t, 2.38, 4.0, 'sine.inOut'), d = seg(t, 0, 2.7, 'sine.out'), far = seg(t, 3.7, 4.7, 'sine.inOut');
+  const y = (0.5 + 0.1 * d) * Math.exp(Math.log(20.5 / 0.6) * u) * lerp(1, 1.36, far);
+  const x = lerp(lerp(-4.55, -3.75, d), 0, seg(u, 0.12, 0.9, 'sine.inOut')), z = lerp(lerp(-0.45, -0.12, d), 0, u);
+  const pitch = lerp(lerp(3, 7, d), 90, seg(u, 0.02, 0.98, 'power1.inOut')), yaw = lerp(lerp(84, 90, d), 0, seg(u, 0.34, 1, 'sine.inOut'));
+  const fov = lerp(62, 33, seg(u, 0.25, 1, 'sine.inOut'));
+  const p = pitch * RAD, w = yaw * RAD, f = [Math.sin(w) * Math.cos(p), -Math.sin(p), Math.cos(w) * Math.cos(p)];
+  const sway = (1 - u) * 0.02, e = [x, y + sway * Math.sin(t * 1.9), z + sway * Math.sin(t * 1.3)];
+  const cam = Z.cam({ target: [e[0] + f[0], e[1] + f[1], e[2] + f[2]], dist: 1, pitch, yaw, fov, cy: lerp(616, 540, seg(u, 0, 0.6, 'sine.inOut')) }); cam.cyy = lerp(616, 540, seg(u, 0, 0.6, 'sine.inOut'));
+  return { cam, u, pitch, eye: e };
+};
+// far skyline, only ever seen from the ground
+const SKY = Array.from({ length: 34 }, (_, i) => { const ring = i % 3, z = -44 + i * 2.6 + hash(i) * 2; return { x: 15 + ring * 8 + hash(i + 50) * 4, z, w: 1.6 + hash(i + 9) * 2.4, h: 2 + hash(i + 20) * 6.5 + ring * 2.5, ring }; }).sort((a, b) => b.x - a.x);
+
+function cityNode(L, cam, eye, id, t, street, refl) {
+  const N = NODES[id], dist = Math.hypot(N.x - eye[0], N.z - eye[2]);
+  const fog = clamp((dist - 3.6) / 10.5) * 0.78 * street, beat = Math.exp(-((t + 0.02) % 0.5) * 9) * (id === 'results' ? 0.3 : 0.1) * street;
+  const base = mixSkin(mixSkin(TEALS, [FOG, FOG, FOG, mixHex(FOG, C.ink, 0.5)], fog), ['#FFFFFF', TEALS[0], TEALS[1], TEALS[3]], beat);
+  const cap = 1 - seg(t, 3.74, 3.94, 'power2.inOut');
+  for (const b of BODIES) {
+    if (b.id !== id) continue;
+    const u = bodyU(b, t), q = place(b, t, u), hue = seg(u, 0.35, 0.8), skin = hue < 0.5 ? mixSkin(base, S_CREAM, hue * 2) : mixSkin(S_CREAM, b.half < 0 ? S_CREAM : S_VERM, hue * 2 - 1);
+    const teeth = 1 - seg(t, 3.74, 3.84, 'power2.in'), poly = id === 'worker' && teeth > 0.01 ? Z.gear(1.35, 8, 0.16 * teeth) : quadPoly(b, u, 1 - seg(t, 3.82, 3.95, 'power2.out'));
+    const stack = id === 'results', y1 = lerp(b.y1, stack ? SLAB * ((b.y1 + 0.1) / 2) : SLAB, u), y0 = lerp(b.y0, stack ? SLAB * (b.y0 / 2) : 0, u);
+    const x = q[0] + b.off * (1 - u), z = q[1];
+    if (refl) { if (u <= 0) Z.prism(L, poly, -b.y1, -b.y0, { skin: skin.map((c) => mixHex(C.ink2, c, 0.15)), x, z, alpha: refl }); continue; }
+    Z.prism(L, poly, y0, y1, { skin, x, z, bias: u > 0 ? b.rank * 0.06 - (stack ? 0.02 * b.y0 : 0) : stack ? -0.35 * (b.y0 / 0.667) : 0 });
+  }
+  if (refl || cap <= 0.02) return;
+  const q = place(FIRST[id], t, bodyU(FIRST[id], t)), o = { skin: base, x: q[0], z: q[1] }, h = N.h, below = eye[1] < h ? 3 : 0; // seen from below, the crown hides behind the body
+  const inner = [base[3], mixHex(base[3], base[2], 0.35), mixHex(base[3], base[2], 0.2), base[3]];
+  if (id === 'route') { Z.prism(L, Z.circle(0.66 * cap), h, h + 0.02, { ...o, skin: inner, bias: -0.6 + below }); Z.prism(L, Z.circle(0.3 * cap), h, h + 0.45 * cap, { ...o, bias: -1 + below }); }
+  if (id === 'api') Z.prism(L, Z.roundRect(1.5 * cap, 1.5 * cap, 0.25 * cap), h, h + 0.5 * cap, { ...o, bias: -1.2 + below });
+  if (id === 'worker') Z.prism(L, Z.circle(0.5 * cap, 28), h, h + 0.35 * cap, { ...o, skin: inner, bias: -1 + below });
+  if (id === 'uploads') { const s = 2.45 * (0.6 + 0.4 * cap); Z.prism(L, Z.roundRect(s, s, 0.2), h, h + 0.3 * cap, { ...o, bias: -0.7 + below }); Z.prism(L, Z.roundRect(0.9 * cap, 0.28 * cap, 0.12 * cap), h + 0.3 * cap, h + 0.34 * cap, { ...o, skin: inner, bias: -1.4 + below }); }
+}
+const PX = -0.15, PZ = 0.08; // the person in the street
+function person(cam, pitch, t) {
+  const g = 1 - seg(t, 4.1, 4.34, 'power2.in'); if (g <= 0) return;
+  const c = Math.cos(pitch * RAD), b = cam.project([PX, 0, PZ]), k = b[3] * g * 0.74, up = cam.project([PX, 0.474, PZ]); if (b[2] < 0.3) return;
+  const look = seg(t, 1.5, 2.0, 'back.out(2)');
+  const sx = b[0], sy = b[1], dx = (up[0] - sx) * g, dy = (up[1] - sy) * g;
+  G.globalAlpha = 0.16 * (1 - seg(pitch, 20, 50)); G.fillStyle = C.cream; G.beginPath(); G.moveTo(sx - 0.27 * k, sy); G.lineTo(sx - 0.24 * k, sy + 0.4 * k * c); G.arc(sx, sy + 0.4 * k * c, 0.24 * k, Math.PI, 0, true); G.lineTo(sx + 0.27 * k, sy); G.fill(); G.globalAlpha = 1;
+  G.fillStyle = C.sand; const ox = dx * 0.4 * (1 - c), bh = 0.31 * k * c, rb = 0.27 * k;
+  G.beginPath(); G.moveTo(sx - rb, sy); G.lineTo(sx - rb + ox, sy - bh); G.arc(sx + ox, sy - bh, rb, Math.PI, 0); G.lineTo(sx + rb, sy); G.ellipse(sx, sy, rb, rb * Math.sin(pitch * RAD), 0, 0, Math.PI); G.closePath(); G.fill();
+  G.fillStyle = C.cream; G.beginPath(); G.arc(sx + dx - look * 0.02 * k, sy + dy - look * 0.03 * k * c, 0.185 * k, 0, 7); G.fill();
+}
+function world(t) {
+  const { cam, u, pitch, eye } = camAt(t), street = 1 - seg(u, 0.1, 0.66, 'sine.inOut'), cv = seg(t, T_CV, T_LAND, 'sine.inOut');
+  G.fillStyle = C.ink; G.fillRect(-60, -60, W + 120, H + 120);
+  if (street > 0.01) { // fog glow at the end of the street
+    const vp = cam.project([40, 2, 0]); blit(P_FOG, vp[0], vp[1], street);
+    for (const s of SKY) gpoly(cam, [[s.x, 0, s.z - s.w], [s.x, 0, s.z + s.w], [s.x, s.h, s.z + s.w], [s.x, s.h, s.z - s.w]], mixHex(C.ink, C.tealDeep, 0.2 + s.ring * 0.17), street);
+  } else {
+    const g = G.createRadialGradient(960, 540, 0, 960, 540, 1150); g.addColorStop(0, C.ink2); g.addColorStop(1, C.ink); G.globalAlpha = cv; G.fillStyle = g; G.fillRect(-60, -60, W + 120, H + 120); G.globalAlpha = 1;
+  }
+  // plate and dots
+  const pa = 1 - seg(t, T_CV + 0.1, T_LAND, 'sine.in'), ps = lerp(1, 0.82, seg(t, T_CV, T_LAND, 'power2.in'));
+  if (pa > 0) {
+    gpoly(cam, Z.roundRect(19 * ps, 12.5 * ps, 1.2, 8).map(([x, z]) => [x, 0, z]), mixHex(C.ink2, FOG, 0.28 * street), pa);
+    G.fillStyle = mixHex(C.ink3, C.teal, 0.4 * street); G.globalAlpha = pa;
+    for (let i = -10; i <= 10; i++) for (let j = -6; j <= 6; j++) {
+      const p = cam.project([i * 0.9 * ps, 0.01, j * 0.9 * ps]); if (p[2] < 0.5 + 4 * street || p[0] < -20 || p[0] > 1940 || p[1] > 1100) continue;
+      const r = 0.035 * p[3]; G.beginPath(); G.ellipse(p[0], p[1], Math.max(0.8, r), Math.max(0.6, r * Math.sin(Math.max(8, pitch) * RAD)), 0, 0, 7); G.fill();
+    }
+    G.globalAlpha = 1;
+  }
+  const ids = Object.keys(NODES);
+  if (street > 0.02) { const R = Z.list(cam); ids.forEach((id) => { if (id === 'api' || id === 'worker' || id === 'results') cityNode(R, cam, eye, id, t, street, street); }); Z.paint(G, R); }
+  // cables and the light running along them
+  const draw = 1 - seg(t, T_CV + 0.12, T_LAND - 0.12, 'power2.in');
+  if (draw > 0) Z.LINKS.forEach(([a, b], i) => {
+    const pos = {}; for (const id of [a, b]) { const q = place(FIRST[id], t, bodyU(FIRST[id], t)); pos[id] = { x: q[0], z: q[1] }; }
+    const P = Z.linkPoints(a, b, 26, pos), w = 0.065 * (0.5 + 0.5 * draw);
+    if (street > 0.02) ribbon(cam, P, w * 3.2, 0, 1, C.tealDeep, 0.5 * street * draw);
+    ribbon(cam, P, w, 0, 1, mixHex(C.teal, C.tealDeep, 0.35 * street), draw);
+    for (let k = 0; k < 2; k++) { const v = (t * 0.62 + i * 0.137 + k * 0.5) % 1, l = 0.05 + 0.05 * street; ribbon(cam, P, w * 1.25, Math.max(0, v - l), v, C.cream, draw); }
+  });
+  const near = Z.list(cam);
+  if (u < 0.35) {
+    const far = Z.list(cam); ['uploads', 'results', 'jobs'].forEach((id) => cityNode(far, cam, eye, id, t, street, 0)); Z.paint(G, far);
+    const o = cam.project([6, 0.5, 0]); G.save(); G.translate(o[0], o[1]); G.scale(1, 0.34);
+    const g = G.createRadialGradient(0, 0, 0, 0, 0, 620); g.addColorStop(0, 'rgba(6,122,95,.5)'); g.addColorStop(1, 'rgba(6,122,95,0)'); G.fillStyle = g; G.globalAlpha = street * 0.9; G.fillRect(-620, -620, 1240, 1240); G.restore(); G.globalAlpha = 1;
+    person(cam, pitch, t);
+    ['worker', 'api'].forEach((id) => cityNode(near, cam, eye, id, t, street, 0)); Z.paint(G, near);
+  } else {
+    if (t >= 4.5) Z.markSlabs(near, { size: 32 * K, shift: shiftA(t), h: SLAB, upper: S_CREAM, lower: S_VERM });
+    else ids.forEach((id) => cityNode(near, cam, eye, id, t, street, 0));
+    Z.paint(G, near); person(cam, pitch, t);
+  }
+  if (street > 0.01) { // night: towers lose themselves in the dark above and at the edges
+    const o = cam.project([4, 0.3, 0]); blit(P_NIGHT, clamp(o[0], 560, 1360), clamp(o[1], 0, 1080), street);
+  }
+  const q = (t - 4.5) / 0.5; // the halves land, not yet in register
+  if (q > 0 && q < 1) { G.globalAlpha = 0.5 * (1 - q) ** 2; G.strokeStyle = C.cream; G.lineWidth = 10 * (1 - q) + 1; G.beginPath(); G.arc(960, 540, 200 + ez('expo.out')(q) * 900, 0, 7); G.stroke(); G.globalAlpha = 1; }
+}
+
+// ================= B. See / Review / Run =================
+const half = (name, cx, cy, k, col) => { G.fillStyle = col; G.beginPath(); Z.MARK[name].forEach(([x, y], i) => { const X = cx + (x - 16) * k, Y = cy + (y - 16) * k; i ? G.lineTo(X, Y) : G.moveTo(X, Y); }); G.closePath(); G.fill(); };
+const bar = (cx, cy, len, w, col) => { // 45 degree "/" slab, cut on the same seam
+  const d = len / 2; G.fillStyle = col; G.beginPath(); G.moveTo(cx - d, cy + d); G.lineTo(cx - d + w, cy + d); G.lineTo(cx + d + w, cy - d); G.lineTo(cx + d, cy - d); G.closePath(); G.fill();
+};
+const slam = (t, t0) => 1 + (t0 === 5.5 ? 0.08 : 0.2) * (1 - seg(t, t0, t0 + 0.26, 'expo.out')) + 0.03 * clamp((t - t0) / 0.5);
+const big = (txt, size, x, y, t, t0, col) => {
+  G.save(); G.translate(960, 540); const s = slam(t, t0); G.scale(s, s); G.translate(-960, -540);
+  G.font = font(size); G.letterSpacing = (-0.04 * size) + 'px'; G.textAlign = 'center'; G.textBaseline = 'alphabetic'; G.fillStyle = col; G.fillText(txt, x, y); G.letterSpacing = '0px'; G.restore();
+};
+const SEE2 = mixHex(C.teal, C.tealDeep, 0.3), REV2 = '#D9961B', RUN2 = mixHex(C.vermilion, C.vermilionDeep, 0.5);
+function card(t) {
+  const f = (c) => { G.fillStyle = c; G.fillRect(-120, -120, W + 240, H + 240); };
+  if (t < 5.5) { // current: one slab arrives
+    f(C.teal); const d = seg(t, 4.95, 5.35, 'expo.out'), m = t - 5;
+    half('upper', lerp(2500, 1010, d) - m * 60, 840, 66, SEE2);
+    big('See', 820, 940, 830, t, 5, C.ink);
+  } else if (t < 6) { // the proposal slides under it
+    f(C.amber); const d = seg(t, 5.46, 5.86, 'expo.out'), m = t - 5.5, r = mixHex(C.amber, REV2, 0.6);
+    half('upper', 960 - lerp(200, 250, m * 2), 560, 46, r); half('lower', lerp(-900, 1180, d) + m * 60, 560, 46, r);
+    big('Review', 510, 950, 700, t, 5.5, C.ink);
+  } else { // go: slabs race up the seam
+    f(C.vermilion); const m = t - 6;
+    for (let i = 0; i < 9; i++) { const v = 1500 + hash(i) * 1900, L = 360 + hash(i + 7) * 620, p = ((hash(i + 3) * 2600 + m * v) % 3400) - 1500; bar(120 + i * 220 + p * 0.5 - 200, 840 - p * 0.5 - 100 + hash(i + 11) * 200, L, 70 + hash(i + 5) * 110, i % 3 ? RUN2 : mixHex(C.vermilion, C.vermilionDeep, 0.28)); }
+    big('Run', 840, 940, 850, t, 6, C.ink);
+  }
+}
+
+// ================= C. held breath, snap, lockup =================
+const S = 4.15, LX = 960 - (338 * S) / 2, LY = 556, MARKPX = 32 * 1.875 * S, MX = LX + MARKPX / 2, WX = LX + 82 * S, WY = LY - 33 * S;
+const BIG = 900, STAR_Y0 = 120, STAR_Y = 236;
+const RIDGES = [
+  { y: 985, c: C.vermilion, p: [[-60, 10], [160, -62], [300, 10], [560, -100], [760, -16], [930, -58], [1190, 44], [1420, -60], [1640, -140], [1820, -50], [1990, -96]], d: 80 },
+  { y: 1030, c: C.vermilionDeep, p: [[-60, -30], [100, -66], [MX - 90, -22], [MX - 24, -84], [MX + 24, -84], [MX + 140, 0], [760, 34], [1010, -34], [1240, 20], [1490, -78], [1700, 6], [1860, -52], [1990, -30]], d: 140 },
+  { y: 1052, c: mixHex(C.ink, C.vermilionDeep, 0.5), p: [[-60, -24], [140, 12], [430, -14], [640, -48], [860, 16], [1180, -44], [1400, 14], [1660, -30], [1800, 8], [1990, -44]], d: 190 },
+  { y: 1078, c: mixHex(C.ink, C.vermilionDeep, 0.14), p: [[-60, -44], [240, 12], [520, -10], [760, 10], [980, -24], [1300, 12], [1600, -20], [1760, -56], [1990, 6]], d: 240 },
+];
+const SKYSTARS = Array.from({ length: 54 }, (_, i) => { const x = 60 + hash(i * 3 + 1) * 1800, y = 50 + hash(i * 3 + 2) * 740; return { x, y, r: 4 + hash(i + 40) * 7, a: 0.16 + hash(i + 70) * 0.4 }; }).filter((s) => !(s.x > LX - 90 && s.x < 1920 - LX + 90 && s.y > 330 && s.y < 800) && Math.hypot(s.x - MX, s.y - STAR_Y) > 190);
+// the mark from straight overhead: top faces are pixel exact, thickness goes to zero
+function slabs(cx, cy, px, shift, h, up, lo) {
+  if (h < 0.01) { Z.mark(G, cx, cy, px, { shift, upper: up[0], lower: lo[0] }); return; }
+  const F = 1863, cam = Z.cam({ dist: (16 * F) / px, pitch: 90, yaw: 0, fov: (2 * Math.atan(540 / F)) / RAD, cx, cy });
+  const L = Z.list(cam); Z.markSlabs(L, { size: 16, shift, h, y: -h, upper: up, lower: lo }); Z.paint(G, L);
+}
+function close(t) {
+  const d = t - 7, m = seg(t, 7.3, 7.92, 'power3.inOut'), after = d >= 0;
+  const held = kf(t, [[6.5, 2.6], [6.82, 4.4, 'sine.inOut'], [6.9, 4.5, 'none'], [7, 0, 'power3.in']]);
+  const shift = after ? 0 : held + 0.06 * Math.sin(t * 46) * seg(t, 6.6, 6.9);
+  const disc = after ? seg(d, 0.05, 0.42, 'power2.out') * 1500 : 0; // ink opens from the seam inside the vermilion flood
+  const mx = lerp(960, MX, m), my = lerp(600, LY, m), px = lerp(BIG, MARKPX, m), sy = lerp(STAR_Y0, STAR_Y, m);
+  if (after && disc < 1400) {
+    G.fillStyle = C.vermilion; G.fillRect(-120, -120, W + 240, H + 240);
+    G.fillStyle = C.cream; const w = 30 * (1 - seg(d, 0, 0.4)) + 8, ty = my - px * 0.34; G.beginPath(); G.moveTo(mx - w, ty); G.lineTo(mx - 3, -700); G.lineTo(mx + 3, -700); G.lineTo(mx + w, ty); G.fill();
+    slabs(mx, my, px * (1 + 0.085 * Math.exp(-d * 8) * Math.cos(d * 30)), 0, 1.5, S_CREAM, S_CREAM);
+    if (disc <= 0) return;
+    G.save(); G.beginPath(); G.arc(mx, my, disc, 0, 7); G.clip(); inside(t, d, m, after, shift, mx, my, px, sy); G.restore();
+    G.strokeStyle = C.cream; G.lineWidth = 26 * (1 - disc / 1500) + 4; G.beginPath(); G.arc(mx, my, disc, 0, 7); G.stroke();
+    return;
+  }
+  inside(t, d, m, after, shift, mx, my, px, sy);
+}
+function inside(t, d, m, after, shift, mx, my, px, sy) {
+  const tw = t > 8.2 && t < 9 ? Math.exp(-(((t - 8.5) / 0.14) ** 2)) : 0;
+  G.fillStyle = C.ink; G.fillRect(-120, -120, W + 240, H + 240);
+  // one warm pool behind the mark
+  if (after) {
+    const ember = 1 - seg(t, 7.0, 7.9, 'sine.out'), rise = seg(t, 7.15, 8.9, 'expo.out');
+    if (ember > 0) blit(P_WARM, mx, my, ember);
+    if (rise > 0) { const y = -80 + Math.round((1 - rise) * 440); G.globalAlpha = seg(t, 7.15, 7.75, 'sine.inOut'); if (y > -120) { G.fillStyle = C.ink; G.fillRect(-120, -120, W + 240, y + 120); } G.drawImage(P_DAWN, -80, y); G.globalAlpha = 1; }
+  }
+  // sky and land arrive, then stand still
+  const land = seg(t, 7.2, 8.9, 'expo.out'), sky = seg(t, 7.5, 8.6, 'sine.out'), still = seg(t, 7.2, 9.6, 'sine.out');
+  if (sky > 0) SKYSTARS.forEach((s, i) => { const b = t < 9.6 ? 0.25 * Math.sin(t * 3 + i * 1.7) * (1 - seg(t, 8.4, 9.6)) : 0; Z.star(G, s.x, s.y + (1 - still) * 30, s.r, C.cream, { alpha: sky * s.a * (1 + b) }); });
+  if (land > 0) RIDGES.forEach((r, i) => {
+    const oy = (1 - land) * (320 + r.d), ox = (1 - still) * (i - 1) * 50;
+    G.fillStyle = r.c; G.beginPath(); G.moveTo(-200, 1300); r.p.forEach(([x, y]) => G.lineTo(x + ox, r.y + y + oy)); G.lineTo(2100, 1300); G.closePath(); G.fill();
+    if (i === 1) { // the person from the street, now above it all, directly under the mark and the star
+      const x = MX + ox, y = r.y - 84 + oy + 0.5, k = 46; G.fillStyle = C.sand; G.beginPath(); G.moveTo(x - 0.27 * k, y); G.lineTo(x - 0.27 * k, y - 0.28 * k); G.arc(x, y - 0.28 * k, 0.27 * k, Math.PI, 0); G.lineTo(x + 0.27 * k, y); G.closePath(); G.fill();
+      G.fillStyle = C.cream; G.beginPath(); G.arc(x - 1, y - 0.78 * k, 0.19 * k, 0, 7); G.fill();
+    }
+  });
+  // rings
+  for (const [t0, R, lw, col] of [[7, 1500, 44, C.vermilion], [7.08, 1120, 22, C.cream], [7.18, 820, 12, C.amber]]) {
+    const u = (t - t0) / 1.1; if (u <= 0 || u >= 1) continue;
+    G.globalAlpha = (1 - u) ** 2; G.strokeStyle = col; G.lineWidth = lw * (1 - u) + 1; G.beginPath(); G.arc(mx, my, 380 + ez('expo.out')(u) * R, 0, 7); G.stroke(); G.globalAlpha = 1;
+  }
+  // ray from the seam to the zenith, then the star
+  const gone = seg(t, 7.14, 7.44, 'power2.inOut');
+  const star0 = seg(t, 7.1, 7.5, 'back.out(2.6)');
+  if (after && gone < 1) {
+    const top = my - px * 0.36, y0 = lerp(top, sy, gone), y1 = lerp(-60, sy, seg(t, 7.1, 7.4, 'power2.inOut')), w = (1 - gone) * 20 + 2;
+    G.fillStyle = C.cream; G.beginPath(); G.moveTo(mx - w, y0); G.lineTo(mx, y1); G.lineTo(mx + w, y0); G.closePath(); G.fill();
+  }
+  // mark: takes the hit, rings down
+  const kick = after ? (d < 1.5 ? 0.085 * Math.exp(-d * 8) * Math.cos(d * 30) : 0) : -0.03 * seg(t, 6.6, 6.95);
+  const h = after ? lerp(1.5, 0, seg(t, 7.25, 7.85, 'power2.inOut')) : 1.5;
+  const up = after ? S_VERM : S_CREAM, lo = S_VERM;
+  slabs(mx, my, px * (1 + kick), shift, h, up, lo);
+  if (star0 > 0) {
+    const r = lerp(64, 62, m) * star0;
+    if (tw > 0.01) {
+      const q = 190 * tw; G.globalAlpha = tw * 0.9; G.fillStyle = C.cream;
+      G.beginPath(); G.moveTo(mx - q, sy); G.lineTo(mx, sy - 2.5); G.lineTo(mx + q, sy); G.lineTo(mx, sy + 2.5); G.closePath(); G.fill();
+      G.beginPath(); G.moveTo(mx, sy - q * 0.8); G.lineTo(mx - 2.5, sy); G.lineTo(mx, sy + q * 0.8); G.lineTo(mx + 2.5, sy); G.closePath(); G.fill(); G.globalAlpha = 1;
+    }
+    Z.star(G, mx, sy, r * (1 + 0.32 * tw), C.cream, { rot: (1 - star0) * 90 });
+  }
+  // lettering slides out from behind the mark
+  if (t > 7.4) {
+    G.save(); G.beginPath(); G.rect(mx + MARKPX * 0.46, 0, W, H); G.clip();
+    Z.word(G, WX, WY, 66 * S, C.cream, (i) => { const u = seg(t, 7.46 + (5 - i) * 0.025, 7.94 + (5 - i) * 0.012, 'expo.out'); return { dx: (1 - u) * -300 * S, alpha: u > 0 ? 1 : 0 }; });
+    G.restore();
+  }
+  const tg = seg(t, 8.0, 8.7, 'power3.out');
+  if (tg > 0) {
+    G.save(); G.beginPath(); G.rect(WX - 20, 700, 1100 * tg + 1, 140); G.clip();
+    G.font = 'italic 400 78px "Serif Z", serif'; G.textAlign = 'left'; G.textBaseline = 'alphabetic'; G.fillStyle = C.sand; G.fillText('Your cloud, in full view.', WX + 2, 780 + (1 - tg) * 26); G.restore();
+  }
+}
+
+// ================= frame =================
+const SH = [[4.5, 8, 10, 50], [5, 14, 10, 56], [5.5, 14, 10, 56], [6, 16, 10, 56], [7, 30, 6.5, 52]];
+const scene = (t) => {
+  const s = shake(t, SH); G.save(); G.translate(s[0], s[1]);
+  if (t < 5) world(t); else if (t < 6.5) card(t); else close(t);
+  G.restore(); G.globalAlpha = 1;
+};
+const CUTS = [0, 5, 5.5, 6, 6.5, 7];
+const within = (t, a, b) => t > a && t < b;
+function draw(raw) {
+  const t = Math.round(raw * 6000) / 6000; // frame-safe cuts
+  const n = within(t, 5, 5.1) || within(t, 5.5, 5.6) || within(t, 6, 6.5) || within(t, 6.9, 7) ? 4 : 1;
+  if (n === 1) { G = M; M.setTransform(1, 0, 0, 1, 0, 0); M.globalAlpha = 1; scene(t); return; }
+  const floor = CUTS.reduce((a, c) => (t >= c ? c : a), 0), sh = t < 6 ? 1 / 220 : 1 / 100;
+  G = bufX;
+  for (let k = 0; k < n; k++) { bufX.setTransform(1, 0, 0, 1, 0, 0); bufX.globalAlpha = 1; scene(Math.max(floor, t - sh * (1 - k / (n - 1)))); M.globalAlpha = 1 / (k + 1); M.drawImage(buf, 0, 0); }
+  M.globalAlpha = 1; G = M;
+}
+const clock = { t: 0 };
+const tl = gsap.timeline({ paused: true });
+tl.fromTo(clock, { t: 0 }, { t: DUR, duration: DUR, ease: 'none', onUpdate: () => draw(clock.t) }, 0);
+draw(0);
+Promise.all([document.fonts.load('800 100px "Manrope V"'), document.fonts.load('italic 400 78px "Serif Z"')]).then(() => document.fonts.ready).then(() => draw(clock.t)).catch(() => {});
+window.__timelines = window.__timelines || {};
+window.__timelines[ID] = tl;
+})();
+</script>
+</template>

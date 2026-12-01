@@ -1,0 +1,457 @@
+<template>
+  <style>
+    @font-face { font-family: "Manrope V"; src: url("assets/fonts/manrope.woff2") format("woff2"); font-weight: 200 800; }
+    @font-face { font-family: "JB Mono"; src: url("assets/fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; }
+    #root { position: absolute; inset: 0; overflow: hidden; }
+    [data-composition-id="s02-problem"] .s02-bg { position: absolute; inset: 0; background: #F6F4EE; overflow: hidden; }
+    [data-composition-id="s02-problem"] .s02-cv { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: block; }
+  </style>
+  <div id="root" data-composition-id="s02-problem" data-width="1920" data-height="1080">
+    <div class="clip s02-bg" data-start="0" data-duration="14.5" data-track-index="0"></div>
+    <canvas class="s02-cv" width="1920" height="1080" aria-hidden="true"></canvas>
+  </div>
+  <script>
+    (function () {
+      const ID = "s02-problem", DUR = 14.5, Z = window.ZK, C = Z.C, TAU = Math.PI * 2, DEG = Math.PI / 180;
+      const cv = document.querySelector('[data-composition-id="s02-problem"] .s02-cv');
+      const main = cv.getContext("2d", { willReadFrequently: true });
+      const off = document.createElement("canvas"); off.width = 1920; off.height = 1080;
+      const octx = off.getContext("2d", { willReadFrequently: true });
+      let g = main;
+
+      /* ---------- time helpers ---------- */
+      const ES = {}, E = (n) => ES[n] || (ES[n] = gsap.parseEase(n));
+      const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), lerp = Z.lerp, hash = Z.hash, mix = (a, b, p) => Z.mixHex(a, b, cl(p));
+      const seg = (t, a, b, e = "none") => E(e)(cl((t - a) / (b - a)));
+      const K = (t, ks) => {
+        if (t <= ks[0][0]) return ks[0][1];
+        for (let i = 1; i < ks.length; i++) if (t < ks[i][0]) return lerp(ks[i - 1][1], ks[i][1], seg(t, ks[i - 1][0], ks[i][0], ks[i][2] || "sine.inOut"));
+        return ks[ks.length - 1][1];
+      };
+      const ring = (t, t0, amp, freq, dec) => (t < t0 ? 0 : amp * Math.exp(-dec * (t - t0)) * Math.sin(freq * (t - t0)));
+
+      /* ---------- drawing helpers (current ctx = g) ---------- */
+      const poly = (P, fill) => { g.beginPath(); P.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } };
+      const disc = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fill(); };
+      const rr = (x, y, w, h, r, c) => { g.fillStyle = c; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
+      // map: sheet units (x right, z up, y height) -> pixels [x, y, depth, px per unit]
+      const flat = (cx, cy, k, rot = 0) => { const c = Math.cos(rot * DEG), s = Math.sin(rot * DEG); return (x, z) => [cx + k * (x * c - z * s), cy - k * (x * s + z * c), 1, k]; };
+      const posed = (cam, o) => { const c = Math.cos((o.ry || 0) * DEG), s = Math.sin((o.ry || 0) * DEG); return (x, z, y = 0) => cam.project([x * c - z * s + o.dx, y + o.y, x * s + z * c + o.dz]); };
+
+      const RR = Z.roundRect, CI = Z.circle;
+      const GL = {
+        route: [[CI(1.2, 52), 0], [CI(0.7, 40), 1], [CI(0.32, 28), 0]],
+        api: [[RR(2.4, 2.4, 0.38, 7), 0], [RR(1.5, 1.5, 0.28, 4), 2]],
+        worker: [[Z.gear(1.4, 8), 0], [CI(0.52, 36), 1]],
+        uploads: [[RR(2.4, 2.4, 0.24, 6), 0], [RR(1.2, 0.34, 0.15, 3), 1]],
+        results: [[CI(1.25, 56), 0], [CI(1.0, 48), 2], [CI(0.72, 40), 0]],
+        jobs: [[RR(0.66, 2.3, 0.22, 4), 0, -0.86], [RR(0.66, 2.3, 0.22, 4), 0, 0], [RR(0.66, 2.3, 0.22, 4), 0, 0.86]],
+      };
+      const IDS = Object.keys(GL), N = Z.NODES;
+      const STY = {
+        live: { c: [C.teal, "#053D30", "#7CF3D6"], side: "#0AA27D", link: "#0AA27D" },
+        ink: { c: [C.ink, C.amber, C.ink3], side: null, link: C.ink },
+        agent: { c: [C.teal, "#053D30", "#7CF3D6"], side: "#2E1C8C", link: "#A48FFF" },
+        trTeal: { c: [C.teal, C.tealDeep, "#0AA27D"], side: null, link: C.teal },
+        trVio: { c: [C.violet, C.violetDeep, C.violetDeep], side: null, link: C.violet },
+      };
+      const shape = (m, P, x, z, s) => P.map((q) => m(x + q[0] * s, z + q[1] * s));
+      function glyph(m, id, x, z, s, st) {
+        if (s <= 0) return; const G = GL[id];
+        const sn = m(0, 0)[3] > 40 ? 11 : 5; if (st.side) for (let j = sn; j > 0; j--) G.forEach(([P, , ox], n) => { if (n === 0 || ox !== undefined) poly(shape(m, P, x + (ox || 0) * s, z - (0.45 / sn) * j * s, s), st.side); });
+        G.forEach(([P, k, ox]) => poly(shape(m, P, x + (ox || 0) * s, z, s), st.c[k]));
+      }
+      const LP = {}; Z.LINKS.forEach(([a, b]) => (LP[a + b] = Z.linkPoints(a, b, 22)));
+      function links(m, color, w) {
+        g.strokeStyle = color; g.lineCap = "round"; g.lineJoin = "round"; g.lineWidth = Math.max(0.1, w * m(0, 0)[3]);
+        Z.LINKS.forEach(([a, b]) => { g.beginPath(); LP[a + b].forEach((q, i) => { const p = m(q[0], q[2]); i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); }); g.stroke(); });
+      }
+      function dots(m, t, color, r) { Z.LINKS.forEach(([a, b], i) => { const u = (t * 0.75 + i * 0.29) % 1, f = u * 22, n = Math.min(21, Math.floor(f)), A = LP[a + b][n], B = LP[a + b][n + 1], p = m(lerp(A[0], B[0], f - n), lerp(A[2], B[2], f - n)); disc(p[0], p[1], r * p[3], color); }); }
+      const PLATE = RR(17.6, 11.9, 1.1, 8);
+      const STRIP = (() => { const o = []; for (let i = 0; i <= 8; i++) o.push([-3.2 + 0.8 * i, -6.8 - (i % 2 ? 0 : 0.5)]); for (let i = 8; i >= 0; i--) o.push([-3.2 + 0.8 * i, 6.8 + (i % 2 ? 0.5 : 0)]); return o; })();
+      const PRICE = [["results", "$12"], ["api", "$7"], ["worker", "$7"], ["uploads", "$2.50"], ["jobs", "$1"]];
+
+      /* marker drawing: wobbly strokes, revealed by p */
+      const MK = (() => {
+        const out = []; let n = 0;
+        const add = (pts, closed) => { const q = pts.map(([x, z]) => [x + (hash(n++) - 0.5) * 0.2, z + (hash(n++) - 0.5) * 0.2]); if (closed) q.push([q[0][0] + 0.14, q[0][1] - 0.1]); out.push(q); };
+        [["route", "api"], ["api", "uploads"], ["api", "results"]].forEach(([a, b]) => add(LP[a + b].filter((_, i) => i % 3 === 0).map((q) => [q[0], q[2]])));
+        const loop = (id, r, a0) => out.push(Array.from({ length: 24 }, (_, i) => { const a = a0 + (i / 21) * TAU, q = r * (1 + 0.05 * Math.sin(a * 2 + a0) + 0.0035 * i); return [N[id].x + q * Math.cos(a) * 1.04, N[id].z + q * Math.sin(a) * 0.97]; }));
+        const box = (id, w, dz = 0, h = w) => { const { x, z } = N[id]; out.push([[-1, 0.9], [-1.02, 0], [-0.97, -1], [0, -1.03], [1, -0.95], [1.03, 0], [0.98, 1], [0, 0.97], [-1.12, 1.03]].map(([u, v], i) => [x + u * w * 1.02, z + dz + v * h, i === 2 || i === 4 || i === 6 ? 1 : 0])); };
+        loop("route", 1.25, 1.2); loop("route", 0.5, 2); box("api", 1.22); box("api", 0.6); box("uploads", 1.22); out.push([[N.uploads.x - 0.6, N.uploads.z + 0.05], [N.uploads.x + 0.6, N.uploads.z - 0.05]]); loop("results", 1.3, 0.6); loop("results", 0.85, 2.6);
+        return out;
+      })();
+      const MKL = MK.map((q) => q.reduce((s, p, i) => (i ? s + Math.hypot(p[0] - q[i - 1][0], p[1] - q[i - 1][1]) : 0), 0));
+      function marker(m, p, color, w) {
+        const k = m(0, 0)[3]; g.strokeStyle = color; g.lineWidth = w * k; g.lineCap = "round"; g.lineJoin = "round";
+        MK.forEach((q, i) => {
+          const u = cl(p * 2.2 - (i / MK.length) * 1.2); if (u <= 0) return;
+          g.setLineDash(u < 1 ? [MKL[i] * k * u * 1.15, 1e5] : []);
+          g.beginPath(); const b = q.map((a) => m(a[0], a[1])); g.moveTo(b[0][0], b[0][1]);
+          for (let j = 1; j < b.length; j++) if (q[j - 1][2] === 1) { g.lineTo(b[j - 1][0], b[j - 1][1]); g.lineTo((b[j - 1][0] + b[j][0]) / 2, (b[j - 1][1] + b[j][1]) / 2); } else g.quadraticCurveTo(b[j - 1][0], b[j - 1][1], (b[j - 1][0] + b[j][0]) / 2, (b[j - 1][1] + b[j][1]) / 2);
+          const e = b[b.length - 1]; g.lineTo(e[0], e[1]); g.stroke();
+        });
+        g.setLineDash([]);
+      }
+      function holes(m, color, p = 1, dash = 0) {
+        const k = m(0, 0)[3];
+        ["worker", "jobs"].forEach((id, i) => {
+          const s = seg(p, 0.15 * i, 0.15 * i + 0.8, "back.out(2)"); if (s <= 0) return;
+          g.strokeStyle = color; g.lineWidth = 0.16 * k; g.lineCap = "butt"; g.setLineDash([0.4 * k, 0.32 * k]); g.lineDashOffset = dash;
+          poly(shape(m, id === "worker" ? GL.worker[0][0] : RR(2.5, 2.4, 0.4, 4), N[id].x, N[id].z, s)); g.stroke(); g.setLineDash([]); g.lineDashOffset = 0;
+        });
+      }
+      const EXTRA = [{ x: -3.4, z: -3.1, P: RR(2.1, 2.1, 0.5, 4) }, { x: 3.15, z: -0.3, P: RR(1.9, 1.9, 0.45, 4) }];
+      function extra(m, i, s, top, side) { const e = EXTRA[i]; if (s <= 0) return; if (side) for (let j = 7; j > 0; j--) poly(shape(m, e.P, e.x, e.z - 0.075 * j, s), side); poly(shape(m, e.P, e.x, e.z, s), top); }
+
+      /* one sheet. ver 0 correct, 1 diagram, 2 console, 3 bill, 4 agent */
+      function sheet(m, ver, o = {}) {
+        const tr = o.tracing, a = o.alpha ?? 1, k = m(0, 0)[3]; g.globalAlpha = a;
+        const plate = (P, fill, sh, pa = 1, edge) => { if (sh && !tr) poly(P.map((q) => { const p = m(q[0], q[1]); return [p[0] + k * 0.22, p[1] + k * 0.34]; }), sh); g.globalAlpha = a * (tr ? pa : 1); poly(P.map((q) => m(q[0], q[1])), fill); g.globalAlpha = a; if (tr && edge) { g.strokeStyle = edge; g.lineWidth = 0.18 * k; g.stroke(); } };
+        if (ver === 0) { plate(PLATE, C.ink2, "rgba(13,14,17,.35)"); links(m, STY.live.link, 0.22); if (o.t !== undefined) dots(m, o.t, C.cream, 0.2); IDS.forEach((id, i) => glyph(m, id, N[id].x, N[id].z, 1.12 * (o.beat ? o.beat(i) : 1), STY.live)); }
+        if (ver === 1) { plate(PLATE, tr ? C.sand : "#FFFFFF", "rgba(13,14,17,.3)", 0.0, C.ink); holes(m, C.berry); marker(m, 1, C.ink, tr ? 0.24 : 0.3); }
+        if (ver === 2) { plate(PLATE, tr ? C.teal : C.ink, "rgba(13,14,17,.3)", 0.13, C.teal); const st = tr ? STY.trTeal : STY.live; links(m, st.link, 0.24); IDS.forEach((id) => glyph(m, id, N[id].x, N[id].z, id === "results" ? 2.0 : 1.1, st)); }
+        if (ver === 3) {
+          plate(STRIP, C.amber, "rgba(13,14,17,.3)", 1);
+          PRICE.forEach(([id, s], i) => { const z = 5 - i * 2.5; glyph(m, id, -1.75, z, 0.72, STY.ink); const q = m(-0.3, z - 0.42), q2 = m(1, z - 0.42); g.save(); g.translate(q[0], q[1]); g.rotate(Math.atan2(q2[1] - q[1], q2[0] - q[0])); g.fillStyle = C.ink; g.font = '700 ' + (1.1 * k).toFixed(1) + 'px "JB Mono"'; g.textAlign = "left"; g.fillText(s, 0, 0); if (k > 40) { g.font = '600 ' + (0.42 * k).toFixed(1) + 'px "JB Mono"'; g.fillText("est.", 0, 0.48 * k); } g.restore(); });
+        }
+        if (ver === 4) {
+          plate(PLATE, tr ? C.violet : C.violetDeep, "rgba(13,14,17,.3)", 0.11, C.violet);
+          const st = tr ? STY.trVio : STY.agent; links(m, st.link, 0.24); IDS.forEach((id) => glyph(m, id, N[id].x, N[id].z, 1.1, st));
+          [0, 1].forEach((i) => extra(m, i, 1, tr ? C.violetDeep : "#D9D0FF", tr ? null : C.violet));
+        }
+        g.globalAlpha = 1;
+      }
+
+      function person(x, y, s, col, gap, o = {}) {
+        const sink = o.sink || 0;
+        g.save(); g.translate(x, y); g.rotate((o.rot || 0) * DEG); g.scale(s, s);
+        disc((o.lean || 0) * 60, -150 + sink, 112, col);
+        const sh = 210 + sink * 0.18; g.beginPath(); const ba = o.base ?? 620; g.moveTo(-235, ba); g.lineTo(-235, sh); g.arc(0, sh, 235, Math.PI, 0); g.lineTo(235, ba); g.closePath();
+        g.lineWidth = 30; g.strokeStyle = gap; g.stroke(); g.fillStyle = col; g.fill(); g.restore();
+      }
+      const hand = (x, y, r, col, gap) => { disc(x, y, r + 14, gap); disc(x, y, r, col); };
+
+      /* ---------- the one line ---------- */
+      const LY = [[-1500, 150], [0, 150], [560, 130], [1150, -190], [1750, 130], [2350, 30], [3150, -250], [4000, 20], [4850, 230], [5400, -400], [5800, -400], [6540, 150], [7450, 20], [8300, -190], [9400, 120], [11000, -100]];
+      const lineY = (x) => K(x, LY);
+      const PTS = []; for (let x = -1500; x <= 11000; x += 22) PTS.push([x, lineY(x)]);
+
+      /* ---------- token travel ---------- */
+      const LEG = [[2.0, 3.0, 0, 2350, 0], [4.1, 5.0, 2350, 4000, 1], [5.95, 6.5, 4000, 5560, 2], [7.75, 8.5, 5560, 7360, 3]];
+      const legAt = (t) => LEG.find((l) => t >= l[0] && t < l[1]);
+      const legX = (l, t) => lerp(l[2], l[3], seg(t, l[0], l[1], "power2.in"));
+
+      /* ---------- 2D camera ---------- */
+      const camera = (t) => {
+        const x = K(t, [[0, 400], [1.95, 380], [2.98, 2270, "power2.in"], [3.4, 2360, "expo.out"], [4.1, 2385], [4.98, 3660, "power2.in"], [5.35, 3655, "expo.out"], [5.9, 3645], [6.49, 5600, "power2.in"], [6.8, 5740, "expo.out"], [7.75, 5750], [8.48, 7340, "power2.in"], [8.85, 7440, "expo.out"], [9.7, 7450], [10.22, 4760, "power3.inOut"], [10.6, 4720]]);
+        const y = K(t, [[0, 10], [1.95, 0], [2.5, -20], [3.2, 0, "sine.out"], [7.0, 0], [7.08, 26, "power4.out"], [7.5, 20], [7.58, 66, "power4.out"], [8.1, 30], [8.6, 0], [10.2, 0]]);
+        const z = K(t, [[0, 1.0], [1.9, 1.06], [2.6, 0.84], [3.0, 1.0, "power2.in"], [4.1, 1.06], [4.6, 0.86], [5.0, 0.9, "power2.in"], [5.9, 0.9], [6.2, 0.82], [6.5, 1.0, "power2.in"], [7.75, 1.03], [8.15, 0.84], [8.5, 1.0, "power2.in"], [9.7, 1.08], [10.22, 0.25, "power3.inOut"], [10.6, 0.23]]);
+        const imp = [3.0, 5.0, 6.5, 8.5], sh = imp.reduce((s, h) => s + ring(t, h, 34, 46, 9), 0), sv = ring(t, 3.5, 22, 55, 9) + ring(t, 7, 40, 48, 8) + ring(t, 7.5, 54, 46, 7) + ring(t, 9, 16, 55, 9) + ring(t, 9.5, 20, 55, 9);
+        return { x: x + sh, y: y + sv + Math.sin(t * 1.1) * 5, z, r: (Math.sin(t * 0.7) * 0.3 + ring(t, 7.5, 1.2, 40, 7) + imp.reduce((s, h) => s + ring(t, h, 0.5, 40, 9), 0)) * cl((10.4 - t) * 3) };
+      };
+      const toScreen = (c, p) => { const a = c.r * DEG, X = (p[0] - c.x) * c.z, Y = (p[1] - c.y) * c.z; return [960 + X * Math.cos(a) - Y * Math.sin(a), 540 + X * Math.sin(a) + Y * Math.cos(a)]; };
+
+      /* 45 degree bands: x + y is constant along a "/" edge; the two halves sit out of register */
+      const BANDS = [[-6000, 610, C.vermilionDeep, "#A93418"], [1520, 3150, C.tealDeep, "#0A8A6B"], [3240, 4830, C.teal, "#13C99C"], [4920, 6540, C.ink, C.ink2], [6630, 8420, C.violet, "#6A4BEA"]];
+      const STEP = 46;
+      const band = (a, b, col, c) => {
+        const h = 620 / c.z + 60, top = c.y - h, bot = c.y + h;
+        poly([[a - top + STEP, top], [b - top + STEP, top], [b + STEP, 0], [b - STEP, 0], [b - bot - STEP, bot], [a - bot - STEP, bot], [a - STEP, 0], [a + STEP, 0]], col);
+      };
+
+      const HITS = [[3.0, 2350, 0, C.cream, 360], [3.5, 2110, -215, C.vermilion, 190], [5.0, 4000, 0, C.ink, 380], [6.5, 5560, -400, C.amber, 200], [7.0, 5560, 375, C.amber, 220], [7.5, 5560, 380, C.cream, 200], [8.5, 7360, 0, C.cream, 380], [9.0, 7112, 226, C.cream, 130], [9.5, 7590, 22, C.cream, 130]];
+      function shocks(t) {
+        HITS.forEach(([h, x, y, col, r0], n) => {
+          const u = (t - h) / 0.42; if (u < 0 || u >= 1) return; const e = E("expo.out")(u);
+          if (h !== 7 && h !== 7.5) [0, 1].forEach((j) => { const uu = cl(u - j * 0.12); if (uu > 0.5) return; g.globalAlpha = cl(3 - 6 * uu); g.strokeStyle = col; g.lineWidth = (52 - j * 20) * Math.pow(1 - uu, 1.6); g.beginPath(); g.arc(x, y, r0 * (1 + 0.75 * E("expo.out")(uu)) + j * 40, 0, TAU); g.stroke(); });
+          g.globalAlpha = 1; g.strokeStyle = col; g.lineCap = "round";
+          for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU + hash(i + n * 13), d = r0 * 1.1 + 330 * e * (0.6 + 0.5 * hash(i * 3 + n)), l = 60 * (1 - u); g.lineWidth = 18 * (1 - u); g.beginPath(); g.moveTo(x + Math.cos(a) * d, y + Math.sin(a) * d + 260 * u * u); g.lineTo(x + Math.cos(a) * (d + l), y + Math.sin(a) * (d + l) + 260 * u * u); g.stroke(); }
+        });
+      }
+
+      /* ---------- stops ---------- */
+      function stop0(t) {
+        const beat = (i) => 1 + [0.5, 1.0, 1.5].reduce((s, h) => s + ring(t, h + i * 0.03, 0.2, 16, 7), 0);
+        const nod = ring(t, 0.5, 10, 14, 5) + ring(t, 1.0, 10, 14, 5), lift = K(t, [[1.5, 0], [1.8, 34, "power2.out"], [2.0, -10, "power3.in"], [2.4, 0]]);
+        person(0, -60 + nod * 0.5, 1.5, C.cream, C.vermilionDeep, { base: 2400, lean: K(t, [[1.6, 0], [1.85, -0.5, "power2.out"], [2.05, 0.7, "power3.in"], [2.6, 0.3]]) });
+        const kk = K(t, [[0, 45], [0.5, 46, "power2.out"], [1.5, 45.5], [1.8, 48, "power2.out"], [2.0, 30, "power3.in"]]);
+        if (t < 2.0) sheet(flat(-lift * 0.9, 150 + lift * 0.2, kk, K(t, [[0, -1.6], [1.4, 1.2], [1.8, -4, "power2.out"], [2, 2]])), 0, { t, beat });
+        const hx = t < 2 ? 420 * (kk / 48) : K(t, [[2.0, 300], [2.25, 560, "power3.out"], [2.8, 430]]), hy = t < 2 ? 190 : 120, ox = t < 2 ? -lift * 0.9 : 0;
+        [-1, 1].forEach((s) => hand(s * hx + ox, hy + (s < 0 ? 10 : 0), 66, C.cream, C.vermilionDeep));
+      }
+      function stop1(t) {
+        const hit = ring(t, 3.0, 0.05, 22, 7) + ring(t, 3.5, 0.02, 30, 9), m = flat(2350, 0, 73 * (1 + hit), 2.2 + ring(t, 3, -2.4, 18, 5) + ring(t, 3.5, 1.2, 24, 7));
+        const W = RR(17.9, 11.9, 1.0, 4), I = RR(17.1, 11.1, 0.6, 4).map((q) => m(q[0], q[1]));
+        poly(W.map((q) => { const p = m(q[0], q[1]); return [p[0] + 20, p[1] + 30]; }), "#044534"); poly(W.map((q) => m(q[0], q[1])), C.sand); poly(I, t >= 3 && t < 3.035 ? C.teal : "#FFFFFF");
+        const mug = m(-3.3, 2.95);
+        if (t >= 3) {
+          holes(m, C.berry, seg(t, 3.25, 3.7), -t * 22); marker(m, seg(t, 3.02, 3.46, "power1.inOut"), C.ink, 0.2);
+          if (t >= 3.5) { g.strokeStyle = C.vermilionDeep; g.globalAlpha = 0.72; g.lineWidth = 26; g.beginPath(); g.arc(mug[0], mug[1], 158, 0.3, 5.75); g.stroke(); g.globalAlpha = 0.45; g.lineWidth = 9; g.beginPath(); g.arc(mug[0] + 5, mug[1] - 4, 138, 1.2, 7); g.stroke(); g.globalAlpha = 0.72; disc(mug[0] + 190, mug[1] + 96, 17, C.vermilionDeep); disc(mug[0] + 222, mug[1] + 120, 9, C.vermilionDeep); disc(mug[0] - 70, mug[1] + 206, 11, C.vermilionDeep); g.globalAlpha = 1; }
+        }
+        [[-8, 4.9], [8, 4.9]].forEach(([x, z]) => { const p = m(x, z); disc(p[0] + 5, p[1] + 8, 34, "rgba(13,14,17,.25)"); disc(p[0], p[1], 34, C.vermilion); });
+        const dn = seg(t, 3.22, 3.5, "power3.in"), up = seg(t, 3.82, 4.2, "power2.in");
+        if (t > 3.22 && t < 4.2) {
+          const s = lerp(3.6, 1, dn) + up * 2.4 + ring(t, 3.5, 0.06, 30, 10), ox = lerp(-900, 0, dn) - 1100 * up, oy = lerp(-700, 0, dn) - 900 * up, sl = ring(t, 3.5, 16, 20, 4);
+          g.save(); g.translate(mug[0] + ox, mug[1] + oy); g.globalAlpha = 0.25; disc(26 * s, 40 * s, 165 * s, C.ink); g.globalAlpha = 1; g.scale(s, s);
+          g.strokeStyle = C.vermilion; g.lineWidth = 42; g.beginPath(); g.arc(150, 66, 62, -1.9, 2.5); g.stroke(); disc(0, 0, 164, C.vermilion); disc(0, 0, 136, C.vermilionDeep); disc(sl, sl * 0.4, 122, "#3A0E04"); g.fillStyle = "#6B200C"; g.beginPath(); g.ellipse(sl - 34, -36 + sl * 0.4, 46, 20, -0.7, 0, TAU); g.fill(); g.restore();
+        }
+      }
+      function stop2(t) {
+        const X = 4000, hit = 1 + ring(t, 5.0, 0.05, 22, 7), w = 1300 * hit, h = 850 * hit, x = X - w / 2, y = -h / 2 - 5, on = t >= 5;
+        rr(x + 22, y + 34, w, h, 56, "#0AA27D"); rr(x, y, w, h, 56, on && t < 5.035 ? C.cream : C.ink);
+        rr(x, y, w, 92, [56, 56, 0, 0], C.ink3); [C.berry, C.amber, C.teal].forEach((q, i) => disc(x + 66 + i * 56, y + 47, 18, q));
+        const m = flat(X, -34, 66 * hit), gr = seg(t, 5.5, 5.95, "back.out(1.7)"), pp = (i) => seg(t, 5.0 + i * 0.035, 5.25 + i * 0.035, "back.out(2)");
+        if (on) { links(m, STY.live.link, 0.22 * seg(t, 5.05, 5.25)); dots(m, t, C.cream, 0.18); IDS.forEach((id, i) => { if (id !== "results") glyph(m, id, N[id].x, N[id].z, 1.08 * pp(i), STY.live); }); glyph(m, "results", N.results.x - 0.35 * gr, N.results.z, 1.08 * pp(4) * (1 + gr * 0.98) + ring(t, 5.95, 0.04, 14, 5), STY.live); }
+        const fl = seg(t, 5.46, 5.56, "power3.out"), sy = y + h - 88;
+        for (let i = 0; i < 6; i++) { const sx = x + 150 + i * 200, isOn = i === 0 || i === 2 || i === 3 ? 1 : i === 4 ? fl : 0; rr(sx - 62, sy - 36, 124, 72, 36, mix(C.ink3, C.teal, isOn)); disc(sx - 26 + 52 * isOn, sy, 27, isOn > 0.5 ? C.ink : "#6A6C76"); }
+        const fy = K(t, [[5.0, 900], [5.36, sy + 70, "power3.out"], [5.5, sy + 6, "power3.in"], [5.62, sy + 60, "power2.out"], [5.95, 900, "power3.in"]]);
+        if (t > 5 && t < 5.95) { g.save(); g.translate(x + 970 + K(t, [[5.4, -34], [5.5, 14, "power2.in"]]), fy); g.rotate(-0.16); rr(-60, -14, 120, 900, 60, C.ink); rr(-46, 0, 92, 900, 46, C.cream); g.restore(); }
+      }
+      function stop3(t) {
+        const X = 5560, slot = -330, W = 640, fy = 380;
+        const yb = K(t, [[6.5, slot + 20], [6.56, slot + 70, "power3.out"], [7.0, 372, "power2.in"], [7.12, 380], [7.42, 402, "sine.in"], [7.5, 430, "power3.in"], [8.4, 2800, "power1.in"], [10.5, 9000]]);
+        const split = seg(t, 7.5, 7.9, "power3.out"), bend = t < 7 ? 0 : t < 7.5 ? 34 * seg(t, 7, 7.08, "power4.out") + ring(t, 7, 14, 40, 8) + 14 * seg(t, 7.12, 7.5) : 0;
+        const sink = K(t, [[7.0, 0], [7.07, 70, "power4.out"], [7.5, 58], [7.58, 132, "power4.out"], [8.4, 140]]), drop = split * 80;
+        person(X + 690 + split * 20, 62 + drop + bend * 0.3 + ring(t, 7, 12, 40, 8), 1.16, C.vermilion, C.ink, { sink, rot: split * 4, base: 290 });
+        g.save(); g.beginPath(); g.rect(X - 800, slot, 1600, 5000); g.clip();
+        const squ = t < 7 ? 0 : ring(t, 7, 20, 34, 8), jj = t > 7.5 ? Math.sin(t * 70) * 5 : 0;
+        g.fillStyle = C.amber; g.beginPath(); g.moveTo(X - W / 2, slot - 10); g.lineTo(X + W / 2, slot - 10); g.lineTo(X + W / 2 + squ + jj, yb); for (let i = 8; i >= 0; i--) g.lineTo(X - W / 2 + (W / 8) * i + jj, yb + (i % 2 ? -26 : 0)); g.closePath(); g.fill();
+        const rowH = 168;
+        for (let j = 0; j < 60; j++) {
+          const ry = yb - 130 - j * rowH; if (ry < slot - 110 || ry > (t > 9.7 ? 3000 : 800)) continue;
+          const [id, pr] = PRICE[(j * 2) % 5]; glyph(flat(X - 208, ry, 48), id, 0, 0, 1, STY.ink);
+          g.fillStyle = C.ink; g.textAlign = "right"; g.font = '700 98px "JB Mono"'; g.fillText(pr, X + 200, ry + 34); g.textAlign = "left"; g.font = '600 30px "JB Mono"'; g.fillText("est.", X + 214, ry + 34);
+          g.strokeStyle = C.ink; g.lineWidth = 5; g.setLineDash([5, 16]); g.lineCap = "round"; g.beginPath(); g.moveTo(X - 280, ry + rowH / 2); g.lineTo(X + 280, ry + rowH / 2); g.stroke(); g.setLineDash([]);
+        }
+        g.restore();
+        const jig = t >= 6.5 && t < 8.3 ? Math.sin(t * 90) * 4 : 0, ph = ring(t, 6.5, 0.07, 22, 7);
+        g.save(); g.translate(X + jig, -420); g.scale(1 + ph, 1 - ph); rr(-470, -190, 940, 280, 60, C.cream); rr(-380, 30, 760, 60, 30, C.ink3); [0, 1, 2].forEach((i) => disc(-360 + i * 74, -60, 22, i === Math.floor(t * 8) % 3 ? C.amber : C.sand)); rr(170, -86, 210, 54, 27, C.sand); g.restore();
+        // the floor bends, then breaks along the seam and the bill pours through
+        [-1, 1].forEach((s) => {
+          const gap = split * (W / 2 + 4);
+          g.save(); g.translate(X + s * 1000, fy + split * 40); g.rotate(s < 0 ? Math.atan2(bend, 1000) + split * 0.13 : -Math.atan2(bend, 1000) - split * 0.13);
+          const e = -s * 1000 + s * gap, f = s < 0 ? 365 : -30; poly([[f + 40, 0], [e + 40, 0], [e - 40, 80], [f - 40, 80]], C.cream); g.restore();
+        });
+      }
+      const gim = (t) => {
+        const bob = Math.sin(t * TAU) * 10, hop = [9, 9.5].reduce((s, h) => s + K(t, [[h - 0.22, 0], [h - 0.1, 46, "power2.out"], [h, -30, "power3.in"], [h + 0.3, 0, "back.out(2)"]]), 0);
+        return { x: 7450 + 625 + K(t, [[8.5, 700], [8.8, 0, "back.out(1.5)"]]), y: -275 + bob - hop };
+      };
+      function stop4(t) {
+        const X = 7360, hit = 1 + ring(t, 8.5, 0.05, 22, 7) + ring(t, 9, 0.012, 30, 9) + ring(t, 9.5, 0.012, 30, 9), m = flat(X, 0, 73 * hit, -1.4 + ring(t, 8.5, 2, 18, 5)), on = t >= 8.5;
+        const B = PLATE.map((q) => m(q[0] * 1.03, q[1] * 1.03));
+        poly(B.map((p) => [p[0] + 20, p[1] + 34]), "#2E1C8C"); poly(B, on && t < 8.535 ? C.cream : C.violetDeep);
+        if (on) {
+          links(m, "#A48FFF", 0.22 * seg(t, 8.55, 8.75)); dots(m, t, C.cream, 0.18);
+          [0, 1].forEach((i) => { const h = 9 + i * 0.5; if (t < h) return; const u = seg(t, h, h + 0.25, "expo.out"), a = m(EXTRA[i].x, EXTRA[i].z), b = m(N.api.x, N.api.z); g.strokeStyle = C.cream; g.lineWidth = 15; g.lineCap = "round"; g.setLineDash([4, 26]); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(lerp(a[0], b[0], u), lerp(a[1], b[1], u)); g.stroke(); g.setLineDash([]); });
+          IDS.forEach((id, i) => glyph(m, id, N[id].x, N[id].z, 1.1 * seg(t, 8.5 + i * 0.03, 8.75 + i * 0.03, "back.out(2)"), STY.agent));
+          [0, 1].forEach((i) => {
+            const h = 9 + i * 0.5; if (t < h - 0.16) return; const u = seg(t, h - 0.16, h, "power3.in"), q = gim(t), e = EXTRA[i], p = m(e.x, e.z);
+            const mm = flat(lerp(q.x - 120, p[0], u), lerp(q.y + 60, p[1], u), 73 * (lerp(0.4, 1, u) + ring(t, h, 0.16, 22, 8)), (1 - u) * 200);
+            for (let j = 8; j > 0; j--) poly(e.P.map((v) => mm(v[0], v[1] - 0.08 * j)), C.violet); [[e.P, "#D9D0FF"], [RR(0.9, 0.3, 0.14, 3), C.violetDeep], [RR(0.3, 0.9, 0.14, 3), C.violetDeep]].forEach(([P, col]) => poly(P.map((v) => mm(v[0], v[1])), col));
+          });
+        }
+        // nobody sees: a person reading the old diagram
+        const px = X - 590, py = 385 + 700 * (1 - seg(t, 8.15, 8.6, "back.out(1.2)")) + ring(t, 8.5, 16, 24, 6); if (t < 9.98) person(px, py, 0.9, C.vermilion, C.violet);
+        sheet(flat(px + 8, py - 135 + Math.sin(t * 2) * 4, 20.5, -5 + Math.sin(t * 1.7) * 1.2), 1); hand(px - 158, py - 70, 36, C.vermilion, C.violet); hand(px + 178, py - 100, 36, C.vermilion, C.violet);
+        if (t > 8.3) {
+          const q = gim(t); 
+          const look = t < 9.6 ? [-0.9, K(t, [[8.9, 0], [9, 0.9], [9.3, 0.2], [9.5, 0.9]])] : [0, 0.1], blink = cl(Math.max(0, 1 - Math.abs(t - 9.78) / 0.07, 1 - Math.abs(t - 9.2) / 0.06));
+          Z.gimbal(g, q.x, q.y, 215, { color: "#D9D0FF", ring: C.ink, face: "#25262C", spin: t * 120, look, blink, align: 0.75 });
+        }
+      }
+
+      function track(t) {
+        const c = camera(t);
+        g.save(); g.fillStyle = C.cream; g.fillRect(0, 0, 1920, 1080);
+        g.translate(960, 540); g.rotate(c.r * DEG); g.scale(c.z, c.z); g.translate(-c.x, -c.y);
+        for (let i = 0; i < 16; i++) { const a = 690 + i * 620 - c.x * 0.06; band(a, a + 120 + 90 * hash(i), C.sand, c); }
+        BANDS.forEach(([a, b, col, tone], i) => { band(a, b, col, c); for (let j = 0; j < 3; j++) { const l = (i === 0 ? -900 + 560 * j : a + ((b - a) / 3) * j) + 150 + 40 * Math.sin(t * 0.8 + j * 2 + i), r = Math.min(b - 8, l + 150 + 90 * hash(i * 7 + j)); if (r > l) band(l, r, tone, c); } });
+        // the line
+        const L = legAt(t), done = LEG.filter((l) => t >= l[1]).pop(), lit = L ? legX(L, t) : t > 9.7 ? lerp(7450, 11000, seg(t, 9.7, 10.15, "power2.in")) : done ? done[3] : 0;
+        const vis = 1100 / c.z, i0 = Math.max(0, Math.floor((c.x - vis + 1500) / 22)), i1 = Math.min(PTS.length - 1, Math.ceil((c.x + vis + 1500) / 22));
+        const path = (x1) => { g.beginPath(); let n = 0; for (let i = i0; i <= i1; i++) { const p = PTS[i]; if (p[0] > x1) break; n++ ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); } };
+        g.lineJoin = "round"; g.lineCap = "round"; const th = K(t, [[9.7, 1], [10.2, 2.4]]);
+        path(1e5); g.strokeStyle = C.ink; g.lineWidth = 44 * th; g.stroke(); g.strokeStyle = C.cream; g.lineWidth = 20 * th; g.stroke();
+        path(Math.max(lit, 60)); g.strokeStyle = C.teal; g.stroke();
+        for (let i = 0; i < 70; i++) { const x = -1400 + ((i * 190 + t * 620) % 12000); if (Math.abs(x - c.x) < vis) disc(x, lineY(x), 15 * th, x < Math.max(lit, 60) ? C.tealDeep : C.ink); }
+        const near = (x, w) => Math.abs(x - c.x) < vis + w;
+        const token = () => {
+          const x = legX(L, t), sp = cl((t - L[0]) / (L[1] - L[0])), y = lineY(x), rot = (-Math.atan2(lineY(x + 30) - lineY(x - 30), 60) / DEG) * 0.35;
+          g.lineCap = "round"; g.lineWidth = 16;
+          for (let i = 0; i < 5; i++) { const ly = y + (i - 2) * 62, ln = 620 * sp * sp * (0.5 + 0.6 * hash(i + L[4] * 9)); if (ln < 20) continue; g.strokeStyle = [C.vermilion, C.cream, C.teal, C.cream, C.vermilion][i]; g.beginPath(); g.moveTo(x - 200, ly); g.lineTo(x - 200 - ln, ly); g.stroke(); }
+          sheet(flat(x, y, (L[4] === 0 ? K(t, [[2, 30], [2.4, 27]]) : 27) * (L[4] === 3 ? 1.1 : 1), rot), L[4], { t });
+        };
+        const under = L && L[4] > 0 && t - L[0] < (L[1] - L[0]) * 0.72;
+        if (near(0, 900)) stop0(t);
+        if (under) token();
+        if (t < 10.1 && near(2350, 800)) stop1(t);
+        if (t < 10.1 && near(4000, 800)) stop2(t);
+        if (near(5560, 1300)) stop3(t);
+        if (t < 10.1 && near(7450, 1000)) stop4(t);
+        if (L && !under) token();
+        shocks(t);
+        LEG.forEach((l, i) => { const u = (t - l[1]) / 0.2; if (u >= 0 && u < 1 && i !== 2) sheet(flat(l[3], lineY(l[3]), 27 * (1 + 2.2 * E("expo.out")(u))), l[4], { alpha: 1 - u }); });
+        g.restore();
+        return c;
+      }
+
+      /* ---------- the stack: four tracing sheets, seen from overhead, then from the street ---------- */
+      const POSE = [
+        { ver: 1, dx: -1.7, dz: 1.15, ry: 7, tug: [-1, 0.7], y: 0 },
+        { ver: 2, dx: 1.9, dz: 0.75, ry: -6, tug: [1, 0.6], y: 0.5 },
+        { ver: 3, dx: -1.2, dz: -0.5, ry: -24, tug: [-0.7, -1], y: 1.0 },
+        { ver: 4, dx: 1.1, dz: -1.25, ry: 4, tug: [1, -0.7], y: 1.5 },
+      ];
+      const FROM = [[2350, 0, 73, 2.2], [4000, 0, 70, 0], [5560, 40, 60, 0], [7360, 0, 75, -1.4]];
+      const tugs = (t, i) => ring(t, 11.0 + i * 0.03, 0.66, 13, 3.2) + 0.35 * seg(t, 11 + i * 0.03, 11.2, "back.out(3)") + (t > 11.2 && t < 12.5 ? 0.12 * Math.sin(t * 7 + i * 1.8) : 0);
+      const poseAt = (t, i) => { const p = POSE[i], u = tugs(t, i); return { dx: p.dx + p.tug[0] * u, dz: p.dz + p.tug[1] * u, ry: p.ry + ring(t, 10.5, 5, 22, 5) * (i % 2 ? 1 : -1) + ring(t, 11 + i * 0.03, 3, 16, 4) * (i % 2 ? -1 : 1) + Math.sin(t * 2.2 + i) * 0.6, y: p.y }; };
+      const cam3 = (t) => {
+        const d = seg(t, 12.62, 13.8, "power3.inOut"), sx = ring(t, 10.5, 0.35, 50, 9) + ring(t, 11.5, 0.3, 52, 9) + ring(t, 12.5, 0.45, 60, 8), dr = t > 13.4 ? t - 13.4 : 0;
+        return Z.cam({ target: [lerp(0, 13, d) + sx, lerp(0, -10, d) + sx * 0.6, lerp(0, 4, d)], dist: K(t, [[10.5, 32], [10.62, 30.4, "power3.out"], [11.5, 30], [11.56, 31, "power4.out"], [12.5, 29.8], [12.6, 31, "power4.out"], [12.9, 30.4, "sine.in"], [13.85, 70, "power2.inOut"]]) + dr * 6, pitch: lerp(90, -4.5, d), yaw: lerp(Math.sin(t * 1.1) * 1.2, -19, d) - dr * 1.2, fov: lerp(32, 46, d) });
+      };
+      const GROUND = -34, TH = 2.6, COLS = [["#FFFFFF", C.cream, "#CFC9BA", C.ink], Z.SKIN.ink, Z.SKIN.amber, Z.SKIN.violet], TOWERS = [];
+      for (let r = 0; r < 6; r++) for (let q = -5; q <= 6; q++) {
+        if (r === 0 && (q < -1 || q > 2)) continue;
+        const i = TOWERS.length, M = !r && !q, x = q * 33 + (r % 2 ? 17 : 0) + (M ? 0 : (hash(i) - 0.5) * 6), z = r * 34 + (M ? 0 : (hash(i + 50) - 0.5) * 6);
+        const top = M ? 2.2 : GROUND + 10 + Math.pow(hash(i * 3 + 7), 1.3) * (r < 2 ? 27 : 44 + r * 9), n = Math.max(3, Math.round((top - GROUND) / TH)), fog = cl((r - 0.5) / 6) * 0.82, slabs = [];
+        for (let j = 0; j < n; j++) {
+          const f = n - 1 - j, P = M && f < 4 ? POSE[3 - f] : null; let k = P ? 3 - f : Math.floor(hash(i * 31 + j * 7) * 4);
+          if (j && !P && slabs[j - 1].k === k) k = (k + 1 + Math.floor(hash(i + j) * 2)) % 4;
+          slabs.push({ k, dx: P ? P.dx : (hash(i * 11 + j) - 0.5) * 4.6, dz: P ? P.dz : (hash(i * 13 + j) - 0.5) * 3, ry: P ? P.ry * (f === 1 ? 0.4 : 1) : (hash(i * 17 + j) - 0.5) * 26, y: top - TH * (f + 1) });
+        }
+        TOWERS.push({ x, z, top, slabs, main: M, skins: COLS.map((s) => s.map((h) => Z.mixHex(h, C.berryDeep, fog))), fog, crackT: M ? 12.5 : 12.9 + Math.hypot(x, z) / 260, seed: i });
+      }
+      const SLABM = RR(17, 11, 1.1, 4), SLAB = RR(17, 11, 0.7, 1), SLABN = [[8.5, -5.5], [8.5, 5.5], [-8.5, 5.5], [-8.5, -5.5]];
+      // one opaque slab: corners and side colours are baked once, only projection happens per frame
+      const SHAPES = [SLABM, SLAB, SLABN];
+      function slab(cam, w, s, lod) {
+        const key = "g" + lod, sk = w.skins[s.k];
+        if (!s[key]) {
+          const c = Math.cos(s.ry * DEG), n = Math.sin(s.ry * DEG), q = SHAPES[lod].map(([x, z]) => [x * c - z * n + w.x + s.dx, x * n + z * c + w.z + s.dz]);
+          s[key] = { q, f: q.map((a, i) => { const b = q[(i + 1) % q.length], ex = b[0] - a[0], ez = b[1] - a[1], l = Math.hypot(ex, ez) || 1, nx = ez / l, nz = -ex / l; return { nx, nz, d: nx * a[0] + nz * a[1], col: Z.mixHex(sk[2], sk[1], Math.pow(cl(0.5 + 0.5 * (nx * -0.75 - nz * 0.5)), 1.35)) }; }) };
+        }
+        const { q, f } = s[key], y0 = s.y + 0.06, y1 = s.y + TH - 0.06, ey = cam.eye, lo = [], hi = [];
+        for (const a of q) { const u = cam.project([a[0], y0, a[1]]), v = cam.project([a[0], y1, a[1]]); if (u[2] < 0.3 || v[2] < 0.3) return; lo.push(u); hi.push(v); }
+        g.lineWidth = 1; g.lineJoin = "round";
+        if (ey[1] > y1) { poly(hi, sk[0]); } else if (ey[1] < y0) { poly(lo, sk[2]); }
+        for (let i = 0; i < f.length; i++) { const e = f[i]; if (e.nx * ey[0] + e.nz * ey[2] <= e.d) continue; const j = (i + 1) % f.length; g.beginPath(); g.moveTo(lo[i][0], lo[i][1]); g.lineTo(lo[j][0], lo[j][1]); g.lineTo(hi[j][0], hi[j][1]); g.lineTo(hi[i][0], hi[i][1]); g.closePath(); g.fillStyle = e.col; g.fill(); if (lod < 1 || i % 2) { g.strokeStyle = e.col; g.stroke(); } }
+      }
+      const CR = [[0.08, -1.02], [-0.18, -0.5], [0.2, -0.18], [-0.16, 0.18], [0.18, 0.52], [-0.08, 1.02]];
+      function tick(x, y, r, o = {}) {
+        const cr = o.crack || 0, sag = o.sag || 0, fg = o.fog || 0, base = mix(C.teal, C.berryDeep, fg), ink = mix(C.ink, C.berryDeep, fg), deep = mix(C.tealDeep, C.berryDeep, fg);
+        const whole = () => { disc(0, 0, 1, base); g.strokeStyle = ink; g.lineWidth = 0.22; g.lineCap = "round"; g.lineJoin = "round"; g.beginPath(); g.moveTo(-0.45, 0.04); g.lineTo(-0.13, 0.36); g.lineTo(0.48, -0.34); g.stroke(); };
+        g.save(); g.translate(x, y); g.rotate((o.rot || 0) * DEG); g.scale(r, r);
+        if (cr <= 0) { disc(0.06, 0.11, 1, deep); whole(); }
+        else [-1, 1].forEach((s) => {
+          g.save(); g.translate(s * (0.14 * cr + 0.05 * sag), 0.05 * cr + sag * (s < 0 ? 0.1 : 0.2)); g.rotate(s * (0.16 * cr + 0.07 * sag));
+          [[0.06, 0.11, 1], [0, 0, 0]].forEach(([ox, oy, sh]) => { g.save(); g.translate(ox, oy); g.beginPath(); CR.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.lineTo(s * 1.1, 1.1); g.lineTo(s * 1.1, -1.1); g.closePath(); g.clip(); if (sh) disc(0, 0, 1, deep); else whole(); g.restore(); });
+          g.restore();
+        });
+        g.restore();
+      }
+      const tickState = (t) => ({
+        cr: seg(t, 12.5, 12.6, "power4.out"), s: t < 11.5 ? lerp(3.2, 1, seg(t, 11.37, 11.5, "none")) : 1 + ring(t, 11.5, 0.16, 26, 7) + (t < 12.4 ? 0.03 * Math.sin((t - 11.5) * TAU * 2) * seg(t, 12, 12.1) : 0),
+        sag: seg(t, 12.6, 13.2, "power2.inOut"), rot: lerp(-34, -8, seg(t, 11.34, 11.5, "power2.in")) + ring(t, 11.5, 6, 24, 6),
+      });
+      function skyline(t, cam) {
+        const pitch = Math.asin(-cam.f[1]), hy = 540 - cam.F * Math.tan(pitch), cosp = Math.cos(pitch);
+        if (hy > -900) {
+          g.fillStyle = C.berryDeep; g.fillRect(0, -10, 1920, Math.max(0, hy + 10));
+          const h = Math.max(0, hy); for (let i = 0; i < 6; i++) { const x = i * 420 - 400 + (t - 13) * 26; poly([[x, h], [x + h, 0], [x + h + 150, 0], [x + 150, h]], "#86073F"); }
+          [[0, 46, 0.82], [46, 110, 0.5], [110, 200, 0.22]].forEach(([a, b, m]) => { g.fillStyle = mix(C.berry, C.berryDeep, m); g.fillRect(0, hy + a, 1920, b - a + 1); });
+        }
+        const seen = TOWERS.map((w) => ({ w, d: cam.view([w.x, 0, w.z])[2] })).filter((o) => o.d > 14).sort((u, v) => v.d - u.d);
+        seen.forEach(({ w }) => { const q = [[-9, -6], [9, -6], [24, 4], [24, 14], [6, 14], [-9, 5]].map(([x, z]) => cam.project([w.x + x, GROUND, w.z + z])); if (q.every((v) => v[2] > 1)) poly(q, mix(C.berry, C.berryDeep, 0.35 + w.fog * 0.8)); });
+        // the one line, still unbroken, running past every tower
+        g.lineCap = "round"; g.lineJoin = "round";
+        [[C.ink, 1.5], [C.teal, 0.75]].forEach(([col, wd]) => { let pr = null; for (let i = 0; i <= 90; i++) { const x = -150 + i * 4, v = cam.project([x, GROUND + 0.1, -12 + Math.sin(x * 0.06) * 4]); if (v[2] < 2) { pr = null; continue; } if (pr) { g.strokeStyle = col; g.lineWidth = wd * v[3]; g.beginPath(); g.moveTo(pr[0], pr[1]); g.lineTo(v[0], v[1]); g.stroke(); } pr = v; } });
+        const eyeY = cam.eye[1];
+        seen.forEach(({ w, d }) => {
+          const pm = cam.project([w.x, w.top, w.z]); if (pm[0] < -11 * pm[3] || pm[0] > 1920 + 11 * pm[3]) return;
+          const order = [...w.slabs.filter((s) => s.y < eyeY), ...w.slabs.filter((s) => s.y >= eyeY).reverse()];
+          order.forEach((s) => slab(cam, w, s, w.main ? 0 : d > 100 ? 2 : 1));
+          if (w.main) { const top = w.slabs[w.slabs.length - 1], L = Z.list(cam); IDS.forEach((id) => Z.node(L, id, { skin: "teal", x: w.x + top.dx + N[id].x * 0.95, z: w.z + top.dz + N[id].z * 0.95, y: w.top, grow: 0.55 })); Z.paint(g, L); return; }
+          if (d > 165 || hash(w.seed * 5 + 2) < 0.4) return; const v = cam.project([w.x, w.top + 4.5 * cosp, w.z]);
+          tick(v[0], v[1], 4.6 * v[3], { crack: seg(t, w.crackT, w.crackT + 0.1, "power4.out"), sag: seg(t, w.crackT + 0.1, w.crackT + 0.7, "power2.inOut"), rot: (hash(w.seed) - 0.5) * 22, fog: w.fog });
+        });
+        const T = tickState(t), v = cam.project([0, 2.2 + 3.7 * cosp, 0]);
+        tick(v[0], v[1], 3.7 * v[3] * T.s, { crack: T.cr, sag: T.sag, rot: T.rot });
+      }
+      function people(t, cam) {
+        const at = [[-9, 2.2], [9, 1.6], [-3.2, -5.2], [8.9, -3.4]];
+        [[70, 66, 135], [1850, 66, -135], [70, 1014, 45], [1850, 1014, -45]].forEach(([x, y, rot], i) => {
+          const u = seg(t, 10.72 + i * 0.04, 11.0 + i * 0.03, "back.out(1.5)") * (1 - seg(t, 12.5, 12.7, "power3.in")); if (u <= 0.001) return;
+          const s = 1 - u, px = x < 960 ? -1 : 1, py = y < 540 ? -1 : 1, tg = ring(t, 11 + i * 0.03, 26, 13, 3.2) + (t > 11.2 ? 6 * Math.sin(t * 7 + i * 1.8) : 0);
+          const X = x + px * (s * 420 + tg), Y = y + py * (s * 420 + tg), h = posed(cam, poseAt(t, i))(at[i][0], at[i][1]), hx = lerp(X, h[0], cl(u)), hy = lerp(Y, h[1], cl(u)), sx = X - px * 20, sy = Y - py * 190;
+          g.lineCap = "round"; [[C.cream, 104], [C.vermilionDeep, 80]].forEach(([c, w]) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(sx, sy); g.lineTo(hx, hy); g.stroke(); });
+          hand(hx, hy, 52, C.vermilion, C.cream);
+          person(X, Y, 0.98, C.vermilion, C.cream, { rot });
+        });
+      }
+      function tracing(t, cam) {
+        [[1, 0.95], [3, 0.88], [2, 0.93], [0, 1]].forEach(([i, a]) => sheet(posed(cam, poseAt(t, i)), POSE[i].ver, { tracing: true, alpha: a }));
+      }
+      function stackScene(t) {
+        const cam = cam3(t);
+        if (t < 12.5) {
+          g.fillStyle = C.cream; g.fillRect(0, 0, 1920, 1080);
+          if (t < 10.9) { const u = (t - 10.5) / 0.4; g.globalAlpha = 1 - u; g.strokeStyle = C.vermilion; g.lineWidth = 60 * (1 - u); g.beginPath(); g.arc(960, 540, 420 + 700 * E("expo.out")(u), 0, TAU); g.stroke(); g.globalAlpha = 1; }
+          tracing(t, cam); people(t, cam);
+          if (t > 11.37) {
+            const T = tickState(t), v = cam.project([0, 2.2, 0]), r = 3.7 * v[3] * T.s;
+            if (t >= 11.5 && t < 12) {
+              const u = (t - 11.5) / 0.5, e = E("expo.out")(u);
+              [0, 1, 2].forEach((j) => { const uu = cl(u - j * 0.12); if (uu > 0.5) return; g.globalAlpha = cl(2.4 - 4.8 * uu); g.strokeStyle = [C.teal, C.cream, C.tealDeep][j]; g.lineWidth = 60 * Math.pow(1 - uu, 2); g.beginPath(); g.arc(v[0], v[1], 270 + 700 * E("expo.out")(uu), 0, TAU); g.stroke(); }); g.globalAlpha = 1;
+              for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU, d = 300 + 460 * e * (0.7 + 0.5 * hash(i)); g.save(); g.translate(v[0] + Math.cos(a) * d, v[1] + Math.sin(a) * d + 160 * u * u); g.rotate(a + u * 5); rr(-40 * (1 - u), -10, 80 * (1 - u), 20, 10, [C.teal, C.tealDeep, C.vermilion, C.amber][i % 4]); g.restore(); }
+            }
+            g.globalAlpha = 0.22 * seg(t, 11.36, 11.5); disc(v[0] + 24, v[1] + 46, r, C.ink); g.globalAlpha = 1;
+            tick(v[0] + (t > 12.2 ? Math.sin(t * 160) * 5 * seg(t, 12.2, 12.5) : 0), v[1], r, { rot: T.rot });
+          }
+          if (t >= 11.5 && t < 11.516) { g.globalAlpha = 0.55; g.fillStyle = C.teal; g.fillRect(0, 0, 1920, 1080); g.globalAlpha = 1; }
+          return;
+        }
+        // berry bursts out of the crack
+        const fl = seg(t, 12.5, 12.72, "power3.out");
+        if (fl < 1) { g.fillStyle = C.cream; g.fillRect(0, 0, 1920, 1080); tracing(t, cam); people(t, cam); g.save(); g.beginPath(); g.arc(960, 540, 60 + 1150 * fl, 0, TAU); g.clip(); }
+        const hz = 540 + cam.F * Math.tan(Math.asin(cam.f[1])); g.fillStyle = C.berry; g.fillRect(0, Math.max(0, hz), 1920, 1080);
+        skyline(t, cam);
+        if (fl < 1) g.restore();
+        if (t < 13.0) {
+          const u = (t - 12.5) / 0.5, e = E("expo.out")(u);
+          if (u < 0.5) [0, 1].forEach((j) => { g.globalAlpha = cl(2.4 - 4.8 * u); g.strokeStyle = j ? C.cream : C.ink; g.lineWidth = (j ? 24 : 50) * Math.pow(1 - u, 2); g.beginPath(); g.arc(960, 540, 300 + (900 - j * 200) * e, 0, TAU); g.stroke(); }); g.globalAlpha = 1;
+          for (let i = 0; i < 18; i++) { const a = (i / 18) * TAU + hash(i), d = 260 + 900 * e * (0.5 + 0.6 * hash(i + 4)), s = (26 + 46 * hash(i * 5)) * (1 - u); poly([0, 2.2, 4.1].map((b) => [960 + Math.cos(a) * d + Math.cos(b + a + u * 6) * s, 540 + Math.sin(a) * d + 260 * u * u + Math.sin(b + a + u * 6) * s]), [C.teal, C.tealDeep, C.ink, C.cream][i % 4]); }
+        }
+        if (t < 12.516) { g.globalAlpha = 0.9; g.fillStyle = C.cream; g.fillRect(0, 0, 1920, 1080); g.globalAlpha = 1; }
+      }
+      function converge(t) { // 10.1 - 10.5: the sheets leave the line and fly together
+        const c = track(t), reach = 3200 * seg(t, 10.24, 10.5, "power2.in"), cam = cam3(10.5);
+        poly([[-1100, 0], [-1100 + reach, 0], [-1640 + reach, 540], [-1640, 540]], C.cream); poly([[3020, 540], [3020 - reach, 540], [2480 - reach, 1080], [2480, 1080]], C.cream);
+        POSE.forEach((p, i) => {
+          const u = seg(t, 10.1 + i * 0.015, 10.5, "power3.in"), f = FROM[i], s = toScreen(c, f), q = poseAt(10.5, i), e = cam.project([q.dx, q.y, q.dz]);
+          sheet(flat(lerp(s[0], e[0], u), lerp(s[1], e[1], u) + Math.sin(u * Math.PI) * (i % 2 ? -150 : 150), lerp(f[2] * c.z * (1 + 0.5 * seg(t, 10.1, 10.2)), e[3], u), lerp(f[3], p.ry, u)), p.ver);
+        });
+      }
+      function frame(t) {
+        g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "source-over"; g.setLineDash([]);
+        if (t < 10.1) track(t); else if (t < 10.5) converge(t); else stackScene(t);
+      }
+      const WHIP = [[2.45, 3.0], [4.5, 5.0], [6.15, 6.5], [8.1, 8.5], [9.85, 10.1], [12.95, 13.45]];
+      function draw(t) {
+        const w = WHIP.find((s) => t >= s[0] && t < s[1]);
+        if (!w) { g = main; frame(t); return; }
+        g = octx; const n = t > 12 ? 2 : 4;
+        for (let i = 0; i < n; i++) { frame(cl(t + ((i / n - 0.4) * 0.62) / 60, w[0], w[1] - 0.0001)); main.setTransform(1, 0, 0, 1, 0, 0); main.globalCompositeOperation = "source-over"; main.globalAlpha = 1 / (i + 1); main.drawImage(off, 0, 0); }
+        main.globalAlpha = 1; g = main;
+      }
+
+      const clock = { t: 0 };
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo(clock, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => draw(clock.t) }, 0);
+      draw(0);
+      document.fonts.ready.then(() => draw(clock.t));
+      window.__timelines[ID] = tl;
+    })();
+  </script>
+</template>

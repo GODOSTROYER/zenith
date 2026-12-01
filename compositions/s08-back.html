@@ -1,0 +1,418 @@
+<template>
+  <style>
+    @font-face { font-family: "Manrope V"; src: url("assets/fonts/manrope.woff2") format("woff2"); font-weight: 200 800; }
+    @font-face { font-family: "JB Mono"; src: url("assets/fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; }
+    #root { position: absolute; inset: 0; overflow: hidden; }
+    [data-composition-id="s08-back"] .s08-bg { position: absolute; inset: 0; background: #FFC145; }
+    [data-composition-id="s08-back"] .s08-cv { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: block; }
+  </style>
+  <div id="root" data-composition-id="s08-back" data-start="0" data-width="1920" data-height="1080" data-duration="9.5">
+    <div class="clip s08-bg" data-start="0" data-duration="9.5" data-track-index="0"></div>
+    <canvas class="s08-cv" width="1920" height="1080" role="img" aria-label="Drift is caught, every version is kept, the system rolls back and the data stays"></canvas>
+  </div>
+  <script>
+    (function () {
+      const DUR = 9.5, Z = ZK, C = Z.C;
+      const cv = document.querySelector('[data-composition-id="s08-back"] .s08-cv');
+      const x = cv.getContext('2d', { willReadFrequently: true });
+      const { seg, lerp } = Z, E = Z.ease, sin = Math.sin, cos = Math.cos, PI = Math.PI;
+      const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+      const linear = (u) => u, smooth = (u) => u * u * (3 - 2 * u);
+      /* decaying knock after time h */
+      const knock = (t, h, f = 26, d = 7) => (t < h ? 0 : Math.exp(-d * (t - h)) * sin(f * (t - h)));
+      const decay = (t, h, d = 5) => (t < h ? 0 : Math.exp(-d * (t - h)));
+      /* arrive with weight: pull back, rush, land exactly on hit */
+      const slam = (t, a, hit) => { const u = clamp((t - a) / (hit - a)); return u < 0.4 ? -0.07 * sin((u / 0.4) * PI) : Math.pow((u - 0.4) / 0.6, 3); };
+
+      const wrap = (cam, o) => ({ ...cam, view: (q) => cam.view([q[0] + o[0], q[1] + o[1], q[2] + o[2]]) });
+      const poly = (pts) => { x.beginPath(); pts.forEach((p, i) => (i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1]))); };
+      const fillP = (cam, pts, c) => { poly(pts.map((q) => cam.project(q))); x.closePath(); x.fillStyle = c; x.fill(); };
+      const hull = (pts) => {
+        const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+        const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+        const side = (arr) => { const h = []; arr.forEach((q) => { while (h.length > 1 && cr(h[h.length - 2], h[h.length - 1], q) <= 0) h.pop(); h.push(q); }); h.pop(); return h; };
+        return [...side(p), ...side(p.reverse())];
+      };
+      /* local frame on a vertical face looking at -z: 100 local px = 1 world unit */
+      const onFace = (cam, px, py, pz, fn) => {
+        const o = cam.project([px, py, pz]), a = cam.project([px + 1, py, pz]), b = cam.project([px, py + 1, pz]);
+        if (o[2] < 0.5) return;
+        x.save(); x.transform((a[0] - o[0]) / 100, (a[1] - o[1]) / 100, -(b[0] - o[0]) / 100, -(b[1] - o[1]) / 100, o[0], o[1]); fn(); x.restore();
+      };
+      const gring = (cam, cx, y, cz, r, w, color, alpha) => {
+        if (alpha <= 0.01) return;
+        poly(Array.from({ length: 65 }, (_, i) => cam.project([cx + r * cos((i * PI) / 32), y, cz + r * sin((i * PI) / 32)])));
+        x.globalAlpha = alpha; x.strokeStyle = color; x.lineWidth = w; x.stroke(); x.globalAlpha = 1;
+      };
+
+      /* ---- ground: amber, tone on tone slashes ---- */
+      const SL = [[-260, 300, '#FFCE6A'], [420, 120, '#F9B52F'], [760, 420, '#FFCE6A'], [1400, 90, '#F9B52F'], [1640, 360, '#FFCB60'], [2260, 160, '#F9B52F']];
+      const slash = (X, w) => { x.beginPath(); x.moveTo(X, 1080); x.lineTo(X + 1080, 0); x.lineTo(X + 1080 + w, 0); x.lineTo(X + w, 1080); x.fill(); };
+      function backdrop(shift) {
+        x.fillStyle = C.amber; x.fillRect(0, 0, 1920, 1080);
+        const span = 3400;
+        SL.forEach(([sx, w, c]) => { const X = ((((sx + 1480 + shift) % span) + span) % span) - 1480; x.fillStyle = c; slash(X, w); });
+      }
+      function rail() {
+        x.lineCap = 'butt'; x.lineWidth = 12; x.strokeStyle = C.ink;
+        for (let i = 0; i < 5; i++) { const X = 96 + i * 31; x.globalAlpha = i === 4 ? 1 : 0.25; x.beginPath(); x.moveTo(X, 84 + 24); x.lineTo(X + 24, 84); x.stroke(); }
+        x.globalAlpha = 1;
+      }
+
+      /* ---- one floor of the building: plate + intact city ---- */
+      const PW = 19, PD = 12.5, TH = 1.1;
+      const PLATE = Z.roundRect(PW, PD, 1.2, 6);
+      const INKP = [C.ink2, '#34353D', '#101115', C.cream], CREAMP = [C.ink2, '#F6F4EE', '#CFC9BA', C.ink];
+      const REV = {
+        r4: ['route', 'api', 'worker', 'uploads', 'results', 'jobs'],
+        r3: ['route', 'api', 'worker', 'uploads', 'results'],
+        r2: ['route', 'api', 'uploads', 'results'],
+        r1: ['route', 'api'],
+      };
+      function floor(cam, off, rev, o = {}) {
+        const fc = wrap(cam, off), t = o.t;
+        const S = Z.list(fc); Z.prism(S, PLATE, -TH, 0, { skin: o.cream ? CREAMP : INKP }); Z.paint(x, S);
+        Z.ground(x, fc, { w: PW, d: PD, color: C.ink2, dot: '#34353D' });
+        poly(PLATE.map(([a, b]) => fc.project([a, 0, b]))); x.closePath(); x.lineJoin = 'round'; x.strokeStyle = o.cream ? C.cream : '#4A4C56'; x.lineWidth = o.cream ? 5 : 2; x.stroke();
+        if (o.label > 0.01) onFace(fc, -8.0, -0.86, -PD / 2 - 0.01, () => { x.globalAlpha = o.label; x.fillStyle = o.cream ? C.ink : C.cream; x.font = '800 92px "JB Mono"'; x.textAlign = 'left'; x.fillText(rev, 0, 0); x.globalAlpha = 1; });
+        const N = REV[rev], g = o.grow ?? 1;
+        if (o.under) o.under(fc);
+        Z.LINKS.forEach(([a, b], i) => {
+          if (!N.includes(a) || !N.includes(b)) return;
+          Z.link(x, fc, a, b, { color: C.teal, alpha: Math.min(1, g * 1.3) });
+          Z.dot(x, fc, a, b, (t * 0.55 + i * 0.137) % 1, { color: C.cream });
+        });
+        const L = Z.list(fc);
+        N.forEach((id) => Z.node(L, id, { skin: 'teal', grow: g, ...(o.nodes && o.nodes[id]) }));
+        Z.paint(x, L);
+        if (o.over) o.over(fc);
+      }
+
+      /* ---- drift ---- */
+      const J = Z.NODES.jobs;
+      const swell = (t) => {
+        let s = 1 + 0.17 * seg(t, 0.36, 0.62, E.back) + 0.17 * seg(t, 0.9, 1.14, E.back) + 0.14 * seg(t, 1.2, 1.5, E.out);
+        s += 0.012 * sin(t * 9) * seg(t, 0.4, 0.8);
+        s = lerp(s, 1.27, slam(t, 1.76, 2.0));
+        if (t > 2.0) s = lerp(1.27, 1, slam(t, 2.16, 2.5)) + 0.04 * knock(t, 2.0, 34, 9);
+        if (t > 2.5) s = 1 - 0.1 * knock(t, 2.5, 30, 8);
+        return s;
+      };
+      const caught = (t) => (t >= 1.49 && t < 2.49 ? 1 : 0);
+      const hoopR = (t) => {
+        let r = lerp(9, 2.72, Math.pow(clamp((t - 1.06) / 0.44), 2.2));
+        if (t > 1.5) r = lerp(2.72, 2.3, slam(t, 1.76, 2.0)) - 0.1 * knock(t, 1.5, 30, 8);
+        if (t > 2.0) r = lerp(2.3, 1.78, slam(t, 2.16, 2.5)) + 0.05 * knock(t, 2.0, 34, 9);
+        if (t > 2.5) r = 1.78 + 0.12 * knock(t, 2.5, 30, 8) + 2.4 * seg(t, 2.72, 3.1, E.inn);
+        return r;
+      };
+      function hoop(fc, t, front) {
+        if (t < 1.06 || t > 3.1) return;
+        const r = hoopR(t), y = lerp(3.2, 0.12, seg(t, 1.06, 1.5, E.inn)), h = 0.5 * (1 - seg(t, 2.72, 3.1, E.inn)), n = 64;
+        const spin = 2.4 * (1 - seg(t, 1.06, 1.5, E.out)) + 0.5 * slam(t, 1.76, 2.0) + 0.7 * slam(t, 2.16, 2.5);
+        const base = t < 2.5 ? C.amber : Z.mixHex(C.cream, C.teal, seg(t, 2.5, 2.62, linear));
+        x.globalAlpha = seg(t, 1.06, 1.2, linear);
+        for (let i = 0; i < n; i++) {
+          const a0 = spin + (i / n) * PI * 2, a1 = spin + ((i + 1.04) / n) * PI * 2, am = (a0 + a1) / 2;
+          const far = fc.view([J.x + r * cos(am), y, J.z + r * sin(am)])[2] > fc.view([J.x, y, J.z])[2];
+          if (far === front) continue;
+          const col = i % 8 === 0 ? C.ink : front ? base : Z.mixHex(base, '#8A5A00', 0.35);
+          const A = [J.x + r * cos(a0), y, J.z + r * sin(a0)], B = [J.x + r * cos(a1), y, J.z + r * sin(a1)];
+          fillP(fc, [A, B, [B[0], y + h, B[2]], [A[0], y + h, A[2]]], col);
+        }
+        x.globalAlpha = 1;
+      }
+      function outlinePts(fc) {
+        const pts = [];
+        [-1, 0, 1].forEach((k) => [-1, 1].forEach((a) => [-1, 1].forEach((b) => [0, J.h * (1 - 0.18 * Math.abs(k))].forEach((y) => pts.push(fc.project([J.x + k * 0.82 + a * 0.31, y, J.z + b * 1.1]))))));
+        return hull(pts);
+      }
+      function face(fc, t, s) {
+        const on = seg(t, 0.12, 0.4, E.back) * (1 - seg(t, 2.72, 2.95, E.inn));
+        if (on < 0.02) return;
+        const zf = J.z - 1.1 * s - 0.012, shut = seg(t, 2.36, 2.48, linear) * (1 - seg(t, 2.56, 2.64, linear));
+        const wide = caught(t);
+        /* first it glances at us, then looks away, all innocence, as the lens turns */
+        const away = seg(t, 0.74, 0.86, E.out) * (1 - seg(t, 1.46, 1.52, linear));
+        const lx = lerp(-0.25, 0.75, away) * (1 - wide) - 0.1 * wide, ly = -0.7 * away * (1 - wide);
+        [-1, 1].forEach((k) => onFace(fc, J.x + k * 0.82 * s, 0.74 * s, zf, () => {
+          const r = 23 * s * on * (1 + 0.1 * wide);
+          x.scale(1, Math.max(0.08, 1 - 0.92 * shut));
+          x.fillStyle = C.cream; x.beginPath(); x.arc(0, 0, r, 0, 7); x.fill();
+          x.fillStyle = C.ink; x.beginPath(); x.arc(lx * r * 0.42, ly * r * 0.42, r * (0.5 - 0.14 * wide), 0, 7); x.fill();
+        }));
+        onFace(fc, J.x, 0.5 * s, zf, () => {
+          const wh = seg(t, 0.8, 0.9, linear);
+          const rx = lerp(lerp(15, 9, wh), 13, wide) * s * on, ry = lerp(lerp(3.4, 10 + 1.5 * sin(t * 30), wh), 16, wide) * s * on * (1 - 0.7 * shut);
+          x.fillStyle = C.ink; x.beginPath(); x.ellipse(0, 0, Math.max(0.1, rx), Math.max(0.1, ry), 0, 0, 7); x.fill();
+        });
+      }
+      function note(px, py, r, rot, a) {
+        x.save(); x.translate(px, py); x.rotate(rot); x.globalAlpha = a; x.fillStyle = C.cream; x.strokeStyle = C.cream; x.lineWidth = r * 0.3; x.lineCap = 'round'; x.lineJoin = 'round';
+        x.beginPath(); x.ellipse(0, 0, r * 0.62, r * 0.46, -0.4, 0, 7); x.fill();
+        x.beginPath(); x.moveTo(r * 0.5, -r * 0.1); x.lineTo(r * 0.5, -r * 2); x.lineTo(r * 1.3, -r * 1.5); x.stroke();
+        x.restore(); x.globalAlpha = 1;
+      }
+
+      /* ---- camera, part A ---- */
+      const KEY = [
+        [0, [0, 0.4, 0], 24, 48, -18, linear],
+        [0.5, [0.5, 0.4, -0.2], 22.8, 46, -20, linear],
+        [1.4, [5.7, 0.85, -3.3], 10.6, 27, -27, E.io],
+        [2.5, [5.95, 0.8, -3.4], 9.7, 24, -31, linear],
+        [3.5, [0.2, -6.2, 0], 38.6, 7, -19, E.io],
+        [3.8, [0.1, -6.3, 0], 39.2, 7.6, -18.6, linear],
+        [5.05, [-7.0, -6.3, -4], 49, 25, -13, smooth],
+        [5.5, [-5.4, -2.0, -3], 48, 22, -11, smooth],
+        [5.68, [-5.0, -1.8, -2.8], 47.2, 21.4, -10.6, linear],
+        [6.0, [6.2, 5.6, 0], 5.2, 8, 0, (u) => Math.pow(u, 2.3)],
+      ];
+      function camA(t) {
+        let i = 1; while (i < KEY.length - 1 && t > KEY[i][0]) i++;
+        const a = KEY[i - 1], b = KEY[i], u = b[5](clamp((t - a[0]) / (b[0] - a[0])));
+        const sh = 0.11 * knock(t, 1.5, 60, 8) + 0.14 * knock(t, 2.5, 55, 8) + 0.12 * knock(t, 3.5, 50, 9) + 0.1 * (knock(t, 4, 50, 9) + knock(t, 4.5, 50, 9) + knock(t, 5, 50, 9)) + 0.4 * knock(t, 5.5, 48, 7);
+        const tg = a[1].map((v, k) => lerp(v, b[1][k], u)); tg[1] += sh; tg[0] += sh * 0.4;
+        return Z.cam({ target: tg, dist: lerp(a[2], b[2], u), pitch: lerp(a[3], b[3], u), yaw: lerp(a[4], b[4], u), roll: 1.2 * knock(t, 5.5, 22, 8) });
+      }
+
+      /* ---- the kept stack ---- */
+      const GAP = 5, RISE = 4.9, NAMES = ['r4', 'r3', 'r2', 'r1'];
+      function partA(t) {
+        const cam = camA(t);
+        backdrop(t * 46);
+        const s = swell(t);
+        const open = (i) => seg(t, 2.72 + (i - 1) * 0.16, 3.34 + (i - 1) * 0.16, E.back);
+        const dip = -0.75 * knock(t, 5.5, 15, 6);
+        const fan = (j) => seg(t, 3.24 + j * 0.5, 3.6 + j * 0.5, E.back);
+        const pos = [[0, dip, 0]];
+        let acc = 0, dep = 0;
+        for (let i = 1; i <= 3; i++) {
+          acc += fan(i); dep += open(i);
+          pos.push([-5.4 * acc, -GAP * dep + dip * (1 - 0.22 * i), -3 * acc]);
+        }
+        for (let i = 3; i >= 1; i--) {
+          const o = open(i); if (o < 0.02) continue;
+          floor(cam, pos[i], NAMES[i], { t, grow: clamp(o) * 0.82, label: clamp(o * 1.5 - 0.5) });
+        }
+        floor(cam, pos[0], 'r4', {
+          t, grow: lerp(1, 0.94, seg(t, 5.4, 5.5, linear)), label: seg(t, 2.7, 3.1, linear),
+          nodes: { jobs: { scale: s, skin: Z.skinMix('teal', 'amber', caught(t)) } },
+          under: (fc) => {
+            [1.5, 2.5].forEach((h) => { [0, 0.09, 0.2].forEach((d, k) => { const u = (t - h - d) / 0.7; if (u > 0 && u < 1 && t < 2.95) gring(fc, J.x, 0.03, J.z, 2 + 6 * E.out(u), (14 - 4 * k) * (1 - u), h === 1.5 ? C.amber : k ? C.teal : C.cream, 1 - u); }); });
+            hoop(fc, t, false);
+          },
+          over: (fc) => {
+            const on = seg(t, 0.4, 0.55, linear) * (1 - seg(t, 2.5, 2.62, linear));
+            if (on > 0.01) {
+              x.globalAlpha = on; x.lineJoin = 'round'; x.lineCap = 'butt';
+              x.setLineDash([17, 11]); x.lineDashOffset = -t * 26; const w = lerp(3, 7, seg(t, 0.5, 1.3)) * (1 + 0.7 * decay(t, 1.5, 6)); poly(outlinePts(fc)); x.closePath(); x.strokeStyle = C.ink; x.lineWidth = w + 6; x.stroke(); x.strokeStyle = C.cream; x.lineWidth = w; x.stroke();
+              x.setLineDash([]); x.globalAlpha = 1;
+            }
+            face(fc, t, s);
+            hoop(fc, t, true);
+            const m = fc.project([J.x, 0.5 * s, J.z - 1.1 * s]);
+            [0.86, 1.06, 1.26].forEach((b, k) => { const u = (t - b) / 0.62; if (u > 0 && u < 1 && t < 1.56) note(m[0] - (280 + 60 * u + k * 85) * m[3] / 180, m[1] - (10 + 150 * u) * m[3] / 180 + 8 * sin(t * 12 + k), 0.22 * m[3] * seg(u, 0, 0.25, E.back), 0.2 * sin(t * 8 + k), 1 - seg(u, 0.7, 1, linear)); });
+          },
+        });
+        /* r2 steps out, comes forward, and seats on top */
+        if (t > 5.0) {
+          const p = seg(t, 5.0, 5.2, E.out), q = Math.pow(clamp((t - 5.2) / 0.3), 2.6), up = seg(t, 5.08, 5.44, smooth);
+          const S = [-5.4 * 2, -GAP * 2, -3 * 2];
+          const P = [lerp(S[0], 0, up), lerp(S[1], RISE + 3.2, up) - 3.2 * q + dip, lerp(S[2], 0, up) - 9.5 * p * (1 - seg(t, 5.16, 5.46, smooth))];
+          floor(cam, P, 'r2', { t, grow: lerp(0.82, 1, up) - 0.06 * knock(t, 5.5, 26, 8), label: 1, cream: true });
+          [0, 0.1].forEach((d, k) => { const u = (t - 5.5 - d) / 0.6; if (u > 0 && u < 1) gring(cam, 0, 0.2, 0, 10 + 14 * E.out(u), 18 * (1 - u), k ? C.ink : C.cream, 1 - u); });
+        }
+        const fl = Math.max(decay(t, 1.5, 30), decay(t, 2.5, 34), 0.8 * decay(t, 5.5, 34));
+        if (fl > 0.05) { x.globalAlpha = fl * 0.24; x.fillStyle = C.cream; x.fillRect(0, 0, 1920, 1080); x.globalAlpha = 1; }
+      }
+
+      /* ---- the honest beat: the shell rewinds, the liquid does not ---- */
+      const RO = 2.3, RI = 1.98, FL = 0.34, LV = 2.2, LIDH = 0.36;
+      const HS = [4.55, 3.95, 3.35];
+      const st1 = (t) => slam(t, 6.72, 7.0), st2 = (t) => slam(t, 7.22, 7.5);
+      function shellH(t) {
+        let h = lerp(HS[0], HS[1], st1(t));
+        if (t > 7.0) h = lerp(HS[1], HS[2], st2(t)) - 0.16 * knock(t, 7.0, 26, 8);
+        if (t > 7.5) h = HS[2] - 0.16 * knock(t, 7.5, 26, 8) - 0.05 * knock(t, 8, 26, 8);
+        return h;
+      }
+      const half = (r, sgn, n = 24) => Array.from({ length: n + 1 }, (_, i) => { const a = (sgn < 0 ? PI : 0) + (i / n) * PI; return [r * cos(a), r * sin(a)]; });
+      function hatch(cam, pts, offY) {
+        const P = pts.map((q) => cam.project(q)), X = P.map((p) => p[0]), Y = P.map((p) => p[1]);
+        const x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y);
+        poly(P); x.closePath(); x.fillStyle = C.cream; x.fill();
+        x.save(); x.clip(); x.strokeStyle = C.ink; x.lineWidth = 5; x.lineCap = 'butt';
+        const off = cam.project([0, offY, 0])[1], st = 22;
+        x.beginPath();
+        for (let k = Math.floor((x0 + y0 - off) / st); k * st + off < x1 + y1 + st; k++) { const sum = k * st + off; x.moveTo(sum - y1 - 4, y1 + 4); x.lineTo(sum - y0 + 4, y0 - 4); }
+        x.stroke(); x.restore();
+        poly(P); x.closePath(); x.strokeStyle = C.ink; x.lineWidth = 6; x.lineJoin = 'round'; x.stroke();
+      }
+      const rect = (a, b, y0, y1, z = 0) => [[a, y0, z], [b, y0, z], [b, y1, z], [a, y1, z]];
+      function arrowLoop(cx, cy, r, rot, w) {
+        x.save(); x.translate(cx, cy); x.rotate(rot); x.strokeStyle = C.ink; x.fillStyle = C.ink; x.lineWidth = w; x.lineCap = 'butt';
+        x.beginPath(); x.arc(0, 0, r, -2.0, 3.3); x.stroke();
+        x.translate(r * cos(-2.0), r * sin(-2.0)); x.rotate(-2.0 - PI / 2);
+        x.beginPath(); x.moveTo(w * 1.9, 0); x.lineTo(-w * 0.2, -w * 1.5); x.lineTo(-w * 0.2, w * 1.5); x.fill();
+        x.restore();
+      }
+      const buf = document.createElement('canvas'); buf.width = 1920; buf.height = 1080;
+      const bx = buf.getContext('2d', { willReadFrequently: true, alpha: false });
+      function slices(t) {
+        const g = Math.max(seg(t, 6.7, 6.8, linear) * (1 - seg(t, 6.96, 7.06, linear)), seg(t, 7.2, 7.3, linear) * (1 - seg(t, 7.46, 7.56, linear)));
+        if (g < 0.03) return;
+        bx.drawImage(cv, 0, 0);
+        const f = Math.floor(t * 24); let y = 0, i = 0;
+        while (y < 1080) {
+          const hh = Math.min(26 + Math.floor(Z.hash(f * 13 + i) * 120), 1080 - y), r = Z.hash(f * 7 + i * 3.1);
+          if (r > 0.42) {
+            const d = Math.round((r - 0.4) * 190 * g);
+            x.drawImage(buf, d, y, 1920 - d, hh, 0, y, 1920 - d, hh);
+            if (r > 0.78 && g > 0.6) { x.fillStyle = r > 0.88 ? C.cream : C.ink; x.fillRect((r - 0.78) * 6000, y, 420, Math.min(9, hh)); }
+          }
+          y += hh; i++;
+        }
+      }
+      const CABLE = [[-3.9, 2.3], [-3.4, 1.6], [-2.9, 1.1], [-2.1, 0.9]];
+      function partC(t) {
+        backdrop(t * 46 - 1500 * seg(t, 6.7, 8.0, E.io));
+        const zo = seg(t, 6.0, 6.62, E.expo);
+        const sh = 0.05 * (knock(t, 7, 50, 8) + knock(t, 7.5, 50, 8) + 0.6 * knock(t, 8, 50, 9));
+        const drift = seg(t, 6.5, 9.5, linear);
+        const cam = Z.cam({ target: [0, lerp(2.2, 1.74, zo), 0], dist: lerp(5.6, 13.1 - 0.3 * drift, zo), pitch: lerp(8, 14, zo), yaw: 1.6 * sin((drift - 0.25) * 2), cx: lerp(960, 1130, zo) });
+        const H = shellH(t), p1 = st1(t), p2 = st2(t), u1 = clamp(p1), u2 = clamp(p2);
+        /* plate */
+        const pc = wrap(cam, [0, -0.5 * Math.abs(sh), 0]);
+        const S = Z.list(pc); Z.prism(S, Z.roundRect(46, 5.1, 0.6, 3), -5, 0, { skin: INKP, z: 1.25 }); Z.paint(x, S);
+        Z.ground(x, pc, { w: 40, d: 4.8, z: 1.25, color: C.ink2, dot: '#34353D' });
+        /* blocks of this revision: queue (r4), worker (r3), api and uploads (always) */
+        const jb = { x: -7.35, z: 0.35 }, wk = { x: -4.5, z: 0.2 };
+        const line = (pts) => { poly(pts.map((q) => pc.project([q[0], 0.04, q[1]]))); x.strokeStyle = C.teal; x.lineWidth = 17; x.lineCap = 'round'; x.lineJoin = 'round'; x.stroke(); };
+        line(CABLE); line([[2.0, 0.9], [5, 1.2], [9, 1.6]]);
+        if (u2 < 1) line([[lerp(-4.5, -2.2, u2), lerp(0.2, 0.2, u2)], [-2.1, 0.2]]);
+        if (u1 < 1) line([[lerp(-7.35, -4.5, u1), 0.3], [-4.5, 0.2]]);
+        [0, 1, 2].forEach((k) => { const f = ((t * 0.6 + k / 3) % 1) * 3, i = Math.min(2, Math.floor(f)), v = f - i, q = pc.project([lerp(CABLE[i][0], CABLE[i + 1][0], v), 0.1, lerp(CABLE[i][1], CABLE[i + 1][1], v)]); x.fillStyle = C.cream; x.beginPath(); x.arc(q[0], q[1], 0.14 * q[3], 0, 7); x.fill(); });
+        const L = Z.list(pc), shrink = (p) => (p < 0 ? 1 - p * 0.6 : clamp(1 - p));
+        Z.node(L, 'api', { x: -3.95, z: 2.3, skin: 'teal' });
+        if (u1 < 1) Z.node(L, 'jobs', { x: jb.x, z: jb.z, skin: 'teal', scale: shrink(p1) });
+        if (u2 < 1) Z.node(L, 'worker', { x: wk.x, z: wk.z, skin: 'teal', scale: 0.95 * shrink(p2), ry: t * 24 - 300 * u2 });
+        Z.paint(x, L);
+        /* where they stood */
+        const was = (pts, a) => { if (a < 0.02) return; poly(pts.map((q) => pc.project([q[0], 0.03, q[1]]))); x.closePath(); x.setLineDash([16, 12]); x.lineDashOffset = t * 30; x.strokeStyle = C.cream; x.globalAlpha = a * 0.75; x.lineWidth = 4; x.stroke(); x.setLineDash([]); x.globalAlpha = 1; };
+        was(Z.roundRect(2.5, 2.4, 0.3).map(([a, b]) => [a + jb.x, b + jb.z]), seg(t, 6.95, 7.1, linear));
+        was(Z.gear(1.28, 8).map(([a, b]) => [a + wk.x, b + wk.z]), seg(t, 7.45, 7.6, linear));
+        /* etched revision: an odometer running backwards */
+        /* the way back: four notches, one marker */
+        onFace(pc, 0, -0.86, -1.31, () => {
+          const at = (k) => -400 + k * 250, m = lerp(at(3), at(1), (clamp(p1, -0.12, 1) + clamp(p2, -0.12, 1)) / 2) + 14 * (knock(t, 7, 28, 8) + knock(t, 7.5, 28, 8));
+          x.strokeStyle = '#4A4C56'; x.lineWidth = 8; x.lineCap = 'round'; x.beginPath(); x.moveTo(at(0), 0); x.lineTo(at(3), 0); x.stroke();
+          x.strokeStyle = C.cream; x.setLineDash([2, 20]); x.beginPath(); x.moveTo(m, 0); x.lineTo(at(3), 0); x.stroke(); x.setLineDash([]);
+          [0, 1, 2, 3].forEach((k) => { x.fillStyle = C.ink2; x.strokeStyle = '#6A6C78'; x.lineWidth = 7; x.beginPath(); x.arc(at(k), 0, 17, 0, 7); x.fill(); x.stroke(); });
+          x.fillStyle = C.cream; x.beginPath(); x.moveTo(m - 52, 46); x.lineTo(m + 12, 46); x.lineTo(m + 52, -46); x.lineTo(m - 12, -46); x.fill();
+        });
+        onFace(pc, -6.85, -1.2, -1.31, () => { x.scale(0.9, 0.9);
+          const roll = clamp(p1, -0.1, 1) + clamp(p2, -0.1, 1) + 0.05 * (knock(t, 7, 28, 8) + knock(t, 7.5, 28, 8));
+          const lock = t >= 8 ? 1 : 0;
+          x.fillStyle = lock ? C.cream : C.ink; x.beginPath(); x.roundRect(86, -112, 100, 134, 18); x.fill();
+          x.fillStyle = C.cream; x.font = '800 132px "JB Mono"'; x.textAlign = 'left'; x.fillText('r', 0, 0); x.fillStyle = lock ? C.ink : C.cream;
+          x.save(); x.beginPath(); x.roundRect(86, -112, 100, 134, 18); x.clip();
+          ['4', '3', '2'].forEach((d, i) => x.fillText(d, 96, (roll - i) * 150));
+          x.restore();
+        });
+        /* ---- drum, cut open ---- */
+        const hy = H - FL, arc = half(RI, 1, 20).reverse();
+        for (let i = 0; i < 20; i++) { const a = arc[i], b = arc[i + 1], v = Math.abs(i - 9.5) / 9.5; fillP(pc, [[a[0], FL, a[1]], [b[0], FL, b[1]], [b[0], H, b[1]], [a[0], H, a[1]]], Z.mixHex('#2F3038', '#0D0E11', v * 0.9)); x.strokeStyle = x.fillStyle; x.lineWidth = 2; x.stroke(); }
+        [1, 2].forEach((k) => { const y = FL + (hy * k) / 3; poly(arc.map((a) => pc.project([a[0], y, a[1]]))); x.strokeStyle = C.ink; x.lineWidth = 5; x.stroke(); });
+        /* rim */
+        fillP(pc, [...half(RO, 1).map(([a, b]) => [a, H, b]), ...half(RI, 1).reverse().map(([a, b]) => [a, H, b])], C.sand);
+        x.strokeStyle = C.ink; x.lineJoin = 'round';
+        poly(half(RO, 1).map(([a, b]) => pc.project([a, H, b]))); x.lineWidth = 6; x.stroke();
+        poly(half(RI, 1).map(([a, b]) => pc.project([a, H, b]))); x.lineWidth = 4; x.stroke();
+        /* floor and walls in section */
+        fillP(pc, rect(-RO, -RI, 0, H), C.ink); fillP(pc, rect(RI, RO, 0, H), C.ink);
+        for (let k = 0; k < 3; k++) {
+          const a = FL + (hy / 3) * k + (k ? 0.05 : 0), b = FL + (hy / 3) * (k + 1) - (k < 2 ? 0.05 : 0);
+          hatch(pc, rect(-RO, -RI, a, b), H); hatch(pc, rect(RI, RO, a, b), H);
+        }
+        hatch(pc, rect(-RO - 0.12, RO + 0.12, 0, FL), H);
+        /* lid, r4 only: rewinds off */
+        if (t < 7.02) {
+          const lc = wrap(pc, [-7 * u1, H + 5 * u1 + (p1 < 0 ? -p1 : 0), 0]);
+          const K = Z.list(lc); Z.prism(K, half(RO + 0.18, 1), 0, LIDH, { skin: 'cream' }); Z.paint(x, K);
+          hatch(lc, rect(-RO - 0.18, RO + 0.18, 0, LIDH), 0);
+          hatch(lc, rect(-0.5, 0.5, LIDH, LIDH + 0.3), 0);
+        }
+        slices(t);
+        /* the recorded outlines it rewound from */
+        const ghost = (pts, h, nm, a, up) => {
+          if (a < 0.02) return;
+          poly(pts.map((q) => cam.project([q[0], q[1], 0]))); x.setLineDash([22, 14]); x.lineDashOffset = -t * 34; x.strokeStyle = C.ink; x.lineWidth = 6; x.globalAlpha = a; x.lineJoin = 'round'; x.lineCap = 'butt'; x.stroke(); x.setLineDash([]);
+          const q = cam.project([-RO + 0.2, h + up, 0]);
+          x.fillStyle = C.ink; x.font = '700 40px "JB Mono"'; x.textAlign = 'left'; x.fillText(nm, q[0], q[1]); x.globalAlpha = 1;
+        };
+        const [h4, h3, h2] = HS, w2 = RO + 0.18;
+        ghost([[-RO, h3 + 0.1], [-RO, h4], [-w2, h4], [-w2, h4 + LIDH], [w2, h4 + LIDH], [w2, h4], [RO, h4], [RO, h3 + 0.1]], h4, 'r4', seg(t, 6.98, 7.04, linear), 0.1);
+        ghost([[-RO, h2 + 0.06], [-RO, h3], [RO, h3], [RO, h2 + 0.06]], h3, 'r3', seg(t, 7.48, 7.54, linear), -0.4);
+
+        /* ---- DATA: drawn after everything, on an unshaken camera ---- */
+        let wv = 0.02 * sin(t * 3.1);
+        [[6.0, 0.16], [7.0, 0.13], [7.5, 0.15], [8.0, 0.06]].forEach(([h, a]) => { if (t >= h) wv += a * Math.exp(-2.3 * (t - h)) * sin(9.5 * (t - h)); });
+        const wy = (X) => LV + wv * sin((PI * X) / (2 * RI)) + 0.22 * wv * sin((PI * 2 * X) / RI);
+        const xs = Array.from({ length: 33 }, (_, i) => -RI + (2 * RI * i) / 32);
+        fillP(cam, [...half(RI, 1).map(([a, b]) => [a, wy(a), b]), ...xs.map((a) => [a, wy(a), 0])], '#7CF3D6');
+        fillP(cam, [[-RI, FL, 0], [RI, FL, 0], ...xs.slice().reverse().map((a) => [a, wy(a), 0])], C.teal);
+        /* records resting in it */
+        x.globalAlpha = seg(t, 6.3, 6.6, E.out);
+        for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) {
+          const a = cam.project([-1.6 + c * 0.82, 1.72 - r * 0.48, 0]), b = cam.project([-1.6 + c * 0.82 + (c === 3 ? 0.72 : 0.64), 1.48 - r * 0.48, 0]);
+          x.fillStyle = c === 0 ? C.tealDeep : '#0FB98F'; x.beginPath(); x.roundRect(a[0], a[1], b[0] - a[0], b[1] - a[1], 12); x.fill();
+        }
+        x.globalAlpha = 1;
+        poly(xs.map((a) => cam.project([a, wy(a), 0]))); x.strokeStyle = C.cream; x.lineWidth = 7; x.lineCap = 'round'; x.stroke();
+
+        /* datum: the level, ruled across the frame */
+        const ly = cam.project([0, LV, 0])[1], rx = cam.project([RO + 0.16, LV, 0])[0], lx = cam.project([-RO - 0.16, LV, 0])[0];
+        const dl = seg(t, 6.35, 6.65, E.expo), beat = decay(t, 8.5, 5);
+        x.strokeStyle = C.ink; x.lineCap = 'butt'; x.lineWidth = 8 + 8 * beat;
+        x.beginPath(); x.moveTo(rx, ly); x.lineTo(lerp(rx, 1860, dl), ly); x.moveTo(lx, ly); x.lineTo(lerp(lx, lx - 70, dl), ly); x.stroke();
+        x.setLineDash([14, 12]); x.lineWidth = 4; x.globalAlpha = dl; x.beginPath(); x.moveTo(lx, ly); x.lineTo(rx, ly); x.stroke(); x.setLineDash([]);
+        x.lineWidth = 5; x.globalAlpha = dl * 0.35; x.beginPath(); for (let k = -5; k <= 3; k++) { if (!k) continue; const yy = ly + k * 46; x.moveTo(1860, yy); x.lineTo(1860 - (k % 2 ? 26 : 46), yy); } x.stroke(); x.globalAlpha = 1;
+        x.fillStyle = C.ink; x.textAlign = 'left'; x.font = '800 92px "Manrope V"'; x.letterSpacing = '-3.6px';
+        const ps = (1 + 0.16 * beat) * seg(t, 6.4, 6.62, E.back);
+        x.save(); x.translate(rx + 84, ly - 34); x.scale(ps, ps); x.fillText('data', 0, 0); x.restore();
+        /* system, and its way back */
+        const sy = seg(t, 6.5, 6.72, E.back);
+        x.font = '800 68px "Manrope V"'; x.letterSpacing = '-2.7px';
+        x.save(); x.translate(96, 236); x.scale(sy, sy); x.fillText('system', 96, 22);
+        arrowLoop(36, 0, 31, -PI * 2 * (clamp(p1, -0.2, 1) + clamp(p2, -0.2, 1)) - 0.25 * (knock(t, 7, 26, 8) + knock(t, 7.5, 26, 8)), 12); x.restore();
+        x.letterSpacing = '0px';
+        /* ripple out of the liquid: still here */
+        [0, 0.14].forEach((d) => { const u = (t - 8.5 - d) / 0.8; if (u > 0 && u < 1) gring(cam, 0, LV, 0, RI * (0.1 + 0.9 * E.out(u)), 9 * (1 - u), C.cream, 1 - u); });
+
+        /* the cut: front half shears off along the seam */
+        const cu = seg(t, 6.1, 6.5, E.inn);
+        if (cu < 1) {
+          const K = Z.list(wrap(cam, [cu * 9, cu * 9, -cu * 1.5]));
+          for (let k = 0; k < 3; k++) Z.prism(K, half(RO + 0.02, -1), (H / 3) * k, (H / 3) * (k + 1) - 0.14, { skin: 'teal', bias: -0.4 * k });
+          Z.prism(K, half(RO + 0.2, -1), H, H + LIDH, { skin: 'teal', bias: -2 });
+          Z.paint(x, K);
+        }
+        if (t < 6.06) { x.fillStyle = C.cream; slash(300, 60); }
+        const f2 = 0.3 * (decay(t, 7, 60) + decay(t, 7.5, 60));
+        if (f2 > 0.03) { x.globalAlpha = Math.min(0.3, f2); x.fillStyle = C.cream; x.fillRect(0, 0, 1920, 1080); x.globalAlpha = 1; }
+      }
+
+      function draw(t) {
+        x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.setLineDash([]); x.lineDashOffset = 0;
+        if (t < 6.0) partA(t); else partC(t);
+        rail();
+      }
+      const clock = { t: 0 };
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo(clock, { t: 0 }, { t: DUR, duration: DUR, ease: 'none', onUpdate: () => draw(clock.t) }, 0);
+      draw(0);
+      Promise.all([document.fonts.load('800 40px "Manrope V"'), document.fonts.load('800 40px "JB Mono"'), document.fonts.ready]).then(() => draw(clock.t)).catch(() => {});
+      window.__timelines["s08-back"] = tl;
+    })();
+  </script>
+</template>

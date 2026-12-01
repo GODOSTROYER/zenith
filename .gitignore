@@ -1,0 +1,33 @@
+# Build output and scratch
+.shots/
+renders/
+.hyperframes/
+.thumbnails/
+node_modules/
+__pycache__/
+index.html
+.DS_Store
+compositions/test.html
+AGENT.md
+tools/shot-ss.mjs
+tools/sfx.json
+
+# Secrets
+.env*
+*.key
+keys*.json
+
+# Working audio. The finished mix is in assets/audio. Pixabay effects may be
+# used in the film but not republished as files.
+assets/vo/
+assets/bgm/
+assets/sfx/
+tools/audio/*
+!tools/audio/score.py
+!tools/audio/synth.py
+
+# Superseded captures (the film uses the -4x and -6x files)
+assets/ui/*-light.png
+assets/ui/*-dark.png
+assets/ui/gimbal-poses.png
+assets/ui/refused-8x.png

@@ -1,0 +1,351 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; }
+    [data-composition-id="s03-reveal"] .s03-bg { position: absolute; inset: 0; background: #0D0E11; overflow: hidden; }
+    [data-composition-id="s03-reveal"] .s03-cv { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: block; }
+  </style>
+  <div id="root" data-composition-id="s03-reveal" data-start="0" data-width="1920" data-height="1080" data-duration="8.5">
+    <div class="clip s03-bg" data-start="0" data-duration="8.5" data-track-index="0">
+      <canvas class="s03-cv" width="1920" height="1080" role="img" aria-label="Zenith"></canvas>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const ID = "s03-reveal", DUR = 8.5, HIT = 4, Z = ZK, C = Z.C, hash = Z.hash, mix = Z.mixHex;
+      const cv = document.querySelector('[data-composition-id="s03-reveal"] .s03-cv'), main = cv.getContext("2d", { willReadFrequently: true });
+      const buf = document.createElement("canvas"); buf.width = 1920; buf.height = 1080;
+      const bctx = buf.getContext("2d", { willReadFrequently: true });
+      let g = main, cam, view;
+
+      /* ---------- pure-time helpers ---------- */
+      const ez = {}, E = (n) => ez[n] || (ez[n] = gsap.parseEase(n));
+      const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+      const lerp = (a, b, p) => a + (b - a) * p;
+      const seg = (t, a, b, e = "none") => E(e)(cl((t - a) / (b - a)));
+      const K = (t, keys) => {
+        if (t <= keys[0][0]) return keys[0][1];
+        for (let i = 1; i < keys.length; i++) if (t < keys[i][0]) return lerp(keys[i - 1][1], keys[i][1], seg(t, keys[i - 1][0], keys[i][0], keys[i][2] || "power2.inOut"));
+        return keys[keys.length - 1][1];
+      };
+      const osc = (t, t0, amp, freq, decay) => (t < t0 ? 0 : amp * Math.exp(-decay * (t - t0)) * Math.sin(freq * (t - t0)));
+      const kick = (t, t0, amp, decay) => (t < t0 ? 0 : amp * Math.exp(-decay * (t - t0)));
+      const bump = (t, t0, len) => (t < t0 || t > t0 + len ? 0 : Math.sin(((t - t0) / len) * Math.PI));
+      const SQ = Math.SQRT1_2;
+
+      /* ---------- where the two halves are (mark units) ----------
+         gap: distance across the seam, slide: distance along the seam. 0,0 = in register. */
+      const TOUCH = -0.25;
+      const gapAt = (t) => K(t, [[0, 7.6], [1, TOUCH, "power1.in"], [1.2, 1.5, "power3.out"], [1.5, TOUCH, "power2.in"], [1.62, 0.35, "power2.out"], [1.75, TOUCH, "power1.in"], [2.2, TOUCH], [2.45, 0, "power2.inOut"]]);
+      const slideAt = (t) => K(t, [[0, 13], [1, 7, "none"], [1.5, 6.4], [2, -4.2, "power2.in"], [2.13, -5, "power2.out"], [2.36, 4, "power3.inOut"], [2.42, 4],
+        [2.5, 2.5, "power3.in"], [2.58, 2.75, "power2.out"], [2.7, 2.6, "power1.inOut"], [2.94, 2.7], [3, 1.6, "power3.in"], [3.08, 1.78, "power2.out"], [3.2, 1.66, "power1.inOut"], [3.45, 1.72], [3.5, 1, "power3.in"], [3.57, 1.1, "power2.out"], [3.66, 1], [3.93, 1.28, "power2.inOut"], [HIT, 0, "power4.in"]])
+        + (t > HIT ? osc(t, HIT, 0.16, 62, 13) : 0);
+
+      /* ---------- lens ---------- */
+      const MARKY = 346, STARY = 118;
+      const SHK = [[1, 34, 6], [1.5, 20, 8], [2, 26, 7], [2.5, 12, 10], [3, 9, 11], [3.5, 7, 12], [HIT, 40, 6.5]];
+      const grind = (t) => seg(t, 1.5, 1.8) * (1 - seg(t, 2.05, 2.12)) + 0.7 * seg(t, 2.16, 2.22) * (1 - seg(t, 2.32, 2.38));
+      function setCam(t) {
+        let sx = 0, sy = 0;
+        SHK.forEach(([a, amp, d], i) => { sx += osc(t, a, amp, 58 + i * 3, d); sy += osc(t, a, amp * 1.25, 47 + i * 2, d); });
+        const gr = grind(t); sx += gr * 5 * Math.sin(t * 190); sy += gr * 6 * Math.sin(t * 231 + 1);
+        view = {
+          target: [K(t, [[0, 0.1], [1, 0.3], [2.4, 0.2], [4, 0]]), K(t, [[0, 3.7], [0.97, 3.3], [1.1, 3], [1.7, 2.2], [2.5, 1.4], [3.5, 1], [3.94, 0]]), K(t, [[0, -0.2], [1.7, -0.4], [2.5, -0.5], [3.4, -0.3], [3.94, 0]])],
+          dist: K(t, [[0, 9.6, "none"], [0.97, 6.6, "power1.in"], [1.07, 11.2, "power4.out"], [1.45, 11.6, "sine.inOut"], [1.95, 12.2, "sine.inOut"], [2.12, 13.6, "power3.out"], [2.5, 14.8], [2.94, 14.6], [3.08, 15.4, "power3.out"], [3.45, 15.6], [3.94, 21.6, "power3.inOut"], [HIT, 21, "power2.in"], [HIT + 0.08, 19.8, "power4.out"], [HIT + 0.16, 20.3, "sine.inOut"], [4.5, 33, "power3.inOut"], [4.56, 33.2, "sine.in"], [5.15, 66, "power3.inOut"], [DUR, 62.5, "sine.inOut"]]),
+          pitch: K(t, [[0, -15], [0.97, -13, "power1.in"], [1.1, 0, "power3.out"], [1.5, 14, "power2.inOut"], [2, 28, "power1.inOut"], [2.45, 44, "power2.inOut"], [2.95, 48, "sine.inOut"], [3.45, 56, "power2.inOut"], [3.94, 89.9, "power3.inOut"], [4.5, 89.9], [5.2, 75, "power3.inOut"], [DUR, 79.5, "sine.inOut"]]),
+          yaw: K(t, [[0, 45], [1, 44], [1.5, 40, "power2.inOut"], [2, 54, "power1.inOut"], [2.45, 26, "power2.inOut"], [2.95, 20, "sine.inOut"], [3.45, -12, "power2.inOut"], [3.94, 0, "power3.inOut"], [4.5, 0], [5.2, -2, "power3.inOut"], [DUR, 1.2, "sine.inOut"]]),
+          roll: K(t, [[0, -7], [0.98, -3], [1.04, 4, "power3.out"], [1.6, -3], [2, 4], [2.1, -2, "power3.out"], [2.6, 0], [3.5, 0]]) + osc(t, HIT, 1.6, 40, 8),
+          fov: K(t, [[0, 84], [0.97, 88], [1.07, 72, "power3.out"], [1.6, 64, "power2.inOut"], [2.5, 54], [3.94, 40, "power2.inOut"]]),
+          cx: 960 + sx, cy: K(t, [[0, 560], [1.6, 560], [3.94, 540], [4.16, 540], [4.5, 610, "power3.inOut"], [4.56, 610], [5.15, MARKY, "power3.inOut"]]) + sy,
+        };
+        cam = Z.cam(view);
+        cam.cr = Math.cos(view.roll * Math.PI / 180); cam.sr = Math.sin(view.roll * Math.PI / 180);
+      }
+      const scr = (v) => { const k = cam.F / v[2], X = v[0] * k, Y = -v[1] * k; return [view.cx + X * cam.cr - Y * cam.sr, view.cy + X * cam.sr + Y * cam.cr, v[2], k]; };
+      /* world polygon -> screen polygon, clipped at the lens */
+      function clipPoly(pts) {
+        const V = pts.map(cam.view), N = 0.35, o = [];
+        for (let i = 0; i < V.length; i++) {
+          const a = V[i], b = V[(i + 1) % V.length], ia = a[2] >= N, ib = b[2] >= N;
+          if (ia) o.push(scr(a));
+          if (ia !== ib) { const u = (N - a[2]) / (b[2] - a[2]); o.push(scr([lerp(a[0], b[0], u), lerp(a[1], b[1], u), N])); }
+        }
+        return o.length > 2 ? o : null;
+      }
+      function trace(P) { g.beginPath(); P.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); }
+      function fillPoly(pts, color, stroke) {
+        const P = clipPoly(pts); if (!P) return;
+        trace(P); g.fillStyle = color; g.fill();
+        if (stroke !== false) { g.strokeStyle = color; g.lineWidth = 1.3; g.lineJoin = "round"; g.stroke(); }
+      }
+      function seg3(a, b, w, color) {
+        let A = cam.view(a), B = cam.view(b); if (A[2] < 0.35 || B[2] < 0.35) return;
+        A = scr(A); B = scr(B); g.strokeStyle = color; g.lineWidth = Math.max(0.8, w * (A[3] + B[3]) / 2); g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.stroke();
+      }
+
+      /* ---------- the slabs ---------- */
+      const U = 0.5, BEV = 0.5, POLY = {}, INSET = {}, COVE = {};
+      const inset = (P, d) => P.map((p, i) => {
+        const a = P[(i + P.length - 1) % P.length], c = P[(i + 1) % P.length];
+        const n = (q, r) => { const x = r[0] - q[0], y = r[1] - q[1], l = Math.hypot(x, y); return [-y / l, x / l]; };
+        const n1 = n(a, p), n2 = n(p, c), k = d / (1 + n1[0] * n2[0] + n1[1] * n2[1]);
+        return [p[0] + (n1[0] + n2[0]) * k, p[1] + (n1[1] + n2[1]) * k];
+      });
+      ["upper", "lower"].forEach((n) => { POLY[n] = Z.MARK[n].map(([x, y]) => [(x - 16) * U, -(y - 16) * U]).reverse(); INSET[n] = inset(POLY[n], BEV * U); COVE[n] = inset(POLY[n], BEV * U * 2.6); });
+      /* top, lit, shade, bevel, groove, running channel */
+      const SK = {
+        cream: ["#FFFFFF", "#F6F4EE", "#8F8A7E", "#FFFFFF", "#CFC9BA", C.teal],
+        verm: ["#F96439", "#F4552E", "#8F2A13", "#FF8A66", "#B8391C", C.peach],
+        hot: [C.cream, "#C8401F", "#8F2A13", "#FFDCC4", "#B8391C", null],
+      };
+      const fog = (c, d, on) => (on ? mix(c, C.ink, cl((d - 13) / 46, 0, 0.8)) : c);
+      const offs = (name, t) => { const dir = name === "upper" ? -1 : 1, gp = gapAt(t), s = slideAt(t); return [dir * (gp + s / 2) * U, -dir * (gp - s / 2) * U, dir]; };
+      function slab(name, t, H, skin, hot) {
+        const [ox, oz, dir] = offs(name, t), S = SK[skin], poly = POLY[name], ins = INSET[name], cove = COVE[name], n = poly.length, on = !hot, y1 = H - BEV * U * 1.3;
+        const w = (p, y) => [p[0] + ox, y, p[1] + oz], faces = [];
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n, a = poly[i], b = poly[j], ex = b[0] - a[0], ey = b[1] - a[1], len = Math.hypot(ex, ey), nx = ey / len, nz = -ex / len;
+          if ((cam.eye[0] - a[0] - ox) * nx + (cam.eye[2] - a[1] - oz) * nz <= 0) continue;
+          faces.push({ a, b, ia: ins[i], ib: ins[j], d: Math.max(0.4, cam.view([(a[0] + b[0]) / 2 + ox, H / 2, (a[1] + b[1]) / 2 + oz])[2]), nx, nz, len });
+        }
+        faces.sort((p, q) => q.d - p.d);
+        faces.forEach((f) => {
+          const lit = Math.pow(cl(0.5 + 0.5 * (f.nx * -0.75 - f.nz * 0.5)), 1.2), seam = -dir * (f.nx - f.nz) > 1.38;
+          let base = mix(S[2], S[1], 0.18 + 0.82 * lit);
+          if (seam && on) base = mix(base, C.peach, cl(kick(t, 1, 0.9, 3.5) + kick(t, 1.5, 0.6, 5) + grind(t) * 0.4));
+          const c = fog(base, f.d, on), dk = fog(mix(base, skin === "cream" ? "#5A564D" : "#3A0E04", 0.3), f.d, on);
+          fillPoly([w(f.a, 0), w(f.b, 0), w(f.b, y1), w(f.a, y1)], c);
+          fillPoly([w(f.a, 0), w(f.b, 0), w(f.b, H * 0.13), w(f.a, H * 0.13)], dk, false);
+          if (on) {
+            [[0.5, 0.507]].forEach(([p, q]) => fillPoly([w(f.a, H * p), w(f.b, H * p), w(f.b, H * q), w(f.a, H * q)], dk, false));
+            const L = (u) => [lerp(f.a[0], f.b[0], u), lerp(f.a[1], f.b[1], u)], ch = fog(S[5], f.d, true);
+            fillPoly([w(f.a, H * 0.25), w(f.b, H * 0.25), w(f.b, H * 0.285), w(f.a, H * 0.285)], fog(mix(base, S[5], 0.55), f.d, true), false);
+            const m = Math.max(1, Math.round(f.len / 2.6));
+            for (let k = 0; k < m; k++) { const u = (((k - dir * t * 1.3 + 40) / m) % 1), v = Math.min(1, u + 0.9 / f.len); fillPoly([w(L(u), H * 0.235), w(L(v), H * 0.235), w(L(v), H * 0.3), w(L(u), H * 0.3)], ch, false); }
+            const q = Math.max(1, Math.round(f.len / 1.9));
+            for (let k = 1; k < q; k++) { const u = k / q, v = u + 0.035 / f.len; fillPoly([w(L(u), H * 0.13), w(L(v), H * 0.13), w(L(v), y1), w(L(u), y1)], dk, false); }
+            for (let k = 0; k < q; k++) { const u = (k + 0.22) / q, v = (k + 0.4) / q, e = Math.min(0.9 / q, (H * 0.16) / f.len); fillPoly([w(L(u), H * 0.64), w(L(v), H * 0.64), w(L(v + e), H * 0.8), w(L(u + e), H * 0.8)], dk, false); }
+          }
+          fillPoly([w(f.a, y1), w(f.b, y1), w(f.ib, H), w(f.ia, H)], fog(mix(S[1], S[3], 0.5 + 0.5 * lit), f.d, on));
+        });
+        if (cam.eye[1] > H) {
+          const d = cam.view(w(poly[0], H))[2];
+          for (let i = 0; i < n; i++) {
+            const j = (i + 1) % n, ex = poly[j][0] - poly[i][0], ey = poly[j][1] - poly[i][1], l = cl(0.5 + 0.5 * (ey * -0.75 + ex * 0.5) / Math.hypot(ex, ey));
+            fillPoly([w(poly[i], y1), w(poly[j], y1), w(ins[j], H), w(ins[i], H)], fog(mix(S[2], S[3], 0.35 + 0.65 * l), d, on));
+          }
+          fillPoly(ins.map((p) => w(p, H)), fog(S[0], d * 0.8, on));
+          if (on) { const P = clipPoly(cove.map((p) => w(p, H))); if (P) { g.strokeStyle = fog(S[4], d * 0.8, true); g.lineWidth = Math.max(1.2, 0.07 * P[0][3]); trace(P); g.stroke(); } }
+        }
+      }
+      /* a vertical plane along the seam always separates the halves: the far one first */
+      function slabs(t, H, a, b, hot) {
+        if (cam.eye[0] - cam.eye[2] > 0.25) { slab("upper", t, H, a, hot); slab("lower", t, H, b, hot); } else { slab("lower", t, H, b, hot); slab("upper", t, H, a, hot); }
+      }
+      function shadow(t) {
+        ["upper", "lower"].forEach((name) => {
+          const [ox, oz] = offs(name, t);
+          const q = (p, a) => [p[0] + ox + a, 0, p[1] + oz - a], P = POLY[name]; fillPoly(P.map((p) => q(p, 1.25)), "#08090B", false); P.forEach((p, i) => { const r = P[(i + 1) % P.length]; fillPoly([q(p, 0), q(r, 0), q(r, 1.25), q(p, 1.25)], "#08090B"); });
+        });
+      }
+
+      /* ---------- dark room ---------- */
+      function pool(x, y, r, c, o) { if (o < 0.004) return; const q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, c); q.addColorStop(1, c + "00"); g.globalAlpha = cl(o); g.fillStyle = q; g.fillRect(x - r, y - r, r * 2, r * 2); g.globalAlpha = 1; }
+      const DOTS = Array.from({ length: 16 }, (_, i) => mix(C.ink, "#3B3D46", i / 15));
+      function floor() {
+        const st = 1.35, R = 15;
+        for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) {
+          const v = cam.view([i * st + 0.4, 0, j * st - 0.4]); if (v[2] < 0.8) continue;
+          const p = scr(v); if (p[0] < -20 || p[0] > 1940 || p[1] < -20 || p[1] > 1100) continue;
+          const r = Math.max(0.9, 0.055 * p[3]);
+          g.fillStyle = DOTS[Math.round(cl(1 - (v[2] - 10) / 34, 0.1, 1) * 15)];
+          if (r < 2) g.fillRect(p[0] - r, p[1] - r, r * 2, r * 2); else { g.beginPath(); g.arc(p[0], p[1], r, 0, 7); g.fill(); }
+        }
+      }
+      function groundRing(t, t0, life, R, w, c) {
+        const u = (t - t0) / life; if (u <= 0 || u >= 1) return;
+        const r = R * E("power3.out")(u), ww = w * (1 - u) + 0.02, n = 64; g.globalAlpha = 1 - u * u;
+        for (let i = 0; i < n; i++) { const a = (i / n) * 6.2832, b = ((i + 1.03) / n) * 6.2832, q = (x, rr) => [0.3 + Math.cos(x) * rr, 0.03, -0.3 + Math.sin(x) * rr]; fillPoly([q(a, r), q(b, r), q(b, r + ww), q(a, r + ww)], c, false); }
+        g.globalAlpha = 1;
+      }
+      /* sparks thrown off the seam: along it, up, and sideways */
+      const SPK = Array.from({ length: 230 }, (_, i) => {
+        const h = (k) => hash(i * 7.3 + k);
+        const tb = i < 80 ? 1 + h(1) * 0.04 : i < 110 ? 1.5 + h(1) * 0.05 : i < 195 ? 1.55 + h(1) * 0.8 : i < 210 ? 2.5 : i < 222 ? 3 : 3.5;
+        return { tb, along: (h(2) - 0.5) * 6, y: 0.4 + h(3) * 6, va: (h(4) - 0.5) * (i < 110 ? 58 : 22) - (i >= 110 && i < 195 ? 9 : 0), vp: (h(5) - 0.5) * (i < 110 ? 46 : 12), vy: i < 110 ? -2 + h(6) * 20 : 2 + h(6) * 11, life: 0.35 + h(7) * 0.55, c: [C.cream, C.peach, C.vermilion, "#FFFFFF"][i % 4], w: 0.03 + 0.07 * h(8) };
+      });
+      function sparks(t) {
+        g.lineCap = "round";
+        SPK.forEach((p) => {
+          const u = t - p.tb; if (u < 0 || u > p.life) return;
+          const at = (q) => { q = Math.max(0, q); const dr = (1 - Math.exp(-2.6 * q)) / 2.6, a = p.along + p.va * dr, e = p.vp * dr; let y = p.y + p.vy * dr - 9.5 * q * q; if (y < 0) y = -y * 0.35; return [0.25 + (a + e) * SQ, y, -0.25 + (a - e) * SQ]; };
+          seg3(at(u), at(u - 0.085), p.w * (1 - u / p.life), p.c);
+        });
+      }
+      /* register lines: each half drops a plumb line from its tip; two lines become one */
+      function guides(t, H) {
+        const a = seg(t, 3.62, 3.86) * (1 - seg(t, HIT, HIT + 0.02)); if (a <= 0) return;
+        const grow = seg(t, 3.62, 3.94, "power3.out");
+        [["upper", C.cream, 29, 4, 32.5], ["lower", C.vermilion, 29, 14, -0.5], ["upper", C.cream, 3, 4, 32.5], ["lower", C.vermilion, 3, 28, -0.5]].forEach(([n, c, x, y0, y1]) => {
+          const [ox, oz] = offs(n, t), q = (y) => [(x - 16) * U + ox, H, -(y - 16) * U + oz];
+          g.globalAlpha = a * 0.9; g.lineCap = "butt"; seg3(q(y0), q(lerp(y0, y1, grow)), 0.05, c); g.globalAlpha = 1;
+        });
+      }
+      /* rubble: tumbling slanted chips */
+      const CHIP = Array.from({ length: 34 }, (_, i) => { const h = (k) => hash(i * 5.1 + 400 + k); return { tb: i < 20 ? 1 : i < 26 ? 1.5 : 2, al: (h(1) - 0.5) * 5, y: 0.8 + h(2) * 5.6, va: (h(3) - 0.5) * 13, vp: (h(4) - 0.5) * 10, vy: 3 + h(5) * 8, s: 0.1 + 0.42 * h(6) * h(6), r: h(7) * 6, w: (h(8) - 0.5) * 18, sk: i % 2 ? "verm" : "cream" }; });
+      function chips(t) {
+        CHIP.forEach((p) => {
+          const u = t - p.tb; if (u < 0.01 || u > 1.5) return;
+          const dr = (1 - Math.exp(-2.2 * u)) / 2.2, a = p.al + p.va * dr, e = p.vp * dr, y = Math.max(p.s * 0.5, p.y + p.vy * dr - 8 * u * u);
+          const x = 0.25 + (a + e) * SQ, z = -0.25 + (a - e) * SQ, d = cam.view([x, y, z])[2]; if (d < 1.2) return;
+          const uu = Math.min(u, 0.9), th = p.r + p.w * uu, ph = p.r * 2 + p.w * 0.7 * uu, s = p.s * (1 - seg(u, 1.1, 1.5));
+          const ax = [Math.cos(th), Math.sin(th) * 0.6, Math.sin(th) * 0.8], bx = [-Math.sin(ph) * 0.5, Math.cos(ph), Math.sin(ph) * 0.8];
+          const q = (m, n, k) => [x + ax[0] * m * s + bx[0] * n * s, y + ax[1] * m * s + bx[1] * n * s - k, z + ax[2] * m * s + bx[2] * n * s], S = SK[p.sk];
+          fillPoly([q(-1.3, -0.5, 0.2 * s), q(0.7, -0.5, 0.2 * s), q(1.3, 0.5, 0.5 * s), q(-0.7, 0.5, 0.5 * s)], fog(S[2], d, true), false);
+          fillPoly([q(-1.3, -0.5, 0), q(0.7, -0.5, 0), q(1.3, 0.5, 0), q(-0.7, 0.5, 0)], fog(S[1], d, true), false);
+        });
+      }
+      const room = document.createElement("canvas"); room.width = 1920; room.height = 1080;
+      { g = room.getContext("2d", { willReadFrequently: true }); g.fillStyle = C.ink; g.fillRect(0, 0, 1920, 1080); pool(40, 380, 1050, C.tealDeep, 0.3); pool(1880, 700, 1050, C.vermilionDeep, 0.38); g = main; }
+      function dark(t) {
+        g.drawImage(room, 0, 0);
+        const o = scr(cam.view([0.3, 2.4, -0.3])), calm = 1 - seg(t, 3.3, 3.9), H = K(t, [[0, 7], [1.05, 7], [2.3, 4.6, "sine.inOut"], [3.94, 4.4]]);
+        if (calm < 1) { g.globalAlpha = 1 - calm; g.fillStyle = C.ink; g.fillRect(0, 0, 1920, 1080); g.globalAlpha = 1; }
+        floor(); shadow(t);
+        groundRing(t, 1, 0.75, 26, 1.4, C.cream); groundRing(t, 1.07, 0.8, 22, 0.55, C.vermilion);
+        groundRing(t, 1.5, 0.6, 17, 0.8, C.peach); groundRing(t, 2, 0.6, 22, 0.9, C.cream);
+        [[2.5, 15], [3, 13.5], [3.5, 12]].forEach(([a, r]) => groundRing(t, a, 0.5, r, 0.16, C.cream));
+        slabs(t, H, "cream", "verm", false);
+        guides(t, H); chips(t); sparks(t);
+        pool(o[0], o[1], 700, C.peach, kick(t, 1, 0.85, 12) + kick(t, 1.5, 0.45, 14) + kick(t, 2, 0.5, 14));
+        [2.5, 3, 3.5].forEach((a, i) => pool(o[0], o[1], 520, C.peach, kick(t, a, 0.36 - i * 0.07, 16)));
+        [[1, 1500, 0.3, 20], [1.5, 760, 0.22, 12], [2, 900, 0.24, 14]].forEach(([a, len, life, n], m) => {
+          const u = (t - a) / life; if (u <= 0 || u >= 1) return;
+          for (let i = 0; i < n; i++) {
+            const an = (i + 0.7 * hash(i + m * 40 + 3000)) / n * 6.283, L = len * (0.35 + 0.65 * hash(i + m * 40 + 3100)), r1 = L * E("power3.out")(u), r0 = L * E("power2.in")(u), w = 26 * (1 - u) * (0.4 + hash(i + m * 40 + 3200)), c0 = Math.cos(an), s0 = Math.sin(an);
+            g.fillStyle = [C.cream, C.peach, C.vermilion][i % 3]; g.beginPath(); g.moveTo(o[0] + c0 * r0 - s0 * w, o[1] + s0 * r0 + c0 * w); g.lineTo(o[0] + c0 * r1, o[1] + s0 * r1); g.lineTo(o[0] + c0 * r0 + s0 * w, o[1] + s0 * r0 - c0 * w); g.fill();
+          }
+        });
+        if (t >= 1 && t < 1.02) { g.fillStyle = C.cream; g.globalAlpha = 0.88; g.fillRect(0, 0, 1920, 1080); g.globalAlpha = 1; }
+        if (t < 1) for (let i = 0; i < 26; i++) {
+          const a = hash(i + 50) * 6.283, ph = (hash(i + 90) + t * (1.1 + hash(i + 130))) % 1, r0 = 120 + ph * ph * 1300, l = 30 + 300 * ph * ph, c0 = Math.cos(a), s0 = Math.sin(a) * 0.7;
+          g.strokeStyle = i % 2 ? C.cream : C.peach; g.globalAlpha = 0.5 * ph; g.lineWidth = 1 + 3.5 * ph; g.beginPath(); g.moveTo(o[0] + c0 * r0, o[1] + s0 * r0); g.lineTo(o[0] + c0 * (r0 + l), o[1] + s0 * (r0 + l)); g.stroke(); g.globalAlpha = 1;
+        }
+      }
+
+      /* ---------- the lockup landscape ---------- */
+      const BASE = 800, WK = 5.62, WX = 960 - 128 * WK;
+      const V = C.vermilion, VD = C.vermilionDeep, DK = "#3A0E04";
+      const TONE = { slab: mix(V, VD, 0.1), h1: mix(V, C.peach, 0.1), h2: mix(V, C.peach, 0.2), h3: mix(V, C.peach, 0.34), far: mix(V, VD, 0.3), peakL: mix(V, VD, 0.5), peakR: mix(V, VD, 0.82), rim: mix(V, C.peach, 0.6), farRim: mix(V, C.peach, 0.16), mid: mix(VD, DK, 0.22), midRim: mix(V, VD, 0.35), near: mix(VD, DK, 0.55), nearRim: mix(V, VD, 0.75), front: mix(DK, C.ink, 0.45), frontRim: mix(VD, DK, 0.35) };
+      const vn = (x, seed) => { const i = Math.floor(x), f = x - i, u = lerp(f, f * f * (3 - 2 * f), 0.25); return lerp(hash(i + seed), hash(i + 1 + seed), u); };
+      const fr = (x, seed, f0) => (vn(x * f0, seed) - 0.5) + 0.45 * (vn(x * f0 * 2.7, seed + 50) - 0.5) + 0.2 * (vn(x * f0 * 7.5, seed + 90) - 0.5) + 0.07 * (vn(x * f0 * 23, seed + 130) - 0.5);
+      function ridge(fn, dy = 0) { const p = new Path2D(); p.moveTo(-160, 1400); for (let x = -160; x <= 2080; x += 8) p.lineTo(x, fn(x) + dy); p.lineTo(2080, 1400); p.closePath(); return p; }
+      const SUM = 492;
+      const fPeak = (x) => { const d = Math.abs(x - 960), m = Math.min(1, d / 60), slope = d * 0.56 + 26 * Math.sin(Math.min(1, d / 620) * 3.1416); return Math.min(SUM + slope + fr(x, 11, 0.008) * 58 * m, 772 + fr(x, 77, 0.006) * 110); };
+      const fFar = (x) => 742 + fr(x, 33, 0.0042) * 190 - 30 * Math.cos((x - 960) / 420);
+      const fMid = (x) => 868 + fr(x, 201, 0.0045) * 130 + 16 * Math.cos((x - 960) / 260);
+      const fNear = (x) => 936 + fr(x, 307, 0.0052) * 120 - 22 * Math.cos((x - 960) / 520);
+      const fFront = (x) => 1010 + fr(x, 431, 0.006) * 88 + 26 * Math.cos((x - 960) / 560);
+      const R = { far: [ridge(fFar), ridge(fFar, 9)], peak: [ridge(fPeak), ridge((x) => fPeak(x) + 3 + 11 * Math.exp(-Math.abs(x - 960) / 330))], mid: [ridge(fMid), ridge(fMid, 6)], near: [ridge(fNear), ridge(fNear, 6)], front: [ridge(fFront), ridge(fFront, 5)] };
+      /* the shaded flank of the peak: from the summit down a broken spine */
+      const FLANK = new Path2D();
+      { FLANK.moveTo(960, SUM + 14); let sx = 960; for (let k = 1; k <= 26; k++) { sx += (hash(k + 620) - 0.42) * 46 - 6; FLANK.lineTo(sx, SUM + 12 + k * 24); } FLANK.lineTo(sx, 1400); FLANK.lineTo(2080, 1400); for (let x = 2080; x > 960; x -= 8) FLANK.lineTo(x, fPeak(x) + 3 + 11 * Math.exp(-Math.abs(x - 960) / 330)); FLANK.closePath(); }
+      const GL = Z.LETTERS.map((d) => new Path2D(d));
+      const SEEDS = Array.from({ length: 64 }, (_, i) => ({ x: hash(i + 1000) * 1960 - 20, y: 20 + Math.pow(hash(i + 1100), 1.4) * 640, r: 1.6 + 3.2 * Math.pow(hash(i + 1200), 3), p: hash(i + 1300) * 6.28 }));
+      function tri(x, y0, y1, w0, w1, c, a) { g.globalAlpha = a; g.fillStyle = c; g.beginPath(); g.moveTo(x - w0 / 2, y0); g.lineTo(x - w1 / 2, y1); g.lineTo(x + w1 / 2, y1); g.lineTo(x + w0 / 2, y0); g.fill(); g.globalAlpha = 1; }
+      function layer(p, dx, dy, rim, fill, extra) { g.save(); g.translate(dx, dy); g.fillStyle = rim; g.fill(p[0]); g.fillStyle = fill; g.fill(p[1]); if (extra) extra(); g.restore(); }
+
+      function bright(t) {
+        g.fillStyle = V; g.fillRect(0, 0, 1920, 1080);
+        const drift = t - 4, par = K(t, [[4, 0], [DUR, 1, "none"]]);
+        /* slanted field */
+        g.fillStyle = TONE.slab;
+        for (let i = 0; i < 7; i++) {
+          const w = 120 + 90 * hash(i + 1500), x = ((i * 430 + drift * (14 + 12 * hash(i + 1510))) % 3000) - 1100, yt = lerp(1120, -40, seg(t, 4.04 + i * 0.03, 4.7 + i * 0.03, "power3.out"));
+          g.beginPath(); g.moveTo(x + 1120 - yt, yt); g.lineTo(x + w + 1120 - yt, yt); g.lineTo(x + w, 1120); g.lineTo(x, 1120); g.fill();
+        }
+        const sunk = seg(t, 4.56, 5.15, "power3.inOut"), sPop = seg(t, 4.36, 4.62, "back.out(2.2)");
+        const tw1 = bump(t, 5.5, 0.5) + bump(t, 6.5, 0.5) * 0.8 + bump(t, 7.5, 0.5), starR = (100 + 4 * Math.sin(t * 2.6) + 30 * tw1) * sPop + kick(t, 4.5, 60, 6);
+        [[610, TONE.h1, 0], [400, TONE.h2, 0.06], [215, TONE.h3, 0.12]].forEach(([r, c, d], i) => { const k = seg(t, 4.4 + d, 5.1 + d, "back.out(1.5)"); if (k <= 0) return; g.fillStyle = c; g.beginPath(); g.arc(960, STARY, r * k * (1 + 0.016 * Math.sin(t * 1.7 - i)) + tw1 * 14, 0, 7); g.fill(); });
+        const sk = seg(t, 4.7, 5.6);
+        if (sk > 0) SEEDS.forEach((s) => { const k = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * 1.9 + s.p), 2); g.globalAlpha = 0.75 * sk * k; g.fillStyle = C.peach; g.beginPath(); g.arc(s.x - par * 10, s.y + par * 6, s.r, 0, 7); g.fill(); });
+        g.globalAlpha = 1;
+        /* ray: seam to star */
+        const hb = view.cy + 3.1 * cam.F / (view.dist - 3), ry = lerp(hb, STARY, seg(t, 4.06, 4.4, "power3.out")), rb = lerp(hb, SUM + 40, sunk), rk = seg(t, 4.03, 4.1), br = 1 + 0.12 * Math.sin(t * 3.1);
+        if (rk > 0) {
+          tri(960, ry, rb + 30 * sunk, 40 + kick(t, 4.06, 60, 4), lerp(190, 96, sunk) * br + kick(t, 4.06, 500, 5), TONE.h3, 0.5);
+          tri(960, ry, rb + 15 * sunk, 10, 44 * br + kick(t, 4.06, 150, 6), C.peach, 0.75);
+          tri(960, ry, rb, 5, 15 + kick(t, 4.06, 60, 7), C.cream, 1);
+        }
+        const up = (a, b, d) => lerp(d, 0, seg(t, a, b, "expo.out")) + osc(t, b - 0.28, 4, 16, 6);
+        if (t > 4.46) {
+          layer(R.far, -par * 8, up(4.66, 5.5, 520), TONE.farRim, TONE.far);
+          layer(R.peak, 0, up(4.62, 5.5, 760), TONE.rim, TONE.peakL, () => { g.fillStyle = TONE.peakR; g.fill(FLANK); });
+        }
+        if (sPop > 0) {
+          const rot = lerp(-90, 0, seg(t, 4.36, 4.75, "power3.out")) + 1.5 * Math.sin(t * 0.9);
+          Z.star(g, 960, STARY, starR, C.cream, { rot }); g.fillStyle = C.cream; g.beginPath(); g.arc(960, STARY, starR * 0.135, 0, 7); g.fill();
+        }
+        rings(t); burst(t); markLayer(t);
+        if (t > 4.46) {
+          word(t);
+          layer(R.mid, -par * 22, up(4.6, 5.45, 420), TONE.midRim, TONE.mid);
+          layer(R.near, -par * 40 + 10, up(4.66, 5.5, 360), TONE.nearRim, TONE.near);
+          layer(R.front, -par * 66 + 24, up(4.72, 5.55, 300), TONE.frontRim, TONE.front);
+        }
+      }
+      function rings(t) {
+        [[0, 1500, 0.6, 110, C.cream], [0.07, 1400, 0.7, 60, VD], [0.16, 1250, 0.8, 34, C.cream], [0.5, 900, 0.7, 18, C.peach]].forEach(([dl, rr, du, w, c], i) => {
+          const k = (t - HIT - dl) / du; if (k <= 0 || k >= 1) return;
+          g.strokeStyle = c; g.lineWidth = w * (1 - k) + 1; g.globalAlpha = 1 - k * k; g.beginPath(); g.arc(960, i === 3 ? STARY : 540, (i === 3 ? 40 : 160) + rr * E("power2.out")(k), 0, 7); g.stroke(); g.globalAlpha = 1;
+        });
+      }
+      const markLayer = (t) => slabs(t, K(t, [[HIT, 4.4], [HIT + 0.1, 2.2, "power3.out"], [HIT + 0.3, 3.4, "sine.inOut"], [4.5, 3], [5.35, 4.2]]), "hot", "hot", true);
+      /* slanted confetti off the snap */
+      function burst(t) {
+        const u = t - HIT; if (u > 1.3) return;
+        const cs = [C.cream, C.ink, VD, C.peach];
+        for (let i = 0; i < 46; i++) {
+          const h = (k) => hash(i * 3.7 + 2000 + k), side = i % 2 ? 1 : -1, sp = 500 + 2100 * h(1), dr = (1 - Math.exp(-3.4 * u)) / 3.4, sprd = (h(2) - 0.5) * 2;
+          const x = 960 + (h(3) - 0.5) * 620 + (side * SQ * sp + sprd * 300) * dr, y = 540 - (h(3) - 0.5) * 620 + (side * SQ * sp - 380 + sprd * 300) * dr + 900 * u * u;
+          const l = (30 + 90 * h(5)) * (1 - seg(u, 0.8, 1.3)), w = 10 + 20 * h(6); if (l < 1) continue;
+          g.save(); g.translate(x, y); g.rotate(-0.785 + (h(7) - 0.5) * u * 9); g.fillStyle = cs[i % 4]; g.beginPath(); g.moveTo(-l / 2, -w / 2); g.lineTo(l / 2, -w / 2); g.lineTo(l / 2 - w, w / 2); g.lineTo(-l / 2 - w, w / 2); g.fill(); g.restore();
+        }
+      }
+      function word(t) {
+        GL.forEach((p, i) => {
+          const t0 = 4.74 + i * 0.07; if (t < t0) return;
+          const q = seg(t, t0, t0 + 0.62, "back.out(1.5)"), y = BASE - 60 * WK + lerp(620, 0, q) - 22 * bump(t, 6.5 + i * 0.06, 0.34), ex = 14;
+          const at = (dx, dy, c) => { g.save(); g.translate(WX + dx, y + dy); g.scale(WK, WK); g.fillStyle = c; g.fill(p, "evenodd"); g.restore(); };
+          for (let d = ex; d > 0; d -= 1) at(-d, d, DK);
+          at(0, 0, C.ink);
+        });
+      }
+
+      /* ---------- frame ---------- */
+      function frame(t) {
+        setCam(t); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1;
+        const u = t - HIT, OPEN = 0.15;
+        if (u < 0) return dark(t);
+        if (u >= OPEN) return bright(t);
+        /* flash, and the flood opens along the seam */
+        const W = lerp(190, 1620, E("power2.out")(u / OPEN));
+        g.fillStyle = C.cream; g.fillRect(0, 0, 1920, 1080);
+        g.save(); g.beginPath(); [[-1800, -W], [1800, -W], [1800, W], [-1800, W]].forEach(([a, b], i) => { const x = 960 + (a + b) * SQ, y = 540 + (b - a) * SQ; if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.closePath(); g.clip();
+        bright(t); g.restore(); markLayer(t);
+      }
+      function draw(t) {
+        /* shutter: only on the two whips */
+        const n = t > 0.35 && t < 0.99 ? 3 : t > 3.6 && t < 3.93 ? 3 : 1;
+        if (n === 1) { g = main; frame(t); return; }
+        const sh = 0.013;
+        main.setTransform(1, 0, 0, 1, 0, 0); g = bctx;
+        for (let i = 0; i < n; i++) { frame(t - sh + (sh * i) / (n - 1)); main.globalAlpha = 1 / (i + 1); main.drawImage(buf, 0, 0); }
+        main.globalAlpha = 1; g = main;
+      }
+      const clock = { t: 0 }, tl = gsap.timeline({ paused: true });
+      tl.fromTo(clock, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => draw(clock.t) }, 0);
+      draw(0);
+      window.__timelines[ID] = tl;
+    })();
+  </script>
+</template>

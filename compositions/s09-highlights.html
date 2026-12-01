@@ -1,0 +1,428 @@
+<template>
+  <style>
+    @font-face { font-family: "Manrope V"; src: url("assets/fonts/manrope.woff2") format("woff2"); font-weight: 200 800; }
+    @font-face { font-family: "JB Mono"; src: url("assets/fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; }
+    #root { position: absolute; inset: 0; overflow: hidden; }
+    [data-composition-id="s09-highlights"] { font-family: "Manrope V", sans-serif; }
+    [data-composition-id="s09-highlights"] .s09-bg { position: absolute; inset: 0; background: #F6F4EE; overflow: hidden; }
+    [data-composition-id="s09-highlights"] .s09-stage { position: absolute; inset: 0; perspective: 1800px; perspective-origin: 50% 50%; }
+    [data-composition-id="s09-highlights"] .s09-world { position: absolute; left: 960px; top: 540px; width: 0; height: 0; transform-style: preserve-3d; }
+    [data-composition-id="s09-highlights"] .s09-n { position: absolute; transform-style: preserve-3d; }
+    [data-composition-id="s09-highlights"] .s09-c { position: absolute; display: block; }
+    [data-composition-id="s09-highlights"] .s09-crop { position: absolute; overflow: hidden; }
+    [data-composition-id="s09-highlights"] .s09-crop img { position: absolute; display: block; max-width: none; }
+    [data-composition-id="s09-highlights"] .s09-fx { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+  </style>
+  <div id="root" data-composition-id="s09-highlights" data-width="1920" data-height="1080">
+    <div class="clip s09-bg" data-start="0" data-duration="14.5" data-track-index="0">
+      <div class="s09-stage"><div class="s09-world"></div></div>
+      <canvas class="s09-fx" width="1920" height="1080"></canvas>
+    </div>
+  </div>
+  <script>
+  (() => {
+    const ID = "s09-highlights", DUR = 14.5, Z = window.ZK, C = Z.C, TAU = Math.PI * 2;
+    const world = document.querySelector('[data-composition-id="s09-highlights"] .s09-world');
+    if (window.__filmDense) window.__filmDense(document.querySelector('[data-composition-id="s09-highlights"] .s09-stage'), 2);
+    const fxc = document.querySelector('[data-composition-id="s09-highlights"] .s09-fx');
+    const fx = fxc.getContext("2d", { willReadFrequently: true });
+    const DEEP = { [C.vermilion]: C.vermilionDeep, [C.teal]: "#0AA27D", [C.berry]: C.berryDeep, [C.amber]: "#D9961B", [C.violet]: C.violetDeep, [C.ink]: "#3A3B43", [C.ink2]: "#3A3B43", [C.cream]: "#CFC9BA" };
+    const TONE = { [C.vermilion]: "#E24A24", [C.teal]: "#12CC9F", [C.berry]: "#CC0F62", [C.amber]: "#F7B22E", [C.violet]: "#6A49F2", [C.ink]: C.ink2, [C.ink2]: C.ink3, [C.cream]: "#EBE7DC" };
+    const cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+    const pr = (t, a, b) => cl((t - a) / (b - a));
+    const E = { in2: (p) => p * p, out3: (p) => 1 - (1 - p) ** 3, out4: (p) => 1 - (1 - p) ** 4, io4: (p) => (p < 0.5 ? 8 * p ** 4 : 1 - (-2 * p + 2) ** 4 / 2), io3: (p) => (p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2), sine: (p) => 0.5 - 0.5 * Math.cos(Math.PI * p), back: (p) => 1 + 2.7 * (p - 1) ** 3 + 1.7 * (p - 1) ** 2 };
+    const damp = (t, at, f = 26, k = 6) => (t < at ? 0 : Math.sin((t - at) * f) * Math.exp(-(t - at) * k));
+    const lerp = Z.lerp;
+
+    // ---- drawing helpers
+    const rr = (c, x, y, w, h, r, f) => { c.beginPath(); c.roundRect(x, y, w, h, r); if (f) { c.fillStyle = f; c.fill(); } };
+    const slab = (c, x, y, w, h, f) => { c.fillStyle = f; c.beginPath(); c.moveTo(x + h, y); c.lineTo(x + h + w, y); c.lineTo(x + w, y + h); c.lineTo(x, y + h); c.closePath(); c.fill(); };
+    const disc = (c, x, y, r, f) => { c.fillStyle = f; c.beginPath(); c.arc(x, y, Math.max(0, r), 0, TAU); c.fill(); };
+    const ring = (c, x, y, r, w, s) => { if (r <= 0 || w <= 0) return; c.strokeStyle = s; c.lineWidth = w; c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke(); };
+    const line = (c, pts, w, s) => { c.strokeStyle = s; c.lineWidth = w; c.lineCap = c.lineJoin = "round"; c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); c.stroke(); };
+    const poly = (c, pts, f) => { c.fillStyle = f; c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); c.closePath(); c.fill(); };
+    const text = (c, s, x, y, size, f, o = {}) => { c.font = `${o.w ?? 800} ${size}px "${o.mono ? "JB Mono" : "Manrope V"}", ${o.mono ? "monospace" : "sans-serif"}`; c.letterSpacing = `${(o.ls ?? (o.mono ? -0.02 : -0.04)) * size}px`; c.textAlign = o.a ?? "left"; c.textBaseline = "alphabetic"; c.fillStyle = f; c.fillText(s, x, y); };
+    const shock = (c, x, y, t, at, R, f, w = 40) => { [0, 0.09, 0.18].forEach((d, i) => { const p = pr(t, at + d, at + d + 0.6); if (p > 0 && p < 1) ring(c, x, y, E.out4(p) * R * (1 - i * 0.16), w * (1 - p) * (1 - i * 0.25), f); }); };
+    const sparks = (c, x, y, t, at, n, R, cols, seed = 0) => { const p = pr(t, at, at + 0.55); if (p <= 0 || p >= 1) return; for (let i = 0; i < n; i++) { const a = Z.hash(i + seed) * TAU, r = R * (0.45 + 0.55 * Z.hash(i + 90 + seed)) * E.out3(p), s = 12 + 26 * Z.hash(i + 50 + seed); c.save(); c.translate(x + Math.cos(a) * r, y + Math.sin(a) * r + 160 * p * p); c.globalAlpha = 1 - p ** 3; slab(c, -s, -s / 2, s, s, cols[i % cols.length]); c.restore(); } };
+    const keyGlyph = (c, x, y, s, f) => { c.save(); c.translate(x, y); c.scale(s, s); ring(c, -22, 0, 17, 11, f); c.fillStyle = f; c.fillRect(-6, -5.5, 52, 11); c.fillRect(22, 0, 10, 20); c.fillRect(37, 0, 9, 16); c.restore(); };
+    const cursor = (c, x, y, s) => { c.save(); c.translate(x, y); c.scale(s, s); c.beginPath(); [[0, 0], [0, 78], [20, 61], [34, 92], [53, 83], [39, 54], [64, 52]].forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); c.closePath(); c.lineJoin = "round"; c.lineWidth = 13; c.strokeStyle = C.cream; c.stroke(); c.fillStyle = C.ink; c.fill(); c.restore(); };
+    const person = (c, x, y, s, f) => { disc(c, x, y - 1.75 * s, 0.62 * s, f); c.beginPath(); c.arc(x, y, s, Math.PI, 0); c.closePath(); c.fillStyle = f; c.fill(); };
+
+    // ---- layers: every canvas repaints only inside its own time windows
+    const layers = [];
+    const eff = (t, wins) => { let v = wins[0][0]; for (const [a, b] of wins) if (t >= a) v = Math.min(t, b); return v; };
+    const node = (par, x, y, w, h, z = 0) => { const d = document.createElement("div"); d.className = "s09-n"; d.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;transform:translateZ(${z}px)`; par.append(d); return d; };
+    const layer = (par, x, y, w, h, res, wins, fn, z) => { res *= (window.__FILM_CANVAS_SCALE ?? 1) > 1 ? 1.6 : 1;
+      const cv = document.createElement("canvas"); cv.className = "s09-c"; cv.width = Math.round(w * res); cv.height = Math.round(h * res);
+      cv.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;${z === undefined ? "" : `transform:translateZ(${z}px)`}`; par.append(cv);
+      layers.push({ c: cv.getContext("2d", { willReadFrequently: true }), w, h, res, wins, fn, last: null }); return cv;
+    };
+    const tiles = [];
+    const tile = (cx, cy, w, n, col, o = {}) => {
+      const W = w * 960 - 60, H = n * 580 - 60, z0 = (o.z ?? 0) + (o.hero ? 0 : 3 + tiles.length * 0.7), d = node(world, cx * 960, cy * 580, W, H, z0), big = w > 1 && n > 1;
+      layer(d, -10, -10, W + 60, H + 70, o.res ?? (o.hero ? 1 : 0.62), o.wins ?? [[0, 0]], (c, t) => {
+        c.translate(10, 10);
+        rr(c, 20, 30, W, H, 86, DEEP[col]);
+        c.save(); rr(c, 0, 0, W, H, 86, col); c.clip();
+        for (let i = -1; i < 4; i++) slab(c, -H * 0.4 + i * W * 0.42 + (t % 20) * 18, H * (i % 2 ? 0.18 : -0.1), W * (big ? 0.13 : 0.16), H * 1.1, TONE[col]);
+        if (o.fn) o.fn(c, t, W, H);
+        c.restore();
+      });
+      tiles.push({ d, z: z0, x: cx * 960 + W / 2, y: cy * 580 + H / 2, box: [cx * 960 - (o.hero ? 60 : 20), cy * 580 - (o.hero ? 200 : 20), cx * 960 + W + (o.hero ? 180 : 60), cy * 580 + H + 80], name: cx + ',' + cy }); return d;
+    };
+    const crop = (par, name, sx, sy, sw, sh, k, css, bg) => { const d = document.createElement("div"); d.className = "s09-crop"; d.style.cssText = `width:${sw * k}px;height:${sh * k}px;background:${bg};${css}`; const im = document.createElement("img"); im.src = `assets/ui/${name}-4x.png`; im.style.cssText = `width:${2880 * k}px;left:${-sx * k}px;top:${-sy * k}px`; d.append(im); par.append(d); return d; };
+    const city = (c, w, h, t, o = {}) => {
+      const cam = Z.cam({ target: [0, 0.4, 0], dist: o.dist ?? 24, pitch: o.pitch ?? 48, yaw: o.yaw ?? -24, fov: 32, w, h, cx: w / 2, cy: h / 2 });
+      Z.ground(c, cam, { color: C.ink2, dot: C.ink3 });
+      Z.LINKS.forEach(([a, b], i) => { Z.link(c, cam, a, b, { color: C.teal, width: 0.16 }); Z.dot(c, cam, a, b, (t * 0.5 + i * 0.17) % 1, { r: 0.24 }); });
+      const L = Z.list(cam); Object.keys(Z.NODES).forEach((k) => Z.node(L, k, { skin: "teal" })); Z.paint(c, L);
+    };
+    const prop = (id, skin, o) => (c, t, W, H) => { const cam = Z.cam({ target: [0, o.ty ?? 0.6, 0], dist: o.dist, pitch: o.pitch ?? 40, yaw: (o.yaw ?? -30) + (o.spin ?? 0) * t, fov: 30, w: W, h: H, cx: o.cx ?? W / 2, cy: o.cy ?? H / 2 }), L = Z.list(cam); Z.node(L, id, { x: 0, z: 0, scale: o.scale ?? 1, skin, ry: (o.turn ?? 0) * t }); Z.paint(c, L); };
+
+    // ==== TILE 1, vermilion: the export card unzips, three documents walk out =========
+    const W2 = 1860, H2 = 1100, L1 = [1.5, 2.0, 2.5], X1 = [385, 930, 1475];
+    const t1 = tile(0, 0, 2, 2, C.vermilion, { hero: 1, wins: [[0, 3.6]], fn: (c, t) => {
+      Z.mark(c, 1180, 620, 1500, { color: "#E24A24" });
+      c.fillStyle = C.vermilionDeep; c.globalAlpha = 0.55 * pr(t, 1, 1.3); c.fillRect(0, 985, W2, 200); c.globalAlpha = 1;
+      L1.forEach((l, i) => { if (t < 3.02) shock(c, X1[i], 1000, t, l, 330, C.peach, 26); });
+    } });
+    const CW = 1670, CH = 586, SK = 0.96;
+    const card = node(t1, 95, 62, CW, CH, 40);
+    layer(card, -12, -12, CW + 50, CH + 60, 1, [[0.8, 3.6]], (c, t) => {
+      c.translate(12, 12); rr(c, 22, 32, CW, CH, 48, C.vermilionDeep); c.save(); rr(c, 0, 0, CW, CH, 48, C.ink); c.clip();
+      for (let i = 0; i < 5; i++) slab(c, -420 + i * 430 + t * 46, 0, 150, CH, C.ink2);
+      const p = E.back(pr(t, 1.0, 1.4));
+      c.save(); c.translate(CW / 2, 352); c.scale(0.4 + 0.6 * p, 0.4 + 0.6 * p); c.rotate((1 - p) * -0.16); text(c, "Yours.", 0, 0, 410, C.cream, { a: "center" }); c.restore();
+      c.restore();
+    });
+    const wrapL = node(card, 0, 0, CW, CH, 14), wrapR = node(card, 0, 0, CW, CH, 18); wrapL.style.transformStyle = wrapR.style.transformStyle = "flat";
+    const leafL = node(wrapL, 0, 0, CW, CH), leafR = node(wrapR, 0, 0, CW, CH); leafL.style.backfaceVisibility = leafR.style.backfaceVisibility = "hidden";
+    const mid = CW / 2, hs = CH / 2;
+    [[leafL, `polygon(0 0, ${mid + hs}px 0, ${mid - hs}px 100%, 0 100%)`, "0% 50%"], [leafR, `polygon(${mid + hs}px 0, 100% 0, 100% 100%, ${mid - hs}px 100%)`, "100% 50%"]].forEach(([n, p, o]) => {
+      n.style.transformOrigin = o; crop(n, "source-export-light", 472, 405, CW / SK, CH / SK, SK, `left:0;top:0;border-radius:48px;clip-path:${p};`, "#FAF9F5");
+    });
+    const zip = layer(card, -40, -60, CW + 80, CH + 140, 1, [[0, 1.1]], (c, t) => {
+      c.translate(40, 60);
+      const b = { x: 208, y: 475 }, hit = pr(t, 0.42, 0.5) - pr(t, 0.52, 0.66);
+      c.globalAlpha = pr(t, 0.2, 0.5); rr(c, 34, 426, 348, 92, 16); c.lineWidth = 6 + 9 * hit; c.strokeStyle = C.vermilion; c.stroke(); c.globalAlpha = 1;
+      shock(c, b.x, b.y, t, 0.5, 260, C.vermilion, 26);
+      const u = E.in2(pr(t, 0.5, 0.96)), px = mid + hs - CH * u, py = CH * u;
+      if (t > 0.44) {
+        const pop = E.back(pr(t, 0.44, 0.58));
+        if (u > 0) poly(c, [[mid + hs - 60 * u - 10, 0], [mid + hs + 60 * u + 10, 0], [px, py]], C.ink);
+        for (let i = 0; i < 24; i++) { const v = (i + 0.5) / 24, open = v < u ? (u - v) * 60 + 10 : 0, x = mid + hs - CH * v, y = CH * v, s = i % 2 ? 1 : -1; c.save(); c.translate(x + s * (open + 9), y); c.rotate(Math.PI / 4); rr(c, -13 * pop, -7, 26 * pop, 13, 4, C.ink); c.restore(); }
+        c.save(); c.translate(px, py); c.rotate(Math.PI / 4 + Math.sin(t * 60) * 0.12); c.scale(pop, pop); rr(c, -34, -44, 68, 66, 20, C.vermilionDeep); rr(c, -34, -54, 68, 66, 20, C.vermilion); rr(c, -14, 12, 28, 78, 14, C.ink); disc(c, 0, 70, 6, C.cream); c.restore();
+      }
+      const q = E.out3(pr(t, 0, 0.42)), away = E.in2(pr(t, 0.66, 0.95));
+      cursor(c, lerp(760, b.x + 20, q) + away * 120, lerp(560, b.y - 6, q) + away * 420, 1.35 * (1 - 0.16 * hit));
+    }, 40);
+    // documents on legs
+    const DW = 540, DH = 600;
+    const docs = [0, 1, 2].map((i) => {
+      const n = node(t1, 0, 0, DW, DH, 110); n.style.transformOrigin = "50% 100%";
+      layer(n, 0, 0, DW, DH, 1, [[0.9, 3.6], [12.4, 14.5]], (c, t) => {
+        const run = t > 2.7 && t < 4, air = t < L1[i] && t < 4, g = run ? Math.sin(t * 34 + i) : t > 4 ? Math.sin(t * TAU + i) : 0, x = 80, w = 360, top = 50, h = 440, foot = DH - 8;
+        [[-1, 1], [1, -1]].forEach(([s, k]) => { const lx = x + w / 2 + s * 80, a = air ? s * 0.55 : g * k * 0.6, fx0 = lx + Math.sin(a) * 100, fy = foot - 16 - Math.max(0, g * k) * 34 - (air ? 14 : 0); line(c, [[lx, top + h - 20], [(lx + fx0) / 2 + 12, (top + h + fy) / 2], [fx0, fy]], 30, C.ink); rr(c, fx0 - 24, fy - 12, 74, 34, 17, C.ink); });
+        if (i === 0) {
+          rr(c, x + 24, top + 24, w, h, 34, "#CFC9BA"); rr(c, x, top, w, h, 34, C.cream);
+          text(c, "{ }", x + w / 2, top + 250, 190, C.ink, { mono: 1, a: "center" });
+          [[0.62, C.vermilion], [0.4, C.teal], [0.52, C.violet]].forEach(([k, f0], j) => rr(c, x + 52, top + 310 + j * 38, 256 * k + 60, 18, 9, f0));
+        }
+        if (i === 1) {
+          rr(c, x + 24, top + 24, w, h, 34, "#B4AD9C"); rr(c, x, top, w, h, 34, C.cream); rr(c, x + 16, top + 16, w - 32, h - 32, 22, C.ink);
+          const bx = x + w / 2;
+          const block = (px, py, f0, f1, f2) => { poly(c, [[px, py], [px + 92, py + 46], [px + 92, py + 146], [px, py + 100]], f0); poly(c, [[px + 92, py + 46], [px + 184, py], [px + 184, py + 100], [px + 92, py + 146]], f1); poly(c, [[px, py], [px + 92, py - 46], [px + 184, py], [px + 92, py + 46]], f2); };
+          block(bx - 92, top + 262, "#0AA27D", "#067A5F", "#19E0B0"); block(bx - 92, top + 158, "#19E0B0", "#0AA27D", "#7CF3D6");
+        }
+        if (i === 2) {
+          rr(c, x + 24, top + 24, w, h, 34, "#0AA27D"); rr(c, x + 14, top + 12, w, h, 34, C.cream); rr(c, x, top, w, h, 34, C.teal);
+          c.fillStyle = C.tealDeep; c.beginPath(); c.roundRect(x, top, 56, h, [34, 0, 0, 34]); c.fill();
+          text(c, "README", x + 206, top + 130, 62, C.ink, { mono: 1, a: "center" });
+          [1, 0.8, 0.9, 0.5].forEach((k, j) => rr(c, x + 92, top + 190 + j * 48, 224 * k, 20, 10, C.tealDeep)); Z.star(c, x + 280, top + 384, 46, C.ink);
+        }
+      });
+      return n;
+    });
+    const signT = node(t1, 0, 0, 470, 140, 150); signT.style.transformOrigin = "50% 50%";
+    layer(signT, 0, 0, 470, 140, 1, [[0, 0]], (c) => { rr(c, 8, 14, 452, 92, 46, C.vermilionDeep); rr(c, 4, 2, 452, 92, 46, C.cream); text(c, "Terraform · AWS", 230, 63, 50, C.ink, { a: "center" }); rr(c, 165, 86, 136, 46, 23, C.amber); text(c, "Preview", 233, 119, 29, C.ink, { a: "center", w: 700, ls: -0.01 }); });
+
+    // ==== TILE 2, ink: the tag is only a tag; the value stays in the vault =============
+    const t2w = [[3.0, 5.9]];
+    const vaultPose = (t) => { const pull = E.out3(pr(t, 3.78, 4.0)) * (1 - pr(t, 4.48, 4.5)); return { pull, tw: damp(t, 4.5, 34, 5.5), jit: pull > 0.9 ? Math.sin(t * 90) * 5 : 0 }; };
+    const t2 = tile(2, 1, 2, 2, C.ink, { hero: 1, wins: t2w, fn: (c, t) => { shock(c, 1330, 500, t, 4.5, 900, C.teal, 46); shock(c, 1330, 500, t, 5.0, 620, C.teal, 30); text(c, "Reference, not value", 100, 1006, 114, C.cream); } });
+    const vault = node(t2, 870, -10, 1060, 1060, 70); vault.style.transformOrigin = "50% 50%";
+    layer(vault, 0, 0, 1060, 1060, 1, t2w, (c, t) => {
+      const { pull, tw, jit } = vaultPose(t), x = 510, y = 510, R = 415, lock = E.back(pr(t, 4.82, 5.0)) * Math.PI / 4;
+      disc(c, x + 34, y + 46, R, "#053D30"); disc(c, x + 17, y + 23, R, "#067A5F"); disc(c, x, y, R, C.teal); ring(c, x, y, R - 22, 10, "#7CF3D6");
+      for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU + lock * 2; disc(c, x + Math.cos(a) * (R - 62) + 4, y + Math.sin(a) * (R - 62) + 6, 25, "#067A5F"); disc(c, x + Math.cos(a) * (R - 62), y + Math.sin(a) * (R - 62), 24, C.ink); }
+      disc(c, x, y, R - 118, "#053D30"); disc(c, x + 6, y + 10, R - 130, C.ink); c.save(); c.beginPath(); c.arc(x + 6, y + 10, R - 130, 0, TAU); c.clip();
+      for (let i = 0; i < 4; i++) slab(c, x - 480 + i * 240, y - 320, 80, 640, C.ink2);
+      [-1, 0, 1].forEach((k) => { const at = 3.5 + (k + 1) * 0.06, hop = Math.abs(Math.sin(Math.max(0, t - 5.0) * TAU + k * 0.6)) * 22 * pr(t, 5.0, 5.1), dx = k * 172 * (1 - pull * 0.26) - pull * 72 + tw * 60 + jit, drop = -520 * (1 - E.back(pr(t, at - 0.28, at))), sq = 1 + pull * 0.16; disc(c, x + dx + 8, y + 18 + drop - hop, 70, "#CFC9BA"); c.save(); c.translate(x + dx, y + 6 + drop - hop); c.scale(1 / sq, sq); disc(c, 0, 0, 70, C.cream); c.restore(); });
+      c.restore();
+      // lock bar: turns to the seam's angle at 5.0
+      c.save(); c.translate(x - R + 8, y); c.rotate(-Math.PI / 2 + lock); rr(c, -96, -30, 192, 68, 34, "#B8391C"); rr(c, -96, -36, 192, 68, 34, C.vermilion); disc(c, 0, -2, 20, C.ink); c.restore();
+    });
+    layer(t2, -80, 60, 1300, 800, 1, t2w, (c, t) => {
+      c.translate(80, -60);
+      const { pull, tw } = vaultPose(t), land = damp(t, 3.5, 22, 6);
+      const tx = 492 - pull * 120 + tw * 46, ty = 330 + pull * 150 + tw * 34, rot = -pull * 0.42 + damp(t, 4.5, 20, 3) * 0.7 + Math.sin(t * 5) * 0.03;
+      rr(c, 112, 232 + land * 10, 760, 196, 56, "#B4AD9C"); rr(c, 96, 212 + land * 10, 760, 196, 56, C.cream); text(c, '"secret":', 136, 336 + land * 10, 70, C.ink, { mono: 1, w: 700 });
+      const bx = 976, by = 500, sag = (1 - pull) * (150 + tw * 160), hx = tx + Math.cos(rot) * 300, hy = ty + Math.sin(rot) * 300;
+      c.strokeStyle = C.amber; c.lineWidth = 18 - pull * 6; c.lineCap = "round"; c.beginPath(); c.moveTo(hx, hy); c.bezierCurveTo(hx + 90 * (1 - pull), hy + sag * 0.6, bx - 60 - 60 * (1 - pull), by + sag * 1.5, bx, by); c.stroke();
+      c.save(); c.translate(tx, ty); c.rotate(rot); rr(c, 12, -44, 340, 124, 46, "#D9961B"); rr(c, 0, -62, 340, 124, 46, C.amber); disc(c, 300, 0, 18, C.ink); keyGlyph(c, 128, 0, 1.45, C.ink); c.restore();
+      const q = E.out3(pr(t, 3.45, 3.78)), fling = E.out3(pr(t, 4.5, 4.9));
+      if (t < 5.1) cursor(c, lerp(640, tx + 90, q) - fling * 900, lerp(760, ty + 20, q) - fling * 240 + fling * fling * 300, 1.6);
+    }, 130);
+
+    // ==== TILE 3, teal: a laptop opens, real blocks rise out of it =====================
+    const t3w = [[5.5, 9.0]];
+    const t3 = tile(4, 0, 2, 2, C.teal, { hero: 1, wins: t3w, fn: (c, t) => {
+      shock(c, 1210, 640, t, 6.5, 900, "#7CF3D6", 60); shock(c, 1210, 640, t, 7.0, 900, "#7CF3D6", 60); shock(c, 1210, 640, t, 7.5, 1100, C.cream, 50);
+      const p = E.back(pr(t, 6.05, 6.4)); text(c, "LocalStack", 88, 1010 + (1 - p) * 300, 142, C.ink);
+    } });
+    layer(t3, -60, -170, 2020, 1400, 1, t3w, (c, t) => {
+      const o = E.io3(pr(t, 5.9, 6.5)), hop = Math.abs(damp(t, 7.5, 12, 5)) * 1.1, sq = damp(t, 6.5, 26, 7) * 0.12 + damp(t, 7.0, 26, 7) * 0.12;
+      const cam = Z.cam({ target: [0, lerp(0, 1.5, o), lerp(-4.4, -2.6, o)], dist: lerp(22, 28, o) - pr(t, 6.5, 9) * 0.8, pitch: lerp(89, 36, o), yaw: lerp(0, 25, o) + (t - 6.5) * 2, fov: 34, w: 2020, h: 1400, cx: lerp(990, 1390, o), cy: lerp(720, 700, o) });
+      const ang = lerp(-179.9, -74, E.back(pr(t, 6.0, 6.45))), y = hop - sq, over = ang < -92;
+      c.globalAlpha = 0.75 - hop * 0.3; poly(c, Z.roundRect(13.6, 9, 0.8).map(([x, z]) => cam.project([x - 0.6, 0, z - 4.5])), "#0AA27D"); c.globalAlpha = 1;
+      const base = Z.roundRect(13, 8.4, 0.7).map(([x, z]) => [x, z - 4.4]), lid = Z.roundRect(13, 8.4, 0.7).map(([x, z]) => [x, z + 4.2]), scr = Z.roundRect(12.2, 7.6, 0.5).map(([x, z]) => [x, z + 4.2]);
+      const draw = (fn) => { const L = Z.list(cam); fn(L); Z.paint(c, L); };
+      const A = ang * Math.PI / 180, cA = Math.cos(A), sA = Math.sin(A), lidAt = (x, v, z) => cam.project([x, v * cA - z * sA + y + 0.66, v * sA + z * cA]), onLid = (x, z) => lidAt(x, 0.18, z);
+      const drawLid = () => {
+        draw((L) => Z.prism(L, lid, -0.16, 0.16, { skin: "ink", y: y + 0.66, tiltX: ang }));
+        const S = scr.map(([x, z]) => onLid(x, z)); let ar = 0; S.forEach((p, i) => { const q = S[(i + 1) % S.length]; ar += p[0] * q[1] - q[0] * p[1]; });
+        if (ar < 0) {
+          poly(c, S, "#053D30"); c.globalAlpha = pr(t, 6.3, 6.5);
+          for (let gx = -5; gx <= 5; gx++) for (let gz = 1; gz <= 7; gz++) { const p = onLid(gx, gz + 0.2); disc(c, p[0], p[1], 2.6, "#0AA27D"); }
+          const nd = (x, z, w2, f) => poly(c, Z.roundRect(w2, 1.5, 0.3).map(([a, b]) => onLid(a + x, b + z)), f), ln = (P, Q) => line(c, [onLid(...P), onLid(...Q)], 7, C.teal);
+          ln([-3.4, 4.2], [0, 4.2]); ln([0, 4.2], [3.4, 5.9]); ln([0, 4.2], [3.4, 2.5]);
+          nd(-3.6, 4.2, 2, C.cream); nd(0, 4.2, 2.2, C.cream); nd(3.6, 5.9, 2.2, C.teal); nd(3.6, 2.5, 2.2, C.teal); c.globalAlpha = 1;
+        } else ["upper", "lower"].forEach((k) => poly(c, Z.MARK[k].map(([x, yy]) => lidAt((x - 16) * 0.125, -0.18, 4.2 + (yy - 16) * 0.125)), C.vermilion));
+      };
+      if (!over) drawLid();
+      draw((L) => Z.prism(L, base, 0, 0.5, { skin: "ink", y }));
+      poly(c, Z.roundRect(3.6, 1.7, 0.3).map(([a, b]) => cam.project([a, 0.52 + y, b - 7.2])), C.ink3);
+      draw((L) => {
+        for (let r = 0; r < 4; r++) for (let k = 0; k < 12; k++) {
+          const kx = -5.35 + k * 0.97, kz = -1.1 - r * 1.15, at = kx < 0 ? 6.5 : 7.0, p = pr(t, at - 0.02, at + 0.65), d = Math.abs(kx - (kx < 0 ? -3 : 3));
+          const up = d < 2.9 ? Math.sin(Math.PI * p) * (3.2 - d * 0.6) * (0.6 + Z.hash(k * 7 + r) * 0.8) : 0;
+          if (d < 1.75 && p >= 0.5 && Math.abs(kz + 2.8) < 1.6) continue;
+          Z.prism(L, Z.roundRect(0.8, 0.94, 0.16, 3), 0.5, 0.68, { skin: ["#3A3B43", "#2A2B31", "#1B1C21", "#FFF"], x: kx, z: kz, y: y + up, ry: up * 40 * (Z.hash(k + r * 9) - 0.5), tiltX: up * 22 * (Z.hash(k * 3 + r) - 0.5) });
+        }
+      });
+      const rise = (at) => { const p = pr(t, at - 0.16, at + 0.5); return p <= 0 ? 0 : 1 - Math.exp(-p * 7) * Math.cos(p * 11); };
+      const g1 = rise(6.5), g2 = rise(7.0), b = damp(t, 7.5, 16, 4) * 0.5;
+      const arc = (u) => cam.project([lerp(-3, 3, u), y + 4.85 + Math.sin(u * Math.PI) * 2.2, -2.9]);
+      draw((L) => { if (g2 > 0.01) Z.node(L, "jobs", { x: 3.0, z: -2.9, y: y + 0.5 + Math.max(0, b) * 1.4, grow: g2 * 1.9, scale: 1.28, skin: "cream" }); });
+      draw((L) => { if (g1 > 0.01) Z.node(L, "uploads", { x: -3.0, z: -2.9, y: y + 0.5 + Math.max(0, -b) * 1.4, grow: g1 * 1.75, scale: 1.28, skin: "cream" }); });
+      const lk = pr(t, 7.32, 7.5); if (lk > 0) { const P = []; for (let i = 0; i <= 24 * lk; i++) P.push(arc(i / 24)); line(c, P, 22, "#067A5F"); line(c, P, 12, C.cream); if (t > 7.5) for (let i = 0; i < 3; i++) { const p = arc((t * 0.8 + i / 3) % 1); disc(c, p[0], p[1], 17, C.ink); } }
+      [["S3", -3, g1, 6.5, 3.3], ["SQS", 3, g2, 7.0, 3.2]].forEach(([s, x, g, at, hh]) => { const p = E.back(pr(t, at + 0.02, at + 0.25)); if (p <= 0.01) return; const q = cam.project([x, y + 0.5 + hh * Math.max(0.4, g) + 0.55, -2.9]), w = s.length * 62 + 84; c.save(); c.translate(q[0], q[1] - 20); c.scale(p, p); c.rotate(damp(t, at, 14, 3) * 0.14); rr(c, -w / 2 + 8, -78, w, 112, 56, "#067A5F"); rr(c, -w / 2, -92, w, 112, 56, C.ink); text(c, s, 0, -8, 78, C.teal, { mono: 1, a: "center" }); c.restore(); });
+      if (over) drawLid();
+    }, 46);
+
+    // ==== TILE 4, violet: two chunky plugs, one socket shaped like the mark ============
+    const t4w = [[8.5, 11.5]], SX = 930, SY = 640;
+    const t4 = tile(4, 3, 2, 2, C.violet, { hero: 1, wins: t4w, fn: (c, t) => {
+      shock(c, SX, SY, t, 9.5, 900, "#A48FFF", 60); shock(c, SX, SY, t, 10.0, 1000, "#A48FFF", 60); shock(c, SX, SY, t, 10.5, 1200, C.teal, 54);
+    } });
+    layer(t4, 560, 240, 760, 820, 1, t4w, (c, t) => {
+      c.translate(-580 + damp(t, 9.5, 30, 7) * 16 - damp(t, 10, 30, 7) * 16, -240);
+      rr(c, 736, 366, 440, 620, 92, C.violetDeep); rr(c, 723, 344, 440, 620, 92, "#2A2B31"); rr(c, 710, 330, 440, 620, 92, C.ink);
+      const a = pr(t, 9.5, 9.6), b = pr(t, 10, 10.1);
+      Z.mark(c, SX, SY + 4, 400, { color: C.violetDeep });
+      Z.mark(c, SX, SY - 6, 400, { upper: Z.mixHex(C.ink3, C.teal, a), lower: Z.mixHex(C.ink3, C.teal, b) });
+      sparks(c, 710, 530, t, 9.5, 22, 330, [C.cream, C.amber, C.teal], 3); sparks(c, 1150, 740, t, 10, 22, 330, [C.cream, C.amber, C.teal], 30);
+    }, 100);
+    const plugX = (t, at) => { if (t < at - 0.52) return -1100; const a = E.out3(pr(t, at - 0.52, at - 0.16)), p = lerp(-1100, -210, a) - 46 * E.sine(pr(t, at - 0.2, at - 0.1)), s = E.in2(pr(t, at - 0.1, at)); return lerp(p, 0, s) - damp(t, at, 36, 9) * 26; };
+    const plug = (side) => {
+      const n = node(t4, side < 0 ? -198 : 1038, side < 0 ? 386 : 604, 1020, 290, 60); n.style.transformOrigin = side < 0 ? "90% 50%" : "10% 50%";
+      layer(n, 0, 0, 1020, 290, 1, t4w, (c, t) => {
+        c.save(); if (side > 0) { c.translate(1020, 0); c.scale(-1, 1); }
+        const L = side < 0, body = L ? C.ink : C.cream, deep = L ? "#3A3B43" : "#CFC9BA", cb = L ? C.vermilion : C.amber;
+        const w = Math.sin(t * 7) * 14; c.strokeStyle = cb; c.lineWidth = 46; c.lineCap = "butt"; c.beginPath(); c.moveTo(150, 128 + w); c.bezierCurveTo(200, 90 - w, 240, 170 + w, 330, 130); c.stroke();
+        [70, 162].forEach((y) => { rr(c, 900, y + 8, 100, 40, 12, "#B4AD9C"); rr(c, 900, y, 100, 40, 12, "#FFFFFF"); });
+        if (L) { rr(c, 330, 34, 590, 230, 66, deep); rr(c, 316, 14, 590, 230, 66, body); rr(c, 862, 52, 22, 154, 11, C.vermilion); }
+        else { const hx = (o, f) => poly(c, [[390, 14], [850, 14], [906, 70], [906, 188], [850, 244], [390, 244], [306, 129]].map(([x, y]) => [x + o, y + o * 1.4]), f); hx(14, deep); hx(0, body); rr(c, 862, 80, 22, 98, 11, C.amber); }
+        c.restore();
+        text(c, L ? "Claude Code" : "Codex", L ? 590 : 418, L ? 158 : 168, L ? 88 : 116, L ? C.cream : C.ink, { a: "center" });
+      });
+      return n;
+    };
+    const plugL = plug(-1), plugR = plug(1);
+    layer(t4, 700, -60, 480, 440, 1, t4w, (c, t) => {
+      const nod = Math.sin(Math.PI * pr(t, 10.38, 10.62)) + Math.sin(Math.PI * pr(t, 10.62, 10.86)) * 0.5, y = 226 + nod * 34 - damp(t, 10, 20, 6) * 10;
+      const look = t < 9.5 ? lerp(0, -1, pr(t, 9.05, 9.2)) : t < 10 ? lerp(-1, 1, pr(t, 9.62, 9.75)) : lerp(1, 0, pr(t, 10.1, 10.3));
+      const ok = pr(t, 10.4, 10.5); Z.gimbal(c, 230, y, 134, { color: Z.mixHex(C.cream, C.teal, ok), face: C.ink2, ring: "#C9BEFF", spin: t * 70, look: [look, nod * 1.6], align: ok * 0.9, blink: Math.sin(Math.PI * pr(t, 9.85, 10)) });
+    }, 120);
+
+    // ==== TILE 5, cream: honest stamps =================================================
+    const t5w = [[11.0, 13.6]];
+    const t5 = tile(2, 3, 2, 2, C.cream, { hero: 1, wins: t5w, fn: (c, t) => {
+      const fl = E.out3(pr(t, 12.0, 12.6)); if (fl > 0) { disc(c, 1420, 790, fl * 1650, C.amber); for (let i = 0; i < 4; i++) slab(c, -500 + i * 700 + t * 18, -60, 200, 1220, "#F7B22E"); }
+      shock(c, 1330, 330, t, 11.5, 760, C.vermilion, 60); shock(c, 1420, 790, t, 12.0, 900, C.cream, 70);
+    } });
+    const UK = 1.36, ui5 = node(t5, 92, 84, 680 * UK, 681 * UK, 56); ui5.style.transformOrigin = "50% 50%";
+    layer(ui5, 0, 0, 680 * UK + 40, 681 * UK + 50, 0.5, [[0, 0]], (c) => rr(c, 26, 36, 680 * UK, 681 * UK, 54, "#B4AD9C"));
+    crop(ui5, "observe-light", 2152, 1119, 680, 681, UK, "left:0;top:0;border-radius:54px;", "#F4F2EC");
+    layer(ui5, 0, 0, 680 * UK, 681 * UK, 1, t5w, (c, t) => {
+      const box = (x, y, w, h, at) => { const p = E.back(pr(t, at, at + 0.2)); if (p <= 0.01) return; c.globalAlpha = Math.min(1, p); rr(c, (x - 2152) * UK - 14 * p, (y - 1119) * UK - 12 * p, w * UK + 28 * p, h * UK + 24 * p, 20); c.lineWidth = 12; c.strokeStyle = C.vermilion; c.stroke(); c.globalAlpha = 1; };
+      box(2409, 1175, 143, 50, 11.52); box(2186, 1747, 133, 49, 12.02);
+    }, 4);
+    const stamp = (x, y, w, h, s, size, body, deep, ink) => {
+      const n = node(t5, x - w / 2 - 30, y - h / 2 - 30, w + 80, h + 90, 100); n.style.transformOrigin = "50% 45%";
+      layer(n, 0, 0, w + 80, h + 90, 1, [[0, 0]], (c) => { c.translate(30, 30); rr(c, 18, 26, w, h, 60, deep); rr(c, 0, 0, w, h, 60, body); rr(c, 18, 18, w - 36, h - 36, 44); c.lineWidth = 9; c.strokeStyle = ink; c.stroke(); text(c, s, w / 2, h / 2 + size * 0.28, size, ink, { a: "center" }); });
+      return n;
+    };
+    const st1 = stamp(1290, 330, 940, 270, "simulated", 184, C.vermilion, C.vermilionDeep, C.ink), st2 = stamp(1380, 790, 640, 340, "est.", 290, C.ink, "#3A3B43", C.amber);
+
+    // ==== satellites: each one small idea of the film ==================================
+    const live = [[0, 0], [12.4, 14.5]];
+    const gim = (color, o = {}) => ({ wins: live, fn: (c, t, W, H) => Z.gimbal(c, W / 2, H / 2 + 6, 190, { color, face: C.ink2, ring: "#C9CBD2", spin: t * 50 + (o.s ?? 0), align: o.al ?? 0, look: o.look ?? [Math.sin(t * 2.4), 0], blink: Math.sin(Math.PI * pr(t, 13.4, 13.6)) }) });
+    const frame = (par, name, sx, sy, sw, sh, k, x, y, rot, bg) => { par.style.transformStyle = "flat"; const n = node(par, x, y, sw * k, sh * k, 0); n.style.transform = `perspective(1400px) ${rot}`; const b = document.createElement("div"); b.style.cssText = `position:absolute;left:18px;top:26px;width:${sw * k}px;height:${sh * k}px;border-radius:40px;background:rgba(13,14,17,.45)`; n.append(b); crop(n, name, sx, sy, sw, sh, k, "left:0;top:0;border-radius:40px;", bg); };
+    const s1 = tile(2, 0, 2, 1, C.berry, { z: -40, wins: live, fn: (c, t, W, H) => { slab(c, W / 2 - 700 + damp(t, 13, 20, 4) * 14, 0, 190, H, C.berryDeep); Z.mark(c, 240, 260, 290, { color: C.cream, shift: 4 + Math.sin(t * 3) * 0.6 }); } });
+    frame(s1, "changes-cleanup-light", 742, 850, 470, 72, 2.55, 560, 168, "rotateX(8deg) rotateY(-10deg) rotateZ(-1.5deg)", "#F4EBEE");
+    tile(0, 2, 1, 1, C.amber, { z: 40, wins: live, fn: (c, t) => { c.save(); c.translate(150, 165); c.rotate(0.02 + Math.sin(t * 3.4) * 0.1); rr(c, 14, 20, 600, 220, 80, "#D9961B"); rr(c, 0, 0, 600, 220, 80, C.ink); disc(c, 74, 110, 26, C.amber); text(c, "+$8", 130, 152, 130, C.amber, { mono: 1 }); text(c, "/mo est.", 380, 148, 42, C.cream, { mono: 1, w: 600 }); c.restore(); } });
+    tile(1, 2, 1, 1, C.violet, { z: -30, ...gim(C.cream) });
+    tile(4, 2, 1, 1, C.ink, { z: 30, wins: live, fn: (c, t, W, H) => { const x = W / 2, y = H / 2, a = 1 + Math.sin(t * 4) * 0.12; [-1, 0, 1].forEach((k) => { const hh = (200 - Math.abs(k) * 36) * a; rr(c, x + k * 84 - 34, y - hh / 2, 68, hh, 26, C.teal); }); c.setLineDash([26, 18]); c.lineDashOffset = -t * 60; ring(c, x, y, 196, 20, C.amber); c.setLineDash([]); } });
+    tile(5, 2, 1, 1, C.vermilion, { z: -20, wins: live, fn: (c, t, W, H) => Z.mark(c, W / 2, H / 2, 350, { color: C.cream }) });
+    tile(0, 3, 2, 2, C.teal, { z: 0, res: 0.5, wins: live, fn: (c, t, W, H) => city(c, W, H, t, { dist: 25, pitch: 50, yaw: -26 + t * 2 }) });
+    const s7 = tile(0, 5, 2, 1, C.vermilion, { z: 30, wins: live, fn: (c, t) => { for (let i = 0; i < 4; i++) slab(c, 60 + i * 80 - 100, 120, 56, 280, (t - 12.9) * 4 > i || t < 1 ? C.ink : "#FF8A66"); } });
+    frame(s7, "deploys-dark", 1212, 408, 1612, 400, 0.72, 620, 120, "rotateX(8deg) rotateY(-12deg) rotateZ(-1deg)", "#2B2D28");
+    tile(2, 5, 1, 1, C.violet, { z: -40, wins: live, fn: (c, t, W, H) => { const x = W / 2, y = H * 0.84; for (let i = 0; i < 5; i++) { const a = Math.PI + (i + 0.5) * Math.PI / 5; c.strokeStyle = i <= 2 ? C.amber : C.violetDeep; c.lineWidth = 92; c.lineCap = "butt"; c.beginPath(); c.arc(x, y, 300, a - 0.28, a + 0.28); c.stroke(); } const na = Math.PI + (2.5 + Math.sin(t * 5) * 0.1) * Math.PI / 5; line(c, [[x, y], [x + Math.cos(na) * 250, y + Math.sin(na) * 250]], 40, C.cream); disc(c, x, y, 62, C.cream); disc(c, x, y, 24, C.ink); } });
+    tile(3, 5, 1, 1, C.ink, { z: 20, ...gim(C.teal, { al: 1, look: [0, 0] }) });
+    const s10 = tile(4, 5, 2, 1, C.amber, { z: -30 });
+    frame(s10, "map-proposed-dark", 1380, 780, 1300, 560, 0.86, 620, 20, "rotateX(8deg) rotateY(-12deg) rotateZ(-1.5deg)", "#23241F");
+    frame(s10, "map-proposed-dark", 630, 830, 520, 180, 0.9, 60, 190, "rotateX(6deg) rotateY(10deg) rotateZ(1deg)", "#23241F");
+    // beyond the frame
+    tile(-2, 0, 2, 2, C.violet, { z: -30, wins: live, fn: (c, t) => [["r1", C.violetDeep], ["r2", C.cream], ["r3", C.teal]].forEach(([s, f], i) => { const x = 620 + i * 130, y = 760 - i * 220 + Math.sin(t * 2 + i) * 14; poly(c, [[x, y], [x + 460, y - 190], [x + 920, y], [x + 460, y + 190]], f); text(c, s, x + 380, y + 46, 140, C.ink, { mono: 1 }); }) });
+    tile(-2, 2, 2, 1, C.ink, { z: 30, fn: (c, t, W) => Z.word(c, W - 1130, 150, 230, C.cream) });
+    tile(-2, 3, 2, 2, C.berry, { z: -10, fn: (c) => { ring(c, 1250, 550, 330, 120, C.cream); line(c, [[1030, 770], [1470, 330]], 110, C.cream); } });
+    tile(6, 0, 2, 1, C.amber, { z: 20, wins: live, fn: (c, t) => Z.star(c, 420, 260, 220, C.ink, { rot: t * 12 }) });
+    tile(6, 1, 2, 2, C.berry, { z: -20, wins: live, res: 0.4, fn: prop("results", "cream", { ty: 1, dist: 13, pitch: 32, spin: 6, cx: 560, cy: 600, scale: 1.7 }) });
+    tile(6, 3, 2, 1, C.ink, { z: 30, ...gim(C.amber, { al: 1, s: 40 }) });
+    tile(6, 4, 2, 2, C.vermilion, { z: 0, wins: live, res: 0.4, fn: prop("worker", "cream", { dist: 12, pitch: 46, yaw: 20, cx: 600, cy: 600, scale: 1.9, turn: 40 }) });
+    tile(0, -1, 2, 1, C.teal, { z: -20, fn: (c) => [0, 1].forEach((r) => { rr(c, 330, 90 + r * 190, 1200, 140, 50, C.ink); if (r) Z.gimbal(c, 450, 350, 56, { color: C.violet }); else person(c, 450, 208, 42, C.vermilion); rr(c, 560, 142 + r * 190, 640, 36, 18, C.teal); Z.mark(c, 1420, 160 + r * 190, 84, { color: C.vermilion }); }) });
+    tile(2, -1, 2, 1, C.vermilion, { z: 20, wins: live, fn: (c, t) => { for (let k = 0; k < 5; k++) { c.save(); c.translate(260 + k * 330, 270); c.rotate(Math.sin(t * 3 + k) * 0.12); rr(c, -120, -120, 240, 240, 70, k === 2 ? C.ink : "#B8391C"); text(c, String(k + 1), 0, 62, 170, k === 2 ? C.amber : C.cream, { a: "center" }); c.restore(); } } });
+    tile(-2, -3, 2, 1, C.berry); tile(0, -3, 2, 1, C.vermilion); tile(0, -2, 2, 1, C.violet, { fn: (c) => [0, 1, 2, 3].forEach((i) => slab(c, 300 + i * 240, 100, 130, 320, C.violetDeep)) }); tile(-2, -2, 2, 1, C.amber); tile(2, -2, 2, 1, C.teal);
+    tile(4, -1, 1, 1, C.amber, { z: -30, fn: prop("uploads", "ink", { dist: 9, scale: 1.4 }) });
+    tile(5, -1, 1, 1, C.berry, { z: 10, ...gim(C.cream, { s: 80 }) });
+    tile(2, 6, 2, 1, C.teal, { z: 20, fn: (c, t, W, H) => Z.mark(c, W / 2, H / 2, 420, { color: C.ink }) });
+    tile(4, 6, 2, 1, C.violet, { z: -10, fn: (c) => [0, 1, 2, 3].forEach((i) => slab(c, 300 + i * 240, 100, 130, 320, C.cream)) });
+    tile(-1, -1, 1, 1, C.vermilion);
+
+    // blocks floating over the gutters: they streak past the lens in whips
+    const fly = [["uploads", "teal", 1900, 840, 520], ["worker", "vermilion", 3790, 760, 560], ["results", "amber", 4760, 1500, 560], ["jobs", "violet", 3850, 2180, 560], ["route", "vermilion", 2300, 480, 420]].map(([id, skin, x, y, z], i) => {
+      const n = node(world, x - 170, y - 170, 340, 340, z);
+      layer(n, 0, 0, 340, 340, 0.8, [[0, 0]], prop(id, skin, { ty: 0.9, dist: 9, pitch: 34, yaw: -30 + i * 20 }));
+      return { n, z, i };
+    });
+
+    // ==== camera ========================================================================
+    const legs = [
+      [0.0, 0.6, E.out3, { x: 930, y: 552, d: -110, rx: 0, ry: -1, rz: 0 }],
+      [0.6, 2.4, E.sine, { x: 936, y: 562, d: 44, rx: 2.5, ry: 4, rz: -0.6 }],
+      [3.0, 0.5, E.io4, { x: 2850, y: 1130, d: 30, rx: -2, ry: 5, rz: 0.6 }, 420, -6],
+      [3.5, 2.0, E.sine, { x: 2856, y: 1128, d: 6, rx: 1.5, ry: -4, rz: -0.4 }],
+      [5.5, 0.5, E.io4, { x: 4770, y: 540, d: 60, rx: 3, ry: -4, rz: -0.8 }, 420, 6],
+      [6.0, 2.5, E.sine, { x: 4776, y: 540, d: 20, rx: -1, ry: 4, rz: 0.4 }],
+      [8.5, 0.5, E.io4, { x: 4770, y: 2292, d: 70, rx: -3, ry: 5, rz: 0.8 }, 380, 4],
+      [9.0, 2.0, E.sine, { x: 4770, y: 2286, d: 30, rx: 2, ry: -3, rz: -0.4 }],
+      [11.0, 0.5, E.io4, { x: 2850, y: 2290, d: 40, rx: 2, ry: -5, rz: -0.8 }, 420, -5],
+      [11.5, 1.0, E.sine, { x: 2852, y: 2290, d: 0, rx: 0, ry: 3, rz: 0.4 }],
+      [12.5, 1.1, E.io3, { x: 2900, y: 1640, d: 3700, rx: 30, ry: -10, rz: -13 }],
+      [13.6, 0.9, (p) => 1 - (1 - p) ** 2, { x: 2900, y: 1600, d: 3980, rx: 24, ry: -8, rz: -9 }],
+    ];
+    const P0 = { x: 930, y: 545, d: -190, rx: 0, ry: 3, rz: 0.4 };
+    const camAt = (t) => {
+      let p = P0;
+      for (const [at, d, e, n, bump, roll] of legs) {
+        if (t >= at + d) { p = n; continue; }
+        const k = e(cl((t - at) / d)), o = {};
+        for (const key of ["x", "y", "d", "rx", "ry", "rz"]) o[key] = lerp(p[key], n[key], k);
+        if (bump) { const b = Math.sin(Math.PI * k); o.d += bump * b; o.rz += roll * b; }
+        return o;
+      }
+      return { ...p };
+    };
+    const HITS = [[0.5, 3], [1.0, 16], [1.5, 9], [2.0, 9], [2.5, 12], [3.5, 12], [4.5, 16], [5.0, 8], [6.0, 10], [6.5, 14], [7.0, 14], [7.5, 9], [9.0, 10], [9.5, 18], [10, 18], [10.5, 7], [11.5, 24], [12.0, 26]];
+    const WH = [[3.0, 1920, 580], [5.5, 1920, -580], [8.5, 0, 1740], [11.0, -1920, 0]];
+    const cols = [C.vermilion, C.teal, C.amber, C.violet, C.berry, C.ink, C.cream];
+    let fxOn = true;
+    const drawFx = (t) => {
+      const w = WH.find(([a]) => t > a && t < a + 0.5);
+      if (!w) { if (fxOn) { fx.clearRect(0, 0, 1920, 1080); fxOn = false; } return; }
+      fxOn = true; fx.clearRect(0, 0, 1920, 1080);
+      const u = (t - w[0]) / 0.5, v = Math.sin(Math.PI * u) ** 4, L = Math.hypot(w[1], w[2]), tr = E.io4(u) * 5200;
+      fx.save(); fx.translate(960, 540); fx.rotate(Math.atan2(-w[2] / L, -w[1] / L));
+      for (let i = 0; i < 46; i++) { const y = (Z.hash(i) - 0.5) * 2200, len = (500 + 1100 * Z.hash(i + 70)) * v, x = ((Z.hash(i + 30) * 4400 + tr * (0.6 + 0.8 * Z.hash(i + 11))) % 4400) - 2200, hg = 7 + 64 * Z.hash(i + 200) ** 3; fx.globalAlpha = 0.85 * v; rr(fx, x - len / 2, y, len, hg, hg / 2, cols[i % 7]); }
+      fx.restore(); fx.globalAlpha = 1;
+    };
+
+    // only tiles the camera can see are painted (keeps the compositor light)
+    const D2R = Math.PI / 180;
+    const seen = (k, [x0, y0, x1, y1], z) => {
+      const ca = Math.cos(k.rz * D2R), sa = Math.sin(k.rz * D2R), cb = Math.cos(k.ry * D2R), sb = Math.sin(k.ry * D2R), cc = Math.cos(k.rx * D2R), sc = Math.sin(k.rx * D2R);
+      let l = 1e9, t = 1e9, rt = -1e9, b = -1e9;
+      for (const [px, py] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) {
+        const X = px - k.x, Y = py - k.y, ax = X * ca - Y * sa, ay = X * sa + Y * ca, bx = ax * cb + z * sb, bz = -ax * sb + z * cb, cy = ay * cc - bz * sc, cz = ay * sc + bz * cc - k.d, q = 1800 / Math.max(120, 1800 - cz);
+        l = Math.min(l, bx * q); rt = Math.max(rt, bx * q); t = Math.min(t, cy * q); b = Math.max(b, cy * q);
+      }
+      return rt > -1080 && l < 1080 && b > -640 && t < 640;
+    };
+    const show = (n, v) => { if (n._v !== v) { n._v = v; n.style.visibility = v ? "visible" : "hidden"; } };
+    const tf = (n, s) => { if (n._s !== s) { n._s = s; n.style.transform = s; } };
+    const op = (n, v) => { const s = String(v); if (n._o !== s) { n._o = s; n.style.opacity = s; } };
+    const f2 = (v) => (Math.abs(v) < 1e-4 ? 0 : +v.toFixed(3));
+    const slam = (n, t, at, rot, rx) => { const s = at - 0.26; op(n, t < s ? 0 : 1); const p = E.in2(pr(t, s, at)), b = damp(t, at, 24, 8); tf(n, `translateZ(${f2(lerp(1300, 160, p) + Math.max(0, b) * 60)}px) rotateZ(${f2(lerp(rot * 4, rot, p) + b * 1.6)}deg) rotateX(${f2(lerp(rx, 0, p))}deg) scale(${f2(1 + damp(t, at, 30, 12) * 0.05)})`); };
+    let cur = 0;
+    const draw = (t) => {
+      cur = t;
+      const k = camAt(t); let sx = Math.sin(t * 1.3) * 6, sy = Math.cos(t * 1.1) * 5;
+      HITS.forEach(([a, m]) => { if (t >= a && t < a + 0.6) { const e = Math.exp(-(t - a) * 9) * m; sx += Math.sin((t - a) * 71 + a) * e; sy += Math.cos((t - a) * 83) * e; } });
+      tf(world, `translate3d(${f2(sx)}px,${f2(sy)}px,${f2(-k.d)}px) rotateX(${f2(k.rx)}deg) rotateY(${f2(k.ry)}deg) rotateZ(${f2(k.rz)}deg) translate3d(${f2(-k.x)}px,${f2(-k.y)}px,0px)`);
+      drawFx(t);
+      // T1
+      const up = E.io4(pr(t, 0.84, 1.04)), kick = pr(t, 0.46, 0.5) - E.out3(pr(t, 0.5, 0.8)), set = E.out3(pr(t, 0, 0.6));
+      tf(card, `translate3d(0px,${f2(lerp(178, 0, up))}px,${f2(lerp(lerp(230, 170, set), 40, up) - kick * 70)}px) scale(${f2(lerp(lerp(0.86, 0.9, set), 1, up))}) rotateX(${f2(lerp(lerp(14, 6, set), 0, up) + kick * 4)}deg) rotateY(${f2(lerp(lerp(-9, -5, set) + t * 2, 0, up))}deg) rotateZ(${f2(lerp(lerp(-4, -2, set), 0, up))}deg)`);
+      const dr = E.out3(pr(t, 0.97, 1.42)) * 112 + damp(t, 1.4, 14, 5) * 6, vis = dr < 89 ? 1 : 0;
+      tf(leafL, `perspective(4600px) rotateY(${f2(-Math.min(dr, 89.5))}deg)`); tf(leafR, `perspective(4600px) rotateY(${f2(Math.min(dr, 89.5))}deg)`); show(leafL, vis > 0); show(leafR, vis > 0); show(zip, t < 1.0);
+      docs.forEach((n, i) => {
+        const l = L1[i], a = pr(t, l - 0.48, l); let x = X1[i], y = 1010, r = 0, z = 110, s = 1, sxx = 1, syy = 1, o = t < l - 0.46 ? 0 : 1;
+        if (t < 4) {
+          if (a < 1) { x = lerp(930, X1[i], E.out3(a)); y = lerp(500, 1010, a) - Math.sin(Math.PI * a) * 260; s = lerp(0.25, 1, E.out3(a)); r = (1 - a) * (i - 1) * 30 - (i === 1 ? (1 - a) * 20 : 0); z = 60 + Math.sin(Math.PI * a) * 240 + 50 * a; }
+          else {
+            const b = damp(t, l, 20, 7); syy = 1 - b * 0.22; sxx = 1 + b * 0.14; L1.forEach((q, j) => { if (j > i) y -= Math.max(0, damp(t, q, 9, 4)) * 60; });
+            y -= Math.abs(Math.sin(Math.PI * (t - 2.5) * 4)) * 26 * pr(t, 2.6, 2.7);
+            const lean = E.sine(pr(t, 2.72, 2.95)), run = Math.max(0, t - 2.95); r -= lean * 9 * (1 - pr(t, 2.95, 3.02)); x += 11500 * run * run - lean * 46; r += 14 * pr(t, 2.97, 3.1);
+          }
+          if (t > 3.6) o = 0;
+        } else { x = X1[i] + (t - 13.5) * 70; y = 1010 - Math.abs(Math.sin(t * TAU + i * 0.9)) * 34; r = Math.sin(t * TAU + i) * 3; }
+        op(n, o); tf(n, `translate3d(${f2(x - DW / 2 + 10)}px,${f2(y - DH)}px,${f2(z)}px) rotateZ(${f2(r)}deg) scale(${f2(s * sxx * 0.86)},${f2(s * syy * 0.86)})`);
+        if (i === 1) { op(signT, t < l - 0.04 ? 0 : o); const p = E.back(pr(t, l - 0.04, l + 0.22)); tf(signT, `translate3d(${f2(x - 235)}px,${f2(y - 196)}px,${f2(z + 50)}px) rotateZ(${f2(r - 4 + damp(t, l, 16, 4) * 8)}deg) scale(${f2(p)})`); }
+      });
+      // T2
+      const vp = vaultPose(t); tf(vault, `translateZ(${f2(80 + Math.max(0, vp.tw) * 40)}px) translateX(${f2(-vp.pull * 34 + vp.jit + vp.tw * 40)}px) rotateZ(${f2(-vp.pull * 5 + vp.tw * 7)}deg)`);
+      // T4
+      tf(plugL, `translate3d(${f2(plugX(t, 9.5))}px,0px,60px) rotateZ(${f2(Math.sin(t * 6) * 1.6 * (1 - pr(t, 9.4, 9.5)))}deg)`);
+      tf(plugR, `translate3d(${f2(-plugX(t, 10))}px,0px,60px) rotateZ(${f2(Math.sin(t * 6.6) * 1.8 * (1 - pr(t, 9.9, 10)))}deg)`);
+      op(plugL, t < 8.9 ? 0 : 1); op(plugR, t < 9.4 ? 0 : 1);
+      // T5
+      const w5 = damp(t, 11.5, 22, 6) * 3 - damp(t, 12, 22, 6) * 3; tf(ui5, `translateZ(110px) rotateY(${f2(6 * (1 - pr(t, 11.2, 12.5)))}deg) rotateX(${f2((3 + w5) * (1 - pr(t, 12.2, 12.5)))}deg) rotateZ(${f2(-2 - w5 * 0.6)}deg)`);
+      slam(st1, t, 11.5, -7, 30); slam(st2, t, 12.0, 6, 30);
+      // pull-out: a wave runs through the wall
+      tiles.forEach((o) => { const r = Math.hypot(o.x - 2850, o.y - 1800) / 3000, a = 12.95 + r * 0.45, b = t < a ? 0 : Math.sin(Math.PI * pr(t, a, a + 0.5)) * 260 + Math.sin(Math.PI * pr(t, a + 0.5, a + 0.95)) * 60; tf(o.d, `translateZ(${f2(o.z + b)}px)`); show(o.d, seen(k, o.box, o.z + b)); });
+      fly.forEach(({ n, z, i }) => { const s = 1 - E.in2(pr(t, 12.55 + i * 0.03, 12.85 + i * 0.03)); op(n, s <= 0 ? 0 : 1); tf(n, `translateZ(${z}px) translateY(${f2(Math.sin(t * 2 + i) * 16)}px) rotateZ(${f2(Math.sin(t * 1.7 + i * 2) * 9)}deg) scale(${f2(Math.max(0.001, s))})`); });
+      layers.forEach((l) => { const e = eff(t, l.wins), key = e.toFixed(4); if (key === l.last) return; l.last = key; const c = l.c; c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.clearRect(0, 0, l.w * l.res + 2, l.h * l.res + 2); c.save(); c.scale(l.res, l.res); l.fn(c, +key, l.w, l.h); c.restore(); });
+    };
+
+    const tl = gsap.timeline({ paused: true }), clock = { t: 0 };
+    tl.fromTo(clock, { t: 0 }, { t: DUR, duration: DUR, ease: "none", onUpdate: () => draw(clock.t) }, 0);
+    draw(0);
+    const again = () => { layers.forEach((l) => (l.last = null)); draw(cur); };
+    document.fonts.ready.then(again);
+    Promise.all([document.fonts.load('800 40px "Manrope V"'), document.fonts.load('700 40px "JB Mono"')]).then(again, () => {});
+    window.__timelines = window.__timelines || {};
+    window.__timelines[ID] = tl;
+  })();
+  </script>
+</template>

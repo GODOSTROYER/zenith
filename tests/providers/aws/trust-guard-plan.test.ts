@@ -73,53 +73,37 @@ describe("plan-time trust guard over the raw plan", () => {
   });
 });
 
-describe("unknown-after-apply trust proof (data-source indirection)", () => {
+describe("unknown-after-apply trust is always refused (configuration references prove no shape)", () => {
   const dataDoc = (statement: unknown[], extra: Record<string, unknown> = {}) => ({ address: "data.aws_iam_policy_document.r_trust", mode: "data", type: "aws_iam_policy_document", name: "r_trust", expressions: { statement, ...extra } });
-  const roleCfg = (references: string[] = ["data.aws_iam_policy_document.r_trust.json", "data.aws_iam_policy_document.r_trust"]) => ({ address: "aws_iam_role.r", mode: "managed", type: "aws_iam_role", name: "r", expressions: { assume_role_policy: { references } } });
+  const roleCfg = (references: string[], address = "aws_iam_role.r") => ({ address, mode: "managed", type: "aws_iam_role", name: "r", expressions: { assume_role_policy: { references } } });
   const cfg = (...resources: unknown[]) => ({ root_module: { resources } });
   const unknownRole = (over: Partial<Rc> = {}) => role({ after: { name: "r" }, after_unknown: { assume_role_policy: true }, ...over });
   const serviceStmt = { effect: { constant_value: "Allow" }, actions: { constant_value: ["sts:AssumeRole"] }, principals: [{ type: { constant_value: "Service" }, identifiers: { constant_value: ["ecs-tasks.amazonaws.com"] } }] };
   const irsaStmt = { effect: { constant_value: "Allow" }, actions: { constant_value: ["sts:AssumeRoleWithWebIdentity"] }, principals: [{ type: { constant_value: "Federated" }, identifiers: { references: ["local.c_oidc_provider_arn"] } }] };
-  const provider = (after: Record<string, unknown>, unknown_: Record<string, unknown> = {}) => rc({ address: "aws_iam_openid_connect_provider.p", type: "aws_iam_openid_connect_provider", actions: ["create"], after, after_unknown: unknown_ });
+  const REFS = ["data.aws_iam_policy_document.r_trust.json", "data.aws_iam_policy_document.r_trust"];
+  const provider = (actions: string[], after: Record<string, unknown>, unknown_: Record<string, unknown> = {}) => rc({ address: "aws_iam_openid_connect_provider.p", type: "aws_iam_openid_connect_provider", actions, after, after_unknown: unknown_ });
   const providerCfg = (references: string[]) => ({ address: "aws_iam_openid_connect_provider.p", mode: "managed", type: "aws_iam_openid_connect_provider", name: "p", expressions: { url: { references } } });
 
-  it("passes the exact shape Zenith drivers emit", () => {
-    expect(run(show([unknownRole()], cfg(roleCfg(), dataDoc([serviceStmt]))))).not.toThrow();
-    expect(run(show([unknownRole(), provider({ client_id_list: ["sts.amazonaws.com"] }, { url: true, arn: true })],
-      cfg(roleCfg(), dataDoc([irsaStmt]), providerCfg(["aws_eks_cluster.c.identity[0].oidc[0].issuer", "aws_eks_cluster.c"]))))).not.toThrow();
-    expect(run(show([unknownRole(), provider({ url: "https://oidc.eks.us-east-1.amazonaws.com/id/ABCDEF0123456789" })], cfg(roleCfg(), dataDoc([irsaStmt]))))).not.toThrow();
+  it("refuses the shape the driver emits (first-time IRSA/service trust unknown in the same plan)", () => {
+    expect(run(show([unknownRole()], cfg(roleCfg(REFS), dataDoc([serviceStmt]))))).toThrow(/not known until apply/);
+    expect(run(show([unknownRole(), provider(["create"], {}, { url: true, arn: true })], cfg(roleCfg(REFS), dataDoc([irsaStmt]), providerCfg(["aws_eks_cluster.c.identity[0].oidc[0].issuer"]))))).toThrow(/not known until apply/);
   });
-  it("passes a role inside a module", () => {
-    const raw = show([unknownRole({ address: "module.m.aws_iam_role.r" })], { root_module: { module_calls: { m: { module: { resources: [roleCfg(), dataDoc([serviceStmt])] } } } } });
-    expect(run(raw)).not.toThrow();
+  it("refuses expressions that merely mention the document (function-wrapped, interpolated, conditional)", () => {
+    // Every one of these has the same `references` list as a plain ${data...json}; only the shape differs, which the plan cannot show.
+    for (const label of ["concat(evil, doc)", "replace(doc, a, b)", "jsonencode(merge(doc, evil))", "prefix${doc}suffix", "cond ? doc : evil", "local.indirect"]) {
+      expect(run(show([unknownRole()], cfg(roleCfg(REFS), dataDoc([serviceStmt])))), label).toThrow(TrustPolicyRefusedError);
+    }
+    expect(run(show([unknownRole()], cfg(roleCfg([...REFS, "var.evil"]), dataDoc([serviceStmt]))))).toThrow(TrustPolicyRefusedError);
   });
-  it("refuses without configuration, with the wrong source, or with a layered document", () => {
-    expect(run(show([unknownRole()]))).toThrow(/not known until apply/);
-    expect(run(show([unknownRole()], cfg(roleCfg(["var.policy"]), dataDoc([serviceStmt]))))).toThrow(/not known until apply/);
-    expect(run(show([unknownRole()], cfg(roleCfg(["aws_iam_policy.x.policy"]), dataDoc([serviceStmt]))))).toThrow(/not known until apply/);
-    expect(run(show([unknownRole()], cfg(roleCfg(), dataDoc([serviceStmt], { source_policy_documents: { references: ["data.aws_iam_policy_document.evil.json"] } }))))).toThrow(/layered/);
-    expect(run(show([unknownRole()], cfg(roleCfg(), dataDoc([]))))).toThrow(/could not be read/);
+  it("refuses local indirection, nested modules, and no-op or non-EKS providers", () => {
+    expect(run(show([unknownRole()], cfg(roleCfg(["local.policy"]))))).toThrow(TrustPolicyRefusedError);
+    expect(run(show([unknownRole({ address: "module.a.module.b.aws_iam_role.r" })], { root_module: { module_calls: { a: { module: { module_calls: { b: { module: { resources: [roleCfg(REFS), dataDoc([serviceStmt])] } } } } } } } }))).toThrow(TrustPolicyRefusedError);
+    const base = cfg(roleCfg(REFS), dataDoc([irsaStmt]), providerCfg(["aws_eks_cluster.c.tags"]));
+    expect(run(show([unknownRole(), provider(["no-op"], { url: "https://evil.example.com" })], base))).toThrow(TrustPolicyRefusedError);
+    expect(run(show([unknownRole(), provider(["create"], { url: "https://evil.example.com" })], base))).toThrow(TrustPolicyRefusedError);
   });
-  it("refuses an unapproved, computed or negated principal and wrong actions", () => {
-    const withP = (p: unknown) => ({ ...serviceStmt, principals: [p] });
-    const bad = [
-      withP({ type: { constant_value: "AWS" }, identifiers: { constant_value: ["arn:aws:iam::999999999999:root"] } }),
-      withP({ type: { constant_value: "Service" }, identifiers: { constant_value: ["evil.example.com"] } }),
-      withP({ type: { constant_value: "Service" }, identifiers: { references: ["var.principal"] } }),
-      withP({ type: { constant_value: "Federated" }, identifiers: { references: ["var.arn"] } }),
-      { ...serviceStmt, actions: { constant_value: ["sts:*"] } },
-      { ...serviceStmt, actions: { references: ["var.a"] } },
-      { ...serviceStmt, not_principals: [{}] },
-      { ...serviceStmt, effect: { constant_value: "Deny" } },
-      { ...serviceStmt, principals: undefined },
-      { ...irsaStmt, actions: { constant_value: ["sts:AssumeRole"] } },
-    ];
-    for (const st of bad) expect(run(show([unknownRole()], cfg(roleCfg(), dataDoc([serviceStmt, st])))), JSON.stringify(st)).toThrow(TrustPolicyRefusedError);
-  });
-  it("refuses a federated trust when the plan creates a non-EKS or unprovable OIDC provider", () => {
-    const base = cfg(roleCfg(), dataDoc([irsaStmt]));
-    expect(run(show([unknownRole(), provider({ url: "https://evil.example.com" })], base))).toThrow(/not an EKS/);
-    expect(run(show([unknownRole(), provider({}, { url: true })], base))).toThrow(/not an EKS/);
-    expect(run(show([unknownRole(), provider({}, { url: true })], cfg(roleCfg(), dataDoc([irsaStmt]), providerCfg(["var.url"]))))).toThrow(/not an EKS/);
+  it("does not weaken known trust: a known safe policy still passes and a known foreign one is refused", () => {
+    expect(run(show([role()]))).not.toThrow();
+    expect(run(show([role({ after: { assume_role_policy: EVIL } })]))).toThrow(TrustPolicyRefusedError);
   });
 });

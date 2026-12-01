@@ -40,7 +40,7 @@ describe("Postgres.js root autocommit dispatch contract", () => {
     expect(pg.factory).toHaveBeenCalledOnce();
     const [passedUrl, options] = pg.factory.mock.calls[0];
     expect(passedUrl).toBe(URL);
-    expect(options).toMatchObject({ max: 2, prepare: false, idle_timeout: 20, connect_timeout: 10 });
+    expect(options).toMatchObject({ max: 2, prepare: false, idle_timeout: 300, connect_timeout: 10 });
     expect(options.types).toEqual({ bigint: pg.bigintParser });
     expect(options.onnotice).toBeTypeOf("function");
     await driver.close();

@@ -1,8 +1,9 @@
 /**
  * Keyless AWS connections: identifiers only, strict inputs, workspace-scoped
  * platform lookups. Creating trust is a customer bootstrap step; creation
- * performs no STS call and leaves both records unverified. Verification uses
- * the observe role only and does not prove deploy-role access or worker health.
+ * performs no STS call and leaves both records unverified. Verification assumes
+ * the observe role and the deploy role (when the connection has one) and checks
+ * the caller identity of each; it does not prove worker health.
  */
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -18,6 +19,7 @@ import { bridgeDeps } from "@/lib/bridge/deps";
 import { findSecret } from "@/lib/capabilities/secret-guard";
 import { isAwsStateKmsArn, isBootstrapNameSuffix, isSupportedAwsConnectionRegion } from "@/lib/credentials/aws/naming";
 import { AwsLimitError, assertAwsBootstrapLimits } from "@/lib/credentials/aws/limits";
+import { verifyPublishedTemplate, TEMPLATE_UNAVAILABLE } from "@/lib/credentials/aws/template-check";
 import { derivedRoleArns, generateBootstrapNameSuffix, launchParameters, quickCreateUrl, stackNameFor, type LaunchTrust } from "@/lib/credentials/aws/launch";
 
 export const AWS_CONNECTION_PERMISSIONS = [
@@ -80,15 +82,32 @@ function resolveMode(input: Input): "oidc_web_identity" | "aws_assume_role" {
   catch { return "oidc_web_identity"; }
 }
 
-/** The one-click link, when this installation has published the template and the chosen trust model is fully configured. */
-function launchFor(input: { region: string; suffix: string; trust: LaunchTrust }) {
+/**
+ * An AWS account holds one OIDC provider per issuer, and deleting the stack that created it breaks every other
+ * connection that relies on it. Default CreateOidcProvider to "no" when this workspace already has a verified
+ * OIDC connection for the account. Only this workspace's own connections are consulted, so the answer never
+ * depends on (or reveals) what other workspaces do.
+ */
+async function workspaceHasOidcProvider(workspaceId: string, accountId: string): Promise<boolean> {
+  try {
+    const { repos } = await import("@/lib/controlplane/db");
+    const sql = await bridgeDeps().connectionSql();
+    const rows = await repos.connections.list(sql, workspaceId, { provider: "aws" });
+    return rows.some((row) => row.status === "verified" && row.config.provider === "aws" && row.config.mode === "oidc_web_identity" && row.config.accountId === accountId);
+  } catch { return false; }
+}
+
+/** The one-click link, when this installation has published a template whose content matches its digest and the chosen trust model is fully configured. */
+async function launchFor(input: { region: string; suffix: string; trust: LaunchTrust }) {
   const parameters = launchParameters(input.trust, input.suffix);
   const stackName = stackNameFor(input.suffix);
   let templateUrl: string | undefined;
   try { templateUrl = loadCredentialsConfig().awsConnectionTemplateUrl; } catch { templateUrl = undefined; }
   const trustReady = input.trust.mode === "oidc_web_identity" ? Boolean(input.trust.issuerHost) : Boolean(input.trust.principalArn);
-  const url = templateUrl && trustReady ? quickCreateUrl({ region: input.region, templateUrl, stackName, parameters }) : undefined;
-  return { stackName, parameters, ...(templateUrl ? { templateUrl } : {}), ...(url ? { url } : {}) };
+  const checked = templateUrl && trustReady ? await verifyPublishedTemplate(templateUrl) : undefined;
+  const url = templateUrl && checked?.ok ? quickCreateUrl({ region: input.region, templateUrl, stackName, parameters }) : undefined;
+  const notice = checked && !checked.ok ? TEMPLATE_UNAVAILABLE : undefined;
+  return { stackName, parameters, ...(url && templateUrl ? { templateUrl, url } : {}), ...(notice ? { notice } : {}) };
 }
 
 function creationPlan(ctx: ActionContext, input: Input): ActionPlan {
@@ -116,7 +135,7 @@ function creationPlan(ctx: ActionContext, input: Input): ActionPlan {
       ] : [
         "Zenith generates a random ExternalId (not a secret) at creation and returns it for the template, together with ZenithPrincipalArn, the Zenith role allowed to assume your roles. Never supply an access key.",
       ]),
-      "No live verification runs at creation. The records stay connecting / pending_verification until connection.verifyAws passes an observe-role identity check; deploy-role permissions remain unverified.",
+      "No live verification runs at creation. The records stay connecting / pending_verification until connection.verifyAws passes an identity check for both the observe and the deploy role.",
     ], costDeltaUsd: 0, risk: "medium", warnings: [], requiresApproval: false, blocked,
   };
 }
@@ -154,7 +173,8 @@ defineAction<Input>({
     const trust: LaunchTrust = mode === "oidc_web_identity"
       ? { mode, issuerHost: values.issuerHost ?? "", subject: values.subject }
       : { mode, externalId: externalId!, ...(principalArn ? { principalArn } : {}) };
-    const launch = launchFor({ region: input.region, suffix, trust });
+    const reuseProvider = trust.mode === "oidc_web_identity" && await workspaceHasOidcProvider(ctx.workspaceId, input.accountId);
+    const launch = await launchFor({ region: input.region, suffix, trust: reuseProvider && trust.mode === "oidc_web_identity" ? { ...trust, createOidcProvider: false } : trust });
     return { ok: true, summary: "AWS connection saved; bootstrap trust and run connection.verifyAws before deploying.", data: {
       connectionId, platformConnectionId: connectionId, status: conn.status, ...values, mode, region: input.region, accountId: input.accountId,
       bootstrapNameSuffix: suffix, roleArns, launch,
@@ -168,7 +188,7 @@ defineAction<z.infer<typeof Ref>>({
   id: "connection.verifyAws", title: "Verify AWS connection", category: "connection", risk: "low", requiredRole: "editor", mutates: true, input: Ref,
   plan(ctx, input) {
     const conn = requireConnection(ctx, input.connectionId);
-    return { summary: `Verify ${conn.label} using its observe role.`, details: ["Assumes the observe role with short-lived credentials and calls STS GetCallerIdentity. No infrastructure is changed; this does not verify deploy-role permissions."], costDeltaUsd: 0, risk: "low", warnings: [], requiresApproval: false, blocked: conn.provider !== "aws" || !conn.platformConnectionId ? "Use connection.createAws to create a platform-linked AWS connection first." : undefined };
+    return { summary: `Verify ${conn.label} using its observe role.`, details: ["Assumes the observe role and the deploy role with short-lived credentials and calls STS GetCallerIdentity for each, requiring the configured account. No infrastructure is changed; this does not verify what the deploy role is permitted to do."], costDeltaUsd: 0, risk: "low", warnings: [], requiresApproval: false, blocked: conn.provider !== "aws" || !conn.platformConnectionId ? "Use connection.createAws to create a platform-linked AWS connection first." : undefined };
   },
   async execute(ctx, input) {
     const conn = requireConnection(ctx, input.connectionId);
@@ -181,13 +201,19 @@ defineAction<z.infer<typeof Ref>>({
       const platform = await resolve(conn.platformConnectionId);
       if (!platform || platform.status === "revoked" || platform.config.provider !== "aws") return { ok: false, summary: "Verification refused.", error: "A usable platform AWS connection was not found. Create a new connection." };
       const broker = await deps.credentialBroker(resolve);
-      const result = await broker.verifyConnection(conn.platformConnectionId, { workspaceId: ctx.workspaceId });
+      // The deploy role is part of a healthy connection. A connection with no deploy role (observe-only) skips that step.
+      const observe = await broker.verifyConnection(conn.platformConnectionId, { workspaceId: ctx.workspaceId, role: "observe" });
+      const wantsDeploy = typeof platform.config.deployRoleArn === "string" && platform.config.deployRoleArn !== "";
+      const deploy = observe.ok && wantsDeploy ? await broker.verifyConnection(conn.platformConnectionId, { workspaceId: ctx.workspaceId, role: "deploy" }) : undefined;
+      const result = !observe.ok ? { ok: false, detail: `Observe role: ${observe.detail}` }
+        : deploy && !deploy.ok ? { ok: false, detail: `Deploy role: ${deploy.detail}` }
+        : { ok: true, detail: deploy ? `${observe.detail} ${deploy.detail}` : observe.detail };
       const recorded = await repos.connections.recordVerification(sql, { workspaceId: ctx.workspaceId, id: conn.platformConnectionId, ok: result.ok, detail: result.detail });
       if (!recorded) return { ok: false, summary: "Verification was not saved.", error: "The platform connection was revoked during verification; create a new connection." };
       conn.status = result.ok ? "healthy" : "disconnected";
       conn.lastCheckedAt = new Date().toISOString();
       save();
-      return { ok: result.ok, summary: result.ok ? "Observe-role identity verified; deploy-role permissions remain unverified." : "AWS verification failed.", error: result.ok ? undefined : result.detail, data: { connectionId: conn.id, status: conn.status, platformStatus: recorded.status, detail: result.detail } };
+      return { ok: result.ok, summary: result.ok ? (deploy ? "Observe and deploy role identities verified." : "Observe-role identity verified; this connection has no deploy role.") : "AWS verification failed.", error: result.ok ? undefined : result.detail, data: { connectionId: conn.id, status: conn.status, platformStatus: recorded.status, detail: result.detail } };
     } catch {
       return { ok: false, summary: "AWS verification could not be completed.", error: "Restore the platform store and credential broker, then run connection.verifyAws again." };
     }

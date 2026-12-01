@@ -176,9 +176,10 @@
       "postcss": "8.5.23"
     },
     "@next/eslint-plugin-next@15.5.24": {
-      "fast-glob": "npm:glob@14.0.3"
+      "fast-glob": "npm:glob@14.0.6"
     },
-    "glob@13": "14.0.3",
+    "glob@13": "14.0.6",
+    "cross-spawn@7": "7.1.0",
     "minimatch@10": "11.0.3",
     "eslint": { "minimatch": "file:../../vendor/minimatch3-compat" },
     "eslint-plugin-react": { "minimatch": "file:../../vendor/minimatch3-compat" },

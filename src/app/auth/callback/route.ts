@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { safeNextPath, waitlistDestination } from "@/lib/auth/destination";
+import { publicOrigin } from "@/lib/auth/public-origin";
 import { resolveAuthDestination } from "@/lib/auth/server-destination";
 import { IDENTITY_LINK_COOKIE, readIdentityLinkIntent } from "@/lib/auth/identity-link";
 import { callbackErrorCode } from "@/components/auth/messages";
@@ -12,7 +13,8 @@ export const dynamic = "force-dynamic";
 const EMAIL_TYPES = new Set<EmailOtpType>(["signup", "invite", "magiclink", "recovery", "email_change", "email"]);
 
 export async function GET(request: NextRequest) {
-  const { searchParams, origin } = request.nextUrl;
+  const { searchParams } = request.nextUrl;
+  const origin = publicOrigin(request);
   const next = safeNextPath(searchParams.get("next"));
   const linking = searchParams.get("intent") === "link";
   const redirect = (path: string) => {

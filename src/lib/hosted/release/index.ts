@@ -80,6 +80,7 @@ export {
 } from "./suspend";
 
 export {
+  JOB_IDLE_MS,
   JOB_TICK_MS,
   claimJob,
   hostedJobRunnerRunning,

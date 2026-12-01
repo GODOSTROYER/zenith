@@ -2,6 +2,12 @@
  * The job runner: a 250 ms ticker that claims queued work, runs it, and keeps
  * its lease alive while it does.
  *
+ * On the Postgres authority every look at the queue is a network round trip, so
+ * a ticker that finds the queue empty looks again only every `JOB_IDLE_MS`. A
+ * job this process admits wakes it at once (`wakeJobRunner()`), and while
+ * anything is queued it keeps the full cadence. The SQLite authority is a local
+ * file and always ticks at the full cadence.
+ *
  * Modelled on the deployment engine's ticker (`src/lib/engine/engine.ts`) and
  * for the same reasons: one interval on `globalThis` so a hot reload cannot
  * start a second one, `unref`'d so it never holds a test or a script open, and
@@ -21,6 +27,7 @@
  */
 import { authority, authorityOpen, nowIso, type QueuedJob } from "@/lib/hosted/authority";
 import { HostedError, type HostedJob } from "@/lib/hosted/contracts";
+import { hostedStoreKind } from "@/lib/hosted/config";
 import { log } from "@/lib/log";
 import { isServerless } from "@/lib/serverless";
 import { runPublish } from "./publish";
@@ -30,6 +37,7 @@ import { runResume, runSuspend } from "./suspend";
 import {
   JOB_HEARTBEAT_MS,
   JOB_LEASE_MS,
+  jobRunnerAwake,
   logsOf,
   renewLease,
   runOf,
@@ -38,6 +46,12 @@ import {
 
 /** How often the ticker looks for work. The engine's cadence, for the same reasons. */
 export const JOB_TICK_MS = 250;
+
+/**
+ * How often an idle ticker looks at a Postgres queue. The longest a job another
+ * process admitted, or one whose worker died, waits to be noticed.
+ */
+export const JOB_IDLE_MS = 15_000;
 
 type RunnerGlobals = typeof globalThis & {
   __zenithJobTicker?: ReturnType<typeof setInterval>;
@@ -67,8 +81,20 @@ export function startHostedJobRunner(): void {
     void tickJobs();
     return;
   }
+  let nextLook = 0;
+  // When the look in progress began; one that hangs is given up on after JOB_IDLE_MS.
+  let lookingSince = 0;
   gl.__zenithJobTicker = setInterval(() => {
-    void tickJobs();
+    const now = Date.now();
+    if (now - lookingSince < JOB_IDLE_MS || (now < nextLook && !jobRunnerAwake())) return;
+    lookingSince = now;
+    void tickJobs()
+      .then((found) => {
+        nextLook = found || hostedStoreKind() !== "postgres" ? 0 : Date.now() + JOB_IDLE_MS;
+      })
+      .finally(() => {
+        if (lookingSince === now) lookingSince = 0;
+      });
   }, JOB_TICK_MS);
   // Never hold the process open just to look for jobs (tests and scripts).
   (gl.__zenithJobTicker as { unref?: () => void }).unref?.();
@@ -93,10 +119,12 @@ export const hostedJobRunnerRunning = (): boolean => g().__zenithJobTicker !== u
  * The pass itself is awaited — reading the queue is a promise now — but the
  * jobs it starts are not, exactly like the engine's tick: a job that takes five
  * minutes must not make the interval wait for it, and a job that throws must
- * not stop the next tick. The ticker drops the returned promise on purpose.
+ * not stop the next tick. Answers whether anything was queued, which is what
+ * decides how soon the ticker looks again; an unreadable queue counts as empty,
+ * so an outage is not hammered.
  */
-export async function tickJobs(): Promise<void> {
-  if (!authorityOpen()) return;
+export async function tickJobs(): Promise<boolean> {
+  if (!authorityOpen()) return false;
   const a = authority();
   let queued: QueuedJob[];
   try {
@@ -104,9 +132,9 @@ export async function tickJobs(): Promise<void> {
     queued = await queuedJobs();
   } catch (err) {
     log.error("hosted job tick failed to read the queue", { scope: "hosted", error: err });
-    return;
+    return false;
   }
-  if (queued.length === 0) return;
+  if (queued.length === 0) return false;
 
   const busy = inflight();
   for (const { id, appId } of queued) {
@@ -125,6 +153,7 @@ export async function tickJobs(): Promise<void> {
     if (!claimed) continue;
     void runClaimed(claimed);
   }
+  return true;
 }
 
 /** Queued jobs, oldest first. */

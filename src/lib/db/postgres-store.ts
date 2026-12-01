@@ -40,7 +40,7 @@
  * `onChange` cannot be an in-process EventEmitter once more than one instance
  * serves the app. Each flush bumps `workspace_versions` for the workspaces it
  * touched and records which projects moved; `onChange` polls that one narrow
- * table at the SSE tick (300 ms), at most once per window per workspace, and
+ * table every 2 s, at most once per window per workspace, and
  * only while a listener is attached.
  *
  * ## What Postgres is the authority for
@@ -359,6 +359,48 @@ function processSnapshot(): Snapshot {
   throw new Error(UNPRIMED_SNAPSHOT_ERROR);
 }
 
+/** The background passes that read the product store. */
+export type StorePass = "engine" | "alerts" | "outbox";
+
+/**
+ * Whether a background pass has anything to do, without loading a snapshot.
+ *
+ * An unfiltered snapshot is every row of every table, and a scheduler that
+ * loaded one to discover it had nothing to do is what spent a hosted project's
+ * egress quota. This asks for at most one id per question instead.
+ *
+ * It must never answer "no" where the pass would have acted, so it names every
+ * row each pass reads as work, not only a running deployment:
+ *
+ *  - engine: a deployment being applied, verified or rolled back, or an
+ *    environment holding a lease (`resumeInFlight()` drops stale ones);
+ *  - alerts: any rule at all, since a rule is re-evaluated to resolve as well
+ *    as to open;
+ *  - outbox: a delivery waiting, or claimed and possibly abandoned.
+ *
+ * A failed read throws: an unreachable store is a failed pass, not an idle one.
+ */
+export async function storePassHasWork(pass: StorePass): Promise<boolean> {
+  const from = (table: string) => pgClient().from(table).select("id");
+  const questions =
+    pass === "engine"
+      ? [
+          { table: "deployments", query: from("deployments").in("status", ["applying", "verifying", "rolling_back"]).limit(1) },
+          { table: "environments", query: from("environments").not("active_deployment_id", "is", null).limit(1) },
+        ]
+      : pass === "alerts"
+        ? [{ table: "alert_rules", query: from("alert_rules").limit(1) }]
+        : [{ table: "alert_outbox", query: from("alert_outbox").in("status", ["pending", "sending"]).limit(1) }];
+  const answers = await Promise.all(
+    questions.map(async ({ table, query }) => {
+      const { data, error } = await query;
+      if (error) throw storeError(table, "read", error.message);
+      return Array.isArray(data) && data.length > 0;
+    })
+  );
+  return answers.some(Boolean);
+}
+
 /** Load the process-global snapshot from Postgres. Awaited by scripts and tests. */
 export async function primeProcessSnapshot(
   user: { id: string; email: string } | null = null
@@ -672,8 +714,12 @@ function rebaseline(snap: Snapshot, captured: Captured): void {
 
 /* ------------------------------ change events ------------------------------ */
 
-/** The SSE tick. Polling faster than the consumer reads buys nothing. */
-const POLL_MS = 300;
+/**
+ * How often another process's writes are looked for while a stream is open. Every
+ * look is a network read, and this process's own writes do not wait for it
+ * (`announce()`), so it is slower than the SSE tick.
+ */
+const POLL_MS = 2_000;
 
 type GFeed = typeof globalThis & {
   __zenithPgListeners?: Set<(c: StoreChange) => void>;
@@ -752,7 +798,7 @@ function onChange(fn: (c: StoreChange) => void): () => void {
  * for its own reasons and the emitter came along. Nothing writes `state.json`
  * in Postgres mode any more, so the notification is raised here instead —
  * synchronously, so an in-process save reaches its own stream without waiting
- * for the 300 ms feed poll to bring the round trip back.
+ * for the 2 s feed poll to bring the round trip back.
  */
 function announce(projectId?: string): void {
   if (listeners().size === 0) return;

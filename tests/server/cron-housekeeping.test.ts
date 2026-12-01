@@ -55,7 +55,7 @@ describe("housekeeping cron wiring", () => {
     const response = await cronRoute("jobs", legacy)(request());
     expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ pass: "housekeeping", ok: true, ran: true, idempotencyKeys: 2, nonces: 3, uncertain: 4, expired: 5 });
     expect(fake.maintenance).toHaveBeenCalledOnce(); expect(fake.boot).not.toHaveBeenCalled(); expect(fake.flush).not.toHaveBeenCalled(); expect(legacy).not.toHaveBeenCalled();
-    expect(fake.fallback).toHaveBeenCalledExactlyOnceWith("housekeeping", expect.any(Function), { ran: false, idempotencyKeys: 0, nonces: 0, uncertain: 0, expired: 0 });
+    expect(fake.fallback).toHaveBeenCalledExactlyOnceWith("housekeeping", expect.any(Function), { ran: false, idempotencyKeys: 0, nonces: 0, uncertain: 0, expired: 0 }, { remember: false });
     expect(fake.maintenance).toHaveBeenCalledExactlyOnceWith(await fake.db.mock.results[0].value);
   });
 

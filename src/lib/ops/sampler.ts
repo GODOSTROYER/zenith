@@ -61,7 +61,7 @@ export async function refreshWorkerWeights(sql: Sql): Promise<boolean> {
 }
 
 /** Start the worker's periodic sampler. Returns stop(). The timer is unref'd. */
-export function startWorkerOpsSampler(sql: Sql, intervalMs = 30_000): { stop(): void } {
+export function startWorkerOpsSampler(sql: Sql, intervalMs = 60_000): { stop(): void } {
   const tick = (): void => { void refreshWorkerWeights(sql); void sampleControlPlane(sql); };
   tick();
   const timer = setInterval(tick, intervalMs);

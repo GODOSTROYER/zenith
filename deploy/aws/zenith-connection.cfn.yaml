@@ -89,10 +89,11 @@ Parameters:
   ZenithPrincipalArn:
     Type: String
     Default: ""
-    AllowedPattern: '^$|^arn:aws(-cn|-us-gov)?:iam::[0-9]{12}:(root|role/.+|user/.+)$'
+    AllowedPattern: '^$|^arn:aws(-cn|-us-gov)?:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$'
     Description: >-
-      Only for a Zenith control plane that itself runs on AWS: the principal
-      allowed to call sts:AssumeRole. Leave empty for the OIDC path.
+      Only for a Zenith control plane that itself runs on AWS: the IAM role ARN
+      (arn:aws:iam::<account>:role/<name>; account roots and users are not
+      accepted) allowed to call sts:AssumeRole. Leave empty for the OIDC path.
   ExternalId:
     Type: String
     Default: ""

@@ -159,8 +159,8 @@ export async function buildDeployWorkspace(rt: Runtime, ec: ExecContext, graph: 
 
 /** Only deleted/replaced DNS records need a live read; provider strings are data. */
 export function inspectDeployDeletions(rt: Runtime, ec: ExecContext, nodes: readonly ResourceNode[], dnsNodes: readonly ResourceNode[], session: ProviderSession, signal: AbortSignal, lease: LeaseRef): PlanInspector {
-  return async (plan) => {
-    try { assertPlanTrustPolicies(plan); }
+  return async (plan, raw) => {
+    try { assertPlanTrustPolicies(plan, raw); }
     catch (err) { if (err instanceof TrustPolicyRefusedError) throw new StepFailedError(err.message); throw err; }
     try { assertDeletionAllowed(plan, nodes); }
     catch (err) { if (err instanceof TofuDeletionRefusedError) throw new StepFailedError(err.message); throw err; }

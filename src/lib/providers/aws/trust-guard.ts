@@ -124,24 +124,103 @@ export class TrustPolicyRefusedError extends Error {
   constructor(message: string) { super(message); this.name = "TrustPolicyRefusedError"; }
 }
 
-const UNKNOWN = "(known after apply)";
+/**
+ * IAM resource types Zenith drivers emit. None of them can set a role trust policy
+ * except aws_iam_role (checked field by field below).
+ */
+const EMITTED_IAM_TYPES: ReadonlySet<string> = new Set([
+  "aws_iam_role", "aws_iam_role_policy", "aws_iam_role_policy_attachment", "aws_iam_instance_profile",
+  "aws_iam_openid_connect_provider", "aws_iam_user", "aws_iam_user_policy", "aws_iam_access_key",
+]);
 
 /**
- * Refuse any aws_iam_role create/update/replace whose assume_role_policy is not an
- * approved Zenith trust policy. A computed (unknown), masked or missing value is refused:
- * only a policy that can be read and validated is safe.
+ * AWS resource families that can create an IAM role or rewrite a role trust policy as a side
+ * effect (CloudFormation and Cloud Control create arbitrary IAM roles, SSO assignments provision
+ * roles, Roles Anywhere and service-linked roles create roles, Lambda invocation, SSM automation
+ * and Service Catalog run arbitrary provisioning). Zenith drivers never emit them; the plan is
+ * refused rather than allowed to pass unchecked. Every other `aws_iam_*` type a driver does not
+ * emit is refused too, so a new role-creating IAM resource fails closed.
  */
-export function assertPlanTrustPolicies(plan: { resourceChanges: readonly TrustPlanChange[] }, opts: TrustGuardOptions = {}): void {
+const ROLE_CREATING_PREFIXES: readonly string[] = [
+  "aws_cloudformation_", "aws_cloudcontrolapi_", "aws_serverlessapplicationrepository_", "aws_servicecatalog_",
+  "aws_ssoadmin_", "aws_rolesanywhere_", "aws_controltower_", "aws_lambda_invocation", "aws_ssm_automation",
+  "aws_ssm_association", "aws_ssm_document", "awscc_",
+];
+
+/** Why a resource type may not appear in a Zenith plan, or undefined when it is not a role-creating type. */
+export function refusedRoleCreatingType(type: string): string | undefined {
+  if (type.startsWith("aws_iam_") && !EMITTED_IAM_TYPES.has(type)) return "an IAM resource type Zenith does not manage";
+  if (ROLE_CREATING_PREFIXES.some((p) => type.startsWith(p))) return "a resource type that can create IAM roles or change role trust";
+  return undefined;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+const SAFE_ACTIONS: ReadonlySet<string> = new Set(["delete", "read", "no-op"]);
+
+interface RawChange { address: string; type: string; mode: string; actions: string[]; imported: boolean; change: Record<string, unknown> }
+
+function rawChanges(raw: unknown): RawChange[] | undefined {
+  if (!isObj(raw)) return undefined;
+  if (raw.resource_changes === undefined) return [];
+  if (!Array.isArray(raw.resource_changes)) return undefined;
+  const out: RawChange[] = [];
+  for (const rc of raw.resource_changes as unknown[]) {
+    if (!isObj(rc) || typeof rc.address !== "string" || typeof rc.type !== "string" || !isObj(rc.change)) return undefined;
+    const actions = Array.isArray(rc.change.actions) ? rc.change.actions.filter((a): a is string => typeof a === "string") : [];
+    out.push({
+      address: typeof rc.deposed === "string" && rc.deposed ? `${rc.address} (deposed ${rc.deposed})` : rc.address,
+      type: rc.type, mode: typeof rc.mode === "string" ? rc.mode : "managed", actions,
+      imported: rc.change.importing !== undefined && rc.change.importing !== null, change: rc.change,
+    });
+  }
+  return out;
+}
+
+/** The change creates, updates, replaces or imports the object (anything but a plain delete, read or no-op). */
+const mutating = (rc: RawChange): boolean => rc.imported || rc.actions.length === 0 || rc.actions.some((a) => !SAFE_ACTIONS.has(a));
+
+function checkRole(rc: RawChange, opts: TrustGuardOptions): void {
+  const after = isObj(rc.change.after) ? rc.change.after : undefined;
+  if (!after) throw new TrustPolicyRefusedError(`Refusing ${rc.address}: the role's planned state is not readable, so its trust policy cannot be verified.`);
+  const unknown = isObj(rc.change.after_unknown) && rc.change.after_unknown.assume_role_policy === true;
+  // Configuration `references` prove only which names an expression mentions, never its shape, so an
+  // unknown trust cannot be proven safe from the plan alone. Every unknown trust is refused.
+  if (unknown) throw new TrustPolicyRefusedError(`Refusing ${rc.address}: its trust policy is not known until apply, so it cannot be verified.`);
+  const value = after.assume_role_policy;
+  if (typeof value !== "string" && !isObj(value)) throw new TrustPolicyRefusedError(`Refusing ${rc.address}: the role has no readable assume_role_policy.`);
+  const violations = validateTrustPolicy(value, opts);
+  if (violations.length > 0) throw new TrustPolicyRefusedError(`Refusing ${rc.address}: trust policy not allowed (${violations.slice(0, 3).join("; ")}).`);
+}
+
+/**
+ * Plan-time trust guard over the raw `tofu show -json` plan (the inspector receives it; nothing
+ * from it leaves this function except truncated principal values in a refusal). Fails closed:
+ *  - every create / update / replace / import of an aws_iam_role, in the root or any module, has its
+ *    AFTER-state assume_role_policy evaluated whether or not that attribute changed (an update or an
+ *    imported role keeps its existing trust, which the after state carries);
+ *  - a trust that is unknown until apply is always refused (the plan alone cannot prove an expression's
+ *    shape); the IRSA exemption is the same validator as at compile time and applies to known policies;
+ *  - role-creating or trust-rewriting resource types Zenith never emits are refused;
+ *  - an unreadable plan is refused.
+ * Plain deletes, reads and untouched no-ops are skipped.
+ */
+export function assertPlanTrustPolicies(plan: { resourceChanges: readonly TrustPlanChange[] }, raw: unknown, opts: TrustGuardOptions = {}): void {
   for (const rc of plan.resourceChanges) {
-    if (rc.type !== "aws_iam_role" || !["create", "update", "replace"].includes(rc.action)) continue;
-    const attr = rc.changes.find((c) => c.path === "assume_role_policy");
-    if (!attr) {
-      // An update that leaves the attribute alone keeps the existing (previously checked) policy.
-      if (rc.action === "update") continue;
-      throw new TrustPolicyRefusedError(`Refusing ${rc.address}: the role has no readable assume_role_policy.`);
-    }
-    if (attr.after === UNKNOWN) throw new TrustPolicyRefusedError(`Refusing ${rc.address}: its trust policy is not known until apply, so it cannot be verified.`);
-    const violations = validateTrustPolicy(attr.after, opts);
-    if (violations.length > 0) throw new TrustPolicyRefusedError(`Refusing ${rc.address}: trust policy not allowed (${violations.slice(0, 3).join("; ")}).`);
+    if (SAFE_ACTIONS.has(rc.action)) continue;
+    const why = refusedRoleCreatingType(rc.type);
+    if (why) throw new TrustPolicyRefusedError(`Refusing ${rc.address}: ${rc.type} is ${why}.`);
+  }
+  const changes = rawChanges(raw);
+  if (!changes) throw new TrustPolicyRefusedError("Refusing the plan: its detail could not be read, so IAM role trust cannot be verified.");
+  for (const rc of changes) {
+    if (rc.mode !== "managed" || !mutating(rc)) continue;
+    const why = refusedRoleCreatingType(rc.type);
+    if (why) throw new TrustPolicyRefusedError(`Refusing ${rc.address}: ${rc.type} is ${why}.`);
+    if (rc.type === "aws_iam_role") checkRole(rc, opts);
+  }
+  // Every mutating normalized role change must appear in the raw plan (guards a normalizer/raw mismatch).
+  const seen = new Set(changes.filter(mutating).map((c) => c.address));
+  for (const rc of plan.resourceChanges) {
+    if (rc.type === "aws_iam_role" && !SAFE_ACTIONS.has(rc.action) && !seen.has(rc.address)) throw new TrustPolicyRefusedError(`Refusing ${rc.address}: the role is missing from the plan detail.`);
   }
 }

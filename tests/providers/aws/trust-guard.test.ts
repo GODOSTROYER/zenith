@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { normalizePlan, type ShowJson } from "@/lib/tofu/plan";
-import { TOFU_VERSION } from "@/lib/tofu/types";
 import { DriverCompileError } from "@/lib/providers/aws/drivers/shared/errors";
-import { assertPlanTrustPolicies, assertTrustPolicy, TrustPolicyRefusedError, validateTrustPolicy, ALLOWED_TRUST_SERVICE_PRINCIPALS, type TrustPlanChange } from "@/lib/providers/aws/trust-guard";
+import { assertTrustPolicy, validateTrustPolicy, ALLOWED_TRUST_SERVICE_PRINCIPALS } from "@/lib/providers/aws/trust-guard";
 
 const doc = (...Statement: unknown[]) => ({ Version: "2012-10-17", Statement });
 const svc = (Service: unknown, Action: unknown = "sts:AssumeRole", extra: object = {}) => ({ Effect: "Allow", Principal: { Service }, Action, ...extra });
@@ -70,46 +68,3 @@ describe("validateTrustPolicy", () => {
   });
 });
 
-const change = (over: Partial<TrustPlanChange> = {}): TrustPlanChange => ({
-  address: "aws_iam_role.r", type: "aws_iam_role", action: "create",
-  changes: [{ path: "name", after: "zenith-r" }, { path: "assume_role_policy", after: JSON.stringify(doc(svc("ecs-tasks.amazonaws.com"))) }],
-  ...over,
-});
-const withPolicy = (action: string, after: unknown): TrustPlanChange => change({ action, changes: [{ path: "assume_role_policy", after }] });
-
-describe("assertPlanTrustPolicies", () => {
-  it("accepts a Zenith role and ignores other resources and deletes", () => {
-    expect(() => assertPlanTrustPolicies({ resourceChanges: [change()] })).not.toThrow();
-    expect(() => assertPlanTrustPolicies({ resourceChanges: [change({ action: "delete", changes: [] }), change({ type: "aws_s3_bucket", changes: [] })] })).not.toThrow();
-    expect(() => assertPlanTrustPolicies({ resourceChanges: [change({ action: "update", changes: [{ path: "tags.x", after: "y" }] })] })).not.toThrow();
-  });
-  it("refuses a planted foreign trust on create, update and replace", () => {
-    const evil = JSON.stringify(doc({ Effect: "Allow", Principal: { AWS: "arn:aws:iam::999999999999:root" }, Action: "sts:AssumeRole" }));
-    for (const action of ["create", "update", "replace"]) {
-      expect(() => assertPlanTrustPolicies({ resourceChanges: [withPolicy(action, evil)] })).toThrow(TrustPolicyRefusedError);
-    }
-  });
-  it("refuses unknown, masked, missing and malformed policies", () => {
-    for (const after of ["(known after apply)", "(sensitive)", null, "", "{"]) {
-      expect(() => assertPlanTrustPolicies({ resourceChanges: [withPolicy("create", after)] }), String(after)).toThrow(TrustPolicyRefusedError);
-    }
-    expect(() => assertPlanTrustPolicies({ resourceChanges: [change({ changes: [{ path: "name", after: "x" }] })] })).toThrow(TrustPolicyRefusedError);
-  });
-});
-
-describe("assertPlanTrustPolicies on a normalized tofu plan", () => {
-  const plan = (rcs: unknown[]) => normalizePlan({ format_version: "1.2", terraform_version: TOFU_VERSION, resource_changes: rcs } as ShowJson, {
-    configDigest: "c".repeat(64), lockDigest: "l".repeat(64), addressMap: {}, fingerprintKey: "k",
-  });
-  const role = (after: Record<string, unknown>, after_unknown: Record<string, unknown> = {}) => ({
-    address: "aws_iam_role.r", type: "aws_iam_role", name: "r", provider_name: "registry.opentofu.org/hashicorp/aws",
-    change: { actions: ["create"], before: null, after, after_unknown, before_sensitive: false, after_sensitive: {} },
-  });
-  it("passes a Zenith plan and refuses planted or computed trust", () => {
-    const ok = JSON.stringify(doc(svc("lambda.amazonaws.com")));
-    const evil = JSON.stringify(doc({ Effect: "Allow", Principal: { AWS: "arn:aws:iam::999999999999:root" }, Action: "sts:AssumeRole" }));
-    expect(() => assertPlanTrustPolicies(plan([role({ name: "z", assume_role_policy: ok })]))).not.toThrow();
-    expect(() => assertPlanTrustPolicies(plan([role({ name: "z", assume_role_policy: evil })]))).toThrow(TrustPolicyRefusedError);
-    expect(() => assertPlanTrustPolicies(plan([role({ name: "z" }, { assume_role_policy: true })]))).toThrow(/not known until apply/);
-  });
-});

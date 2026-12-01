@@ -157,8 +157,12 @@ async function main(): Promise<void> {
     monitor = reconcileWorkerMonitor(reconcileClient.client, config.reconcile!);
     const reconciliation = await monitor.refresh();
     log(reconciliation.observationCurrent ? "info" : "warn", "durable reconciliation status", { ...reconciliation });
+    // Job health is a database read nobody waits for, so it is logged every five minutes rather than every 30 s.
+    const CRITICAL_HEALTH_EVERY = 10;
+    let healthTicks = 0;
     reconcileLog = setInterval(() => {
       void monitor!.refresh().then(observed => log(observed.observationCurrent ? "info" : "warn", "durable reconciliation status", { ...observed }));
+      if (++healthTicks % CRITICAL_HEALTH_EVERY !== 0) return;
       void criticalJobHealth(db!).then(h => log(h.healthy ? "info" : "warn", "critical job health", { jobs: h.jobs.map(j => ({ job: j.job, state: j.state, durable: j.durable, ageMs: j.lastSuccessAgeMs, failures: j.consecutiveFailures })) }), () => log("warn", "critical job health unavailable; check control store"));
     }, 30_000);
     reconcileLog.unref();

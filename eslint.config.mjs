@@ -34,8 +34,8 @@ const { FlatCompat } = require("@eslint/eslintrc");
 const nextRequire = createRequire(require.resolve("@next/eslint-plugin-next"));
 const nextGlob = nextRequire("fast-glob");
 const nextGlobPackage = nextRequire("fast-glob/package.json");
-if (nextGlobPackage.name !== "glob" || nextGlobPackage.version !== "14.0.3") {
-  throw new Error("Next lint requires the reviewed glob 14.0.3 alias.");
+if (nextGlobPackage.name !== "glob" || nextGlobPackage.version !== "14.0.6") {
+  throw new Error("Next lint requires the reviewed glob 14.0.6 alias.");
 }
 const globRequire = createRequire(nextRequire.resolve("fast-glob"));
 const { braceExpand } = globRequire("minimatch");

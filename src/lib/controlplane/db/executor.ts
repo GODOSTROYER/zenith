@@ -41,6 +41,7 @@
  * state, no advisory locks — leases are rows (`repos/leases.ts`).
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { pgIdleTimeoutSeconds } from "@/lib/db/pg-idle-timeout";
 import fs from "node:fs";
 import type { PlatformDb, Sql } from "@/lib/controlplane/types";
 import { ControlStoreError, PlatformDbError } from "./errors";
@@ -326,7 +327,7 @@ export async function openPostgresDriver(opts: PostgresDriverOptions): Promise<D
     // Supavisor transaction mode hands the next transaction to a different
     // backend, so a named prepared statement would not exist there.
     prepare: false,
-    idle_timeout: 20,
+    idle_timeout: pgIdleTimeoutSeconds(),
     connect_timeout: 10,
     // The driver's own logging would print the host (and on some failures,
     // parameters) to stdout; every failure is reported through PlatformDbError.

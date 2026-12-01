@@ -17,10 +17,10 @@
  *    while a hundred other instances wait for theirs. The free tier's pooler
  *    budget is small enough that one connection per instance is the difference
  *    between "slow" and "no connections available".
- *  - **A short `idle_timeout`.** A frozen instance cannot close anything, so
- *    the connection has to give itself up. Shorter than the pooler's own idle
- *    cutoff, so this side notices first and reconnects rather than discovering
- *    a half-open socket on the next query.
+ *  - **A short `idle_timeout` on serverless.** A frozen instance cannot close
+ *    anything, so the connection has to give itself up, before the pooler's own
+ *    idle cutoff. A long-lived process keeps it between polls instead
+ *    (`pgIdleTimeoutSeconds()`), because reconnecting is the larger cost there.
  *  - **A finite `connect_timeout`.** Mumbai to Mumbai is single-digit
  *    milliseconds when it works; ten seconds of waiting means it is not going
  *    to work, and a request that fails saying so is worth more than one that
@@ -31,6 +31,7 @@
  * nothing here undoes that.
  */
 import postgres from "postgres";
+import { pgIdleTimeoutSeconds } from "@/lib/db/pg-idle-timeout";
 import { HostedError } from "@/lib/hosted/contracts";
 import { env } from "@/lib/env";
 import { isOpenedPlatformPostgresTarget } from "@/lib/controlplane/db/open";
@@ -41,9 +42,6 @@ export type Sql = postgres.Sql<Record<string, never>>;
 
 /** The same tag, bound to an open transaction. What `tx()` hands its repositories. */
 export type TransactionSql = postgres.TransactionSql<Record<string, never>>;
-
-/** How long an unused connection is kept before it is closed, in seconds. */
-export const PG_IDLE_TIMEOUT_S = 20;
 
 /** How long a connection attempt may take before it is a failure, in seconds. */
 export const PG_CONNECT_TIMEOUT_S = 10;
@@ -150,7 +148,7 @@ export function createPgAuthorityClient(url: string): Sql { return createClient(
 function createClient(url:string,defaultCreated:boolean):Sql {
   const client=postgres(url, {
     max: 1,
-    idle_timeout: PG_IDLE_TIMEOUT_S,
+    idle_timeout: pgIdleTimeoutSeconds(),
     connect_timeout: PG_CONNECT_TIMEOUT_S,
     // See the header: transaction-mode pooling forbids named prepares.
     prepare: false,

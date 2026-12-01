@@ -328,6 +328,8 @@ const REVIEWED: Record<string, Review> = {
   "src/lib/providers/kubernetes/session.ts": "guarded",
   "src/lib/portability/engines/mysql-inprocess.ts": "guarded",
   "src/lib/portability/engines/s3.ts": "guarded",
+  // Only the operator's configured S3 template URL on *.amazonaws.com: bounded, no redirects, digest-checked.
+  "src/lib/credentials/aws/template-check.ts": "operator-config",
   "src/lib/observability/sources/http.ts": "operator-config",
   "src/lib/ops/telemetry/otlp.ts": "operator-config",
   "src/lib/cost/catalog-fetch.ts": "operator-config",

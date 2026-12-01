@@ -130,6 +130,9 @@ describe("template structure", () => {
     expect(ok("ExternalId", "zx-0123456789abcdef")).toBe(true);
     expect(ok("ZenithPrincipalArn", PRINCIPAL)).toBe(true);
     expect(ok("ZenithPrincipalArn", "*")).toBe(false);
+    for (const bad of ["arn:aws:iam::210987654321:root", "arn:aws:iam::210987654321:user/CANARY", "arn:aws:iam::210987654321:role/", "arn:aws:iam::210987654321:role/a b"]) {
+      expect(ok("ZenithPrincipalArn", bad)).toBe(false);
+    }
   });
 });
 

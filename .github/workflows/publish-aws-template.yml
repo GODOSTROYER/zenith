@@ -39,7 +39,7 @@ concurrency:
 
 jobs:
   publish:
-    if: ${{ vars.ZENITH_TEMPLATE_BUCKET != '' && vars.ZENITH_TEMPLATE_REGION != '' && vars.ZENITH_TEMPLATE_PUBLISH_ROLE_ARN != '' }}
+    if: ${{ github.ref == 'refs/heads/master' && vars.ZENITH_TEMPLATE_BUCKET != '' && vars.ZENITH_TEMPLATE_REGION != '' && vars.ZENITH_TEMPLATE_PUBLISH_ROLE_ARN != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: aws-template-publish

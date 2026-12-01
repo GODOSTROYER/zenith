@@ -364,6 +364,29 @@ a login redirect; the role trust policy still contains `sts:TagSession` (Zenith 
 session tags to the token); CloudTrail's `AssumeRoleWithWebIdentity` event shows the
 reason.
 
+## Residual risk: role trust updates
+
+The deploy role holds `iam:UpdateAssumeRolePolicy` on `role/zenith-*` resources
+tagged `zenith:managed=true`. IAM has no condition key for the content of a trust
+policy, so this permission, like `iam:CreateRole`, cannot stop a compromised or
+misused deploy session from making a Zenith workload role trust an outside account
+or principal. The permission is kept because OpenTofu updates `assume_role_policy`
+in place (it is not a replace-on-change attribute): an EKS workload role's trust
+embeds the cluster OIDC provider ARN and the service-account subject, and both
+change when the cluster is rebuilt or the workload's namespace or service account is
+edited. Without the permission those applies would fail.
+
+Mitigations in place: the permission is limited to tagged `zenith-*` roles; the
+bootstrap roles (`ZenithDeploy*`, `ZenithObserve*`, `zenith-codebuild*`) are
+denied it explicitly; new roles must carry the permissions boundary, so a role with
+a rewritten trust still cannot exceed the workload boundary; and Zenith's own
+trust guard (`src/lib/providers/aws/trust-guard.ts`) refuses any plan whose
+`assume_role_policy` is not on the service-principal / EKS OIDC allow-list. The
+guard protects Zenith-originated changes only; it does not constrain a caller who
+holds the deploy role's credentials directly. Review CloudTrail
+`UpdateAssumeRolePolicy` events on `zenith-*` roles if that matters for your
+threat model.
+
 ## Extending
 
 Add statements to the relevant `Deploy*` policy in `zenith-connection.cfn.yaml`

@@ -74,10 +74,42 @@ listing, no other prefixes):
       "Principal": "*",
       "Action": "s3:GetObject",
       "Resource": "arn:aws:s3:::BUCKET/aws/connection/*"
+    },
+    {
+      "Sid": "PublisherWritesOnlyNewKeys",
+      "Effect": "Deny",
+      "Principal": {"AWS": "arn:aws:iam::ACCOUNT_ID:role/ROLE_NAME"},
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::BUCKET/*",
+      "Condition": {"StringNotEquals": {"s3:if-none-match": "*"}}
+    },
+    {
+      "Sid": "PublisherCannotDeleteOrSuspendVersioning",
+      "Effect": "Deny",
+      "Principal": {"AWS": "arn:aws:iam::ACCOUNT_ID:role/ROLE_NAME"},
+      "Action": ["s3:DeleteObject", "s3:DeleteObjectVersion", "s3:PutBucketVersioning", "s3:PutBucketPolicy", "s3:DeleteBucketPolicy"],
+      "Resource": ["arn:aws:s3:::BUCKET", "arn:aws:s3:::BUCKET/*"]
     }
   ]
 }
 ```
+
+Only the `aws/connection/` prefix is publicly readable: no listing, no other
+prefix, no other action. The two Deny statements bind the publisher role even if
+its identity policy is later widened by mistake. It can create a key only with
+`If-None-Match: *` (a request without that header, or with another value, is
+denied, so an existing key can never be overwritten). It can never delete an
+object or a version, suspend versioning, or edit this policy. The bucket owner (a
+separate administrator identity, not the publisher role) keeps those rights.
+Check the first Deny with a test write that omits `--if-none-match`; it must fail
+with AccessDenied.
+
+Digest keying: the object key embeds the sha256 of the template bytes, and the
+workflow also stores that digest as object metadata. Because writes are
+create-only, one key maps to exactly one content for the life of the bucket. A
+changed template gets a new key, and a customer link pinned to an old key keeps
+serving the bytes it was reviewed with. Anyone can recompute `sha256sum` of the
+download and compare it to the key (see Verifying).
 
 ```sh
 aws s3api put-bucket-policy --bucket BUCKET --policy file://bucket-policy.json

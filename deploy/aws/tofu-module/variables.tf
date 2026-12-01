@@ -32,11 +32,11 @@ variable "create_oidc_provider" {
 variable "zenith_principal_arn" {
   type        = string
   default     = ""
-  description = "Only for a Zenith control plane that itself runs on AWS: the principal allowed to call sts:AssumeRole. Empty for the OIDC path."
+  description = "Only for a Zenith control plane that itself runs on AWS: the IAM role allowed to call sts:AssumeRole. Empty for the OIDC path."
 
   validation {
-    condition     = can(regex("^$|^arn:aws(-cn|-us-gov)?:iam::[0-9]{12}:(root|role/.+|user/.+)$", var.zenith_principal_arn))
-    error_message = "zenith_principal_arn must be an IAM root/role/user ARN."
+    condition     = can(regex("^$|^arn:aws(-cn|-us-gov)?:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$", var.zenith_principal_arn))
+    error_message = "zenith_principal_arn must be an IAM role ARN (account roots and users are not accepted)."
   }
 }
 

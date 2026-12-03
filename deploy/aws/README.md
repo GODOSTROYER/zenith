@@ -14,7 +14,7 @@ Both create the same things:
 | Resource | Purpose |
 |---|---|
 | IAM OIDC provider | lets AWS verify Zenith's tokens (client id `sts.amazonaws.com`) |
-| `ZenithObserveRole` | **read-only** inspection: describe / list / get. Cannot read secret values. |
+| `ZenithObserveRole` | **read-only** inspection: describe / list / get. Cannot read Secrets Manager or SSM parameter values, nor the environment variables or user data of Lambda functions, CodeBuild projects and EC2 instances that Zenith did not create (unless you set `AllowAccountDiscovery=yes`). Residual: ECS task definition environment and EC2 launch template user data are readable account-wide, because IAM cannot scope those two calls. |
 | `ZenithDeployRole` | changes **only** resources tagged `zenith:managed=true` or named `zenith-*`; creates IAM roles **only** with the permission boundary attached; cannot modify itself |
 | Six family boundaries | `ZenithAppBoundary`, `ZenithBuildBoundary`, `ZenithMachineBoundary`, `ZenithSchedulerBoundary`, `ZenithEksClusterBoundary`, `ZenithEksNodeBoundary`; each role carries its own family policy. |
 | `ZenithWorkloadBoundary` | legacy policy retained while existing roles migrate; deploy cannot select it for new roles. |
@@ -37,16 +37,26 @@ permission to create IAM roles/policies, an OIDC provider and an S3 bucket.
 
 ## Option A — CloudFormation
 
+Fastest: in Zenith, open **Connect AWS**, enter the account ID and region, and
+click **Open AWS to create the stack**. When the installation has published
+this template to S3 (`ZENITH_AWS_CONNECTION_TEMPLATE_URL`), that opens a
+CloudFormation quick-create page with every parameter filled in; tick the IAM
+acknowledgement and click **Create stack**. Zenith derives the role ARNs and
+checks the connection by itself.
+
 Console: *CloudFormation → Create stack → Upload a template file*, choose
 `zenith-connection.cfn.yaml`, fill in the parameters below, tick
 "I acknowledge that AWS CloudFormation might create IAM resources with custom
 names", create.
 
-CLI:
+CLI: the template is larger than the 51,200-byte limit for a template sent in
+the request, so CloudFormation must read it from S3. `--s3-bucket` names any
+bucket you own in the same region; the CLI uploads the template there first.
 
 ```bash
 aws cloudformation deploy \
   --template-file deploy/aws/zenith-connection.cfn.yaml \
+  --s3-bucket YOUR_BUCKET_IN_THIS_REGION \
   --stack-name zenith-connection \
   --capabilities CAPABILITY_NAMED_IAM \
   --parameter-overrides \
@@ -122,7 +132,7 @@ below.
 
 | Policy | Attached to | Grants |
 |---|---|---|
-| `ZenithObservePolicy` | observe + deploy | Describe/List/Get across ec2, ecs, ecr, elbv2, rds, elasticache, sqs, route53, acm, cloudwatch, logs, ssm (Describe only), secretsmanager (`DescribeSecret`/`ListSecrets` only), codebuild, lambda (config, no code), events, autoscaling; `tag:GetResources`; read of `zenith-*` buckets and `zenith-*` IAM roles/policies; read of the state bucket (OpenTofu plans read state). **Explicitly denies** `secretsmanager:GetSecretValue` and `ssm:GetParameter*`. |
+| `ZenithObservePolicy` | observe + deploy | Describe/List/Get across ec2, ecs, ecr, elbv2, rds, elasticache, sqs, route53, acm, cloudwatch, logs, ssm (Describe only), secretsmanager (`DescribeSecret`/`ListSecrets` only), codebuild and lambda (configuration of `zenith-*` functions and projects only, no code), events, autoscaling; `tag:GetResources`; read of `zenith-*` buckets and `zenith-*` IAM roles/policies; read of the state bucket (OpenTofu plans read state). **Explicitly denies** `secretsmanager:GetSecretValue` and `ssm:GetParameter*`, and `ec2:DescribeInstanceAttribute` (user data) on instances not tagged `zenith:managed=true`. With `AllowAccountDiscovery=yes` (default `no`; OpenTofu `allow_account_discovery`) one more statement lets Zenith list every Lambda function and read non-Zenith functions and CodeBuild projects so you can import them, which also exposes their plain-text environment variables. |
 | `ZenithDeployNetwork` | deploy | VPC, subnets, route tables, gateways, security groups, endpoints, launch templates, instances: create only **with** `zenith:managed=true` in the request; change/delete only resources already carrying it. Denies creating children in an untagged VPC. |
 | `ZenithDeployBalancing` | deploy | ALB/NLB, target groups, listeners, rules, auto scaling groups named `zenith-*` |
 | `ZenithDeployCompute` | deploy | ECS clusters/services/tasks, ECR repositories, Lambda functions, EventBridge rules, CodeBuild projects — all `zenith-*` |
@@ -130,7 +140,7 @@ below.
 | `ZenithDeployEdge` | deploy | log groups and alarms named `zenith-*`, ACM certificates tagged `zenith:managed`, DNS record changes **only in zones you list** |
 | `ZenithDeployState` | deploy | read/write objects in the state bucket; **denies** deleting or reconfiguring the bucket and deleting object versions |
 | `ZenithDeployIam` | deploy | `iam:CreateRole` / `Put|Attach|Detach|DeleteRolePolicy` / `DeleteRole` on `role/zenith-*` **only with one of the six exact family boundary ARNs attached**; attach only `zenith-*` policies plus the enumerated AWS task/Lambda/EKS/SSM managed policies; `iam:PassRole` only to `zenith-*` roles for `ecs-tasks`, `codebuild`, `lambda`, `eks`, `ec2`; service-linked roles for ecs/elbv2/autoscaling/rds/elasticache/eks/eks-nodegroup. **Denies**: changing `ZenithDeploy*`/`ZenithObserve*`/`zenith-codebuild*` roles and policies or the boundary, removing any permission boundary, creating users/access keys/login profiles, touching OIDC/SAML providers, Organizations, Account. |
-| `ZenithAppBoundary` | identities, ECS/Lambda execution, flow logs | exact driver-policy intersections for logs/read streams, ECR pull, S3 (including multipart), queues, SNS and service-mediated KMS, secret reads (including RDS-managed credentials), database IAM users and cache IAM resource pairs. |
+| `ZenithAppBoundary` | identities, ECS/Lambda execution, flow logs | exact driver-policy intersections for logs/read streams, ECR pull, S3 (including multipart), queues, SNS and service-mediated KMS, secret reads (`zenith/*` secrets, and RDS-managed `rds!db-*` master secrets only when RDS tags them with a `zenith-*` DB instance ARN), database IAM users (`rds-db:connect` only to DB instances tagged `zenith:managed=true`; the `dbuser` ARN holds an opaque resource id, so the parent instance tag is the only available filter) and cache IAM resource pairs. |
 | `ZenithBuildBoundary` | CodeBuild service roles | log writes, scoped ECR pull/push, own-account source/version reads and site publish, tagged CloudFront invalidations. |
 | `ZenithMachineBoundary` | EC2 agent roles | scoped SSM managed core v2 and agent message channels; parameter reads stay under `/zenith/`. |
 | `ZenithSchedulerBoundary` | EventBridge invocation roles | scoped ECS `RunTask` and exact-role `PassRole` to ECS tasks. |
@@ -353,6 +363,29 @@ Check, in order: the OIDC provider exists for **exactly** the issuer URL
 a login redirect; the role trust policy still contains `sts:TagSession` (Zenith adds
 session tags to the token); CloudTrail's `AssumeRoleWithWebIdentity` event shows the
 reason.
+
+## Residual risk: role trust updates
+
+The deploy role holds `iam:UpdateAssumeRolePolicy` on `role/zenith-*` resources
+tagged `zenith:managed=true`. IAM has no condition key for the content of a trust
+policy, so this permission, like `iam:CreateRole`, cannot stop a compromised or
+misused deploy session from making a Zenith workload role trust an outside account
+or principal. The permission is kept because OpenTofu updates `assume_role_policy`
+in place (it is not a replace-on-change attribute): an EKS workload role's trust
+embeds the cluster OIDC provider ARN and the service-account subject, and both
+change when the cluster is rebuilt or the workload's namespace or service account is
+edited. Without the permission those applies would fail.
+
+Mitigations in place: the permission is limited to tagged `zenith-*` roles; the
+bootstrap roles (`ZenithDeploy*`, `ZenithObserve*`, `zenith-codebuild*`) are
+denied it explicitly; new roles must carry the permissions boundary, so a role with
+a rewritten trust still cannot exceed the workload boundary; and Zenith's own
+trust guard (`src/lib/providers/aws/trust-guard.ts`) refuses any plan whose
+`assume_role_policy` is not on the service-principal / EKS OIDC allow-list. The
+guard protects Zenith-originated changes only; it does not constrain a caller who
+holds the deploy role's credentials directly. Review CloudTrail
+`UpdateAssumeRolePolicy` events on `zenith-*` roles if that matters for your
+threat model.
 
 ## Extending
 

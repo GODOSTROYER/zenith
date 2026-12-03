@@ -32,11 +32,11 @@ variable "create_oidc_provider" {
 variable "zenith_principal_arn" {
   type        = string
   default     = ""
-  description = "Only for a Zenith control plane that itself runs on AWS: the principal allowed to call sts:AssumeRole. Empty for the OIDC path."
+  description = "Only for a Zenith control plane that itself runs on AWS: the IAM role allowed to call sts:AssumeRole. Empty for the OIDC path."
 
   validation {
-    condition     = can(regex("^$|^arn:aws(-cn|-us-gov)?:iam::[0-9]{12}:(root|role/.+|user/.+)$", var.zenith_principal_arn))
-    error_message = "zenith_principal_arn must be an IAM root/role/user ARN."
+    condition     = can(regex("^$|^arn:aws(-cn|-us-gov)?:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$", var.zenith_principal_arn))
+    error_message = "zenith_principal_arn must be an IAM role ARN (account roots and users are not accepted)."
   }
 }
 
@@ -116,4 +116,15 @@ variable "tags" {
     condition     = !contains(keys(var.tags), "zenith:managed")
     error_message = "Do not set the zenith:managed tag on bootstrap resources."
   }
+}
+
+variable "allow_account_discovery" {
+  type        = bool
+  default     = false
+  description = <<-EOT
+    false (default) keeps the observe role away from other people's workloads: it cannot list Lambda functions or read
+    CodeBuild projects that are not named zenith-*, because those APIs return environment variables (often secrets) and IAM
+    cannot filter them. true lets Zenith list every Lambda function in the account and read non-Zenith functions and
+    CodeBuild projects so you can import existing resources; it also exposes their plain-text environment variables to Zenith.
+  EOT
 }

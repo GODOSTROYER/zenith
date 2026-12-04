@@ -332,7 +332,7 @@ Behaviour changes to plan for:
 - Migrations 21 to 27 add `scheduled_job_runs`, `connection_rotations`, `release_pipelines`, `portability`, `agent_lifecycle`, `plugin_boundaries` and `github_revocation_reason`; apply the current `0023_platform_core.sql` or run `npm run migrate:platform`.
 - **Wave 3 (7 October 2026), implementation complete, verification pending.** Migrations 30 to 36 add `durable_intent_authority` (30: `operation_authority`, `durable_intents`), `executable_semantics` (31: `approved_semantics`, `standing_grants`, `standing_grant_uses`), `plan_custody_state_recovery` (32), `external_effects` (33), `k8s_guest_bindings` (34), `mcp_streams` (35) and `coding_agent_runs` (36). The aggregate is now `supabase/migrations/0022_platform_core.sql` (migrations 1 to 36); `0016` to `0021` are immutable and unchanged. Operator-visible changes, each needing a deliberate step:
   - **Telemetry endpoints (optional).** `ZENITH_OBSERVE_PROMETHEUS_URL` and `ZENITH_OBSERVE_LOKI_URL` (http or https base URL, no credentials, no query; cloud metadata hosts refused) give every default observation caller a Prometheus and a Loki source; `ZENITH_OBSERVE_PROMETHEUS_TOKEN` and `ZENITH_OBSERVE_LOKI_TOKEN` are optional bearer tokens (secret, read at call time, redacted in the boot error); `ZENITH_OBSERVE_LOKI_TENANT` is the optional `X-Scope-OrgID`. They are platform wide (one backend for every workspace; tenant isolation is the existing label scoping). A malformed value makes an explicit `unavailable` source naming the variable, never a silent drop.
-  - **Coding agents need a model key.** `ANTHROPIC_API_KEY` is optional: workers and the web process boot and serve every other workflow without it. Starting a coding-agent run is refused with `model_not_configured` when the web process has no key, and a worker without the key stops a run with the same reason. Set it on both processes to use `/platform/coding-agent`. The default model id is `claude-opus-5-5` (see `docs/RUNNING.md`).
+  - **Model-assisted coding agents need a worker model key.** Set optional `ANTHROPIC_API_KEY` on execution workers only. The web process checks a fresh worker capability lease scoped to the same Temporal address, namespace and task queue; it does not require the key. Static Gimbal analysis uses no model and remains available without a key. A model run is refused with `model_not_configured` when no model-enabled worker is available. See [GitHub analysis setup and acceptance](GITHUB-ANALYSIS.md). The default model id remains `claude-opus-5-5` (see `docs/RUNNING.md`).
   - **New Kubernetes connections default to `scoped_guest`.** `connection.createKubernetes` now creates a connection whose vault credential is a namespaced minter, never a guest credential; Zenith creates a per-binding ServiceAccount, Role and RoleBinding and issues short-lived TokenRequest tokens per machine dispatch. A legacy `kubeconfig_ref` connection still serves deploy and observe, but its guest (machine) sessions are now REFUSED (`guest_credential_refused`). To use a legacy connection for guest sessions, convert it with `connection.rotate` and `{ convertToScopedGuest: true, credentialRef: <new minter ref> }` (admin, browser, audited). A `scoped_guest` connection serves machine sessions only: the Kubernetes deploy and observe provider paths refuse it, so an environment that both deploys to and opens machine sessions on one cluster needs a legacy connection for the former and a `scoped_guest` connection for the latter. Creating a legacy connection requires an explicit `scopedGuest: false`.
   - **State backends.** The OpenTofu backend compile now refuses a backend that cannot lock state or does not encrypt it; configurations that relied on such a backend fail at compile time with a named reason. Restore of a previous state version is available for AWS S3 and GCS only, through brokered sessions, with a human approval of the exact digest (`/api/platform/v1/environments/:id/state-backend/restores`); Azure Blob, OCI Object Storage, http, local and pg backends are refused explicitly.
   - **Plan custody.** Every plan-artifact operation by a worker is admitted against the worker identity (`^[A-Za-z0-9._-]{1,64}$`, already enforced by worker config) and the live lease before any read or dispatch; a refusal is `plan_custody_refused`. No new variable: the existing `ZENITH_PLAN_ARTIFACT_KEY` is reused. Custody does not re-wrap artifacts per worker with a KMS key.
@@ -441,7 +441,7 @@ How the bundle ships:
 | `ZENITH_AGENT_OAUTH_CLIENT_CLAIM` | `client_id` | no | Signed claim that identifies the OAuth client: only `client_id` or `azp` is supported. It must match the client in the current browser consent grant. |
 | `ZENITH_AGENT_OAUTH_SUBJECT_CLAIM` | `sub` | no | Signed claim mapped to the product human subject. The configured claim name must start with a letter and contain at most 200 letters, digits, underscores, colons, slashes, dots or hyphens. Its value must be a bounded native subject identifier and match the current consent grant. |
 | `ZENITH_RUNNER_RESULT_KEY` | derived from `ZENITH_CONTROL_SIGNING_JWK` | **yes** | base64url, 32 bytes. Seals runner and `zenithd` job results at rest (AES-256-GCM, bound to the workspace and job id), because a result can carry exactly what must never be stored in the clear (an AWS response body, a plan with sensitive values). Unset, the key is derived (HKDF-SHA256) from the private scalar of the local control signing JWK; with a KMS-backed control signer it **must** be set. Whoever opens results, an activity in the worker, needs the same key as the routes that seal them. Rotating it, or the signing key it was derived from, makes results still in flight unreadable; their operations end `uncertain`. |
-| `ZENITH_GITHUB_APP_ID` | unset | no | Numeric GitHub App id, on web and worker. Together with the private-key file enables C3's tenant-scoped source binding. Unset keeps public reads anonymous. Register the App and apply platform migration 6 as described in [BUILDS.md](BUILDS.md#github-app-registration-and-workspace-binding). |
+| `ZENITH_GITHUB_APP_ID` | unset | no | Numeric GitHub App id, on web and worker. Together with the private-key file enables C3's tenant-scoped source binding. Unset keeps public reads anonymous. Register the App and apply the current canonical platform migrations as described in [BUILDS.md](BUILDS.md#github-app-registration-and-repository-grants). |
 | `ZENITH_GITHUB_APP_PRIVATE_KEY_FILE` | unset | path only; file contents are **secret** | Absolute server path to the RSA App PEM, on web and worker. Read on demand to sign bounded RS256 JWTs. Never copy the PEM into an environment value or diagnostics. Partial/invalid configuration refuses access. |
 | `ZENITH_GITHUB_APP_CLIENT_ID` | unset | no | GitHub App OAuth client id, web host only. Required by the browser install/bind flow to verify that the initiating GitHub user can access the installation repository. |
 | `ZENITH_GITHUB_APP_CLIENT_SECRET_FILE` | unset | path only; file contents are **secret** | Absolute server path to the GitHub App OAuth client secret, web host only. Codes exchange server-side with PKCE; user tokens are discarded after verification and never stored or sent to the browser. |
@@ -656,7 +656,7 @@ differs from the code is refused (`schema_tampered`): shipped migrations are
 never edited, a change is a new migration.
 
 If you would rather apply SQL yourself (the Supabase SQL editor, `psql`), apply
-`supabase/migrations/0023_platform_core.sql`. It is **generated** from the
+`supabase/migrations/0029_platform_core.sql`. It is **generated** from the
 TypeScript migrations by `npm run platform:emit-sql` (`-- --check` fails when it
 is out of date; a test enforces byte equality). It is idempotent, writes the same
 ledger rows with the same checksums (so the TypeScript migrator recognises it as
@@ -672,7 +672,7 @@ current aggregate emitter output, including additive cleanup writer barrier migr
 function, then verifies every row, the count and highest version. A new migration
 requires a regenerated inventory; changing a literal count alone does not pass.
 
-Registered migrations: **63**; highest version: **63**.
+Registered migrations: **67**; highest version: **67**.
 
 <!-- platform-migrations:start -->
 | Version | Name | SQL SHA-256 |
@@ -740,6 +740,10 @@ Registered migrations: **63**; highest version: **63**.
 | 61 | `cleanup_writer_hold_generations` | `2b53e22219cf351ba8d2bbeb3e7de031e113526e91f3bf68629f13c373c9ba25` |
 | 62 | `cleanup_delivery_settlement` | `190cde731b7c52cecbded4938d9caa70b8bb8c7f6e90a30f626b7608f421509d` |
 | 63 | `cleanup_plan_use_settlement` | `c0cdd08456b80c1a962443a0ba50be89eb34bdf3ec6e0655093934fce192326f` |
+| 64 | `github_repository_grants` | `b0707a6ac9a251f7515ab0f5f36bd057410ab7f8b66eaf5003a9024048fd8a39` |
+| 65 | `coding_agent_lifecycle` | `e0025723544654360d9f8fe8abd324097e85e69b952f4e11730e8477196f62f3` |
+| 66 | `coding_agent_jsonb_shapes` | `2b277e6b00f1f0ebb00d3c874b713fea0cc225491f1ecc659c29370f80755eb7` |
+| 67 | `github_repository_name_history` | `780ab138a5fb8aa53885e785d391ecbe39b9ce4b3667a6756cc7f2a8507267eb` |
 <!-- platform-migrations:end -->
 
 For the actual target, `npm run migrate:platform -- --status` calls the canonical
@@ -1101,7 +1105,7 @@ writes while building: no zero-downtime or live migration claim follows local te
 
 ## Wave 5 assembly inventory and operator gates
 
-The current cumulative snapshot is `0026_platform_core.sql`, schema 59. Published schemas 1â€“43 and aggregates 0016â€“0025 remain byte-identical. The canonical inventory/checksums above include schemas 44 mixed outputs, 45 SLO measurements, 46 recovery epochs, 47 retention, 48 audit exports, 49 managed source CHECK widening, 50 managed serving, 51 isolation effect-family widening and 52 billing. `scripts/ci/apply-supabase-migrations.sh` applies 0026 last. Emit with `npx tsx scripts/platform/emit-sql.ts`; verify with `--check`.
+The current cumulative snapshot is `0029_platform_core.sql`, schema 67; `0026_platform_core.sql` (schema 63) is retained as the previous snapshot. Published schemas 1â€“43 and aggregates 0016â€“0025 remain byte-identical. The canonical inventory/checksums above include schemas 44 mixed outputs, 45 SLO measurements, 46 recovery epochs, 47 retention, 48 audit exports, 49 managed source CHECK widening, 50 managed serving, 51 isolation effect-family widening and 52 billing. `scripts/ci/apply-supabase-migrations.sh` applies 0026 last. Emit with `npx tsx scripts/platform/emit-sql.ts`; verify with `--check`.
 
 `0027_product_flush_atomic.sql` adds `public.zenith_product_flush(jsonb, jsonb)`, the one-transaction product-store flush (`PostgresStore` writes every changed row of a pass through it, with per-row version guards; EXECUTE is granted only to `service_role`). Apply it with the other product migrations before deploying an API or worker image that contains this change, or every product write fails.
 
@@ -1143,3 +1147,13 @@ Managed configuration additions (all external references, never inline credentia
 Unpublished integration closes the unused J4 slot: isolation custody 55, workspace MFA 56, Wave 5 gaps 57 and Kubernetes source provider 58. Contract migrations 49, 51, 57 and 58 need their explicit reviewed compatibility approvals and a drained migration window. Published snapshots 0016 through 0025 are unchanged.
 
 `ZENITH_LOCAL_MAINTENANCE_ENV_FILE`: Mac-only absolute private J4 overlay FILE for J15; local server/credentials remain bound to J1, with a fresh maintenance database, serverless/managed billing, pool 2 and an isolated j4-* namespace. See `docs/build/production/verify/J4-SCHEDULES-RUNBOOKS.md`.
+
+## Repository grants and Gimbal analysis upgrade
+
+Apply platform schemas 64 through 67 before rolling out the repository importer or Gimbal worker changes. The current cumulative Supabase file is `0029_platform_core.sql`; preserve the earlier `0026_platform_core.sql` snapshot. GitHub sign-in uses the separate `0028_github_waitlist_identity.sql` waitlist-hook change, applied before `0029_platform_core.sql`.
+
+Schema 64 preserves existing bindings and historical events while adding independent repository grants, versioned project-source attachments and expiring discovery metadata. Its legacy history transformation runs only before schema 64 is recorded, so replaying a cumulative file cannot assign old repository history to a newer grant. Schema 65 adds disposable analysis-payload expiry and non-secret worker capability leases.
+
+Schema 66 repairs valid legacy string-encoded run JSON, validates durable budget counters, and refuses malformed rows atomically. Schema 67 retains revoked stable repository identities when an owner/name is reused. For an existing schema-63 database, drain all previous web, worker and controller writers and explicitly admit the reviewed contract migrations (64, 66 and 67) before rolling out new code.
+
+Follow [GITHUB-ANALYSIS.md](GITHUB-ANALYSIS.md) for App configuration, rollout order, revocation checks and staging acceptance. No live GitHub, production-database or cloud deployment verification is implied by the migration contract tests.

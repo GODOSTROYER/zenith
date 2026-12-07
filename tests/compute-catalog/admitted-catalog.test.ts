@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadAdmittedCatalog, productionComputeEvidenceRequired } from "@/lib/compute-catalog/admitted-catalog";
+import type { ComputeRecommendationResult } from "@/lib/compute-catalog/recommend";
 import { normalizeComputeSnapshots } from "@/lib/compute-catalog/normalize";
 import { saveComputeCatalog } from "@/lib/compute-catalog/store";
 import { runComputeCatalogCli } from "../../scripts/cost/compute-catalog";
@@ -63,6 +64,39 @@ describe("production reconciliation admissions", () => {
     const list = join(dir, "admissions.ndjson");
     await writeFile(list, (await readFile(list, "utf8")).replace("windows", "linux"));
     await expect(loadAdmittedCatalog(file, dir, scope, at)).rejects.toThrow();
+  });
+  it("checks connected-only CLI offers against the exact verified account in the requested workspace", async () => {
+    await receipt();
+    const { placementReads } = await import("@/lib/placement/recommend");
+    const read = vi.spyOn(placementReads, "connections");
+    const input = join(dir, "request.json");
+    const request = { hardware: {}, pricing: { platforms: [{ operatingSystem: "windows", tenancy: "shared" }] } };
+    const run = async () => {
+      let output = "";
+      await runComputeCatalogCli(["recommend", "--workspace", "ws", "--environment", "env", "--azure-subscription", scope.azure, "--request", input, "--catalog", file], {
+        env: { NODE_ENV: "production", ZENITH_COMPUTE_RECONCILIATION_DIR: dir }, now: () => observed, write: text => { output = text; }, fetch,
+      });
+      return JSON.parse(output) as ComputeRecommendationResult;
+    };
+    try {
+      await writeFile(input, JSON.stringify(request));
+      expect((await run()).chosen?.offer.provider).toBe("azure");
+      expect(read).not.toHaveBeenCalled();
+      await writeFile(input, JSON.stringify({ ...request, selectionMode: "connected_offerings" }));
+      const active = { workspaceId: "ws", provider: "azure", accountId: scope.azure, verified: true };
+      for (const row of [
+        { ...active, accountId: "00000000-0000-4000-8000-000000000002" },
+        { ...active, verified: false }, { ...active, workspaceId: "other" }, { ...active, provider: "aws" },
+      ]) {
+        read.mockResolvedValueOnce([row]);
+        const result = await run();
+        expect(result.chosen).toBeNull();
+        expect(result.rejected[0]?.reasonCodes).toContain("provider_connection_required");
+      }
+      read.mockResolvedValueOnce([active]);
+      expect((await run()).chosen).toMatchObject({ offer: { provider: "azure" }, requiresConnection: false });
+      expect(read).toHaveBeenLastCalledWith("ws");
+    } finally { read.mockRestore(); }
   });
   it("blocks manually supplied prices, timestamps and latency in production CLI requests", async () => {
     expect(productionComputeEvidenceRequired({ NODE_ENV: "production" })).toBe(true);

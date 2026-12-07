@@ -1,6 +1,6 @@
 # Native VM catalog and recommendations
 
-Written against branch `prepan`, implementation snapshot `3b1cc996d76db69648a57e15d35e416f53caf349` (updated 2026-12-07).
+Written against branch `prepan`, implementation snapshot `8d35cff37e30322795d2897f219184e434996b1c` (updated 2026-12-08).
 
 Zenith ranks native VM configurations across AWS, Google Cloud, and Azure. It retains the provider's region, hardware, purchase terms, observation time, and eligibility evidence for each comparison. The operator publishes inventory and rates, and the environment API applies the caller's hardware, budget, and latency requirements.
 
@@ -11,7 +11,7 @@ Zenith ranks native VM configurations across AWS, Google Cloud, and Azure. It re
 | 1. Discover inventory | Enumerate EC2, GCP machine types, and Azure Resource SKUs. Resolve the approved scope and retain exclusions by region. | Reconcile official region/type counts with each approved account. Investigate every missing region and unpriced family. |
 | 2. Keep prices current | Refresh the VM catalog on a timer, publish atomically, and query native service tariffs separately. | Observe two scheduled cycles, force a failed refresh, and confirm the last good version and stale-data alarms. |
 | 3. Measure latency | Place a probe in each audience network. Publish authenticated TCP connect measurements per environment and region. | Verify the probe vantage, endpoint identity, minimum sample count, freshness, and behavior after a probe outage. |
-| 4. Compare the requested workload | Apply hardware and policy filters, explicit purchase preferences, tiered usage charges, and exact monthly budget limits before ranking. | Reconcile a low-memory VM, an exact memory-heavy shape, an accelerator workload, and a licensed VM against provider quotes. Compare each with two latency weights. |
+| 4. Compare the requested workload | Apply hardware and policy filters, explicit purchase preferences, evidenced regional usage charges, and exact monthly budget limits before ranking. | Reconcile a low-memory VM, an exact memory-heavy shape, an accelerator workload, and a licensed VM against provider quotes. Compare each with two latency weights. |
 | 5. Operate the service | Return source timestamps, score contributions, rejection reasons, selected terms, and regional coverage through the API and CLI. | Record cold-load memory, query latency, remaining coverage gaps, and a live read-only smoke test in the deployment environment. |
 
 The fixtures exercise code paths offline. Production acceptance requires an approved scope, current evidence for the requested markets, and deployed audience probes. A recommendation screens offers for a potential deployment. Launch-time quota, capacity, image compatibility, and measured application performance require the target environment.
@@ -32,7 +32,7 @@ For a single read-only assessment against an existing catalog, use the following
 
 ```sh
 npm run compute:reconcile -- --config /etc/zenith/compute-catalog.json \
-  --catalog /var/lib/zenith/compute-catalog/catalog.sqlite \
+  --catalog /var/lib/zenith/compute-catalog/current/catalog.sqlite \
   --out /var/lib/zenith/compute-catalog/assessment-001
 ```
 
@@ -79,7 +79,7 @@ options with explicit warnings; they are never asserted to be deployable.
 Source scope matters. GCP project inventory and Azure subscription inventory are
 collected for the explicit account scope. A server-wide operator catalog can
 contain these scope identifiers in source URLs. Publish only catalog metadata
-appropriate to share with the deployment's authenticated workspaces. Keep private pricing evidence in the workspace and environment price book.
+appropriate to share with the deployment's authenticated workspaces. Keep production billing evidence scoped to the workspace, environment and billed child account.
 Current launch quota, image compatibility, and capacity require separate
 account-specific checks.
 
@@ -241,8 +241,7 @@ conversion from the provider's disk specifications. Zenith cross-checks CPU,
 memory, accelerator types and counts, and bundled local SSD partition counts
 against the native machine. The output preserves each meter, unit, quantity,
 rate, validity and hourly contribution. Missing, ambiguous or stale evidence
-stops the binding. Create a new output file, then publish it to the intended
-workspace and environment.
+stops the binding. For offline analysis, create a new output file and assemble an environment replay book as shown below. Production pricing for a custom machine requires admitted hardware and either an independently reconciled native price or an applicable account book covering that configuration. [Account publication](../../compute-account-terms.md)
 
 ```sh
 npm run compute:vm-bindings -- --config binding.json --catalog catalog.sqlite --out custom-vm-options.json
@@ -305,12 +304,9 @@ npm run compute:catalog -- inspect \
   --catalog .data/compute-catalog/catalog-2026-11-27.1.json
 ```
 
-Choose the snapshot by setting the server's `ZENITH_COMPUTE_CATALOG_PATH` to the
-absolute catalog filename. Without it, the server reads
-`$ZENITH_DATA/compute-catalog/catalog.json`; `ZENITH_DATA` defaults to `.data`.
-Subsequent imports can atomically replace that configured file. Keep old versioned
-archives/catalogs for comparison and rollback. In replicated deployments the
-operator must distribute the selected file to every instance or mount shared storage. The scheduled publisher uses one writer, coverage thresholds, and a status command. See the [refresh deployment guide](../../../deploy/compute-catalog/README.md).
+For production, point `ZENITH_COMPUTE_CATALOG_PATH` and `ZENITH_COMPUTE_RECONCILIATION_DIR` to the catalog and receipt in the same published generation. Replicas need a consistent pair and access to the applicable account books and registered probe records. Retain older generation pairs for rollback. [Paired publication](../../../deploy/compute-catalog/README.md#publish-a-reconciled-production-generation)
+
+For offline import inspection and replay, set `--catalog` to the absolute imported filename. The default catalog path is `$ZENITH_DATA/compute-catalog/catalog.json`; `ZENITH_DATA` defaults to `.data`.
 
 The reader caches a validated snapshot by file identity and modification state.
 An atomic replacement is read and validated on the next request; a malformed or
@@ -376,7 +372,20 @@ Supply just the dimensions the application needs. `hardware: {}` searches all ob
 
 For a GPU workload, `"hardware": {"gpuDevice": {"models": ["A100"], "count": {"min": 2}, "memoryMiB": {"min": 40960}}}` requires two qualifying devices with at least 40 GiB each. For an application with separate AWS and Azure networking implementations, `"providerCapabilities": {"aws": {"EfaSupported": true}, "azure": {"AcceleratedNetworkingEnabled": true}}` expresses the alternatives it actually supports. Each name keeps the provider's own meaning. Inspect `offer.hardware.native` for available keys and types. Azure preserves up to 128 public scalar SKU capabilities and applies native zone overrides.
 
-The default platform is Linux on shared tenancy. AWS list rates cover supported license-included OS operations and Azure list rates cover Windows VM meters. GCP premium images and other OS/tenancy combinations require complete, independently sourced billing evidence for the selected platform. A scoped price-book row may set `platform` explicitly. Legacy rows default to Linux/shared. For dedicated instance terms, include applicable region-wide or ancillary fees in the modeled workload. `pricing.models` selects acceptable purchase models globally. `pricing.providerModels` can narrow the list per cloud. For example, an application allowed to restart on AWS alone may select global models `["on_demand","spot"]`, set `allowInterruptions: true`, and set `providerModels: {"gcp":["on_demand"],"azure":["on_demand"]}`.
+The default platform is Linux on shared tenancy. AWS list rates cover supported license-included OS operations and Azure list rates cover Windows VM meters. GCP premium images and other OS/tenancy combinations require complete, independently sourced billing evidence for the selected platform. Production contract records identify the operating system and tenancy. Historical environment books used Linux/shared for options without a platform. For dedicated instance terms, include applicable region-wide or ancillary fees in the modeled workload. `pricing.models` selects acceptable purchase models globally. `pricing.providerModels` can narrow the list per cloud. For example, an application allowed to restart on AWS alone may select global models `["on_demand","spot"]`, set `allowInterruptions: true`, and set `providerModels: {"gcp":["on_demand"],"azure":["on_demand"]}`.
+
+Run the normal CLI from the deployment environment with the same published stores as the API. Supply at least one intended provider account. With `selectionMode: "connected_offerings"`, the CLI also requires platform-store access and checks the workspace’s verified connection for each account. Other selection modes use the supplied targets to select reconciled evidence. This example compares all three. For a latency-weighted request, configure the registered audience and observation directories used by the API.
+
+```sh
+export ZENITH_COMPUTE_CATALOG_PATH=/var/lib/zenith/compute-catalog/current/catalog.sqlite
+export ZENITH_COMPUTE_RECONCILIATION_DIR=/var/lib/zenith/compute-catalog/current/receipt
+npm run compute:catalog -- recommend --request requirements.json \
+  --workspace "$WORKSPACE_ID" --environment "$ENVIRONMENT_ID" \
+  --aws-account "$AWS_ACCOUNT_ID" --gcp-project "$GCP_PROJECT_ID" \
+  --azure-subscription "$AZURE_SUBSCRIPTION_ID"
+```
+
+For historical replay use a separate non-production shell with `NODE_ENV` set to a non-production value and `ZENITH_COMPUTE_RECONCILIATION_DIR` unset. The optional `--price-book`, `--latency-file`, and `--now` flags belong to this explicit offline command.
 
 ```sh
 npm run compute:catalog -- recommend --offline \
@@ -431,11 +440,13 @@ costWeight × monthlyComparedUsd / costReferenceUsd
 
 Set `costWeight` to 1 for the lowest comparable price. For a 70/30 price/latency preference, set the weights to 0.7 and 0.3 and supply at least one audience. Every requested group must have 100 or more samples inside the freshness window, which defaults to 60 minutes. A hard latency ceiling applies separately to each group. The score uses the audience-weighted mean of the group p95 values.
 
-The API loads environment-scoped evidence after authorization. Its default metric is `tcp_connect_p95_ms`. The CLI can use separately measured `rtt_p95_ms` with `--latency-file`; `--now` reproduces a historical comparison. The result records the selected metric. A required measurement that is missing, stale, or from a different metric excludes the candidate. Install the [audience probe and timer](../../../deploy/compute-latency/README.md).
+The production API and normal CLI use registered, environment-scoped observations and the current service time. Their default metric is `tcp_connect_p95_ms`. Historical replay with `recommend --offline` can read separately measured `rtt_p95_ms` using `--latency-file` and evaluate it against the explicit `--now` time. The result records the selected metric. A required measurement that is missing, stale, or from a different metric excludes the candidate. Install the [audience probe and timer](../../../deploy/compute-latency/README.md).
 
 ## Service tariffs and workload costs
 
-The default request compares public base VM compute. To include other kinds of charges, first sync the service price lists, then bind the exact product and unit used by the workload. Use a separate SQLite output for each provider and service filter. Omitting the service filter enumerates the provider's service directory. The raw records retain pricing dimensions, tier thresholds, products, units, and term attributes. The AWS collector follows the separate Savings Plans indices. GCP commitment allocation and AWS Savings Plans shared-spend discount allocation require the actual contract and workload portfolio.
+The production request uses applicable verified account terms and reports the basis of any public-price fallback. Workload charges require a current, account-bound flat meter for the requested region, key and unit. Publish source documents with `compute:price-book -- publish-account`. [Account export formats and supported terms](../../compute-account-terms.md)
+
+For public tariff research or historical replay, sync the service price lists and bind the exact product and unit used by the workload. Use a separate SQLite output for each provider and service filter. Omitting the service filter enumerates the provider's service directory. The raw records retain pricing dimensions, tier thresholds, products, units, and term attributes. The AWS collector follows the separate Savings Plans indices. GCP commitment allocation and AWS Savings Plans shared-spend discount allocation require the actual contract and workload portfolio.
 
 ```sh
 export ZENITH_LIVE_SERVICE_PRICES=1
@@ -447,7 +458,7 @@ npm run compute:prices -- query --db /srv/zenith/aws.sqlite --service AmazonS3 -
 
 Use an approved `service-prices` read grant for `public` (AWS and Azure) or `gcp` (Google Cloud). Each database records its collection scope and completion time. Queries support exact SKU/region/service filters and an `--after-id` cursor within a single snapshot.
 
-For AWS Spot use `compute:spot` with the inventory catalog, approved regions and a fresh output path. For AWS all-upfront EC2 reservations use `compute:reserved`. For Azure and GCP supported native purchase options use `compute:native-options`. The resulting files are arrays of options. Import a private contract as an operator-owned option with its exact VM, region, terms, source, retrieval, effective, and expiration times. Keep negotiated rates within the owning environment.
+For an offline replay book, collect AWS Spot with `compute:spot` with the inventory catalog, approved regions and a fresh output path. For AWS all-upfront EC2 reservations use `compute:reserved`. For Azure and GCP supported native purchase options use `compute:native-options`. The resulting files are arrays of options. The following command assembles historical environment fragments for offline replay. Keep them within the owning environment.
 
 ```sh
 npm run compute:spot -- --regions us-east-1 --catalog /srv/zenith/catalog.sqlite --out /srv/zenith/aws-spot.json
@@ -457,9 +468,11 @@ npm run compute:native-options -- --db /srv/zenith/gcp.sqlite --catalog /srv/zen
 npm run compute:price-book -- publish --workspace "$WORKSPACE" --environment "$ENVIRONMENT" --dir /srv/zenith/books --options /srv/zenith/aws-spot.json --options /srv/zenith/aws-reserved.json --options /srv/zenith/azure-options.json --options /srv/zenith/gcp-options.json --bindings /etc/zenith/workload-meters.json
 ```
 
-Run the [scheduled tariff and Spot workers](../../../deploy/compute-prices/README.md) to keep the book current. Point the API's `ZENITH_COMPUTE_PRICE_BOOK_DIR` at the published directory. The CLI accepts an explicit trusted `--price-book` file. Each publish replaces the entire environment book, so include every active rate fragment. A binding describes a workload charge using the provider, database path, service, native SKU, region, exact native billing unit, and workload key. Azure also needs the native meter ID and AWS needs the offer term code. For AWS directional transfer meters, specify the destination region or location in `destination`. Set `sourceScope` to `global` only for provider-identified global tariffs. For tiered Google Cloud meters the binding requires a dedicated monthly aggregation pool. Supply `usageUnit` and `nativeUnitsPerUsageUnit` when providers bill the same workload quantity in different units. Use `--charges` for explicitly priced operator contract tiers. All usage quantities are fleet-wide totals for the modeled month.
+The scheduled tariff and Spot workers update these replay inputs. The `publish` action replaces the entire legacy environment book. Use its returned filename only with `compute:catalog -- recommend --offline --price-book <file>`. Production uses separate account-scoped artifacts from `publish-account`. [Tariff worker guide](../../../deploy/compute-prices/README.md)
 
-For example, merge this pricing preference into the CPU and memory request. Here `public-egress` means the network path the operator bound for each region.
+A legacy replay binding describes a workload charge using the provider, database path, service, native SKU, region, exact native billing unit, and workload key. Azure also needs the native meter ID and AWS needs the offer term code. For AWS directional transfer meters, specify the destination region or location in `destination`. Set `sourceScope` to `global` only for provider-identified global tariffs. For tiered Google Cloud meters the binding requires a dedicated monthly aggregation pool. Supply `usageUnit` and `nativeUnitsPerUsageUnit` when providers bill the same workload quantity in different units. Use `--charges` for explicitly priced operator contract tiers. All usage quantities are fleet-wide totals for the modeled month.
+
+For a production comparison, merge this pricing preference into the hardware request after publishing the account’s permitted purchase terms and a documented flat `public-egress` meter in GB for the relevant regions.
 
 ```json
 {

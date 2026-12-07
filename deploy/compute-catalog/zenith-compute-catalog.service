@@ -1,5 +1,5 @@
 [Unit]
-Description=Refresh the Zenith compute catalog
+Description=Refresh and reconcile the Zenith compute catalog
 After=network-online.target
 Wants=network-online.target
 
@@ -9,9 +9,8 @@ User=zenith
 WorkingDirectory=/opt/zenith
 StateDirectory=zenith/compute-catalog
 StateDirectoryMode=0700
-Environment=ZENITH_COMPUTE_CATALOG_PATH=/var/lib/zenith/compute-catalog/catalog.sqlite
 EnvironmentFile=/etc/zenith/compute-catalog.env
-ExecStart=/usr/bin/env node --import tsx scripts/cost/compute-catalog.ts refresh --config /etc/zenith/compute-catalog.json
+ExecStart=/opt/zenith/deploy/compute-catalog/refresh-reconciled.sh /etc/zenith/compute-catalog.json /var/lib/zenith/compute-catalog
 TimeoutStartSec=4h
 UMask=0077
 NoNewPrivileges=true

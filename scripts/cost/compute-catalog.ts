@@ -7,6 +7,7 @@ import { z } from "zod";
 import { fetchComputeArchive, importComputeArchiveParts, mergeComputeCatalogs, MAX_COMPUTE_JOIN_BYTES, MAX_RAW_COMPUTE_SNAPSHOT_BYTES } from "../../src/lib/compute-catalog/archive";
 import type { ComputeCollectionRequest } from "../../src/lib/compute-catalog/collect";
 import { loadAdmittedCatalog, productionComputeEvidenceRequired } from "../../src/lib/compute-catalog/admitted-catalog";
+import { canonicalComputeAccount } from "../../src/lib/compute-catalog/account-identity";
 import { readProductionAccountPricing } from "../../src/lib/compute-catalog/account-prices";
 import { readAudienceObservations } from "../../src/lib/compute-catalog/latency";
 import { GcpCustomWorkloadsSchema } from "../../src/lib/compute-catalog/gcp-custom-shapes";
@@ -18,7 +19,7 @@ import { readComputeAccessToken, refreshComputeCatalog, refreshStatus } from "..
 import { canonicalPath } from "../../src/lib/compute-catalog/paths";
 import { publishIndexedCatalog } from "../../src/lib/compute-catalog/indexed-store";
 import { computeCatalogPath, loadComputeCatalog, parseRawComputeSnapshots, readBoundedJson, saveComputeCatalog } from "../../src/lib/compute-catalog/store";
-import type { ComputeCatalog, RawComputeSnapshot } from "../../src/lib/compute-catalog/types";
+import type { ComputeCatalog, ComputeProvider, RawComputeSnapshot } from "../../src/lib/compute-catalog/types";
 
 const HELP = `Compute catalog commands:
   fetch --provider aws|gcp|azure (--regions r1,r2 | --all-regions) --out <new-directory>
@@ -187,7 +188,18 @@ export async function runComputeCatalogCli(argv: string[], runtime: ComputeCatal
     const catalog = await loadAdmittedCatalog(path(), runtime.env.ZENITH_COMPUTE_RECONCILIATION_DIR, targets, Date.parse(now));
     const accountPricing = await readProductionAccountPricing(workspaceId, environmentId, targets, runtime.env.ZENITH_COMPUTE_PRICE_BOOK_DIR);
     const latencyObservations = (await Promise.all(requirements.audience.map(a => readAudienceObservations({ workspaceId, environmentId, audienceId: a.id })))).flat();
-    const result = recommendCompute(catalog, { ...requirements, latencyMetric: requirements.latencyMetric ?? "tcp_connect_p95_ms" }, { now, accountPricing, latencyObservations });
+    let connectedProviders: ComputeProvider[] | undefined;
+    if (requirements.selectionMode === "connected_offerings") {
+      const { placementReads } = await import("../../src/lib/placement/recommend");
+      const connections = await placementReads.connections(workspaceId);
+      connectedProviders = (["aws", "gcp", "azure"] as const).filter(provider => {
+        const target = canonicalComputeAccount(provider, targets[provider]);
+        return target !== undefined && connections.some(c => c.workspaceId === workspaceId && c.verified &&
+          c.provider === provider && canonicalComputeAccount(provider, c.accountId) === target);
+      });
+    }
+    const result = recommendCompute(catalog, { ...requirements, latencyMetric: requirements.latencyMetric ?? "tcp_connect_p95_ms" },
+      { now, accountPricing, latencyObservations, connectedProviders });
     runtime.write(JSON.stringify(result, null, 2));
     return;
   }

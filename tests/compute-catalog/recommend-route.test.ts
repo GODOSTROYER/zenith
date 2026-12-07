@@ -175,6 +175,20 @@ describe("compute recommendation REST discovery", () => {
     expect(catalogStore.loadComputeCatalog).not.toHaveBeenCalled();
   });
 
+  it("never falls back to bundled estimates or an unverified catalog when production evidence is missing", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("ZENITH_COMPUTE_RECONCILIATION_DIR", "");
+    const legacyCatalog = await import("@/lib/placement/pricebook");
+    const legacyBook = await import("@/lib/compute-catalog/price-book");
+    const bundled = vi.spyOn(legacyCatalog, "loadDefaultCatalog");
+    const fragments = vi.spyOn(legacyBook, "readPriceBook");
+    const response = await request();
+    expect(response.status).toBe(503);
+    expect((await response.json()).error.details.reason).toBe("compute_catalog_invalid");
+    expect(bundled).not.toHaveBeenCalled();
+    expect(fragments).not.toHaveBeenCalled();
+    expect(catalogStore.loadComputeCatalog).not.toHaveBeenCalled();
+  });
   it.each([
     [new catalogStore.ComputeCatalogUnavailableError(), "compute_catalog_unavailable"],
     [new catalogStore.ComputeCatalogValidationError(["sensitive/path/private-value"]), "compute_catalog_invalid"],

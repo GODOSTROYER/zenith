@@ -11,9 +11,18 @@ exec 9>"$root/publish.lock"
 flock -n 9 || { echo 'A production catalog refresh is already in progress.' >&2; exit 1; }
 generation=$(mktemp -d -- "$root/generations/run-XXXXXXXX")
 catalog=$generation/catalog.sqlite
-if [[ -f "$root/current/catalog.sqlite" ]]; then
-  # Preserve refresh coverage-retention checks on the staged file.
-  cp --reflink=auto -- "$root/current/catalog.sqlite" "$catalog"
+echo "Staging catalog and reconciliation in $generation."
+# Retention compares against the last publication. On the first upgrade only,
+# seed from the legacy worker's atomically published SQLite file.
+previous=
+if [[ -e "$root/current" || -L "$root/current" ]]; then
+  previous=$root/current/catalog.sqlite
+elif [[ -e "$root/catalog.sqlite" || -L "$root/catalog.sqlite" ]]; then
+  previous=$root/catalog.sqlite
+fi
+if [[ -n "$previous" ]]; then
+  [[ -f "$previous" && ! -L "$previous" ]] || { echo "Invalid previous catalog: $previous" >&2; exit 1; }
+  cp --reflink=auto -- "$previous" "$catalog"
 fi
 node --import tsx scripts/cost/compute-catalog.ts refresh --config "$config" --catalog "$catalog"
 status=0

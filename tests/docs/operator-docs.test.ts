@@ -56,7 +56,7 @@ const SOURCE_SNAPSHOTS: Record<string, { branch: string; commit: string }> = {
   "MIXED-RECOVERY.md": { branch: "prod/compose", commit: "443bfeaf537dd5d5324d33c84fc544ede0baa632" },
   "RESTORE-RUNBOOK.md": { branch: "prod/compose", commit: "443bfeaf537dd5d5324d33c84fc544ede0baa632" },
   "SUPPLY-CHAIN.md": { branch: "prod/compose", commit: "443bfeaf537dd5d5324d33c84fc544ede0baa632" },
-  "COMPUTE-CATALOG.md": { branch: "prepan", commit: "c66683471778d56f48bb4898d8b87390eedf4884" },
+  "COMPUTE-CATALOG.md": { branch: "prepan", commit: "3b1cc996d76db69648a57e15d35e416f53caf349" },
 };
 
 /* -------------------------------- structure ------------------------------- */

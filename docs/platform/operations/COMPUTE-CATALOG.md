@@ -1,6 +1,6 @@
 # Native VM catalog and recommendations
 
-Implementation and deployment guide for branch `prepan`, updated 2026-12-07.
+Written against branch `prepan`, implementation snapshot `3b1cc996d76db69648a57e15d35e416f53caf349` (updated 2026-12-07).
 
 Zenith ranks native VM configurations across AWS, Google Cloud, and Azure. It retains the provider's region, hardware, purchase terms, observation time, and eligibility evidence for each comparison. The operator publishes inventory and rates, and the environment API applies the caller's hardware, budget, and latency requirements.
 

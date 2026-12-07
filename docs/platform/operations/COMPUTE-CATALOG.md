@@ -1,8 +1,8 @@
 # Native VM catalog and recommendations
 
-Written against branch `prepan`, extending implementation snapshot `c66683471778d56f48bb4898d8b87390eedf4884` (updated 2026-12-07).
+Implementation and deployment guide for branch `prepan`, updated 2026-12-07.
 
-Zenith ranks native Linux shared-tenancy VMs across AWS, Google Cloud, and Azure. It retains the provider's region, hardware, purchase terms, observation time, and eligibility evidence for each comparison. The operator publishes inventory and rates, and the environment API applies the caller's hardware, budget, and latency requirements.
+Zenith ranks native VM configurations across AWS, Google Cloud, and Azure. It retains the provider's region, hardware, purchase terms, observation time, and eligibility evidence for each comparison. The operator publishes inventory and rates, and the environment API applies the caller's hardware, budget, and latency requirements.
 
 ## Implementation and rollout plan
 
@@ -11,24 +11,20 @@ Zenith ranks native Linux shared-tenancy VMs across AWS, Google Cloud, and Azure
 | 1. Discover inventory | Enumerate EC2, GCP machine types, and Azure Resource SKUs. Resolve the approved scope and retain exclusions by region. | Reconcile official region/type counts with each approved account. Investigate every missing region and unpriced family. |
 | 2. Keep prices current | Refresh the VM catalog on a timer, publish atomically, and query native service tariffs separately. | Observe two scheduled cycles, force a failed refresh, and confirm the last good version and stale-data alarms. |
 | 3. Measure latency | Place a probe in each audience network. Publish authenticated TCP connect measurements per environment and region. | Verify the probe vantage, endpoint identity, minimum sample count, freshness, and behavior after a probe outage. |
-| 4. Compare the requested workload | Apply hardware and policy filters, explicit purchase preferences, tiered usage charges, and exact monthly budget limits before ranking. | Reconcile a 4-vCPU, 16-GiB request against provider quotes under identical terms and compare the winner under two latency weights. |
+| 4. Compare the requested workload | Apply hardware and policy filters, explicit purchase preferences, tiered usage charges, and exact monthly budget limits before ranking. | Reconcile a low-memory VM, an exact memory-heavy shape, an accelerator workload, and a licensed VM against provider quotes. Compare each with two latency weights. |
 | 5. Operate the service | Return source timestamps, score contributions, rejection reasons, selected terms, and regional coverage through the API and CLI. | Record cold-load memory, query latency, remaining coverage gaps, and a live read-only smoke test in the deployment environment. |
 
 The fixtures exercise code paths offline. Production acceptance requires an approved scope, current evidence for the requested markets, and deployed audience probes. A recommendation screens offers for a potential deployment. Launch-time quota, capacity, image compatibility, and measured application performance require the target environment.
 
-“4 cores, 16 GB” must become an explicit requirement. This API uses **vCPUs** and
-**MiB**: 4 vCPUs and 16 GiB are `minimumVcpus: 4` and
-`minimumMemoryMiB: 16384`. Physical cores, vCPUs, CPU generations, and application
-throughput are not interchangeable. A larger machine can win if it satisfies the
-minimums and has the better score; spare hardware does not earn a bonus.
+Hardware ranges use guest-visible vCPUs and MiB of RAM. A physical-core constraint uses a separate provider observation. Set `min` and `max` to the same value for an exact size. An oversized machine can qualify for a minimum and win on price or measured latency. CPU generation or workload throughput requires its own evidence.
 
 ## Provider inputs and supported joins
 
 | Provider | Inventory and price inputs | Normalization |
 |---|---|---|
-| AWS | Regional EC2 Price List files and optional EC2 type and offering inventories | Native hardware and zonal availability, joined to hourly Linux `RunInstances` rates |
+| AWS | Regional EC2 Price List files and optional EC2 type and offering inventories | Native hardware and zonal availability, joined to shared hourly Linux, Windows, RHEL, SUSE and Ubuntu Pro rates by native billing operation |
 | GCP | Zonal and aggregated Compute machine types, individual custom `machineTypes.get` responses, Compute Engine billing SKUs | Predefined and custom CPU/RAM meters, separate extended-memory meters, and documented shared VM-hour bundles |
-| Azure | Subscription Resource SKUs and regional Retail Prices | ARM capabilities with zonal overrides, location restrictions, constrained vCPUs, and Linux Consumption meters |
+| Azure | Subscription Resource SKUs and regional Retail Prices | ARM capabilities with zonal overrides, location restrictions, constrained vCPUs, and separate Linux and Windows Consumption meters |
 
 For GCP, supported predefined CPU/RAM families are E2, N1, N2, N2D, N4,
 N4A, N4D, T2A, T2D, C2, C2D, C3, C3D, C4, C4A, and C4D. The catalog
@@ -44,8 +40,7 @@ See [public Compute SKU labels](https://cloud.google.com/skus/sku-groups/on-dema
 and [custom memory rules](https://docs.cloud.google.com/compute/docs/instances/creating-instance-with-custom-machine-type).
 
 AWS metadata that omits CPU sharing behavior leaves CPU mode unknown.
-Default matching requires sustained CPU, so a price-only AWS archive generally
-needs native inventory enrichment.
+Legacy minimum-size requests default to x86 and sustained CPU. Structured hardware requests include both known architectures and all CPU modes unless restricted. Strict offering selection still requires fresh native inventory.
 
 Each offer must cite the right evidence kind: pricing sources establish prices,
 and native inventory sources establish hardware. AWS Price List products can
@@ -168,15 +163,19 @@ ZENITH_LIVE_CATALOG_REFRESH=1 npm run compute:catalog -- fetch \
   --out .data/compute-catalog/raw/gcp-2026-11-27
 ```
 
-The collector follows the global aggregated inventory and billing pagination.
-For a specific custom shape, repeat the optional argument
-`--gcp-custom-machine us-central1-a/n2-custom-4-16384` with each desired
-zone/type. This performs a native read for each exact configuration. It requires
-`compute.machineTypes.get` in addition to the inventory list permission. Each
-zone must belong to a requested and approved region. A missing or mismatched
-resource fails the staged collection. A supported machine with an incomplete
-regional billing composition remains visible as unpriced.
-[Compute machineTypes.get](https://docs.cloud.google.com/compute/docs/reference/rest/v1/machineTypes/get)
+The collector follows global inventory and billing pagination. To discover custom machines from a workload, pass `--gcp-custom-workloads workloads.json` to `fetch`, or set `gcpCustomWorkloads` on the GCP source in the refresh config. Both accept the same array.
+
+```json
+[
+  { "vcpus": { "min": 3 }, "memoryMiB": { "min": 38912 }, "series": ["n2", "e2"] }
+]
+```
+
+Each dimension supports inclusive `min` and `max`. Set them equal for an exact size. Optional `zones` and `series` narrow the search. In a zone listing both example series, the planner requests an N2 shape with four vCPUs and extended memory, plus six-vCPU standard-memory N2 and E2 shapes. The ranker can then compare their actual regional rates.
+
+The planner uses published numeric custom sizing rules for N1, E2, N2, N2D, N4, N4D and N4A, including valid CPU counts, memory ratios, 256 MiB increments and extended memory limits. It chooses the smallest legal memory quantity in the range for each CPU count. With a CPU upper bound it tests each legal count in range. With only a CPU lower bound it stops at the first standard-memory fit for each series. Subsequent larger standard shapes use at least as many units of each component under that series' public CPU/RAM rates. Shape-specific private contracts and extra resource preferences can value oversized machines differently. The general-purpose planner covers full-vCPU shapes. Shared-core E2, attached accelerators, and G2 custom sizing use separate provider rules. [Google Cloud custom machine sizing](https://docs.cloud.google.com/compute/docs/instances/creating-instance-with-custom-machine-type#limitations)
+
+Native inventory establishes which series exist in an approved zone. Further candidates require a matching native machine response before entering the catalog. A 404 for a derived or queued shape omits that shape. For mandatory exact configurations, repeat `--gcp-custom-machine` with complete `zone/type` names. A missing mandatory target, a permission or transport failure, or a contradictory hardware response fails the staged collection. The custom lookup requires `compute.machineTypes.get` in addition to inventory list access. The per-refresh budget of 1,000 zonal lookups reserves capacity for operator-configured names and workloads. Excess operator targets require a narrower scope. For queued names that exceed the remaining capacity, the archive and published refresh status identify each skipped lookup in `deferredGcpCustomMachines`. A confirmed machine lacking complete regional price evidence remains unpriced. [Compute machineTypes.get](https://docs.cloud.google.com/compute/docs/reference/rest/v1/machineTypes/get)
 
 Import restricts the normalized offers and coverage to the requested regions.
 Partial or unreachable inventory scopes fail collection and offline import,
@@ -318,21 +317,42 @@ per scope. Re-importing an old snapshot does not renew its price freshness.
 
 ## Request a recommendation
 
-Save the requirement below as `requirements.json`:
+Save a workload as `requirements.json`. This example asks for 12 through 24 vCPUs, at least 96 GiB of RAM, and sustained CPU. Linux and Windows are separate license choices. The Tokyo audience contributes 30% of the placement score through its measured latency.
 
 ```json
 {
-  "minimumVcpus": 4,
-  "minimumMemoryMiB": 16384,
-  "allowedArchitectures": ["x86_64"],
-  "requireSustainedCpu": true,
-  "hoursPerMonth": 730,
-  "instanceCount": 1,
-  "costWeight": 1,
-  "latencyWeight": 0,
+  "hardware": {
+    "vcpus": {"min": 12, "max": 24},
+    "memoryMiB": {"min": 98304},
+    "cpuModes": ["sustained"]
+  },
+  "pricing": {
+    "platforms": [
+      {"operatingSystem": "linux", "tenancy": "shared"},
+      {"operatingSystem": "windows", "tenancy": "shared"}
+    ]
+  },
+  "hoursPerMonth": 600,
+  "costWeight": 0.7,
+  "latencyWeight": 0.3,
+  "audience": [{"id": "tokyo", "weight": 1}],
   "limit": 10
 }
 ```
+
+Supply just the dimensions the application needs. `hardware: {}` searches all observed sizes in scope. An omitted dimension adds no constraint. A required characteristic with missing evidence produces a rejection. Existing callers may still send `minimumVcpus` or `minimumMemoryMiB`. Use `allowedProviders`, `allowedRegions`, `allowedZones` and `allowedArchitectures` to constrain compatible locations and instruction sets.
+
+| Requirement | Request field | Meaning |
+|---|---|---|
+| Usable threads and memory | `hardware.vcpus`, `memoryMiB` | Inclusive minimum, maximum or exact quantity. Azure uses the constrained usable vCPU count when reported. |
+| Physical cores and CPU sharing | `physicalCores`, `cpuModes` | Proven cores and acceptable sustained, burstable or shared operation. Shared CPU entitlement can differ from guest vCPU count. |
+| Accelerators | `gpus`, `gpuDevice` | Total included GPU allocation, or devices meeting a model, count and per-device VRAM requirement together. A model-specific count requires whole identified devices. |
+| Local storage and I/O | `localStorageBytes`, `networkBaselineGbps`, `maxNetworkInterfaces`, `maxDataDisks` | Included local storage, proven baseline bandwidth, interface limit and additional data disk limit. An observed storage lower bound can establish a minimum. |
+| Provider-specific features | `providerCapabilities` | One compatible branch per provider. All rules in the matching branch must hold. Values accept exact scalar equality or numeric bounds. An empty branch permits that provider without native conditions. |
+
+For a GPU workload, `"hardware": {"gpuDevice": {"models": ["A100"], "count": {"min": 2}, "memoryMiB": {"min": 40960}}}` requires two qualifying devices with at least 40 GiB each. For an application with separate AWS and Azure networking implementations, `"providerCapabilities": {"aws": {"EfaSupported": true}, "azure": {"AcceleratedNetworkingEnabled": true}}` expresses the alternatives it actually supports. Each name keeps the provider's own meaning. Inspect `offer.hardware.native` for available keys and types. Azure preserves up to 128 public scalar SKU capabilities and applies native zone overrides.
+
+The default platform is Linux on shared tenancy. AWS list rates cover supported license-included OS operations and Azure list rates cover Windows VM meters. GCP premium images and other OS/tenancy combinations require complete, independently sourced billing evidence for the selected platform. A scoped price-book row may set `platform` explicitly. Legacy rows default to Linux/shared. For dedicated instance terms, include applicable region-wide or ancillary fees in the modeled workload. `pricing.models` selects acceptable purchase models globally. `pricing.providerModels` can narrow the list per cloud. For example, an application allowed to restart on AWS alone may select global models `["on_demand","spot"]`, set `allowInterruptions: true`, and set `providerModels: {"gcp":["on_demand"],"azure":["on_demand"]}`.
 
 ```sh
 npm run compute:catalog -- recommend \
@@ -364,9 +384,17 @@ The response contains environment/project/workspace IDs, a `policy` summary,
 and `result`. The result includes `chosen` (or `null`), alternatives, total
 considered/eligible/rejected counts, at most 500 rejection details, a truncation
 flag, coverage, source evidence, score components, and cost exclusions.
-The response carries the selected hourly and monthly compute estimate, monthly comparison total, and any commitment obligation. A pure upfront commitment has a null hourly quote. The original base VM rate remains in `offer.price`. A usage scenario sets `costScope` to `modeled_usage`.
+`result.providers` returns the best qualifying offer and eligible and considered counts for each cloud, including clouds outside the global top results. `chosen.configuration` identifies the selected OS and tenancy. `offer.price` is the legacy Linux/shared list rate. The response carries the selected hourly and monthly compute estimate, monthly comparison total, and any commitment obligation. A pure upfront commitment has a null hourly quote. A usage scenario sets `costScope` to `modeled_usage`.
 
 `selectionMode: "offered"` requires fresh offering evidence. `"connected_offerings"` also requires a verified workspace connection to the provider. `"discovery"` includes catalog-only entries for investigation. AWS checks hardware and the individual regional or zonal offering page independently. Legacy AWS catalogs need one unambiguous checksummed offering page for that region to qualify in strict modes. Recollect older paginated catalogs to associate each offer with its source. Price and inventory freshness default to 24 hours. A connection does not establish account-specific entitlement to each SKU.
+
+### GCP custom shapes in a recommendation
+
+The default for structured hardware is `customShapes: "plan"`. With CPU and memory bounds, the result proposes native lookups for the supported full-vCPU custom series observed in each permitted zone. Eligible environment price-book options with a matching custom machine name are checked first, including larger shapes with negotiated or shape-specific rates. The generator then considers the smallest suitable RAM size for each relevant CPU count under the documented series rules. Proposals are separate from ranked, verified inventory. The strategy covers common public CPU/RAM tariffs. A new private contract or shape outside this strategy requires its native price evidence and exact shape lookup.
+
+`customShapes: "catalog"` ranks published offers only. The environment API additionally accepts `"queue"` to record bounded local demand for native verification by the scheduled collector. Set `ZENITH_COMPUTE_CUSTOM_QUEUE_DIR` to the same private local directory for both services. An approved collector in the corresponding GCP project and region verifies the exact machine with Google and publishes its available rates. Rerun the request after publication. Catalog lookups, immediate rankings, and planned proposals work with the queue disabled.
+
+The response distinguishes pending targets from previously observed generated targets, and reports how many requests the queue accepted. It returns at most 64 in each list. If `truncated` is true, narrow the region, zone, or workload range. A false flag means the returned strategy fit within the response limit. Queue entries renew on demand and expire after seven days. The collector reserves its lookup budget for operator-configured targets before queued ones. The refresh status records deferred targets. See the [worker setup](../../../deploy/compute-catalog/README.md).
 
 ## Latency evidence and scoring
 

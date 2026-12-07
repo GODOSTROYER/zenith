@@ -375,3 +375,116 @@ it("strictly attributes legacy AWS offerings only to a single complete page from
     expect(strict(pages).rejected[0]?.reasonCodes).toContain("regional_offering_unverified");
   }
 });
+
+describe("arbitrary workload shapes and verified provider capabilities", () => {
+  const run = (offers: ComputeOffer[], request: unknown) => recommendCompute(catalog(offers), request, context);
+
+  it("compares tiny, memory-heavy and large ARM shapes across vendors without preset sizes", () => {
+    const vm = (id: string, provider: ComputeProvider, vcpus: number, memoryMiB: number, hourlyUsd: string) =>
+      priced(id, hourlyUsd, { provider, vcpus, memoryMiB, architecture: provider === "gcp" ? "arm64" : "x86_64" });
+    const machines = [
+      vm("tiny", "aws", 1, 512, "0.02"), vm("memory", "azure", 6, 196608, "0.71"),
+      vm("arm", "gcp", 128, 262144, "0.90"), vm("x86", "aws", 128, 262144, "1.80"),
+    ];
+    expect(run(machines, { hardware: {} }).eligibleCount).toBe(machines.length);
+    expect(run(machines, { hardware: { vcpus: { min: 1, max: 1 }, memoryMiB: { max: 512 } } }).chosen?.offer.id).toBe("tiny");
+    expect(run(machines, { hardware: { memoryMiB: { min: 192 * 1024 } } }).chosen?.offer.id).toBe("memory");
+    expect(run(machines, { hardware: { vcpus: { min: 96 } } }).chosen?.offer.id).toBe("arm");
+    expect(run(machines, { hardware: { vcpus: { min: 96 } }, allowedArchitectures: ["x86_64"] }).chosen?.offer.id).toBe("x86");
+    // Legacy minima remain inclusive hard constraints, including when combined with a new bound.
+    expect(run(machines, { minimumVcpus: 3, hardware: { vcpus: { max: 6 } } }).chosen?.offer.id).toBe("memory");
+  });
+
+  it("requires evidence separately for physical cores, local bytes, baseline bandwidth and attachment limits", () => {
+    const machine = priced("rich", "0.8", { hardware: { physicalCores: 12, localStorageBytes: 1_500_000_000_000, networkBaselineGbps: 12.5, maxNetworkInterfaces: 4, maxDataDisks: 8 } });
+    const slow = priced("slow", "0.01", { hardware: { ...machine.hardware, networkBaselineGbps: 12.49 } });
+    const largeVm = priced("vcpus-not-cores", "0.01", { vcpus: 128, hardware: { ...machine.hardware, physicalCores: undefined } });
+    const result = run([largeVm, slow, machine], { hardware: { physicalCores: { min: 12 }, localStorageBytes: { min: 1_500_000_000_000 },
+      networkBaselineGbps: { min: 12.5 }, maxNetworkInterfaces: { min: 4 }, maxDataDisks: { min: 8 } } });
+    expect(result.chosen?.offer.id).toBe("rich");
+    expect(result.rejected.find(r => r.offerId === slow.id)?.reasonCodes).toContain("hardware_mismatch");
+    expect(result.rejected.find(r => r.offerId === largeVm.id)?.reasonCodes).toContain("hardware_unverified");
+  });
+
+  it("handles a fractional GPU allotment and partial storage observations without rounding or inventing totals", () => {
+    const partition = offer("partition", { provider: "azure", hardware: { gpus: 0.25, localStorageAtLeastBytes: 1000 } });
+    expect(run([partition], { hardware: { gpus: { min: 0.25, max: 0.25 }, localStorageBytes: { min: 1000 } } }).eligibleCount).toBe(1);
+    expect(run([partition], { hardware: { gpus: { min: 1 } } }).eligibleCount).toBe(0);
+    expect(run([partition], { hardware: { localStorageBytes: { min: 1001 } } }).rejected[0]?.reasonCodes).toContain("hardware_unverified");
+    expect(run([partition], { hardware: { localStorageBytes: { max: 1001 } } }).rejected[0]?.reasonCodes).toContain("hardware_unverified");
+    expect(run([partition], { hardware: { localStorageBytes: { max: 999 } } }).rejected[0]?.reasonCodes).toContain("hardware_mismatch");
+  });
+
+  it("checks count, model and per-device RAM against the same GPUs; unknown devices cannot prove an upper bound", () => {
+    const gpu = (id: string, hardware: ComputeOffer["hardware"]) => priced(id, "0.20", { hardware });
+    const qualifies = gpu("two-t4", { gpus: 2, gpuDevices: [{ model: "nvidia-t4", count: 2, memoryMiB: 16384 }] });
+    const wrongDevice = gpu("wrong-device-has-memory", { gpus: 3, gpuDevices: [
+      { model: "nvidia-t4", count: 2, memoryMiB: 8192 }, { model: "nvidia-h100", count: 1, memoryMiB: 81920 },
+    ] });
+    const partial = gpu("incomplete", { gpus: 3, gpuDevices: [{ model: "nvidia-t4", count: 2, memoryMiB: 16384 }] });
+    const unknown = gpu("unknown", undefined);
+    const request = { hardware: { gpuDevice: { models: ["nvidia-tesla-t4"], memoryMiB: { min: 16_384 }, count: { min: 2, max: 2 } } } };
+    const result = run([unknown, partial, wrongDevice, qualifies], request);
+    expect(result.chosen?.offer.id).toBe("two-t4");
+    expect(result.eligibleCount).toBe(1);
+    expect(result.rejected.find(r => r.offerId === wrongDevice.id)?.reasonCodes).toContain("hardware_mismatch");
+    expect(result.rejected.find(r => r.offerId === partial.id)?.reasonCodes).toContain("hardware_unverified");
+    expect(run([partial], { hardware: { gpuDevice: { ...request.hardware.gpuDevice, count: { min: 2 } } } }).eligibleCount).toBe(1);
+    expect(run([unknown, gpu("cpu-only", { gpus: 0 })], { hardware: { gpus: { max: 0 } } }).chosen?.offer.id).toBe("cpu-only");
+  });
+
+  it("matches typed native constraints as alternatives scoped to the provider, and verifies zonal offerings", () => {
+    const machines = [
+      priced("aws", "0.3", { zone: "zone-1", hardware: { native: { EfaSupported: true, Count: 8 } } }),
+      priced("azure", "0.2", { provider: "azure", zone: "zone-1", hardware: { native: { AcceleratedNetworkingEnabled: true } } }),
+      priced("mistyped", "0.01", { provider: "azure", hardware: { native: { AcceleratedNetworkingEnabled: "true" } } }),
+      priced("absent", "0.01", { provider: "aws" }), priced("gcp", "0.01", { provider: "gcp", hardware: { native: { EfaSupported: true } } }),
+    ];
+    const request = { hardware: { providerCapabilities: { aws: { EfaSupported: true, Count: { min: 5, max: 10 } }, azure: { AcceleratedNetworkingEnabled: true } } } };
+    const result = run(machines, request);
+    expect([result.chosen, ...result.alternatives].map(c => c?.offer.id)).toEqual(["azure", "aws"]);
+    expect(result.rejected.find(r => r.offerId === "absent")?.reasonCodes).toContain("hardware_unverified");
+    expect(result.rejected.find(r => r.offerId === "mistyped")?.reasonCodes).toContain("hardware_mismatch");
+    expect(result.rejected.find(r => r.offerId === "gcp")?.reasonCodes).toContain("provider_hardware_not_allowed");
+    const zoned = run(machines, { ...request, allowedZones: [{ provider: "aws", region: "aws-test-region", zone: "zone-1" }] });
+    expect(zoned.eligibleCount).toBe(1);
+    expect(zoned.chosen?.offer.id).toBe("aws");
+    expect(run(machines, { ...request, allowedZones: [] }).eligibleCount).toBe(0);
+  });
+
+  it("rejects contradictory, empty, invalid, unbounded and client-supplied capability expressions", () => {
+    for (const request of [
+      {}, { hardware: { vcpus: {} } }, { hardware: { vcpus: { min: 9, max: 2 } } },
+      { hardware: { vcpus: { min: 1.5 } } }, { hardware: { networkBaselineGbps: { min: -2 } } },
+      { minimumVcpus: 9, hardware: { vcpus: { max: 8 } } }, { minimumMemoryMiB: 3072, hardware: { memoryMiB: { max: 2048 } } },
+      { requireSustainedCpu: true, hardware: { cpuModes: ["shared"] } },
+      { hardware: { gpus: { max: 0 }, gpuDevice: { models: ["nvidia-h100"] } } },
+      { hardware: { providerCapabilities: {} } }, { hardware: { providerCapabilities: { aws: { field: { eval: "invalid" } } } } },
+      { hardware: { providerCapabilities: { aws: { "api-token": "invalid" } } } },
+      { hardware: { providerCapabilities: { azure: { GPUs: 2, " GPUs ": 1 } } } },
+      { hardware: { providerCapabilities: JSON.parse('{"aws":{"constructor":"x"}}') } },
+      { hardware: { providerCapabilities: JSON.parse('{"aws":{"__proto__":true}}') } },
+      { hardware: { gpuDevice: { count: { min: 2 } } } },
+    ]) expect(ComputeRecommendationRequestSchema.safeParse(request).success).toBe(false);
+  });
+
+  it("agrees with exhaustive filtering and ordering over a grid of arbitrary workload ranges", () => {
+    const machines: ComputeOffer[] = [];
+    const providers = ["aws", "gcp", "azure"] as const;
+    for (const [i, provider] of providers.entries()) {
+      for (const vcpus of [1, 3, 6, 12, 64]) for (const memoryMiB of [768, 6144, 98304]) for (const gpus of [0, 2]) {
+        // Invert some prices so hardware size/order cannot stand in for ranking.
+        const cents = ((vcpus * 3 + memoryMiB / 768 + 7 * gpus + i) % 17) + 1;
+        machines.push(priced([provider, vcpus, memoryMiB, gpus].join("/"), String(cents / 100), { provider, vcpus, memoryMiB, hardware: { gpus } }));
+      }
+    }
+    for (const min of [1, 5, 17, 65]) for (const memory of [768, 900, 65536]) for (const gpu of [0, 1, 2]) {
+      const expected = machines.filter(vm => vm.vcpus >= min && vm.vcpus <= 64 && vm.memoryMiB >= memory && vm.hardware!.gpus === gpu)
+        .sort((a, b) => Number(a.price!.hourlyUsd) - Number(b.price!.hourlyUsd) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      if (min > 64) continue; // Reversed bounds are rejected during request validation.
+      const result = run(machines, { hardware: { vcpus: { min, max: 64 }, memoryMiB: { min: memory }, gpus: { min: gpu, max: gpu } }, limit: 5 });
+      expect(result.eligibleCount).toBe(expected.length);
+      expect([result.chosen, ...result.alternatives].flatMap(c => c ? [c.offer.id] : [])).toEqual(expected.slice(0, 5).map(c => c.id));
+    }
+  });
+});

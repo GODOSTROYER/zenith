@@ -4,7 +4,7 @@ import { mkdir, open, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { DatabaseSync } from "node:sqlite";
-import { CoverageAccumulator, type CatalogHeader, type RefreshCoverage } from "./coverage";
+import { CoverageAccumulator, hasNativeListPrice, type CatalogHeader, type RefreshCoverage } from "./coverage";
 import { MAX_INDEXED_OFFERS, parseIndexedComputeCatalog } from "./store";
 import type { ComputeCatalog, ComputeOffer, ComputeProvider, NormalizeComputeOptions } from "./types";
 
@@ -83,7 +83,7 @@ export function* indexedProviderRegions(path: string, provider: ComputeProvider)
     const scope = header.coverage.find(c => c.provider === provider);
     for (const region of scope?.regions ?? []) {
       const offers = readOffers(db, header, { provider, region });
-      const coverage = [{ ...scope, regions: [region], offerCount: offers.length, pricedOfferCount: offers.filter(offer => offer.price).length }];
+      const coverage = [{ ...scope, regions: [region], offerCount: offers.length, pricedOfferCount: offers.filter(hasNativeListPrice).length }];
       const catalog = parseIndexedComputeCatalog({ ...header, offers, coverage });
       yield { region, offers: catalog.offers };
     }

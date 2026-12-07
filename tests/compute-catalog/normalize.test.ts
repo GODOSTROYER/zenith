@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { recommendCompute, type ComputeLatencyObservation } from "../../src/lib/compute-catalog/recommend";
 import { normalizeComputeSnapshots } from "../../src/lib/compute-catalog/normalize";
 import type { ComputeSnapshotKind, RawComputeSnapshot } from "../../src/lib/compute-catalog/types";
 
@@ -354,5 +355,78 @@ describe("native compute snapshot normalization", () => {
       expect(first.sources).toContainEqual(offer.specSource);
       if (offer.price) expect(first.sources).toContainEqual(offer.price.source);
     }
+  });
+});
+
+
+it("compares normalized vendor prices, workload sizes and measured latency across all three clouds", () => {
+  const azureSize = "Standard_E8s_v5";
+  const snapshots = [
+    awsTypes(), awsPrices(), snapshot("aws_instance_offerings", { InstanceTypeOfferings: [
+      { LocationType: "region", Location: "us-west-2", InstanceType: "m8g.xlarge" },
+    ] }, "us-west-2"),
+    gcpMachines([gcpMachine("e2-standard-16", { guestCpus: 16, memoryMb: 65536 })]), gcpPrices(),
+    snapshot("azure_resource_skus", { value: [azureSku({ name: azureSize, family: "standardESv5Family",
+      capabilities: [{ name: "vCPUs", value: "8" }, { name: "MemoryGB", value: "64" }, { name: "CpuArchitectureType", value: "x64" }],
+    })] }),
+    snapshot("azure_retail_prices", { Items: [azureMeter({ armSkuName: azureSize, productName: "Virtual Machines Esv5 Series",
+      meterName: "E8s v5", skuName: "E8s v5" })] }),
+  ];
+  const catalog = normalizeComputeSnapshots(snapshots, OPTIONS);
+  const now = OPTIONS.generatedAt;
+  const workload = { hardware: { vcpus: { min: 3 }, memoryMiB: { min: 12160 } }, hoursPerMonth: 100 };
+  const larger = { ...workload, hardware: { vcpus: { min: 7 }, memoryMiB: { min: 51000, max: 68000 } } };
+  const small = recommendCompute(catalog, workload, { now });
+  expect(small.eligibleCount).toBe(3);
+  expect(small.chosen).toMatchObject({ offer: { provider: "aws", architecture: "arm64" }, monthlyComputeUsd: "12.3456789123" });
+  const costOnly = recommendCompute(catalog, larger, { now });
+  expect(costOnly.eligibleCount).toBe(2);
+  expect(costOnly.chosen).toMatchObject({ offer: { provider: "azure" }, monthlyComputeUsd: "19.2" });
+
+  const interactive = { ...larger, costWeight: 0.1, latencyWeight: 0.9, audience: [{ id: "visitors", weight: 1 }] };
+  const measured = { audienceId: "visitors", metric: "rtt_p95_ms" as const, sampleCount: 200, observedAt: now, source: "fixture-probe" };
+  const observations: ComputeLatencyObservation[] = [{ ...measured, provider: "gcp", region: "us-central1", valueMs: 8 }];
+  const sparse = recommendCompute(catalog, interactive, { now, latencyObservations: observations });
+  expect(sparse.chosen).toMatchObject({ offer: { provider: "gcp" }, monthlyComputeUsd: "51.2", weightedLatencyP95Ms: 8 });
+  const azureId = costOnly.chosen!.offer.id;
+  expect(sparse.rejected.find(row => row.offerId === azureId)?.reasonCodes).toContain("latency_missing");
+  observations.push({ ...measured, provider: "azure", region: "eastus", valueMs: 140 });
+  const weighted = recommendCompute(catalog, interactive, { now, latencyObservations: observations });
+  expect(weighted.eligibleCount).toBe(2);
+  expect(weighted.chosen?.offer.provider).toBe("gcp");
+});
+
+describe("native platform list rates", () => {
+  it("joins license-specific EC2 billing operations to a single native machine", () => {
+    const os = [
+      ["BASE", "Linux", "RunInstances", "0.2"],
+      ["WIN", "Windows", "RunInstances:0002", "0.45"],
+      ["RHEL", "RHEL", "RunInstances:0010", "0.3"],
+      ["SUSE", "SUSE", "RunInstances:000g", "0.32"],
+      ["PRO", "Linux", "RunInstances:0g00", "0.26"],
+      ["SQL", "Windows", "RunInstances:0006", "0.01"],
+      ["BYOL", "Windows", "RunInstances:0800", "0.02"],
+    ] as const;
+    const catalog = normalizeComputeSnapshots([awsPrices(os.map(([sku, operatingSystem, operation, price]) => ({
+      product: awsProduct(sku, { operatingSystem, operation, physicalProcessor: "Intel Xeon", instanceType: "m6i.xlarge" }), term: awsTerm(price),
+    })))], OPTIONS);
+    expect(catalog.offers).toHaveLength(1);
+    const [offer] = catalog.offers;
+    expect(offer!.price?.hourlyUsd).toBe("0.2");
+    expect(Object.fromEntries(offer!.platformRates!.map(r => [r.platform.operatingSystem, r.price.hourlyUsd]))).toEqual({
+      rhel: "0.3", suse: "0.32", ubuntu_pro: "0.26", windows: "0.45",
+    });
+  });
+
+  it("selects only the matching full Azure Windows VM meter and preserves the Linux price", () => {
+    const win = { productName: "Virtual Machines Dsv5 Series Windows" };
+    const items = [
+      azureMeter(), azureMeter({ ...win, meterId: "WINDOWS", retailPrice: 0.38 }),
+      azureMeter({ ...win, meterId: "SPOT", skuName: "D4s v5 Spot", retailPrice: 0.05 }),
+      azureMeter({ productName: "Windows Server License", meterId: "LIC", retailPrice: 0.02 }),
+      azureMeter({ ...win, meterId: "SQL", skuName: "SQL Server", retailPrice: 0.04 }),
+    ];
+    const catalog = normalizeComputeSnapshots([snapshot("azure_resource_skus", { value: [azureSku()] }), snapshot("azure_retail_prices", { Items: items })], OPTIONS);
+    expect(catalog.offers[0]).toMatchObject({ price: { hourlyUsd: "0.192" }, platformRates: [{ platform: { operatingSystem: "windows", tenancy: "shared" }, price: { hourlyUsd: "0.38", nativeSku: "WINDOWS" } }] });
   });
 });

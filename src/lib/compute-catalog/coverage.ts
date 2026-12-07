@@ -1,4 +1,4 @@
-import type { ComputeCatalog, ComputeProvider, NormalizeComputeOptions, SourceEvidence } from "./types";
+import type { ComputeCatalog, ComputeOffer, ComputeProvider, NormalizeComputeOptions, SourceEvidence } from "./types";
 
 export interface RegionCoverage {
   provider: ComputeProvider;
@@ -15,6 +15,11 @@ export interface RefreshCoverage {
   version: string;
   generatedAt: string;
   regions: RegionCoverage[];
+}
+
+/** A hardware row counts once across its public per-VM rates, regardless of image or tenancy. */
+export function hasNativeListPrice(offer: ComputeOffer): boolean {
+  return offer.price !== null || Boolean(offer.platformRates?.length);
 }
 
 function emptyRegion(provider: ComputeProvider, region: string): RegionCoverage {
@@ -58,12 +63,16 @@ export class CoverageAccumulator {
       if (!count) throw new Error("A native offer has no matching regional coverage.");
       count.offers++;
       if (offer.offeringState === "offered") count.offered++;
-      if (offer.price) {
+      if (hasNativeListPrice(offer)) {
         count.priced++;
         if (offer.offeringState === "offered") count.offeredAndPriced++;
-        const at = new Date(offer.price.source.retrievedAt).toISOString();
-        if (!count.oldestPriceAt || at < count.oldestPriceAt) count.oldestPriceAt = at;
-        if (!count.newestPriceAt || at > count.newestPriceAt) count.newestPriceAt = at;
+        const prices = (offer.platformRates ?? []).map(rate => rate.price);
+        if (offer.price) prices.push(offer.price);
+        for (const price of prices) {
+          const at = new Date(price.source.retrievedAt).toISOString();
+          if (!count.oldestPriceAt || at < count.oldestPriceAt) count.oldestPriceAt = at;
+          if (!count.newestPriceAt || at > count.newestPriceAt) count.newestPriceAt = at;
+        }
       }
     }
   }

@@ -149,6 +149,7 @@ not evidence that a production process has run with that configuration.
 | `ZENITH_COMPUTE_CATALOG_PATH` | `$ZENITH_DATA/compute-catalog/catalog.json` | no | same | Absolute JSON or SQLite inventory snapshot published by the compute refresh worker. |
 | `ZENITH_COMPUTE_LATENCY_DIR` | `$ZENITH_DATA/compute-catalog/latency` | no | same | Private shared directory for environment- and audience-scoped regional probe measurements. |
 | `ZENITH_COMPUTE_PRICE_BOOK_DIR` | unset | no | same | Private directory of per-environment purchase terms and workload rates. Mount the published directory read-only in API workers. |
+| `ZENITH_COMPUTE_CUSTOM_QUEUE_DIR` | unset | no | same | Optional private local directory shared by the API and scheduled catalog worker for bounded GCP custom machine verification requests. |
 | `SUPABASE_DB_URL` | unset | **yes** | the product store, and as the fallback above | Supabase's own name for the same connection string. |
 
 In a production build (`NODE_ENV=production`) the broker **refuses** to use a store that

@@ -1,3 +1,6 @@
+import { HardwareRequirementsSchema, hardwareMatcher } from "./hardware-requirements";
+import { planCustomDiscovery, type CustomShapeDiscovery } from "./custom-discovery";
+import { BASE_PLATFORM, type VmPlatform } from "./platform";
 import { legacyOfferingSources, matchesOfferingRegion } from "./offering-evidence";
 import { ScenarioSchema, indexBook, scenarioQuote, type PriceBook, type ScenarioQuote } from "./price-book";
 import { z } from "zod";
@@ -5,6 +8,7 @@ import { compareUsd, computePeriodUsd, decimalFromNumber, usdForScore } from "./
 import type { ComputeCatalog, ComputeCatalogCoverage, ComputeOffer, ComputeProvider } from "./types";
 
 const ProviderSchema = z.enum(["aws", "gcp", "azure"]);
+const CpuArchitecture = z.enum(["x86_64", "arm64"]);
 const IdentifierSchema = z.string().min(1).max(256).refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "Control characters are not allowed.");
 const TimestampSchema = z.string().datetime({ offset: true });
 
@@ -12,15 +16,18 @@ const TimestampSchema = z.string().datetime({ offset: true });
 export const ComputeLatencyMetricSchema = z.enum(["rtt_p95_ms", "tcp_connect_p95_ms"]);
 export const ComputeRecommendationInputSchema = z.object({
   pricing: ScenarioSchema.optional(),
+  customShapes: z.enum(["catalog", "plan", "queue"]).optional(),
   selectionMode: z.enum(["offered", "connected_offerings", "discovery"]).default("offered"),
   latencyMetric: ComputeLatencyMetricSchema.optional(),
-  minimumVcpus: z.number().int().positive().max(1_048_576),
-  minimumMemoryMiB: z.number().int().positive().max(10_000_000_000),
+  minimumVcpus: z.number().int().positive().max(1_048_576).optional(),
+  minimumMemoryMiB: z.number().int().positive().max(10_000_000_000).optional(),
+  hardware: HardwareRequirementsSchema.optional(),
   // An explicit empty list denies every offer. Omission means unrestricted.
   allowedProviders: z.array(ProviderSchema).max(3).optional(),
   allowedRegions: z.array(z.object({ provider: ProviderSchema, region: IdentifierSchema }).strict()).max(1000).optional(),
-  allowedArchitectures: z.array(z.enum(["x86_64", "arm64"])).min(1).max(2).default(["x86_64"]),
-  requireSustainedCpu: z.boolean().default(true),
+  allowedZones: z.array(z.object({ provider: ProviderSchema, region: IdentifierSchema, zone: IdentifierSchema }).strict()).max(1000).optional(),
+  allowedArchitectures: z.array(CpuArchitecture).min(1).max(2).optional(),
+  requireSustainedCpu: z.boolean().optional(),
   hoursPerMonth: z.number().finite().min(1 / 3600).max(744).default(730),
   instanceCount: z.number().int().min(1).max(10_000).default(1),
   budgetUsdMonthly: z.number().finite().positive().max(1_000_000_000_000).optional(),
@@ -35,9 +42,28 @@ export const ComputeRecommendationInputSchema = z.object({
   maxPriceAgeHours: z.number().finite().positive().max(720).default(24),
   maxLatencyAgeMinutes: z.number().finite().positive().max(1440).default(60),
   limit: z.number().int().min(1).max(100).default(10),
-}).strict();
+}).strict().transform(value => ({
+  ...value,
+  allowedArchitectures: value.allowedArchitectures ?? (value.hardware ? [...CpuArchitecture.options] : ["x86_64" as const]),
+  requireSustainedCpu: value.requireSustainedCpu ?? !value.hardware,
+}));
 
 export const ComputeRecommendationRequestSchema = ComputeRecommendationInputSchema.superRefine((value, context) => {
+  if (!value.hardware && value.minimumVcpus === undefined && value.minimumMemoryMiB === undefined) {
+    context.addIssue({ code: "custom", path: ["hardware"], message: "Specify a hardware requirement or a minimum CPU or memory quantity." });
+  }
+  if (value.minimumVcpus !== undefined && value.hardware?.vcpus?.max !== undefined && value.minimumVcpus > value.hardware.vcpus.max) {
+    context.addIssue({ code: "custom", path: ["hardware", "vcpus"], message: "The maximum vCPU count is below the requested minimum." });
+  }
+  if (value.minimumMemoryMiB !== undefined && value.hardware?.memoryMiB?.max !== undefined && value.minimumMemoryMiB > value.hardware.memoryMiB.max) {
+    context.addIssue({ code: "custom", path: ["hardware", "memoryMiB"], message: "The maximum memory is below the requested minimum." });
+  }
+  if (value.requireSustainedCpu && value.hardware?.cpuModes && !value.hardware.cpuModes.includes("sustained")) {
+    context.addIssue({ code: "custom", path: ["hardware", "cpuModes"], message: "Allowed CPU modes conflict with the sustained CPU requirement." });
+  }
+  if (value.hardware?.gpus?.max !== undefined && value.hardware.gpuDevice && (value.hardware.gpuDevice.count?.min ?? 1) > value.hardware.gpus.max) {
+    context.addIssue({ code: "custom", path: ["hardware", "gpuDevice"], message: "The minimum matching GPU count exceeds the total GPU maximum." });
+  }
   if (Math.abs(value.costWeight + value.latencyWeight - 1) > 1e-9) {
     context.addIssue({ code: "custom", path: ["costWeight"], message: "Cost and latency weights must sum to 1." });
   }
@@ -78,12 +104,14 @@ export interface ComputeRecommendationContext {
 export type ComputeValidation = "account_eligibility" | "quota" | "capacity" | "image_compatibility" | "application_performance" | "regional_offering";
 export type ComputeRejectionCode =
   | "stale_inventory" | "regional_offering_unverified" | "provider_connection_required"
+  | "hardware_mismatch" | "hardware_unverified" | "provider_hardware_not_allowed" | "zone_not_allowed"
   | "policy" | "provider_not_allowed" | "region_not_allowed" | "insufficient_vcpus" | "insufficient_memory"
   | "architecture_not_allowed" | "sustained_cpu_required" | "unsupported_offer" | "invalid_spec_evidence"
   | "incomplete_pricing_scenario" | "missing_price" | "invalid_price" | "invalid_price_evidence" | "stale_price" | "future_price"
   | "budget_exceeded" | "latency_missing" | "latency_stale" | "latency_invalid" | "latency_target_exceeded";
 
 export interface ComputeCandidate {
+  configuration: VmPlatform;
   offer: ComputeOffer;
   /** Requested instance count multiplied by the per-instance hourly rate. */
   hourlyComputeUsd: string | null;
@@ -121,6 +149,8 @@ export interface ComputeRecommendationResult {
   catalogVersion: string;
   catalogGeneratedAt: string;
   request: ComputeRecommendationRequest;
+  customShapeDiscovery?: CustomShapeDiscovery;
+  providers: Record<ComputeProvider, { considered: number; eligible: number; best: ComputeCandidate | null }>;
   chosen: ComputeCandidate | null;
   alternatives: ComputeCandidate[];
   /** First 500 rejected offers in stable offer-ID order, with full reasons. */
@@ -242,6 +272,11 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
   // Keep only the requested top k while still counting and scoring every eligible offer.
   const eligible: ComputeCandidate[] = [];
   let eligibleCount = 0;
+  const providers: ComputeRecommendationResult["providers"] = {
+    aws: { considered: 0, eligible: 0, best: null }, azure: { considered: 0, eligible: 0, best: null }, gcp: { considered: 0, eligible: 0, best: null },
+  };
+  const matchHardware = request.hardware && hardwareMatcher(request.hardware);
+  const allowedZones = request.allowedZones && new Set(request.allowedZones.map(z => JSON.stringify([z.provider, z.region, z.zone])));
   const allowedRegions = request.allowedRegions && new Set(request.allowedRegions.map(r => JSON.stringify([r.provider, r.region])));
   const compareRank = (score: number, cost: string, id: string, other: ComputeCandidate) =>
     score - other.score || compareUsd(cost, other.monthlyComparedUsd) || lexicalCompare(id, other.offer.id);
@@ -249,6 +284,8 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
   let rejectedCount = 0;
 
   for (const offer of [...catalog.offers].sort((a, b) => lexicalCompare(a.id, b.id))) {
+    const provider = providers[offer.provider];
+    provider.considered++;
     const reasons: string[] = [];
     const reasonCodes: ComputeRejectionCode[] = [];
     const keepRejectionDetails = rejected.length < MAX_REJECTION_DETAILS;
@@ -274,10 +311,14 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     if (allowedRegions && !allowedRegions.has(JSON.stringify([offer.provider, offer.region]))) {
       reject("region_not_allowed", `region_not_allowed: ${offer.provider}/${offer.region} is outside the allowed regions.`);
     }
-    if (!Number.isFinite(offer.vcpus) || offer.vcpus < request.minimumVcpus) {
+    if (allowedZones && (!offer.zone || !allowedZones.has(JSON.stringify([offer.provider, offer.region, offer.zone])))) {
+      reject("zone_not_allowed", "zone_not_allowed: this offer does not establish an allowed provider, region, and zone.");
+    }
+    if (matchHardware) matchHardware(offer, reject);
+    if (request.minimumVcpus !== undefined && (!Number.isFinite(offer.vcpus) || offer.vcpus < request.minimumVcpus)) {
       reject("insufficient_vcpus", `insufficient_vcpus: needs at least ${request.minimumVcpus} vCPUs; offer has ${offer.vcpus}.`);
     }
-    if (!Number.isFinite(offer.memoryMiB) || offer.memoryMiB < request.minimumMemoryMiB) {
+    if (request.minimumMemoryMiB !== undefined && (!Number.isFinite(offer.memoryMiB) || offer.memoryMiB < request.minimumMemoryMiB)) {
       reject("insufficient_memory", `insufficient_memory: needs at least ${request.minimumMemoryMiB} MiB; offer has ${offer.memoryMiB}.`);
     }
     if (offer.architecture === "unknown" || !request.allowedArchitectures.includes(offer.architecture)) {
@@ -371,8 +412,11 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     const costScore = request.costWeight * usdForScore(monthlyComparedUsd) / request.costReferenceUsd;
     const latencyScore = request.latencyWeight * (latency.valueMs ?? 0) / request.latencyReferenceMs;
     eligibleCount++;
+    provider.eligible++;
     const score = costScore + latencyScore;
-    if (eligible.length === request.limit && compareRank(score, monthlyComparedUsd, offer.id, eligible[eligible.length - 1]!) >= 0) continue;
+    const improvesProvider = !provider.best || compareRank(score, monthlyComparedUsd, offer.id, provider.best) < 0;
+    const improvesOverall = eligible.length < request.limit || compareRank(score, monthlyComparedUsd, offer.id, eligible[eligible.length - 1]!) < 0;
+    if (!improvesProvider && !improvesOverall) continue;
     const requiresConnection = !connected.has(offer.provider);
     const validationRequired = [...BASE_VALIDATIONS];
     const warnings = [
@@ -391,6 +435,7 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     }
     const candidate: ComputeCandidate = {
       offer,
+      configuration: quote?.platform ?? BASE_PLATFORM,
       hourlyComputeUsd,
       monthlyComputeUsd,
       monthlyComparedUsd,
@@ -407,6 +452,8 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
       costScope,
       warnings: [...new Set(warnings)].sort(lexicalCompare),
     };
+    if (improvesProvider) provider.best = candidate;
+    if (!improvesOverall) continue;
     const before = eligible.findIndex(other => compareRank(score, monthlyComparedUsd, offer.id, other) < 0);
     if (before < 0) eligible.push(candidate); else eligible.splice(before, 0, candidate);
     if (eligible.length > request.limit) eligible.pop();
@@ -420,6 +467,8 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     catalogVersion: catalog.version,
     catalogGeneratedAt: catalog.generatedAt,
     request,
+    ...((request.customShapes ?? (request.hardware ? "plan" : "catalog")) === "catalog" ? {} : { customShapeDiscovery: planCustomDiscovery(catalog, request, context) }),
+    providers,
     chosen: eligible[0] ?? null,
     alternatives: eligible.slice(1, request.limit),
     rejected,

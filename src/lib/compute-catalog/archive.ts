@@ -1,9 +1,11 @@
 /** Staged, checksummed raw archives keep all-region AWS collection out of one heap. */
+import { hasNativeListPrice } from "./coverage";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, open, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { prepareComputeCollection, type ComputeCollectionDeps, type ComputeCollectionRequest } from "./collect";
+import { GcpCustomWorkloadsSchema, MAX_GCP_CUSTOM_TARGETS } from "./gcp-custom-shapes";
 import { GCP_CUSTOM_MACHINE_TARGET } from "./gcp-machine";
 import { importCloudRegions } from "./cloud-partitions";
 import { normalizeComputeSnapshots } from "./normalize";
@@ -19,10 +21,13 @@ const ManifestSchema = z.object({
     provider: z.enum(["aws", "gcp", "azure"]),
     regions: z.array(z.string().regex(/^[a-z][a-z0-9-]{1,63}$/)).min(1).max(1000).optional(),
     awsInventory: z.boolean().optional(),
+    gcpCustomWorkloads: GcpCustomWorkloadsSchema.optional(),
+    gcpOptionalCustomMachines: z.array(z.string().max(160).regex(GCP_CUSTOM_MACHINE_TARGET)).min(1).max(MAX_GCP_CUSTOM_TARGETS).optional(),
     gcpCustomMachines: z.array(z.string().max(160).regex(GCP_CUSTOM_MACHINE_TARGET)).min(1).max(1000).optional(),
     gcpProject: z.string().regex(/^[a-z0-9][a-z0-9-]{1,127}$/).optional(),
     azureSubscription: z.string().regex(/^[a-f0-9-]{1,64}$/i).optional(),
   }).strict(),
+  deferredGcpCustomMachines: z.array(z.string().max(160).regex(GCP_CUSTOM_MACHINE_TARGET)).min(1).max(MAX_GCP_CUSTOM_TARGETS).optional(),
   files: z.array(z.object({
     file: z.string().regex(/^snapshot-\d{5}\.json$/),
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -69,7 +74,9 @@ export async function fetchComputeArchive(request: ComputeCollectionRequest, dep
     }
     const effective = request.provider === "aws" && request.awsInventory && !request.regions
       ? { ...collection.request, regions: [...new Set(files.map(file => file.region!))].sort() } : collection.request;
-    const manifest = ManifestSchema.parse({ schemaVersion: 1, collectedAt: deps.now(), request: effective, files });
+    const manifest = ManifestSchema.parse({ schemaVersion: 1, collectedAt: deps.now(), request: effective, files,
+      ...(collection.deferredGcpCustomMachines?.length ? { deferredGcpCustomMachines: collection.deferredGcpCustomMachines } : {}),
+    });
     await writePrivateFile(join(staging, "manifest.json"), Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`));
     await requireNewDirectory(destination);
     await rename(staging, destination);
@@ -90,7 +97,7 @@ export function mergeComputeCatalogs(catalogs: readonly ComputeCatalog[], option
       const entries = offers.filter(offer => offer.provider === provider);
       return {
         provider, regions: [...new Set(scopes.flatMap(scope => scope.regions))].sort(),
-        offerCount: entries.length, pricedOfferCount: entries.filter(offer => offer.price !== null).length,
+        offerCount: entries.length, pricedOfferCount: entries.filter(hasNativeListPrice).length,
         scope: "imported_snapshots", warnings: [...new Set(scopes.flatMap(scope => scope.warnings))].sort(),
       };
     }),
@@ -108,7 +115,7 @@ function restrictRegions(catalog: ComputeCatalog, requested?: readonly string[])
       const entries = offers.filter(offer => offer.provider === scope.provider);
       return {
         ...scope, regions: scope.regions.filter(region => regions.has(region)),
-        offerCount: entries.length, pricedOfferCount: entries.filter(offer => offer.price !== null).length,
+        offerCount: entries.length, pricedOfferCount: entries.filter(hasNativeListPrice).length,
         warnings: [...scope.warnings, "Output is restricted to requested regions; global inventory or price inputs may contain other regions."],
       };
     }),

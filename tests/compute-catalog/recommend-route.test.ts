@@ -328,3 +328,82 @@ it("loads private rates for the authenticated workspace and environment and refu
     expect((await request("env-a", { ...payload, priceBook: { options: [rate] } }, headers)).status).toBe(400);
   } finally { vi.unstubAllEnvs(); await rm(dir, { recursive: true, force: true }); }
 });
+
+it("applies structured hardware requirements through the authorized endpoint using server capability evidence", async () => {
+  const baseline = offer("large-memory", "gcp", "asia-south1", "0.10");
+  vi.mocked(catalogStore.loadComputeCatalog).mockResolvedValue(catalog([
+    { ...baseline, vcpus: 24, memoryMiB: 196608, architecture: "arm64", hardware: { gpus: 0 } },
+    { ...baseline, id: "unknown-gpus", vcpus: 24, memoryMiB: 196608 },
+    { ...offer("azure-gpu", "azure", "centralindia", "0.70"), vcpus: 32, memoryMiB: 262144,
+      hardware: { gpus: 2, gpuDevices: [{ model: "nvidia-a100", count: 2, memoryMiB: 81920 }] } },
+  ]));
+  const headers = { authorization: TEST_BEARER };
+  const noGpus = await request("env-a", { hardware: { vcpus: { min: 11 }, memoryMiB: { min: 184320 }, gpus: { max: 0 } } }, headers);
+  expect(noGpus.status).toBe(200);
+  const { result } = await noGpus.json();
+  expect(result.chosen.offer.id).toBe("large-memory");
+  expect(result.rejected.find((r: {offerId: string}) => r.offerId === "unknown-gpus").reasonCodes).toContain("hardware_unverified");
+  const gpu = await request("env-a", { hardware: { gpuDevice: { models: ["a100"], count: { min: 2 }, memoryMiB: { min: 40960 } } } }, headers);
+  expect((await gpu.json()).result.chosen.offer.id).toBe("azure-gpu");
+  const malformed = await request("env-a", { hardware: { vcpus: { min: 11, max: 10 } } }, headers);
+  expect(malformed.status).toBe(400);
+});
+
+it("queues only authorized generated names and ranks a 6-vCPU VM only after scoped refresh confirms and prices it", async () => {
+  const { mkdtemp, readdir, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { customQueuePath, queueCustomShapes } = await import("@/lib/compute-catalog/custom-queue");
+  const { refreshComputeCatalog } = await import("@/lib/compute-catalog/refresh");
+  const { writeComputeScopeFixture, COMPUTE_SCOPE_PROJECT } = await import("./scope-fixture");
+  const dir = await mkdtemp(join(tmpdir(), "zenith-request-discovery-"));
+  const region = "us-central1", zone = region + "-a", name = "n2-custom-6-20480";
+  const payload = { hardware: { vcpus: { min: 6, max: 6 }, memoryMiB: { min: 20480, max: 20480 } }, customShapes: "queue" };
+  const seed = offer("n2-seed", "gcp", region, "0.20");
+  seed.instanceType = "n2-standard-4"; seed.zone = zone;
+  seed.specSource.url = "https://compute.googleapis.com/compute/v1/projects/" + COMPUTE_SCOPE_PROJECT + "/aggregated/machineTypes";
+  vi.mocked(catalogStore.loadComputeCatalog).mockResolvedValue(catalog([seed]));
+  try {
+    vi.stubEnv("ZENITH_COMPUTE_CUSTOM_QUEUE_DIR", dir);
+    const headers = { authorization: TEST_BEARER };
+    auth.authorize.mockResolvedValueOnce({ decision: { outcome: "deny" } });
+    expect((await request("env-a", payload, headers)).status).toBe(403);
+    expect((await request("env-b", payload, headers)).status).toBe(404);
+    expect((await request("env-a", { ...payload, project: "caller-project" }, headers)).status).toBe(400);
+    const planned = (await (await request("env-a", { ...payload, customShapes: "plan" }, headers)).json()).result;
+    expect(planned.customShapeDiscovery).toMatchObject({ state: "planned", observed: [], targets: [{ project: COMPUTE_SCOPE_PROJECT, zone, instanceType: name }] });
+    expect(await readdir(dir)).toEqual([]);
+    const pending = (await (await request("env-a", payload, headers)).json()).result;
+    expect(pending.chosen).toBeNull();
+    expect(pending.customShapeDiscovery).toMatchObject({ state: "queued", accepted: 1 });
+    const otherTargets = [
+      { project: "another-project", zone, instanceType: "e2-custom-2-8192" },
+      { project: COMPUTE_SCOPE_PROJECT, zone: "europe-west4-b", instanceType: "e2-custom-2-8192" },
+    ];
+    queueCustomShapes(customQueuePath(dir), "another-workspace", "another-env", otherTargets, Date.parse(NOW));
+    const cfg = join(dir, "refresh.json"), dest = join(dir, "catalog.sqlite");
+    await writeFile(join(dir, "token"), "synthetic-token");
+    await writeFile(cfg, JSON.stringify({ sources: [{ provider: "gcp", gcpProject: COMPUTE_SCOPE_PROJECT, regions: "all", tokenFile: "token" }] }));
+    const skus = [["Core", "h", 20_000_000], ["Ram", "GiBy.h", 3_000_000]].map(([component, usageUnit, nanos]) => ({
+      skuId: String(component), description: "N2 Custom Instance " + component + " running in Americas",
+      category: { usageType: "OnDemand", serviceDisplayName: "Compute Engine", resourceFamily: "Compute" }, serviceRegions: [region],
+      pricingInfo: [{ pricingExpression: { usageUnit, tieredRates: [{ unitPrice: { currencyCode: "USD", nanos } }] } }],
+    }));
+    const json = (data: unknown) => new Response(JSON.stringify(data));
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(json({ items: { ["zones/" + zone]: { machineTypes: [
+        { name: seed.instanceType, guestCpus: 4, memoryMb: 16384, isSharedCpu: false, architecture: "X86_64" },
+      ] } } }))
+      .mockResolvedValueOnce(json({ skus }))
+      .mockResolvedValueOnce(json({ kind: "compute#machineType", name, guestCpus: 6, memoryMb: 20480, isSharedCpu: false, architecture: "X86_64", zone }));
+    const env = { ...writeComputeScopeFixture(dir), ZENITH_COMPUTE_CUSTOM_QUEUE_DIR: dir };
+    await refreshComputeCatalog(cfg, dest, { env, now: () => NOW, fetch });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(new URL(String(fetch.mock.calls.at(-1)![0])).pathname).toBe("/compute/v1/projects/" + COMPUTE_SCOPE_PROJECT + "/zones/" + zone + "/machineTypes/" + name);
+    vi.mocked(catalogStore.loadComputeCatalog).mockRestore();
+    vi.stubEnv("ZENITH_COMPUTE_CATALOG_PATH", dest);
+    const published = (await (await request("env-a", payload, headers)).json()).result;
+    expect(published.chosen.offer).toMatchObject({ instanceType: name, vcpus: 6, memoryMiB: 20480, zone, price: { hourlyUsd: "0.18" } });
+    expect(published.customShapeDiscovery).toMatchObject({ state: "queued", targets: [], observed: [{ project: COMPUTE_SCOPE_PROJECT, zone, instanceType: name }] });
+  } finally { vi.unstubAllEnvs(); await rm(dir, { recursive: true, force: true }); }
+});

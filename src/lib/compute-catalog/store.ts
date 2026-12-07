@@ -5,6 +5,9 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { ComputeCatalog, ComputeProvider, ComputeSnapshotKind, RawComputeSnapshot } from "./types";
 import { legacyOfferingSources, matchesOfferingRegion } from "./offering-evidence";
+import { BASE_PLATFORM, PlatformSchema, samePlatform } from "./platform";
+import { isPublicHardwareKey, MAX_NATIVE_HARDWARE_FACTS } from "./hardware";
+import { hasNativeListPrice } from "./coverage";
 import { hasCredentialQuery } from "./source-url";
 
 /** Operator-owned local snapshots follow the existing reviewed catalog workflow. */
@@ -41,6 +44,27 @@ const SourceSchema = z.object({
   sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 }).strict();
 
+const PriceSchema = z.object({
+  hourlyUsd: z.string().regex(/^(?:0|[1-9]\d{0,8})(?:\.\d{1,12})?$/, "Price must be a nonnegative decimal USD string with at most 12 decimal places."),
+  source: SourceSchema,
+  nativeSku: IdentifierSchema.optional(),
+  effectiveAt: TimestampSchema.optional(),
+}).strict();
+
+const HardwareCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const HardwareNumber = z.number().finite().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const NativeKey = z.string().refine(isPublicHardwareKey, "Invalid native hardware capability name.");
+const NativeNumber = z.number().finite().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER);
+const HardwareSchema = z.object({
+  physicalCores: HardwareCount.positive().optional(), gpus: HardwareNumber.optional(),
+  gpuDevices: z.array(z.object({ model: IdentifierSchema, count: HardwareCount.positive(), memoryMiB: HardwareCount.positive().optional() }).strict()).max(128).optional(),
+  localStorageBytes: HardwareCount.optional(), localStorageAtLeastBytes: HardwareCount.optional(), networkBaselineGbps: HardwareNumber.optional(),
+  maxNetworkInterfaces: HardwareCount.optional(), maxDataDisks: HardwareCount.optional(),
+  native: z.record(NativeKey, z.union([IdentifierSchema, NativeNumber, z.boolean()])).refine(n => Object.keys(n).length <= MAX_NATIVE_HARDWARE_FACTS).optional(),
+}).strict().refine(h => h.gpuDevices === undefined || h.gpus !== undefined && h.gpuDevices.reduce((n, d) => n + d.count, 0) <= h.gpus,
+  "Classified GPU devices require a total count at least as large as their counts.")
+  .refine(h => h.localStorageAtLeastBytes === undefined || h.localStorageBytes === undefined || h.localStorageAtLeastBytes <= h.localStorageBytes, "Conflicting local storage evidence.");
+
 const OfferSchema = z.object({
   id: IdentifierSchema,
   provider: ProviderSchema,
@@ -49,17 +73,14 @@ const OfferSchema = z.object({
   instanceType: IdentifierSchema,
   vcpus: z.number().finite().positive().max(1_000_000),
   memoryMiB: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  hardware: HardwareSchema.optional(),
   architecture: z.enum(["x86_64", "arm64", "unknown"]),
   cpuMode: z.enum(["sustained", "burstable", "shared", "unknown"]),
   operatingSystem: z.literal("linux"),
   tenancy: z.literal("shared"),
   purchaseModel: z.literal("on_demand"),
-  price: z.object({
-    hourlyUsd: z.string().regex(/^(?:0|[1-9]\d{0,8})(?:\.\d{1,12})?$/, "Price must be a nonnegative decimal USD string with at most 12 decimal places."),
-    source: SourceSchema,
-    nativeSku: IdentifierSchema.optional(),
-    effectiveAt: TimestampSchema.optional(),
-  }).strict().nullable(),
+  price: PriceSchema.nullable(),
+  platformRates: z.array(z.object({ platform: PlatformSchema, price: PriceSchema }).strict()).max(16).optional(),
   specSource: SourceSchema,
   offeringSource: SourceSchema.optional(),
   offeringState: z.enum(["offered", "catalog_only"]),
@@ -132,6 +153,14 @@ function validateCatalog(input: unknown, schema: typeof CatalogSchema): ComputeC
     if (Date.parse(source.retrievedAt) > generatedAt) issues.push(`Source ${source.kind} was retrieved after the catalog was generated.`);
   }
   for (const offer of catalog.offers) {
+    const platforms = new Set<string>();
+    for (const { platform, price } of offer.platformRates ?? []) {
+      const key = JSON.stringify([platform.operatingSystem, platform.tenancy]);
+      if (platforms.has(key) || samePlatform(platform, BASE_PLATFORM)) issues.push(`Duplicate platform rate for ${offer.id}.`);
+      if (price.source.kind !== PRICE_SOURCE_KIND[offer.provider] || !sourceKeys.has(sourceKey(price.source))) issues.push(`Unlisted or mismatched platform price evidence for ${offer.id}.`);
+      if (price.effectiveAt && Date.parse(price.effectiveAt) > generatedAt) issues.push(`Offer ${offer.id} has a future effective platform price.`);
+      platforms.add(key);
+    }
     const nativeKey = JSON.stringify([offer.provider, offer.region, offer.zone ?? null, offer.instanceType]);
     if (ids.has(offer.id) || nativeOffers.has(nativeKey)) issues.push(`Duplicate offer ${offer.id}.`);
     ids.add(offer.id);
@@ -147,6 +176,7 @@ function validateCatalog(input: unknown, schema: typeof CatalogSchema): ComputeC
       if (!sourceKeys.has(sourceKey(source))) issues.push(`Offer ${offer.id} references a source absent from the catalog.`);
       if (!source.kind.startsWith(`${offer.provider}_`)) issues.push(`Offer ${offer.id} references a different provider's source.`);
     }
+    if (offer.hardware && offer.provider === "aws" && offer.specSource.kind !== "aws_instance_types") issues.push(`Offer ${offer.id} requires native instance type evidence for detailed hardware.`);
     if (!SPEC_SOURCE_KINDS[offer.provider].includes(offer.specSource.kind)) issues.push(`Offer ${offer.id} hardware requires a supported ${offer.provider} specification source.`);
     if (offer.price && offer.price.source.kind !== PRICE_SOURCE_KIND[offer.provider]) issues.push(`Offer ${offer.id} price requires a ${PRICE_SOURCE_KIND[offer.provider]} source.`);
     if (offer.price?.effectiveAt && Date.parse(offer.price.effectiveAt) > generatedAt) issues.push(`Offer ${offer.id} has a future effective price.`);
@@ -155,7 +185,7 @@ function validateCatalog(input: unknown, schema: typeof CatalogSchema): ComputeC
     if (providers.has(coverage.provider)) issues.push(`Duplicate coverage for ${coverage.provider}.`);
     providers.add(coverage.provider);
     const offers = catalog.offers.filter((o) => o.provider === coverage.provider);
-    if (coverage.offerCount !== offers.length || coverage.pricedOfferCount !== offers.filter((o) => o.price !== null).length) issues.push(`Coverage counts do not match ${coverage.provider} offers.`);
+    if (coverage.offerCount !== offers.length || coverage.pricedOfferCount !== offers.filter(hasNativeListPrice).length) issues.push(`Coverage counts do not match ${coverage.provider} offers.`);
     const regions = new Set(coverage.regions);
     if (regions.size !== coverage.regions.length || offers.some((o) => !regions.has(o.region))) issues.push(`Coverage regions do not match ${coverage.provider} offers.`);
     if (!catalog.sources.some((s) => s.kind.startsWith(`${coverage.provider}_`))) issues.push(`Coverage for ${coverage.provider} has no source.`);

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { samePlatform } from "./platform";
 import type { ComputeArchitecture, ComputeOffer, RawComputeSnapshot, SourceEvidence } from "./types";
 
 export type ObjectValue = Record<string, unknown>;
@@ -109,14 +110,28 @@ export function uniqueOffers(offers: ComputeOffer[]): ComputeOffer[] {
   for (const offer of offers) {
     const old = result.get(offer.id);
     if (!old) { result.set(offer.id, offer); continue; }
-    if (old.vcpus !== offer.vcpus || old.memoryMiB !== offer.memoryMiB || old.architecture !== offer.architecture || old.cpuMode !== offer.cpuMode) {
+    if (old.vcpus !== offer.vcpus || old.memoryMiB !== offer.memoryMiB || old.architecture !== offer.architecture || old.cpuMode !== offer.cpuMode || JSON.stringify(old.hardware) !== JSON.stringify(offer.hardware)) {
       throw new Error(`Conflicting hardware snapshots for ${offer.id}. Import one consistent snapshot revision.`);
     }
     if (old.price?.hourlyUsd !== offer.price?.hourlyUsd) {
       old.price = null;
-      old.warnings.push("Conflicting prices across inventory records; this offer is unpriced.");
+      old.warnings.push("Conflicting default Linux shared-tenancy rates across inventory records.");
     } else if (old.price && offer.price && Date.parse(offer.price.source.retrievedAt) > Date.parse(old.price.source.retrievedAt)) {
       old.price = offer.price;
+    }
+    if (old.platformRates || offer.platformRates) {
+      // Keep only mutually corroborated variants across duplicate inventory.
+      // An omitted or conflicting variant remains unavailable on later merges.
+      const agreed = (old.platformRates ?? []).flatMap(rate => {
+        const other = offer.platformRates?.find(item => samePlatform(item.platform, rate.platform));
+        if (!other || rate.price.hourlyUsd !== other.price.hourlyUsd) return [];
+        return [Date.parse(other.price.source.retrievedAt) > Date.parse(rate.price.source.retrievedAt) ? other : rate];
+      });
+      if (agreed.length !== old.platformRates?.length || agreed.length !== offer.platformRates?.length) {
+        old.warnings.push("Some platform-specific rates lack consistent evidence across inventory records.");
+      }
+      if (agreed.length) old.platformRates = agreed;
+      else delete old.platformRates;
     }
     if (old.offeringState !== offer.offeringState) {
       old.offeringState = "catalog_only";

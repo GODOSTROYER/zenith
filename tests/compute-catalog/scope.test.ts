@@ -1,9 +1,11 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { collectComputeSnapshots, type ComputeCollectionDeps, type ComputeCollectionRequest } from "@/lib/compute-catalog/collect";
 import { fetchComputeArchive, importComputeArchive } from "@/lib/compute-catalog/archive";
+import { refreshComputeCatalog } from "@/lib/compute-catalog/refresh";
+import { loadComputeCatalog } from "@/lib/compute-catalog/store";
 import { runComputeCatalogCli } from "../../scripts/cost/compute-catalog";
 import type { ScopeManifest } from "../../scripts/release/scope";
 import { computeScopeFixture, COMPUTE_SCOPE_NOW, COMPUTE_SCOPE_PROJECT, COMPUTE_SCOPE_SUBSCRIPTION, syntheticAwsIdentity, writeComputeScopeFixture } from "./scope-fixture";
@@ -178,6 +180,100 @@ describe("approved compute catalog collection scope", () => {
     expect(String(fetcher.mock.calls[2]![0])).toContain(`/zones/${zone}/machineTypes/${name}`);
     const catalog = await importComputeArchive(path, { version: "custom-test", generatedAt: now() });
     expect(catalog.offers[0]).toMatchObject({ instanceType: name, zone, price: { hourlyUsd: "0.128" } });
+  });
+
+  it("discovers numerical workloads via the fetch CLI and publishes only provider-confirmed zonal shapes", async () => {
+    const { deps, fetcher } = fakeIo();
+    const zone = "us-central1-a";
+    const machine = (name: string, cpus: number, memory: number) => ({ kind: "compute#machineType", name, guestCpus: cpus, memoryMb: memory, zone, isSharedCpu: false });
+    const input = join(directory, "workloads.json"), token = join(directory, "token");
+    const workloads = [{ vcpus: { min: 3 }, memoryMiB: { min: 38 * 1024 }, series: ["n2", "e2"] }];
+    writeFileSync(input, JSON.stringify(workloads)); writeFileSync(token, "synthetic-token");
+    fetcher.mockImplementation(async url => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith("/aggregated/machineTypes")) return reply({ items: { ["zones/" + zone]: { machineTypes: [machine("n2-standard-2", 2, 8192), machine("e2-standard-2", 2, 8192)] } } });
+      if (path.endsWith("/skus")) return reply({ skus: [] });
+      if (path.endsWith("n2-custom-4-38912-ext")) return reply(machine("n2-custom-4-38912-ext", 4, 38912));
+      return new Response(null, { status: 404 });
+    });
+    const out = join(directory, "workload-archive");
+    await runComputeCatalogCli(["fetch", "--provider", "gcp", "--regions", "us-central1", "--gcp-project", COMPUTE_SCOPE_PROJECT,
+      "--gcp-token-file", token, "--gcp-custom-workloads", input, "--out", out], { ...deps, write() {} });
+    const catalog = await importComputeArchive(out, { version: "workloads", generatedAt: now() });
+    expect(catalog.offers.map(o => o.instanceType).sort()).toEqual(["e2-standard-2", "n2-custom-4-38912-ext", "n2-standard-2"]);
+    expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname.split("/").at(-1))).toEqual([
+      "machineTypes", "skus", "e2-custom-6-38912", "n2-custom-4-38912-ext", "n2-custom-6-38912",
+    ]);
+  });
+
+  it("refreshes and prices a scoped workload-defined shape without a configured machine name", async () => {
+    const { deps, fetcher } = fakeIo();
+    const region = "us-central1", zone = region + "-b";
+    const skus = [["Core", "h", 20_000_000], ["Ram", "GiBy.h", 3_000_000]].map(([component, usageUnit, nanos]) => ({
+      skuId: String(component), description: `N2 Custom Instance ${component} running in Americas`,
+      category: { usageType: "OnDemand", serviceDisplayName: "Compute Engine", resourceFamily: "Compute" },
+      serviceRegions: [region], pricingInfo: [{ pricingExpression: { usageUnit, tieredRates: [{ unitPrice: { currencyCode: "USD", nanos } }] } }],
+    }));
+    fetcher.mockResolvedValueOnce(reply({ items: { ["zones/" + zone]: { machineTypes: [{ name: "n2-standard-8", guestCpus: 8, memoryMb: 32768 }] } } }))
+      .mockResolvedValueOnce(reply({ skus }))
+      .mockResolvedValueOnce(reply({ kind: "compute#machineType", name: "n2-custom-6-20480", zone, guestCpus: 6, memoryMb: 20480 }));
+    const cfg = join(directory, "refresh.json"), dest = join(directory, "catalog.sqlite");
+    writeFileSync(join(directory, "token"), "synthetic-token");
+    writeFileSync(cfg, JSON.stringify({ sources: [{ provider: "gcp", regions: [region], gcpProject: COMPUTE_SCOPE_PROJECT, tokenFile: "token",
+      gcpCustomWorkloads: [{ vcpus: { min: 6, max: 6 }, memoryMiB: { min: 20480, max: 20480 } }],
+    }] }));
+    await refreshComputeCatalog(cfg, dest, deps);
+    expect((await loadComputeCatalog(dest)).offers.find(o => o.instanceType === "n2-custom-6-20480")).toMatchObject({
+      vcpus: 6, memoryMiB: 20480, region, zone, offeringState: "offered", price: { hourlyUsd: "0.18" },
+    });
+  });
+
+  it("refuses an oversized workload-derived scope before native machine probes", async () => {
+    const { deps, fetcher } = fakeIo();
+    const items = Object.fromEntries("abcde".split("").map(letter => ["zones/us-central1-" + letter, { machineTypes:
+      ["n1", "n2", "n4", "n4a", "e2", "n2d", "n4d"].map(family => ({ name: family + "-standard-2", guestCpus: 2, memoryMb: 8192 })),
+    }]));
+    fetcher.mockResolvedValueOnce(reply({ items })).mockResolvedValueOnce(reply({ skus: [] }));
+    await expect(collectComputeSnapshots({ provider: "gcp", gcpProject: COMPUTE_SCOPE_PROJECT,
+      gcpCustomWorkloads: [{ vcpus: { min: 1, max: 96 }, memoryMiB: { min: 1024 } }],
+    }, deps)).rejects.toThrow("1,000 zonal lookups");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses out-of-scope workload plans before any network read", async () => {
+    const { deps, fetcher } = fakeIo();
+    const request: ComputeCollectionRequest = { provider: "gcp", gcpProject: COMPUTE_SCOPE_PROJECT, gcpCustomWorkloads: [
+      { vcpus: { min: 3 }, memoryMiB: { min: 10 }, zones: ["europe-west4-b"] },
+    ] };
+    await expect(collectComputeSnapshots(request, deps)).rejects.toThrow(/approved regions/);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it.each([["optional", 403], ["required", 404]])("retains fatal status for %s custom discovery HTTP %s", async (mode, status) => {
+    const { deps, fetcher } = fakeIo();
+    const target = "us-central1-a/n2-custom-6-20480";
+    fetcher.mockResolvedValueOnce(reply({ kind: "compute#machineTypeAggregatedList", items: {} })).mockResolvedValueOnce(reply({ skus: [] }))
+      .mockResolvedValueOnce(new Response(null, { status: Number(status) }));
+    const custom = mode === "required" ? { gcpCustomMachines: [target] } : { gcpOptionalCustomMachines: [target] };
+    await expect(collectComputeSnapshots({ provider: "gcp", gcpProject: COMPUTE_SCOPE_PROJECT, ...custom }, deps)).rejects.toThrow("HTTP " + status);
+  });
+
+  it("refuses a custom-machine GET whose reported CPU or memory disagrees with the generated name", async () => {
+    const { deps, fetcher } = fakeIo();
+    const name = "n2-custom-6-20480";
+    fetcher.mockResolvedValueOnce(reply({ kind: "compute#machineTypeAggregatedList", items: {} })).mockResolvedValueOnce(reply({ skus: [] }))
+      .mockResolvedValueOnce(reply({ kind: "compute#machineType", name, zone: "us-central1-a", guestCpus: 2, memoryMb: 20480 }));
+    await expect(collectComputeSnapshots({ provider: "gcp", gcpProject: COMPUTE_SCOPE_PROJECT, gcpOptionalCustomMachines: ["us-central1-a/" + name] }, deps)).rejects.toThrow("hardware disagrees");
+  });
+
+  it("validates already-listed custom hardware before treating a queued lookup as satisfied", async () => {
+    const { deps, fetcher } = fakeIo();
+    const zone = "us-central1-a", name = "n2-custom-6-20480";
+    fetcher.mockResolvedValueOnce(reply({ items: { ["zones/" + zone]: {
+      machineTypes: [{ name, guestCpus: 4, memoryMb: 20480 }],
+    } } }));
+    await expect(collectComputeSnapshots({ provider: "gcp", gcpProject: COMPUTE_SCOPE_PROJECT, gcpOptionalCustomMachines: [zone + "/" + name] }, deps)).rejects.toThrow("hardware disagrees");
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it.each(["europe-west1-b/n2-custom-4-16384", "us-central1-a/../../bad"])("rejects a custom target outside approved native paths before I/O: %s", async target => {

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { z } from "zod";
+import { BASE_PLATFORM, PlatformSchema, samePlatform, type VmPlatform } from "./platform";
 import { usesRegionalPrice } from "./normalize-aws";
 import { addDecimal, compareUsd, computePeriodUsd, divideTermUsd, multiplyDecimal, subtractDecimal } from "./money";
 import { readBoundedJson } from "./store";
@@ -12,17 +13,23 @@ const Time = z.string().datetime({ offset: true });
 const Scope = z.object({ provider: z.enum(["aws", "gcp", "azure"]), region: Label });
 const Evidence = Scope.extend({ source: Label, retrievedAt: Time, effectiveAt: Time, expiresAt: Time });
 export const PurchaseModel = z.enum(["on_demand", "spot", "commitment", "private"]);
+const ProviderModels = z.array(PurchaseModel).max(4);
 export const ScenarioSchema = z.object({
+  platforms: z.array(PlatformSchema).min(1).max(10).optional(),
+  providerModels: z.object({ aws: ProviderModels.optional(), gcp: ProviderModels.optional(), azure: ProviderModels.optional() }).strict().optional(),
   models: z.array(PurchaseModel).min(1).max(4).default(["on_demand"]),
   allowInterruptions: z.boolean().default(false),
   maxCommitmentMonths: z.number().int().min(0).max(120).default(0),
   monthlyUsage: z.array(z.object({ key: Label, unit: Label, quantity: Decimal }).strict()).max(32).default([]),
 }).strict().superRefine((s, c) => {
+  for (const models of Object.values(s.providerModels ?? {})) {
+    if (models?.some(model => !s.models.includes(model))) c.addIssue({ code: "custom", message: "Provider purchase models must be included in the permitted purchase models." });
+  }
   if (new Set(s.monthlyUsage.map(x => x.key)).size !== s.monthlyUsage.length) c.addIssue({ code: "custom", message: "Usage keys must be unique." });
   if (s.models.includes("spot") && !s.allowInterruptions) c.addIssue({ code: "custom", message: "Spot requires explicit interruption tolerance." });
   if (s.models.includes("commitment") && !s.maxCommitmentMonths) c.addIssue({ code: "custom", message: "Commitments require a positive maximum term." });
 });
-const Hardware = Evidence.extend({ id: Label, instanceType: Label, zone: Label.optional() });
+const Hardware = Evidence.extend({ platform: PlatformSchema.optional(), id: Label, instanceType: Label, zone: Label.optional() });
 const ComponentSchema = z.object({
   key: Label, sku: Label, unit: Label, quantity: Decimal, unitUsd: Decimal, hourlyUsd: Decimal,
   source: Label, retrievedAt: Time, effectiveAt: Time, expiresAt: Time,
@@ -45,12 +52,12 @@ export const PriceBookSchema = z.object({
 }).strict().superRefine((book, ctx) => {
   const seen = new Set<string>();
   for (const row of [...book.options, ...book.charges]) {
-    const key = JSON.stringify("model" in row ? [row.provider, row.region, row.zone ?? null, row.instanceType, row.model, row.id] : [row.provider, row.region, row.key, row.unit]);
+    const key = JSON.stringify("model" in row ? [row.provider, row.region, row.zone ?? null, row.instanceType, row.model, row.id, row.platform?.operatingSystem ?? "linux", row.platform?.tenancy ?? "shared"] : [row.provider, row.region, row.key, row.unit]);
     if ("model" in row && row.model === "on_demand") {
       let total = "0";
       const ids = new Set<string>();
       for (const part of row.components) {
-        if (ids.has(part.key) || compareUsd(multiplyDecimal(part.quantity, part.unitUsd), part.hourlyUsd) !== 0 ||
+        if (Date.parse(part.expiresAt) <= Math.max(Date.parse(part.retrievedAt), Date.parse(part.effectiveAt)) || ids.has(part.key) || compareUsd(multiplyDecimal(part.quantity, part.unitUsd), part.hourlyUsd) !== 0 ||
           Date.parse(row.retrievedAt) > Date.parse(part.retrievedAt) || Date.parse(row.effectiveAt) < Date.parse(part.effectiveAt) || Date.parse(row.expiresAt) > Date.parse(part.expiresAt)) {
           ctx.addIssue({ code: "custom", message: "Native VM components must have unique keys, exact extended prices and matching effective periods." });
         }
@@ -68,6 +75,7 @@ type Option = z.infer<typeof OptionSchema>;
 type Charge = z.infer<typeof ChargeSchema>;
 type Scenario = z.infer<typeof ScenarioSchema>;
 export interface ScenarioQuote {
+  platform: VmPlatform;
   model: z.infer<typeof PurchaseModel>;
   id: string;
   source: string;
@@ -98,15 +106,17 @@ function append<T>(index: Map<string, T[]>, key: unknown[], value: T) {
   const list = index.get(k);
   if (list) list.push(value); else index.set(k, [value]);
 }
+type RateTimes = Pick<z.infer<typeof Evidence>, "retrievedAt" | "effectiveAt" | "expiresAt">;
+export function isCurrentRate(rate: RateTimes, now: number, maxAgeHours: number): boolean {
+  const age = now - Date.parse(rate.retrievedAt);
+  return age >= 0 && age <= maxAgeHours * 3_600_000 && Date.parse(rate.effectiveAt) <= now && now < Date.parse(rate.expiresAt);
+}
 export function indexBook(book: PriceBook | undefined, now: number, maxAgeHours: number) {
   const options = new Map<string, Option[]>(), charges = new Map<string, Charge[]>();
-  const current = (r: z.infer<typeof Evidence>) => {
-    const at = Date.parse(r.retrievedAt);
-    return at <= now && now - at <= maxAgeHours * 3_600_000 && Date.parse(r.effectiveAt) <= now && now < Date.parse(r.expiresAt);
-  };
-  for (const r of book?.options ?? []) if (current(r)) append(options, [r.provider, r.region, r.instanceType, r.zone ?? null], r);
+  const current = (r: RateTimes) => isCurrentRate(r, now, maxAgeHours);
+  for (const r of book?.options ?? []) if (current(r) && (r.model !== "on_demand" || r.components.every(current))) append(options, [r.provider, r.region, r.instanceType, r.zone ?? null], r);
   for (const r of book?.charges ?? []) if (current(r)) append(charges, [r.provider, r.region, r.key, r.unit], r);
-  return { options, charges };
+  return { options, charges, now, maxAgeMs: maxAgeHours * 3_600_000 };
 }
 function tierTotal(quantity: string, tariff: Charge): string {
   let total = "0";
@@ -132,32 +142,48 @@ export function scenarioQuote(offer: ComputeOffer, scenario: Scenario, index: Re
     additions = addDecimal(additions, total);
     charges.push({ ...usage, billedQuantity, billingUnit: tariff.billing?.unit ?? usage.unit, monthlyUsd: total, source: tariff.source, retrievedAt: tariff.retrievedAt });
   }
+  const platforms = scenario.platforms ?? [BASE_PLATFORM];
+  const models = scenario.providerModels?.[offer.provider] ?? scenario.models;
   const quotes: ScenarioQuote[] = [];
-  function record(model: ScenarioQuote["model"], id: string, source: string, retrievedAt: string, monthly: string, hourly: string | null, term?: ScenarioQuote["term"], components?: ScenarioQuote["components"]) {
-    quotes.push({ model, id, source, retrievedAt, monthlyComputeUsd: monthly, hourlyComputeUsd: hourly, monthlyTotalUsd: addDecimal(monthly, additions), charges, ...(term ? { term } : {}), ...(components ? { components } : {}) });
+  const currentNative: VmPlatform[] = [];
+  function record(platform: VmPlatform, model: ScenarioQuote["model"], id: string, source: string, retrievedAt: string, monthly: string, hourly: string | null, term?: ScenarioQuote["term"], components?: ScenarioQuote["components"]) {
+    quotes.push({ platform, model, id, source, retrievedAt, monthlyComputeUsd: monthly, hourlyComputeUsd: hourly, monthlyTotalUsd: addDecimal(monthly, additions), charges, ...(term ? { term } : {}), ...(components ? { components } : {}) });
   }
-  if (currentBase && offer.price && scenario.models.includes("on_demand")) {
-    record("on_demand", offer.price.nativeSku ?? offer.id, offer.price.source.url, offer.price.source.retrievedAt, computePeriodUsd(offer.price.hourlyUsd, hours, count), computePeriodUsd(offer.price.hourlyUsd, 1, count));
+  if (models.includes("on_demand")) {
+    const addNative = (platform: VmPlatform, price: NonNullable<ComputeOffer["price"]>) => {
+      if (!platforms.some(p => samePlatform(p, platform))) return;
+      currentNative.push(platform);
+      record(platform, "on_demand", price.nativeSku ?? offer.id, price.source.url, price.source.retrievedAt,
+        computePeriodUsd(price.hourlyUsd, hours, count), computePeriodUsd(price.hourlyUsd, 1, count));
+    };
+    if (currentBase && offer.price) addNative(BASE_PLATFORM, offer.price);
+    for (const { platform, price } of offer.platformRates ?? []) {
+      const age = index.now - Date.parse(price.source.retrievedAt);
+      if (regionalPrice && age >= 0 && age <= index.maxAgeMs && (!price.effectiveAt || Date.parse(price.effectiveAt) <= index.now)) addNative(platform, price);
+    }
   }
   const prefix = [offer.provider, offer.region, offer.instanceType];
   const zonal = offer.zone ? index.options.get(JSON.stringify([...prefix, offer.zone])) ?? [] : [];
-  const zonalIds = new Set(zonal.map(row => JSON.stringify([row.model, row.id])));
+  const optionKey = (row: Option) => JSON.stringify([row.model, row.id, row.platform?.operatingSystem ?? "linux", row.platform?.tenancy ?? "shared"]);
+  const zonalIds = new Set(zonal.map(optionKey));
   const regional = regionalPrice ? index.options.get(JSON.stringify([...prefix, null])) ?? [] : [];
-  const matching = regional.filter(row => !zonalIds.has(JSON.stringify([row.model, row.id]))).concat(zonal);
+  const matching = regional.filter(row => !zonalIds.has(optionKey(row))).concat(zonal);
   for (const row of matching) {
-    if (!scenario.models.includes(row.model) || (row.provider === "aws" && row.model === "spot" && !row.zone)) continue;
-    if (row.model === "on_demand" && (currentBase || matching.filter(r => r.model === "on_demand").length !== 1)) continue;
+    const platform = row.platform ?? BASE_PLATFORM;
+    if (!platforms.some(p => samePlatform(p, platform))) continue;
+    if (!models.includes(row.model) || (row.provider === "aws" && row.model === "spot" && !row.zone)) continue;
+    if (row.model === "on_demand" && (currentNative.some(p => samePlatform(p, platform)) || matching.filter(r => r.model === "on_demand" && samePlatform(r.platform ?? BASE_PLATFORM, platform)).length !== 1)) continue;
     if (row.model === "commitment") {
       if (row.months > scenario.maxCommitmentMonths) continue;
       const upfrontUsd = multiplyDecimal(row.upfrontUsd, String(count));
       const recurringMonthlyUsd = multiplyDecimal(row.recurringMonthlyUsd, String(count));
       const totalObligationUsd = addDecimal(upfrontUsd, multiplyDecimal(recurringMonthlyUsd, String(row.months)));
-      record(row.model, row.id, row.source, row.retrievedAt, divideTermUsd(totalObligationUsd, row.months), null, { months: row.months, upfrontUsd, recurringMonthlyUsd, totalObligationUsd });
+      record(platform, row.model, row.id, row.source, row.retrievedAt, divideTermUsd(totalObligationUsd, row.months), null, { months: row.months, upfrontUsd, recurringMonthlyUsd, totalObligationUsd });
     } else {
-      record(row.model, row.id, row.source, row.retrievedAt, computePeriodUsd(row.hourlyUsd, hours, count), computePeriodUsd(row.hourlyUsd, 1, count), undefined, row.model === "on_demand" ? row.components : undefined);
+      record(platform, row.model, row.id, row.source, row.retrievedAt, computePeriodUsd(row.hourlyUsd, hours, count), computePeriodUsd(row.hourlyUsd, 1, count), undefined, row.model === "on_demand" ? row.components : undefined);
     }
   }
   const priority = ["on_demand", "private", "spot", "commitment"];
-  quotes.sort((a, b) => compareUsd(a.monthlyTotalUsd, b.monthlyTotalUsd) || priority.indexOf(a.model) - priority.indexOf(b.model) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  quotes.sort((a, b) => compareUsd(a.monthlyTotalUsd, b.monthlyTotalUsd) || priority.indexOf(a.model) - priority.indexOf(b.model) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) || a.platform.operatingSystem.localeCompare(b.platform.operatingSystem) || a.platform.tenancy.localeCompare(b.platform.tenancy));
   return quotes[0] ?? null;
 }

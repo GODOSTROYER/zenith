@@ -1,10 +1,11 @@
 /**
- * Read-only native VM discovery. The broker authorizes before reading the
- * operator's catalog or connection metadata; callers cannot supply evidence.
- * This never changes the working manifest, connects a cloud, or provisions.
+ * Native VM recommendations are computed from operator-published evidence.
+ * After authorization, callers can also request custom machine lookups for
+ * the scheduled inventory worker through the local demand queue.
  */
 import { BrokerError, notFound } from "@/lib/capabilities/errors";
 import { platformBroker } from "@/lib/capabilities/platform";
+import { customQueuePath, queueCustomShapes } from "@/lib/compute-catalog/custom-queue";
 import { readPriceBook } from "@/lib/compute-catalog/price-book";
 import { readAudienceObservations } from "@/lib/compute-catalog/latency";
 import { ComputeRecommendationInputSchema, ComputeRecommendationRequestSchema, recommendCompute } from "@/lib/compute-catalog/recommend";
@@ -122,6 +123,18 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
   const result = recommendCompute(catalog, boundedInput, {
     now: new Date().toISOString(), connectedProviders, policyRejections, latencyObservations, priceBook,
   });
+  const discovery = result.customShapeDiscovery;
+  if (discovery && boundedInput.customShapes === "queue") {
+    const dir = process.env.ZENITH_COMPUTE_CUSTOM_QUEUE_DIR;
+    if (!dir) discovery.state = "queue_unconfigured";
+    else {
+      try {
+        const targets = [...discovery.observed, ...discovery.targets];
+        discovery.accepted = queueCustomShapes(customQueuePath(dir), caller.workspaceId, env.id, targets, Date.parse(result.asOf));
+        discovery.state = discovery.accepted === targets.length ? "queued" : "queue_full";
+      } catch { discovery.state = "queue_unavailable"; }
+    }
+  }
   return { body: {
     workspaceId: caller.workspaceId,
     projectId: project.id,

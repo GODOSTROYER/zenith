@@ -6,6 +6,8 @@ import {
 import type { ComputeProvider, ComputeSnapshotKind, RawComputeSnapshot } from "./types";
 import { guardAwsAttempt, verifiedAwsCredentials, type AwsIdentityResolver } from "./aws-identity";
 import { GCP_CUSTOM_MACHINE_TARGET, gcpMachineResource } from "./gcp-machine";
+import { GcpCustomWorkloadsSchema, MAX_GCP_CUSTOM_TARGETS, planGcpCustomTargets, recordGcpCustomSeries, selectGcpCustomLookups, type GcpCustomAvailability, type GcpCustomWorkload } from "./gcp-custom-shapes";
+import { gcpMachineRows } from "./normalize-gcp";
 import { hasCredentialQuery } from "./source-url";
 import { assertComputeScopeRegions, isAwsInventoryRegion, requireComputeCollectionScope, resolveComputeCollectionRegions } from "./scope";
 
@@ -28,6 +30,9 @@ export interface ComputeCollectionRequest {
   gcpProject?: string;
   /** Additional native zonal custom machine names not enumerated by aggregatedList. */
   gcpCustomMachines?: string[];
+  /** Planned candidates, including queued zonal targets. A 404 is a valid negative answer. */
+  gcpOptionalCustomMachines?: string[];
+  gcpCustomWorkloads?: GcpCustomWorkload[];
   azureSubscription?: string;
 }
 
@@ -49,6 +54,12 @@ type AuthorizedDeps = ComputeCollectionDeps & { checkScope: () => void };
 
 export class ComputeCollectionError extends Error {
   constructor(message: string) { super(message); this.name = "ComputeCollectionError"; }
+}
+
+class ComputeHttpError extends ComputeCollectionError {
+  constructor(readonly status: number, host: string) {
+    super(host + " answered HTTP " + status + "; the previous catalog has not been replaced.");
+  }
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -114,7 +125,10 @@ async function fetchSnapshot(url: URL, kind: ComputeSnapshotKind, deps: Authoriz
     await response.body?.cancel();
     await (deps.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms))))(delay);
   }
-  if (!response?.ok) throw new ComputeCollectionError(`${url.hostname} answered HTTP ${response?.status ?? "unknown"}; the previous catalog has not been replaced.`);
+  if (!response?.ok) {
+    await response?.body?.cancel();
+    throw new ComputeHttpError(response?.status ?? 0, url.hostname);
+  }
   const bytes = await responseBytes(response);
   let data: unknown;
   try { data = JSON.parse(bytes.toString("utf8")); }
@@ -180,8 +194,19 @@ async function* collectAws(request: ComputeCollectionRequest, deps: AuthorizedDe
   }
 }
 
-async function* collectGcp(request: ComputeCollectionRequest, deps: AuthorizedDeps): AsyncGenerator<RawComputeSnapshot> {
+function checkGcpCustomHardware(name: string, machine: Record<string, unknown>) {
+  const numeric = /(?:^|-)custom-(\d+)-(\d+)(?:-ext)?$/.exec(name);
+  if (numeric && (machine.guestCpus !== Number(numeric[1]) || machine.memoryMb !== Number(numeric[2]))) {
+    throw new ComputeCollectionError("GCP custom machine hardware disagrees with its exact native name.");
+  }
+}
+
+async function* collectGcp(request: ComputeCollectionRequest, deps: AuthorizedDeps, deferred: string[]): AsyncGenerator<RawComputeSnapshot> {
   if (!request.gcpProject || !deps.gcpAccessToken?.trim()) throw new ComputeCollectionError("GCP collection requires an explicit project and access token with Compute inventory and Billing Catalog read access.");
+  const availability: GcpCustomAvailability = new Map();
+  const known = new Set<string>();
+  const scopedRegions = new Set(request.regions);
+  const customDiscovery = request.gcpCustomWorkloads || request.gcpOptionalCustomMachines || request.gcpCustomMachines;
   for (const kind of ["gcp_machine_types", "gcp_skus"] as const) {
     const host = kind === "gcp_machine_types" ? GCP_COMPUTE_HOST : GCP_BILLING_HOST;
     const prefix = kind === "gcp_machine_types" ? `/compute/v1/projects/${encodeURIComponent(request.gcpProject)}/aggregated/machineTypes` : `/v1/services/${COMPUTE_SERVICE}/skus`;
@@ -199,6 +224,17 @@ async function* collectGcp(request: ComputeCollectionRequest, deps: AuthorizedDe
           const scoped = record(scope);
           if (scoped.warning && record(scoped.warning).code !== "NO_RESULTS_ON_PAGE") throw new ComputeCollectionError("GCP reported an inventory scope warning; no catalog was published.");
         }
+        if (customDiscovery) {
+          for (const { machine, zone } of gcpMachineRows(snapshot)) {
+            if (!zone || !scopedRegions.has(zone.slice(0, -2)) || typeof machine.name !== "string") continue;
+            const target = zone + "/" + machine.name;
+            if (GCP_CUSTOM_MACHINE_TARGET.test(target)) {
+              checkGcpCustomHardware(machine.name, machine);
+              known.add(target);
+            }
+            if (request.gcpCustomWorkloads) recordGcpCustomSeries(availability, zone, machine.name);
+          }
+        }
       } else if (!Array.isArray(raw.skus)) throw new ComputeCollectionError("GCP returned an invalid SKU page.");
       yield snapshot;
       const next = stringToken(raw.nextPageToken);
@@ -208,12 +244,26 @@ async function* collectGcp(request: ComputeCollectionRequest, deps: AuthorizedDe
       url.searchParams.set("pageToken", next);
     }
   }
-  for (const target of request.gcpCustomMachines ?? []) {
+  const required = new Set(request.gcpCustomMachines);
+  const planned = planGcpCustomTargets(availability, request.gcpCustomWorkloads ?? [], { exclude: known });
+  if (planned.truncated) {
+    throw new ComputeCollectionError("GCP custom discovery exceeds 1,000 zonal lookups. Narrow the workload CPU bounds, zones or series.");
+  }
+  const lookups = selectGcpCustomLookups(known, [...required], planned.targets, request.gcpOptionalCustomMachines ?? []);
+  deferred.push(...lookups.deferred);
+  for (const target of lookups.targets) {
     const [zone, type] = target.split("/");
     const path = `/compute/v1/projects/${encodeURIComponent(request.gcpProject)}/zones/${zone}/machineTypes/${type}`;
     const url = checkedUrl(`https://${GCP_COMPUTE_HOST}${path}`, GCP_COMPUTE_HOST, path);
-    const snapshot = await fetchSnapshot(url, "gcp_machine_types", deps, undefined, deps.gcpAccessToken);
-    gcpMachineResource(snapshot.url, snapshot.data);
+    let snapshot: RawComputeSnapshot;
+    try { snapshot = await fetchSnapshot(url, "gcp_machine_types", deps, undefined, deps.gcpAccessToken); }
+    catch (error) {
+      if (!required.has(target) && error instanceof ComputeHttpError && error.status === 404) continue;
+      throw error;
+    }
+    const resource = gcpMachineResource(snapshot.url, snapshot.data);
+    if (!resource) throw new ComputeCollectionError("GCP returned an invalid machineTypes.get response.");
+    checkGcpCustomHardware(type!, resource.machine);
     yield snapshot;
   }
 }
@@ -258,7 +308,7 @@ function validateRegionNames(regions: string[]): void {
 }
 
 /** Resolve the approved output scope once, shared by the stream and its archive manifest. */
-export function prepareComputeCollection(input: ComputeCollectionRequest, deps: ComputeCollectionDeps): { request: ComputeCollectionRequest; snapshots: AsyncGenerator<RawComputeSnapshot> } {
+export function prepareComputeCollection(input: ComputeCollectionRequest, deps: ComputeCollectionDeps): { request: ComputeCollectionRequest; snapshots: AsyncGenerator<RawComputeSnapshot>; deferredGcpCustomMachines?: string[] } {
   if (deps.env.ZENITH_LIVE_CATALOG_REFRESH !== "1") throw new ComputeCollectionError("Set ZENITH_LIVE_CATALOG_REFRESH=1 to allow read-only official API collection.");
   if (input.regions) validateRegionNames(input.regions);
   if (input.gcpProject && !/^[a-z0-9][a-z0-9-]{1,127}$/.test(input.gcpProject)) throw new ComputeCollectionError("Invalid GCP project identifier.");
@@ -266,9 +316,16 @@ export function prepareComputeCollection(input: ComputeCollectionRequest, deps: 
   const scope = requireComputeCollectionScope(input, deps.env, deps.now);
   const request = resolveComputeCollectionRegions(input, scope);
   if (!input.regions && request.regions) validateRegionNames(request.regions);
-  if (request.gcpCustomMachines) {
-    const targets = request.gcpCustomMachines;
-    if (request.provider !== "gcp" || !targets.length || targets.length > 1000 || new Set(targets).size !== targets.length ||
+  if (request.gcpCustomWorkloads !== undefined) {
+    const parsed = GcpCustomWorkloadsSchema.safeParse(request.gcpCustomWorkloads);
+    if (!parsed.success || request.provider !== "gcp") throw new ComputeCollectionError("Invalid GCP custom workloads.");
+    if (parsed.data.some(w => w.zones?.some(zone => !request.regions?.includes(zone.slice(0, -2))))) {
+      throw new ComputeCollectionError("GCP custom workload zones must be within the requested and approved regions.");
+    }
+  }
+  for (const targets of [request.gcpCustomMachines, request.gcpOptionalCustomMachines]) {
+    if (targets === undefined) continue;
+    if (request.provider !== "gcp" || !targets.length || targets.length > MAX_GCP_CUSTOM_TARGETS || new Set(targets).size !== targets.length ||
         targets.some(target => target.length > 160 || !request.regions?.includes(GCP_CUSTOM_MACHINE_TARGET.exec(target)?.[1] ?? ""))) {
       throw new ComputeCollectionError("GCP custom machines must be unique native zone/type names within the requested and approved regions.");
     }
@@ -282,7 +339,10 @@ export function prepareComputeCollection(input: ComputeCollectionRequest, deps: 
   } };
   switch (request.provider) {
     case "aws": return { request, snapshots: collectAws(request, authorized, scope) };
-    case "gcp": return { request, snapshots: collectGcp(request, authorized) };
+    case "gcp": {
+      const deferredGcpCustomMachines: string[] = [];
+      return { request, snapshots: collectGcp(request, authorized, deferredGcpCustomMachines), deferredGcpCustomMachines };
+    }
     case "azure": return { request, snapshots: collectAzure(request, authorized) };
     default: throw new ComputeCollectionError("Unsupported compute provider.");
   }

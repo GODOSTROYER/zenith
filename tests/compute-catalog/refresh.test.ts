@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runComputeCatalogCli } from "../../scripts/cost/compute-catalog";
-import { publishIndexedCatalog } from "@/lib/compute-catalog/indexed-store";
+import { catalogCoverage } from "@/lib/compute-catalog/coverage";
+import { indexedProviderRegions, publishIndexedCatalog } from "@/lib/compute-catalog/indexed-store";
 import { checkRefreshCoverage, refreshComputeCatalog, refreshStatus } from "@/lib/compute-catalog/refresh";
-import { loadComputeCatalog } from "@/lib/compute-catalog/store";
+import { loadComputeCatalog, parseComputeCatalog } from "@/lib/compute-catalog/store";
 import { COMPUTE_SCOPE_NOW, COMPUTE_SCOPE_PROJECT, writeComputeScopeFixture } from "./scope-fixture";
 
 let directory: string, config: string, env: Record<string, string>;
@@ -26,11 +27,15 @@ function prices(location: string) {
     } } } } },
   };
 }
-const fetcher = (regions = [region]) => vi.fn<typeof fetch>(async input => {
+const fetcher = (regions = [region], platform: "linux" | "windows" = "linux") => vi.fn<typeof fetch>(async input => {
   const url = String(input);
   if (url.endsWith("region_index.json")) return json({ regions: Object.fromEntries(regions.map(r => [r, { currentVersionUrl: `/offers/v1.0/aws/AmazonEC2/current/${r}/index.json` }])) });
   const location = regions.find(r => url.includes("/" + r + "/"));
-  if (location && url.includes("amazonaws.com")) return json(prices(location));
+  if (location && url.includes("amazonaws.com")) {
+    const page = prices(location);
+    if (platform === "windows") Object.assign(page.products.sample.attributes, { operatingSystem: "Windows", operation: "RunInstances:0002" });
+    return json(page);
+  }
   return new Response("private-provider-response", { status: 403 });
 });
 
@@ -66,6 +71,27 @@ describe("scheduled compute catalog publication", () => {
     const stale = await refreshStatus(dest, "2026-11-30T00:00:00.000Z");
     expect(stale.active?.version).toBe(active.version);
     expect(stale.active?.regions?.[0]?.priceFreshness).toBe("stale");
+  });
+
+  it.each(["json", "sqlite"])("publishes a Windows-only region and counts each hardware row once in %s", async extension => {
+    const dest = join(directory, "catalog." + extension);
+    await writeFile(config, JSON.stringify({ sources: [{ provider: "aws", regions: [region] }], minimumPricedPerRegion: 1 }));
+    const report = await refreshComputeCatalog(config, dest, { env, now, fetch: fetcher([region], "windows") });
+    const catalog = structuredClone(await loadComputeCatalog(dest));
+    expect(report.regions).toMatchObject([{ region, offers: 1, priced: 1, offered: 0, offeredAndPriced: 0 }]);
+    expect(catalog.coverage[0]).toMatchObject({ offerCount: 1, pricedOfferCount: 1 });
+    const offer = catalog.offers[0]!;
+    const windows = offer.platformRates?.[0];
+    expect(offer.price).toBeNull();
+    expect(windows).toMatchObject({ platform: { operatingSystem: "windows" }, price: { hourlyUsd: "0.1" } });
+    if (extension === "sqlite") expect([...indexedProviderRegions(dest, "aws")][0]?.offers[0]).toEqual(offer);
+    const old = { ...windows!.price.source, retrievedAt: "2026-10-30T00:00:00.000Z" };
+    catalog.sources.push(old);
+    offer.price = { hourlyUsd: "0.042", source: old };
+    const mixed = catalogCoverage(parseComputeCatalog(catalog)).regions[0];
+    expect(mixed).toMatchObject({ region, offers: 1, priced: 1, oldestPriceAt: old.retrievedAt, newestPriceAt: new Date(windows!.price.source.retrievedAt).toISOString() });
+    windows!.price.effectiveAt = "2099-01-01T00:00:00Z";
+    expect(() => parseComputeCatalog(catalog)).toThrow(/future effective platform price/i);
   });
 
   it("rejects an overlapping refresh and reclaims only marked interrupted work", async () => {

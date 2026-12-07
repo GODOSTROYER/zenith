@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { chmod, mkdir, mkdtemp, open, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { customQueuePath, desiredCustomShapes } from "./custom-queue";
+import { GcpCustomWorkloadsSchema } from "./gcp-custom-shapes";
 import { z } from "zod";
 import { fetchComputeArchive, importComputeArchiveParts, mergeComputeCatalogs } from "./archive";
 import type { ComputeCollectionRequest } from "./collect";
@@ -16,7 +18,7 @@ const ranges = z.union([z.literal("all"), z.array(z.string().regex(/^[a-z][a-z0-
 const tokenPath = z.string().min(1).max(4096);
 const sourcePlan = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("aws"), regions: ranges, awsInventory: z.boolean().default(false) }).strict(),
-  z.object({ provider: z.literal("gcp"), regions: ranges, gcpProject: z.string().min(1), gcpCustomMachines: z.array(z.string().min(1).max(256)).max(1000).optional(), tokenFile: tokenPath }).strict(),
+  z.object({ provider: z.literal("gcp"), regions: ranges, gcpProject: z.string().min(1), gcpCustomWorkloads: GcpCustomWorkloadsSchema.optional(), gcpCustomMachines: z.array(z.string().min(1).max(256)).max(1000).optional(), tokenFile: tokenPath }).strict(),
   z.object({ provider: z.literal("azure"), regions: ranges, azureSubscription: z.string().min(1), tokenFile: tokenPath }).strict(),
 ]);
 const Plan = z.object({
@@ -45,6 +47,7 @@ function requestFor(source: Plan["sources"][number]): ComputeCollectionRequest {
   if (source.provider === "aws") request.awsInventory = source.awsInventory;
   if (source.provider === "gcp") {
     request.gcpProject = source.gcpProject;
+    if (source.gcpCustomWorkloads) request.gcpCustomWorkloads = source.gcpCustomWorkloads;
     if (source.gcpCustomMachines) request.gcpCustomMachines = source.gcpCustomMachines;
   }
   if (source.provider === "azure") request.azureSubscription = source.azureSubscription;
@@ -131,7 +134,9 @@ export async function refreshComputeCatalog(configPath: string, dest: string, ru
   // Control files, secret inputs, and the publication path must stay independent.
   const inputs = [resolve(configPath), ...plan.sources.flatMap(s => "tokenFile" in s ? [resolve(dirname(configPath), s.tokenFile)] : []),
     ...(runtime.env.ZENITH_LIVE_SCOPE_FILE ? [resolve(runtime.env.ZENITH_LIVE_SCOPE_FILE)] : [])];
-  const outputs = [dest, dest + ".refresh.json", dest + ".refresh-lock.sqlite"];
+  const queueDir = runtime.env.ZENITH_COMPUTE_CUSTOM_QUEUE_DIR;
+  const queue = queueDir && customQueuePath(queueDir);
+  const outputs = [dest, dest + ".refresh.json", dest + ".refresh-lock.sqlite", ...(queue ? [queue] : [])];
   const [canonicalInputs, canonicalOutputs] = await Promise.all([Promise.all(inputs.map(canonicalPath)), Promise.all(outputs.map(canonicalPath))]);
   if (canonicalInputs.some(file => canonicalOutputs.includes(file)) || new Set(canonicalOutputs).size !== outputs.length) throw new Error("Refresh output paths must be separate from config, scope, and token files.");
   return withRefreshLock(dest, async () => {
@@ -144,7 +149,14 @@ export async function refreshComputeCatalog(configPath: string, dest: string, ru
       await writeStatus(dest, { state: "running", startedAt, version, stage });
       if (runtime.env.ZENITH_LIVE_CATALOG_REFRESH !== "1") throw new Error("Set ZENITH_LIVE_CATALOG_REFRESH=1 to allow read-only official API collection.");
       const requests = plan.sources.map(requestFor);
-      for (const request of requests) requireComputeCollectionScope(request, runtime.env, runtime.now);
+      for (const request of requests) {
+        const scope = requireComputeCollectionScope(request, runtime.env, runtime.now);
+        if (queue && request.provider === "gcp" && request.gcpProject) {
+          const approvedRegions = request.regions ?? scope.manifest.sandboxes.gcp.regions;
+          const targets = desiredCustomShapes(queue, request.gcpProject, approvedRegions, Date.parse(runtime.now()));
+          if (targets.length) request.gcpOptionalCustomMachines = targets;
+        }
+      }
       const previous = await priorCoverage(dest);
       const prefix = "." + basename(dest) + ".refresh-";
       const marker = ".zenith-refresh-owner";
@@ -160,6 +172,7 @@ export async function refreshComputeCatalog(configPath: string, dest: string, ru
       await writeFile(join(workspace, marker), dest, { mode: 0o600, flag: "wx" });
       const archives: string[] = [];
       const expected: ComputeCollectionRequest[] = [];
+      const deferredGcpCustomMachines: string[] = [];
       for (const [i, source] of plan.sources.entries()) {
         stage = "collecting " + source.provider;
         const request = requests[i]!;
@@ -172,6 +185,7 @@ export async function refreshComputeCatalog(configPath: string, dest: string, ru
         }, directory);
         archives.push(directory);
         expected.push(manifest.request);
+        if (manifest.deferredGcpCustomMachines) deferredGcpCustomMachines.push(...manifest.deferredGcpCustomMachines);
       }
       stage = "validating and publishing";
       const options = { version, generatedAt: runtime.now() };
@@ -191,7 +205,9 @@ export async function refreshComputeCatalog(configPath: string, dest: string, ru
         await saveComputeCatalog(catalog, dest);
       }
       published = true;
-      await writeStatus(dest, { state: "published", startedAt, stoppedAt: runtime.now(), version, coverage });
+      await writeStatus(dest, { state: "published", startedAt, stoppedAt: runtime.now(), version, coverage,
+        ...(deferredGcpCustomMachines.length ? { deferredGcpCustomMachines } : {}),
+      });
       return coverage;
     } catch (error) {
       if (!published) await writeStatus(dest, { state: "failed", startedAt, stoppedAt: runtime.now(), version, stage });

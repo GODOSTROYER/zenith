@@ -1,3 +1,4 @@
+import { gcpHardware } from "./hardware";
 import type { ComputeOffer, RawComputeSnapshot } from "./types";
 import { architecture, effectiveTime, googleMoney, isFutureOrInvalid, object, offerId, positiveInteger, rows, source, text, type ObjectValue, type PriceCandidate, type ProviderNormalization } from "./normalize-common";
 
@@ -102,9 +103,10 @@ export function normalizeGcpSnapshots(snapshots: readonly RawComputeSnapshot[], 
       const arch = architecture(machine.architecture);
       if (arch === "unknown") offerWarnings.push("CPU architecture is not established by the supplied machine metadata.");
       if (cpuMode === "unknown") offerWarnings.push("CPU sharing behavior is not established by the supplied machine metadata.");
+      const hardware = gcpHardware(machine);
       offers.push({
         id: offerId("gcp", region, instanceType, zone), provider: "gcp", region, zone, instanceType,
-        vcpus, memoryMiB, architecture: arch, cpuMode, operatingSystem: "linux", tenancy: "shared", purchaseModel: "on_demand",
+        ...(hardware ? { hardware } : {}), vcpus, memoryMiB, architecture: arch, cpuMode, operatingSystem: "linux", tenancy: "shared", purchaseModel: "on_demand",
         price, specSource: evidence, offeringState: deprecatedState === "OBSOLETE" || deprecatedState === "DELETED" ? "catalog_only" : "offered", warnings: offerWarnings,
       });
     }

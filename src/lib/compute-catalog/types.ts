@@ -32,6 +32,28 @@ export interface RawComputeSnapshot extends SourceEvidence {
   data: unknown;
 }
 
+export type NativeHardwareValue = string | number | boolean;
+
+/** Optional observations from the offer's native hardware source. Omission means unknown. */
+export interface ComputeHardware {
+  /** Default cores allocated to this instance, when independently reported by the provider. */
+  physicalCores?: number;
+  /** Included GPU devices visible to the VM. Device counts alone do not establish GPU equivalence. */
+  gpus?: number;
+  gpuDevices?: { model: string; count: number; memoryMiB?: number }[];
+  /** Installed local instance storage in bytes. Network-attached disks are excluded. */
+  localStorageBytes?: number;
+  /** Confirmed subset of local media when the provider omitted another storage counter. */
+  localStorageAtLeastBytes?: number;
+  /** Aggregate reported baseline across all network cards in Gbit/s. */
+  networkBaselineGbps?: number;
+  maxNetworkInterfaces?: number;
+  /** Maximum additional data disks with one boot disk. */
+  maxDataDisks?: number;
+  /** Provider-scoped primitive properties from its hardware inventory. */
+  native?: Record<string, NativeHardwareValue>;
+}
+
 export interface ComputeOffer {
   /** Stable provider/location/type key. Distinct zones remain distinct offers. */
   id: string;
@@ -41,6 +63,7 @@ export interface ComputeOffer {
   instanceType: string;
   vcpus: number;
   memoryMiB: number;
+  hardware?: ComputeHardware;
   architecture: ComputeArchitecture;
   cpuMode: ComputeCpuMode;
   operatingSystem: "linux";
@@ -53,6 +76,8 @@ export interface ComputeOffer {
     nativeSku?: string;
     effectiveAt?: string;
   } | null;
+  /** Additional provider list rates for this hardware, including the named image license. */
+  platformRates?: Array<{ platform: import("./platform").VmPlatform; price: NonNullable<ComputeOffer["price"]> }>;
   specSource: SourceEvidence;
   /** Native AWS page proving this exact type and location were offered when observed. */
   offeringSource?: SourceEvidence;

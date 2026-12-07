@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { z } from "zod";
 import { fetchComputeArchive, importComputeArchiveParts, mergeComputeCatalogs, MAX_COMPUTE_JOIN_BYTES, MAX_RAW_COMPUTE_SNAPSHOT_BYTES } from "../../src/lib/compute-catalog/archive";
 import type { ComputeCollectionRequest } from "../../src/lib/compute-catalog/collect";
+import { GcpCustomWorkloadsSchema } from "../../src/lib/compute-catalog/gcp-custom-shapes";
 import { normalizeComputeSnapshots } from "../../src/lib/compute-catalog/normalize";
 import { PriceBookSchema } from "../../src/lib/compute-catalog/price-book";
 import { ComputeLatencyMetricSchema, recommendCompute } from "../../src/lib/compute-catalog/recommend";
@@ -18,7 +19,7 @@ import type { ComputeCatalog, RawComputeSnapshot } from "../../src/lib/compute-c
 
 const HELP = `Compute catalog commands:
   fetch --provider aws|gcp|azure (--regions r1,r2 | --all-regions) --out <new-directory>
-        [--aws-inventory] [--gcp-project <id> --gcp-token-file <file> [--gcp-custom-machine <zone/type>]...]
+        [--aws-inventory] [--gcp-project <id> --gcp-token-file <file> [--gcp-custom-machine <zone/type>]... [--gcp-custom-workloads <file.json>]]
         [--azure-subscription <id> --azure-token-file <file>]
   import (--snapshots <directory> | --input <envelope.json>)... --version <id> --out <catalog.json|catalog.sqlite>
          [--generated-at <ISO timestamp>]
@@ -40,7 +41,7 @@ See docs/platform/operations/COMPUTE-CATALOG.md for scope, permissions, and exam
 const OPTIONS = {
   provider: { type: "string" }, regions: { type: "string" }, "all-regions": { type: "boolean" },
   out: { type: "string" }, "aws-inventory": { type: "boolean" },
-  "gcp-project": { type: "string" }, "gcp-token-file": { type: "string" }, "gcp-custom-machine": { type: "string", multiple: true },
+  "gcp-project": { type: "string" }, "gcp-token-file": { type: "string" }, "gcp-custom-machine": { type: "string", multiple: true }, "gcp-custom-workloads": { type: "string" },
   "azure-subscription": { type: "string" }, "azure-token-file": { type: "string" },
   snapshots: { type: "string", multiple: true }, input: { type: "string", multiple: true },
   version: { type: "string" }, "generated-at": { type: "string" },
@@ -48,7 +49,7 @@ const OPTIONS = {
   help: { type: "boolean" },
 } as const;
 const ALLOWED: Record<string, readonly string[]> = {
-  fetch: ["provider", "regions", "all-regions", "out", "aws-inventory", "gcp-project", "gcp-token-file", "gcp-custom-machine", "azure-subscription", "azure-token-file"],
+  fetch: ["provider", "regions", "all-regions", "out", "aws-inventory", "gcp-project", "gcp-token-file", "gcp-custom-machine", "gcp-custom-workloads", "azure-subscription", "azure-token-file"],
   import: ["snapshots", "input", "version", "generated-at", "out"],
   refresh: ["config", "catalog"], status: ["catalog"],
   inspect: ["catalog"],
@@ -99,8 +100,8 @@ export async function runComputeCatalogCli(argv: string[], runtime: ComputeCatal
     if (runtime.env.ZENITH_LIVE_CATALOG_REFRESH !== "1") throw new Error("Set ZENITH_LIVE_CATALOG_REFRESH=1 to allow read-only official API collection.");
     const provider = z.enum(["aws", "gcp", "azure"]).parse(need("provider"));
     if ((typeof values.regions === "string") === (values["all-regions"] === true)) throw new Error("Choose exactly one of --regions or --all-regions.");
-    const providerOptions = provider === "aws" ? ["aws-inventory"] : provider === "gcp" ? ["gcp-project", "gcp-token-file", "gcp-custom-machine"] : ["azure-subscription", "azure-token-file"];
-    if (["aws-inventory", "gcp-project", "gcp-token-file", "gcp-custom-machine", "azure-subscription", "azure-token-file"].some(key => values[key] !== undefined && !providerOptions.includes(key))) throw new Error("Credential and inventory options must match the selected provider.");
+    const providerOptions = provider === "aws" ? ["aws-inventory"] : provider === "gcp" ? ["gcp-project", "gcp-token-file", "gcp-custom-machine", "gcp-custom-workloads"] : ["azure-subscription", "azure-token-file"];
+    if (["aws-inventory", "gcp-project", "gcp-token-file", "gcp-custom-machine", "gcp-custom-workloads", "azure-subscription", "azure-token-file"].some(key => values[key] !== undefined && !providerOptions.includes(key))) throw new Error("Credential and inventory options must match the selected provider.");
     const request: ComputeCollectionRequest = {
       provider,
       ...(typeof values.regions === "string" ? { regions: values.regions.split(",").map(region => region.trim()) } : {}),
@@ -111,6 +112,9 @@ export async function runComputeCatalogCli(argv: string[], runtime: ComputeCatal
     // Scope must be approved before reading an operator's token file. The collector
     // independently checks again so callers of the library have the same boundary.
     requireComputeCollectionScope(request, runtime.env, runtime.now);
+    if (typeof values["gcp-custom-workloads"] === "string") {
+      request.gcpCustomWorkloads = GcpCustomWorkloadsSchema.parse(await readBoundedJson(resolve(values["gcp-custom-workloads"]), 256 * 1024));
+    }
     const output = resolve(need("out"));
     const manifest = await fetchComputeArchive(request, {
       env: runtime.env, fetch: runtime.fetch, now: runtime.now,

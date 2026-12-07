@@ -1,3 +1,4 @@
+import { hasNativeListPrice } from "./coverage";
 import { normalizeAwsSnapshots } from "./normalize-aws";
 import { normalizeAzureSnapshots } from "./normalize-azure";
 import { normalizeGcpSnapshots } from "./normalize-gcp";
@@ -96,7 +97,7 @@ export function normalizeComputeSnapshots(input: readonly RawComputeSnapshot[], 
     ])].sort();
     return {
       provider, regions, offerCount: providerOffers.length,
-      pricedOfferCount: providerOffers.filter(offer => offer.price !== null).length,
+      pricedOfferCount: providerOffers.filter(hasNativeListPrice).length,
       scope: "imported_snapshots" as const,
       warnings: [...new Set([...normalized[provider].warnings, "Coverage describes only imported API scopes; it does not establish every region or instance type worldwide."])].sort(),
     };
@@ -104,7 +105,7 @@ export function normalizeComputeSnapshots(input: readonly RawComputeSnapshot[], 
   return parseComputeCatalog({
     schemaVersion: 1, version: options.version, generatedAt: options.generatedAt, sources, coverage, offers,
     warnings: [
-      "Public Linux shared-tenancy On-Demand compute prices only; disks, IPs, egress, software licenses, taxes, credits, commitments, and customer discounts are excluded.",
+      "Native rates cover public On-Demand VM charges for the stated platform. Attached disks, IP addresses, egress, additional software, taxes, credits, commitments, and account discounts are excluded.",
       "Offering evidence does not establish current capacity, quota, account eligibility, or application performance.",
       "Source URLs and retrieval times describe imported snapshots; this normalization does not perform live provider requests.",
     ],

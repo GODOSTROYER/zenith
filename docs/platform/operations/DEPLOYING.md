@@ -147,6 +147,8 @@ not evidence that a production process has run with that configuration.
 | `ZENITH_PLATFORM_DB_MAX` | `5` | no | same | Connection pool size, integer 1 to 100. Postgres only. |
 | `ZENITH_DATA` | `<cwd>/.data` | no | same | PGlite files live in `<ZENITH_DATA>/platform-pg`. One process per directory: PGlite has no cross-process locking. |
 | `ZENITH_COMPUTE_CATALOG_PATH` | `$ZENITH_DATA/compute-catalog/catalog.json` | no | same | Absolute JSON or SQLite inventory snapshot published by the compute refresh worker. |
+| `ZENITH_COMPUTE_RECONCILIATION_DIR` | unset | production compute recommendations | same | Private receipt directory containing coverage.json and admissions.ndjson from an independent account reconciliation against the exact catalog file. Mount read-only in the API. |
+| `ZENITH_COMPUTE_LATENCY_REGISTRY_DIR` | `/etc/zenith/compute-latency/registrations` | measured compute latency | same | Operator-published audience/worker/target identities read by the probe and API. |
 | `ZENITH_COMPUTE_LATENCY_DIR` | `$ZENITH_DATA/compute-catalog/latency` | no | same | Private shared directory for environment- and audience-scoped regional probe measurements. |
 | `ZENITH_COMPUTE_PRICE_BOOK_DIR` | unset | no | same | Private directory of per-environment purchase terms and workload rates. Mount the published directory read-only in API workers. |
 | `ZENITH_COMPUTE_CUSTOM_QUEUE_DIR` | unset | no | same | Optional private local directory shared by the API and scheduled catalog worker for bounded GCP custom machine verification requests. |

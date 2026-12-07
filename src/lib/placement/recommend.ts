@@ -5,6 +5,7 @@
  * Prices and latency are estimates from the solver's static catalogs.
  */
 import { z } from "zod";
+import { verifiedComputeAccount } from "@/lib/compute-catalog/account-identity";
 import { db } from "@/lib/db/store";
 import { platformDb, repos } from "@/lib/controlplane/db";
 import { contentHash, type Environment } from "@/lib/domain/types";
@@ -58,6 +59,9 @@ export const RecommendInput = RecommendOptions.extend({
 export type RecommendInput = z.infer<typeof RecommendInput>;
 
 export interface PlacementConnection {
+  connectionId?: string;
+  legacyConnectionId?: string;
+  accountId?: string;
   workspaceId: string;
   provider: string;
   verified: boolean;
@@ -84,7 +88,7 @@ export const placementReads: RecommendReads = {
   async connections(workspaceId) {
     try {
       const rows = await repos.connections.list(await platformDb(), workspaceId);
-      return rows.map((c) => ({ workspaceId: c.workspaceId, provider: c.config.provider, verified: c.status === "verified" && !c.revokedAt }));
+      return rows.map((c) => ({ workspaceId: c.workspaceId, provider: c.config.provider, connectionId: c.id, legacyConnectionId: c.legacyConnectionId, accountId: verifiedComputeAccount(c), verified: c.status === "verified" && !c.revokedAt }));
     } catch {
       throw new BrokerError("platform_store_unavailable", "Connection verification metadata could not be read.", "Restore the platform store, then retry placement.");
     }

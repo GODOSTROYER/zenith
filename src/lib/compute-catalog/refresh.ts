@@ -30,6 +30,9 @@ const Plan = z.object({
   if (new Set(providers).size !== providers.length) ctx.addIssue({ code: "custom", message: "Specify each refresh provider once." });
 });
 type Plan = z.infer<typeof Plan>;
+export async function readComputeRefreshPlan(path: string): Promise<Plan> {
+  return Plan.parse(await readBoundedJson(path, 256 * 1024));
+}
 export interface RefreshRuntime { env: Readonly<Record<string, string | undefined>>; fetch: typeof fetch; now: () => string }
 type Status = { state: "running" | "published" | "failed"; startedAt: string; stoppedAt?: string; stage?: string; version: string; coverage?: RefreshCoverage };
 
@@ -129,7 +132,7 @@ async function withRefreshLock<T>(dest: string, work: () => Promise<T>): Promise
 }
 
 export async function refreshComputeCatalog(configPath: string, dest: string, runtime: RefreshRuntime): Promise<RefreshCoverage> {
-  const plan = Plan.parse(await readBoundedJson(configPath, 256 * 1024));
+  const plan = await readComputeRefreshPlan(configPath);
   dest = resolve(dest);
   // Control files, secret inputs, and the publication path must stay independent.
   const inputs = [resolve(configPath), ...plan.sources.flatMap(s => "tokenFile" in s ? [resolve(dirname(configPath), s.tokenFile)] : []),

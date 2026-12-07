@@ -116,7 +116,7 @@ describe("compute snapshot archives and operator commands", () => {
     const runtime = { env: {}, fetch: fetcher, now: () => NOW, write };
     await runComputeCatalogCli(["import", "--input", raw, "--version", "fixture.1", "--out", catalog], runtime);
     expect((await loadComputeCatalog(catalog)).offers).toHaveLength(1);
-    await runComputeCatalogCli(["recommend", "--catalog", catalog, "--request", request], runtime);
+    await runComputeCatalogCli(["recommend", "--offline", "--catalog", catalog, "--request", request], runtime);
     const result = JSON.parse(write.mock.calls.at(-1)![0]);
     expect(result.chosen).toMatchObject({ monthlyComputeUsd: "73", discoveryOnly: true, weightedRttP95Ms: null });
     expect(fetcher).not.toHaveBeenCalled();

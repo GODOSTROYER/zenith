@@ -42,6 +42,8 @@ export interface ComputeCollectionDeps {
   fetch: typeof fetch;
   now: () => string;
   /** Ephemeral tokens supplied by an operator; never included in a source URL. */
+  /** Binds independent collection to the approval used to read its target account directory. */
+  expectedScopeDigest?: string;
   gcpAccessToken?: string;
   azureAccessToken?: string;
   sleep?: (ms: number) => Promise<void>;
@@ -108,7 +110,7 @@ async function responseBytes(response: Response): Promise<Buffer> {
   return Buffer.concat(chunks, total);
 }
 
-async function fetchSnapshot(url: URL, kind: ComputeSnapshotKind, deps: AuthorizedDeps, region?: string, token?: string): Promise<RawComputeSnapshot> {
+export async function readProviderJson(url: URL, deps: AuthorizedDeps, token?: string) {
   let response: Response | undefined;
   for (let attempt = 0; attempt < 4; attempt++) {
     deps.checkScope();
@@ -134,7 +136,11 @@ async function fetchSnapshot(url: URL, kind: ComputeSnapshotKind, deps: Authoriz
   try { data = JSON.parse(bytes.toString("utf8")); }
   catch { throw new ComputeCollectionError(`${url.hostname} did not return valid JSON.`); }
   record(data);
-  return { kind, url: url.toString(), retrievedAt: deps.now(), sha256: createHash("sha256").update(bytes).digest("hex"), ...(region ? { region } : {}), data };
+  return { url: url.toString(), retrievedAt: deps.now(), sha256: createHash("sha256").update(bytes).digest("hex"), data };
+}
+
+async function fetchSnapshot(url: URL, kind: ComputeSnapshotKind, deps: AuthorizedDeps, region?: string, token?: string): Promise<RawComputeSnapshot> {
+  return { kind, ...(region ? { region } : {}), ...await readProviderJson(url, deps, token) };
 }
 
 async function* collectAws(request: ComputeCollectionRequest, deps: AuthorizedDeps, scope: ReturnType<typeof requireComputeCollectionScope>): AsyncGenerator<RawComputeSnapshot> {
@@ -158,7 +164,7 @@ async function* collectAws(request: ComputeCollectionRequest, deps: AuthorizedDe
     // The price index can contain Local/Wavelength Zone locations. They are not
     // EC2 region endpoints and must remain separate price-only evidence.
     if (!request.awsInventory || !isAwsInventoryRegion(region)) continue;
-    const client = deps.awsInventoryPage ? undefined : new EC2Client({ region, credentials, maxAttempts: 3 });
+    const client = deps.awsInventoryPage ? undefined : new EC2Client({ region, credentials, maxAttempts: 3, ignoreConfiguredEndpointUrls: true });
     client?.middlewareStack.addRelativeTo(guardAwsAttempt(deps.checkScope), { name: "checkComputeInventoryScope", relation: "after", toMiddleware: "retryMiddleware" });
     try {
       for (const kind of ["types", "offerings"] as const) {
@@ -314,6 +320,9 @@ export function prepareComputeCollection(input: ComputeCollectionRequest, deps: 
   if (input.gcpProject && !/^[a-z0-9][a-z0-9-]{1,127}$/.test(input.gcpProject)) throw new ComputeCollectionError("Invalid GCP project identifier.");
   if (input.azureSubscription && !/^[a-f0-9-]{1,64}$/i.test(input.azureSubscription)) throw new ComputeCollectionError("Invalid Azure subscription identifier.");
   const scope = requireComputeCollectionScope(input, deps.env, deps.now);
+  if (deps.expectedScopeDigest && deps.expectedScopeDigest !== scope.digest) {
+    throw new ComputeCollectionError("The account scope changed after region discovery.");
+  }
   const request = resolveComputeCollectionRegions(input, scope);
   if (!input.regions && request.regions) validateRegionNames(request.regions);
   if (request.gcpCustomWorkloads !== undefined) {

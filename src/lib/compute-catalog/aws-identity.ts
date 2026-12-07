@@ -13,12 +13,12 @@ export function guardAwsAttempt(checkScope: () => void) {
 }
 
 async function resolveAwsIdentity(region: string, checkScope?: () => void): ReturnType<AwsIdentityResolver> {
-  const defaults = new STSClient({ region });
+  const defaults = new STSClient({ region, ignoreConfiguredEndpointUrls: true });
   try {
     const credentials = await defaults.config.credentials();
     // STS and every EC2 reader receive this exact identity, even if a profile or
     // the ambient credential provider changes between calls.
-    const sts = new STSClient({ region, credentials, maxAttempts: 3 });
+    const sts = new STSClient({ region, credentials, maxAttempts: 3, ignoreConfiguredEndpointUrls: true });
     try {
       if (checkScope) sts.middlewareStack.addRelativeTo(guardAwsAttempt(checkScope), { name: "checkComputeIdentityScope", relation: "after", toMiddleware: "retryMiddleware" });
       const result = await sts.send(new GetCallerIdentityCommand({}), { abortSignal: AbortSignal.timeout(60_000) });

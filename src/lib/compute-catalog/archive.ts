@@ -54,7 +54,7 @@ async function requireNewDirectory(path: string): Promise<void> {
 }
 
 /** Failed collection removes staging files and never replaces a complete archive. */
-export async function fetchComputeArchive(request: ComputeCollectionRequest, deps: ComputeCollectionDeps, directory: string): Promise<Manifest> {
+export async function fetchComputeArchive(request: ComputeCollectionRequest, deps: ComputeCollectionDeps, directory: string, observe?: (snapshot: RawComputeSnapshot) => void): Promise<Manifest> {
   const destination = resolve(directory);
   await requireNewDirectory(destination);
   await mkdir(dirname(destination), { recursive: true, mode: 0o700 });
@@ -65,6 +65,7 @@ export async function fetchComputeArchive(request: ComputeCollectionRequest, dep
     const collection = prepareComputeCollection(request, deps);
     for await (const snapshot of collection.snapshots) {
       parseRawComputeSnapshots({ schemaVersion: 1, snapshots: [snapshot] });
+      observe?.(snapshot);
       if (files.length >= 10_000) throw new Error("Collection exceeds the archive page bound.");
       const file = `snapshot-${String(files.length).padStart(5, "0")}.json`;
       const bytes = Buffer.from(`${JSON.stringify({ schemaVersion: 1, snapshots: [snapshot] })}\n`);

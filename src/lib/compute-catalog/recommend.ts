@@ -1,5 +1,6 @@
 import { HardwareRequirementsSchema, hardwareMatcher } from "./hardware-requirements";
 import { planCustomDiscovery, type CustomShapeDiscovery } from "./custom-discovery";
+import { accountProjectionEnd, accountSupplements, type AccountPricingContext } from "./account-prices";
 import { BASE_PLATFORM, type VmPlatform } from "./platform";
 import { legacyOfferingSources, matchesOfferingRegion } from "./offering-evidence";
 import { ScenarioSchema, indexBook, scenarioQuote, type PriceBook, type ScenarioQuote } from "./price-book";
@@ -86,6 +87,7 @@ export interface ComputeLatencyObservation {
   metric: z.infer<typeof ComputeLatencyMetricSchema>;
   valueMs: number;
   sampleCount: number;
+  endpointSha256?: string;
   observedAt: string;
   source: string;
 }
@@ -96,6 +98,8 @@ export interface ComputeRecommendationContext {
   /** A verified connection is not proof of eligibility, quota, or available capacity. */
   connectedProviders?: readonly ComputeProvider[];
   priceBook?: PriceBook;
+  /** Verified environment/account pricing for production comparisons. */
+  accountPricing?: AccountPricingContext;
   latencyObservations?: readonly ComputeLatencyObservation[];
   /** Additional policy is enforced before scoring; callers cannot relax it through preferences. */
   policyRejections?: Readonly<Record<string, readonly string[]>>;
@@ -224,7 +228,9 @@ function evaluateLatency(offer: ComputeOffer, request: ComputeRecommendationRequ
     const fresh = wellFormed.filter((measurement) => now - Date.parse(measurement.observedAt) <= request.maxLatencyAgeMinutes * 60_000);
     if (fresh.length === 0) {
       const code = available.length === 0 ? "latency_missing" : wellFormed.length === 0 ? "latency_invalid" : "latency_stale";
-      failures.push({ code, reason: `${code}: audience ${group.id} has no fresh ${request.latencyMetric ?? "rtt_p95_ms"} with at least ${MIN_LATENCY_SAMPLES} samples in ${offer.provider}/${offer.region}.` });
+      const latest = code === "latency_stale" ? wellFormed.reduce((a, b) => Date.parse(a.observedAt) >= Date.parse(b.observedAt) ? a : b) : undefined;
+      const previous = latest ? ` Last observation started at ${latest.observedAt} and contained ${latest.sampleCount} samples.` : "";
+      failures.push({ code, reason: `${code}: audience ${group.id} has no fresh ${request.latencyMetric ?? "rtt_p95_ms"} with at least ${MIN_LATENCY_SAMPLES} samples in ${offer.provider}/${offer.region}.${previous}` });
       continue;
     }
     // Prefer newest evidence. Equal-time measurements use the conservative RTT,
@@ -235,6 +241,7 @@ function evaluateLatency(offer: ComputeOffer, request: ComputeRecommendationRequ
       provider: selected.provider, region: selected.region, audienceId: selected.audienceId,
       metric: selected.metric, valueMs: selected.valueMs, sampleCount: selected.sampleCount,
       observedAt: new Date(selected.observedAt).toISOString(), source: selected.source,
+      ...(selected.endpointSha256 ? { endpointSha256: selected.endpointSha256 } : {}),
     });
     // Rescale before accumulation so tiny but valid weights do not underflow
     // an otherwise well-defined weighted mean.
@@ -266,8 +273,10 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
   const latencyCache = new Map<string, LatencyResult>();
   const legacyOfferings = request.selectionMode === "discovery" ? undefined : legacyOfferingSources(catalog.sources);
   const needsLatency = request.latencyWeight > 0 || request.maxRttP95Ms !== undefined;
-  const pricing = request.pricing ?? (context.priceBook?.options.some(row => row.model === "on_demand") ? ScenarioSchema.parse({}) : undefined);
-  const priceIndex = pricing ? indexBook(context.priceBook, now, request.maxPriceAgeHours) : undefined;
+  const projectionEnd = accountProjectionEnd(now, request.hoursPerMonth);
+  const priceBook = context.accountPricing ? accountSupplements(context.accountPricing, now, request.maxPriceAgeHours, projectionEnd) : context.priceBook;
+  const pricing = request.pricing ?? (context.accountPricing || priceBook?.options.some(row => row.model === "on_demand") ? ScenarioSchema.parse({}) : undefined);
+  const priceIndex = pricing ? indexBook(priceBook, now, request.maxPriceAgeHours) : undefined;
   const costScope = request.pricing?.monthlyUsage.length ? "modeled_usage" : "compute_only";
   // Keep only the requested top k while still counting and scoring every eligible offer.
   const eligible: ComputeCandidate[] = [];
@@ -381,8 +390,10 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     let quote: ScenarioQuote | null = null;
     let monthlyComparedUsd = monthlyComputeUsd;
     if (pricing && priceIndex) {
-      quote = scenarioQuote(offer, pricing, priceIndex, request.hoursPerMonth, request.instanceCount, baseValid);
-      if (!quote) reject("incomplete_pricing_scenario", "incomplete_pricing_scenario: no current permitted VM rate and unambiguous rates for every requested usage item.");
+      quote = scenarioQuote(offer, pricing, priceIndex, request.hoursPerMonth, request.instanceCount, baseValid, context.accountPricing, projectionEnd);
+      if (!quote) reject("incomplete_pricing_scenario", context.accountPricing
+        ? "incomplete_pricing_scenario: require a verified rate for the requested platform and purchase model, and one current account-evidenced meter for every usage item."
+        : "incomplete_pricing_scenario: no current permitted VM rate and unambiguous rates for every requested usage item.");
       monthlyComparedUsd = quote?.monthlyTotalUsd ?? null;
       monthlyComputeUsd = quote?.monthlyComputeUsd ?? null;
       hourlyComputeUsd = quote?.hourlyComputeUsd ?? null;
@@ -422,9 +433,13 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     const warnings = [
       ...offer.warnings,
       "Discovery estimate: account eligibility, quota, capacity, image compatibility, and application performance remain unverified.",
-      request.pricing ? "Costs include the selected purchase model and requested usage. Other charges may apply." : "Only base VM compute is priced; excluded infrastructure charges can exceed this estimate.",
+      pricing ? "Costs include the selected purchase model and requested usage. Other charges may apply." : "Only base VM compute is priced; excluded infrastructure charges can exceed this estimate.",
     ];
+    if (quote?.accountPricing?.basis === "public_fallback" && quote.accountPricing.reason === "account_term_expires_during_usage") {
+      warnings.push("The account term ends before the modeled month is covered. The comparison uses the current public price for the whole workload.");
+    }
     if (requiresConnection) warnings.push("No verified workspace connection is available for this provider.");
+    if (!needsLatency) for (const failure of latency.failures) warnings.push(failure.reason);
     if (latency.valueMs === null) warnings.push("Measured audience RTT p95 is unavailable; no latency benefit or application SLO is claimed.");
     else if (request.latencyMetric === "tcp_connect_p95_ms") warnings.push("Latency is the audience-weighted mean of TCP connection p95s to authenticated regional probe endpoints. Zone-specific and application latency remain unmeasured.");
     else warnings.push("The latency score uses a weighted mean of measured audience RTT p95s, not a global percentile or application response time.");
@@ -467,7 +482,7 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     catalogVersion: catalog.version,
     catalogGeneratedAt: catalog.generatedAt,
     request,
-    ...((request.customShapes ?? (request.hardware ? "plan" : "catalog")) === "catalog" ? {} : { customShapeDiscovery: planCustomDiscovery(catalog, request, context) }),
+    ...((request.customShapes ?? (request.hardware ? "plan" : "catalog")) === "catalog" ? {} : { customShapeDiscovery: planCustomDiscovery(catalog, request, { ...context, priceBook }) }),
     providers,
     chosen: eligible[0] ?? null,
     alternatives: eligible.slice(1, request.limit),
@@ -477,11 +492,11 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     consideredCount: catalog.offers.length,
     eligibleCount,
     coverage: catalog.coverage,
-    exclusions: request.pricing ? ["Charges outside the explicit monthly usage and selected VM terms, including unmodeled taxes, fees, and deployment-specific billing adjustments."] : [...EXCLUSIONS],
+    exclusions: pricing ? ["Charges outside the explicit monthly usage and selected VM terms, including unmodeled taxes, fees, and deployment-specific billing adjustments."] : [...EXCLUSIONS],
     warnings: [...new Set([
       ...catalog.warnings,
       "Coverage is limited to the imported provider snapshots; no claim of all-region or all-service completeness is made.",
-      request.pricing ? "Pricing uses timestamped evidence from the catalog and scoped rate book. Spot can change and monthly commitment amortization differs from cash due." : "Prices are timestamped public catalog rates, not live account quotes or invoices.",
+      pricing ? "Pricing uses timestamped evidence from the catalog and scoped rate book. Spot can change and monthly commitment amortization differs from cash due." : "Prices are timestamped public catalog rates, not live account quotes or invoices.",
       "A compute estimate below a budget does not establish that the complete deployment fits that budget.",
       "Equal vCPU and memory specifications do not establish equivalent application performance.",
     ])].sort(lexicalCompare),

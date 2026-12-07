@@ -6,10 +6,13 @@ import { parseArgs } from "node:util";
 import { z } from "zod";
 import { fetchComputeArchive, importComputeArchiveParts, mergeComputeCatalogs, MAX_COMPUTE_JOIN_BYTES, MAX_RAW_COMPUTE_SNAPSHOT_BYTES } from "../../src/lib/compute-catalog/archive";
 import type { ComputeCollectionRequest } from "../../src/lib/compute-catalog/collect";
+import { loadAdmittedCatalog, productionComputeEvidenceRequired } from "../../src/lib/compute-catalog/admitted-catalog";
+import { readProductionAccountPricing } from "../../src/lib/compute-catalog/account-prices";
+import { readAudienceObservations } from "../../src/lib/compute-catalog/latency";
 import { GcpCustomWorkloadsSchema } from "../../src/lib/compute-catalog/gcp-custom-shapes";
 import { normalizeComputeSnapshots } from "../../src/lib/compute-catalog/normalize";
 import { PriceBookSchema } from "../../src/lib/compute-catalog/price-book";
-import { ComputeLatencyMetricSchema, recommendCompute } from "../../src/lib/compute-catalog/recommend";
+import { ComputeLatencyMetricSchema, ComputeRecommendationRequestSchema, recommendCompute } from "../../src/lib/compute-catalog/recommend";
 import { requireComputeCollectionScope } from "../../src/lib/compute-catalog/scope";
 import { readComputeAccessToken, refreshComputeCatalog, refreshStatus } from "../../src/lib/compute-catalog/refresh";
 import { canonicalPath } from "../../src/lib/compute-catalog/paths";
@@ -27,6 +30,11 @@ const HELP = `Compute catalog commands:
   status [--catalog <catalog.json|catalog.sqlite>]
   inspect [--catalog <catalog.json|catalog.sqlite>]
   recommend --request <requirements.json> [--catalog <catalog.json|catalog.sqlite>] [--latency-file <observations.json>] [--price-book <book.json>] [--now <ISO timestamp>]
+
+  For offline replay, add --offline outside a production deployment.
+  Production recommend requires --workspace <id> --environment <id>, --aws-account <id> and/or
+  --gcp-project <id> and/or --azure-subscription <id>, and ZENITH_COMPUTE_RECONCILIATION_DIR.
+  Account pricing and registered audience observations are read from operator-published stores.
 
 fetch requires ZENITH_LIVE_CATALOG_REFRESH=1 and an approved compute-catalog read grant
 in the scope manifest selected by ZENITH_LIVE_SCOPE_FILE. AWS price-only uses public;
@@ -46,6 +54,7 @@ const OPTIONS = {
   snapshots: { type: "string", multiple: true }, input: { type: "string", multiple: true },
   version: { type: "string" }, "generated-at": { type: "string" },
   config: { type: "string" }, catalog: { type: "string" }, request: { type: "string" }, "latency-file": { type: "string" }, "price-book": { type: "string" }, now: { type: "string" },
+  offline: { type: "boolean" }, workspace: { type: "string" }, environment: { type: "string" }, "aws-account": { type: "string" },
   help: { type: "boolean" },
 } as const;
 const ALLOWED: Record<string, readonly string[]> = {
@@ -53,7 +62,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   import: ["snapshots", "input", "version", "generated-at", "out"],
   refresh: ["config", "catalog"], status: ["catalog"],
   inspect: ["catalog"],
-  recommend: ["catalog", "request", "latency-file", "price-book", "now"],
+  recommend: ["catalog", "request", "offline", "latency-file", "price-book", "now", "workspace", "environment", "aws-account", "gcp-project", "azure-subscription"],
 };
 const LatencyFileSchema = z.array(z.object({
   provider: z.enum(["aws", "gcp", "azure"]), region: z.string().min(1).max(256), audienceId: z.string().min(1).max(256),
@@ -157,12 +166,33 @@ export async function runComputeCatalogCli(argv: string[], runtime: ComputeCatal
     runtime.write(JSON.stringify({ catalog: output, version: catalog.version, generatedAt: catalog.generatedAt, coverage: catalog.coverage }, null, 2));
     return;
   }
-  const catalog = await loadComputeCatalog(path());
   if (command === "inspect") {
+    const catalog = await loadComputeCatalog(path());
     runtime.write(JSON.stringify({ version: catalog.version, generatedAt: catalog.generatedAt, coverage: catalog.coverage, warnings: catalog.warnings }, null, 2));
     return;
   }
   const request = await readBoundedJson(resolve(need("request")), 256 * 1024);
+  if (values.offline && productionComputeEvidenceRequired(runtime.env)) throw Error("Offline replay is disabled for production reconciliation.");
+  if (!values.offline) {
+    if (values["latency-file"] || values["price-book"] || values.now) throw Error("Reconciled recommendations require current service time and operator-published evidence.");
+    const workspaceId = need("workspace"), environmentId = need("environment");
+    const targets = {
+      aws: z.string().regex(/^\d{12}$/).optional().parse(values["aws-account"]),
+      gcp: z.string().min(1).max(128).optional().parse(values["gcp-project"]),
+      azure: z.string().uuid().toLowerCase().optional().parse(values["azure-subscription"]),
+    };
+    if (!Object.values(targets).some(Boolean)) throw Error("Supply a target AWS account, GCP project or Azure subscription for production reconciliation.");
+    const requirements = ComputeRecommendationRequestSchema.parse(request);
+    const now = runtime.now();
+    const catalog = await loadAdmittedCatalog(path(), runtime.env.ZENITH_COMPUTE_RECONCILIATION_DIR, targets, Date.parse(now));
+    const accountPricing = await readProductionAccountPricing(workspaceId, environmentId, targets, runtime.env.ZENITH_COMPUTE_PRICE_BOOK_DIR);
+    const latencyObservations = (await Promise.all(requirements.audience.map(a => readAudienceObservations({ workspaceId, environmentId, audienceId: a.id })))).flat();
+    const result = recommendCompute(catalog, { ...requirements, latencyMetric: requirements.latencyMetric ?? "tcp_connect_p95_ms" }, { now, accountPricing, latencyObservations });
+    runtime.write(JSON.stringify(result, null, 2));
+    return;
+  }
+  if (["aws-account", "gcp-project", "azure-subscription", "workspace", "environment"].some(k => values[k])) throw Error("Set ZENITH_COMPUTE_RECONCILIATION_DIR to request verified account-specific recommendations.");
+  const catalog = await loadComputeCatalog(path());
   const latencyObservations = typeof values["latency-file"] === "string" ? LatencyFileSchema.parse(await readBoundedJson(resolve(values["latency-file"]))) : undefined;
   const priceBook = typeof values["price-book"] === "string" ? PriceBookSchema.parse(await readBoundedJson(resolve(values["price-book"]), 128 * 1024 * 1024)) : undefined;
   const result = recommendCompute(catalog, request, { now: typeof values.now === "string" ? values.now : runtime.now(), latencyObservations, priceBook });

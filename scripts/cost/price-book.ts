@@ -1,3 +1,4 @@
+import { publishAccountPrices } from "./account-prices";
 import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -12,6 +13,7 @@ import { bindCharges } from "./service-prices/bind";
 
 const MAX_BYTES = 128 * 1024 * 1024;
 export async function publishPriceBook(args: string[]) {
+  if (args[0] === "publish-account") return publishAccountPrices(args.slice(1));
   const { values: v, positionals } = parseArgs({ args, allowPositionals: true, options: {
     workspace: { type: "string" }, environment: { type: "string" }, dir: { type: "string" },
     options: { type: "string", multiple: true }, charges: { type: "string", multiple: true },

@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { NextRequest as RequestType } from "next/server";
 import type { ComputeCatalog, ComputeOffer, ComputeProvider, SourceEvidence } from "@/lib/compute-catalog/types";
+import { probeEndpointSha256, publishProbeRegistration } from "@/lib/compute-catalog/probe-registration";
 import { publishProbeSnapshot, type ProbeSnapshot } from "@/lib/compute-catalog/latency";
 import { tempDataDir } from "../_support/data-dir";
 
-tempDataDir("zenith-compute-route-");
+const routeDir = tempDataDir("zenith-compute-route-");
 const NOW = "2026-11-26T12:00:00.000Z";
 const RETRIEVED_AT = "2026-11-26T11:30:00.000Z";
 const auth = vi.hoisted(() => ({ verify: vi.fn(), authorize: vi.fn(), session: vi.fn(), configured: vi.fn() }));
@@ -83,7 +84,7 @@ beforeEach(() => {
   ]));
   vi.spyOn(placementReads, "connections").mockResolvedValue([{ workspaceId: "ws-a", provider: "aws", verified: true }]);
 });
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.clearAllMocks(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 describe("compute recommendation REST discovery", () => {
   it("authorizes a linked bearer at environment scope and returns read-only estimates without caching", async () => {
@@ -270,10 +271,16 @@ describe("compute recommendation REST discovery", () => {
   });
 
   it("uses scoped measurements to change the winner, honors manifest audiences and the tightest hard limit", async () => {
-    const observed = (provider: ComputeProvider, region: string, valueMs: number) => ({ provider, region, valueMs,
-      observedAt: RETRIEVED_AT, sampleCount: 100, targetId: provider });
-    const snapshot: ProbeSnapshot = { workspaceId: "ws-a", environmentId: "env-a", audienceId: "Mumbai", vantageId: "office",
-      schemaVersion: 1, metric: "tcp_connect_p95_ms", observations: [observed("aws", "ap-south-1", 5), observed("gcp", "asia-south1", 90)] };
+    vi.stubEnv("ZENITH_COMPUTE_LATENCY_REGISTRY_DIR", routeDir + "/probe-registry");
+    const scope = { workspaceId: "ws-a", environmentId: "env-a", audienceId: "Mumbai", vantageId: "office" };
+    const targets = [
+      { targetId: "aws", provider: "aws", region: "ap-south-1", address: "8.8.8.8", serverName: "aws.example.org" },
+      { targetId: "gcp", provider: "gcp", region: "asia-south1", address: "8.8.4.4", serverName: "gcp.example.org" },
+    ] as const;
+    await publishProbeRegistration({ schemaVersion: 1, ...scope, expectedHostname: "worker", targets });
+    const snapshot: ProbeSnapshot = { ...scope, workerHostname: "worker", schemaVersion: 1, metric: "tcp_connect_p95_ms",
+      observations: targets.map((target, idx) => ({ targetId: target.targetId, region: target.region, provider: target.provider,
+        valueMs: idx ? 90 : 5, endpointSha256: probeEndpointSha256(target), observedAt: RETRIEVED_AT, sampleCount: 100 })) };
     await publishProbeSnapshot(snapshot);
     db().projects[0].workingManifest = ManifestV2.parse({ version: 2, constraints: { latencyTargetMs: 80, userRegions: ["Mumbai"] } });
     const weighted = { ...baseRequest, costWeight: 0.5, latencyWeight: 0.5, maxRttP95Ms: 1000 };
@@ -289,6 +296,11 @@ describe("compute recommendation REST discovery", () => {
     const stale = await (await request("env-a", { ...weighted, maxLatencyAgeMinutes: 1 })).json();
     expect(stale.result.chosen).toBeNull();
     expect(JSON.stringify(stale.result.rejected)).toContain("latency_stale");
+    expect(JSON.stringify(stale.result.rejected)).toContain(RETRIEVED_AT);
+    await publishProbeRegistration({ schemaVersion: 1, ...scope, expectedHostname: "replacement", targets });
+    const replaced = await (await request("env-a", weighted)).json();
+    expect(replaced.result.chosen).toBeNull();
+    expect(JSON.stringify(replaced.result.rejected)).toContain("latency_missing");
   });
 
   it.each([
@@ -406,4 +418,35 @@ it("queues only authorized generated names and ranks a 6-vCPU VM only after scop
     expect(published.chosen.offer).toMatchObject({ instanceType: name, vcpus: 6, memoryMiB: 20480, zone, price: { hourlyUsd: "0.18" } });
     expect(published.customShapeDiscovery).toMatchObject({ state: "queued", targets: [], observed: [{ project: COMPUTE_SCOPE_PROJECT, zone, instanceType: name }] });
   } finally { vi.unstubAllEnvs(); await rm(dir, { recursive: true, force: true }); }
+});
+
+it("prices a production request only from the active verified account and labels its public fallback after a rebind", async () => {
+  const admission = await import("@/lib/compute-catalog/admitted-catalog");
+  const { accountBookPath } = await import("@/lib/compute-catalog/account-prices");
+  const { mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { dirname, join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "prod-account-pricing-"));
+  const old = "123456789012", next = "123456789013";
+  const result = catalog([offer("verified", "aws", "ap-south-1", "1.00")]);
+  const load = vi.spyOn(admission, "loadAdmittedCatalog").mockResolvedValue(result);
+  const path = accountBookPath(dir,"ws-a","env-a","aws",old);
+  const connection = { workspaceId:"ws-a",provider:"aws",connectionId:"conn-a",verified:true,accountId:old };
+  vi.stubEnv("ZENITH_COMPUTE_RECONCILIATION_DIR",dir);
+  vi.stubEnv("ZENITH_COMPUTE_PRICE_BOOK_DIR",dir);
+  try {
+    await mkdir(dirname(path),{recursive:true});
+    await writeFile(path,JSON.stringify({ version:1, workspaceId:"ws-a", environmentId:"env-a",provider:"aws",accountId:old,
+      bindingSha256:"b".repeat(64), supplemental:[], rates:[{kind:"negotiated_rate",region:"ap-south-1",instanceType:"aws-synthetic-4",
+        platform:{operatingSystem:"linux",tenancy:"shared"}, currency:"USD",documentId:"test-export",rowId:"row",sha256:"a".repeat(64),
+        retrievedAt:RETRIEVED_AT,effectiveAt:RETRIEVED_AT,expiresAt:"2026-11-27T00:00:00.000Z",contractEndAt:"2027-01-01T00:00:00.000Z",unit:"instance_hour",hourlyUsd:"0.75"}] }));
+    vi.mocked(placementReads.connections).mockResolvedValue([connection]);
+    const selected = (await (await request("env-a",baseRequest)).json()).result.chosen;
+    expect(selected).toMatchObject({hourlyComputeUsd:"0.75",pricing:{accountPricing:{basis:"account_terms",accountId:old}}});
+    expect(load.mock.calls[0]?.[2]).toEqual({aws:old});
+    vi.mocked(placementReads.connections).mockResolvedValue([{...connection,accountId:next}]);
+    const changed = (await (await request("env-a",baseRequest)).json()).result.chosen;
+    expect(changed).toMatchObject({hourlyComputeUsd:"1",pricing:{accountPricing:{basis:"public_fallback",reason:"account_terms_unpublished"}}});
+    expect((await request("env-a",{...baseRequest,accountTargets:{aws:old}})).status).toBe(400);
+  } finally { vi.unstubAllEnvs(); await rm(dir,{recursive:true,force:true}); }
 });

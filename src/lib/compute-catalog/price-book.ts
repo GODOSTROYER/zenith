@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { z } from "zod";
+import { accountProjectionEnd, compareAccountRate, type AccountPricingContext, type AccountPriceBasis } from "./account-prices";
 import { BASE_PLATFORM, PlatformSchema, samePlatform, type VmPlatform } from "./platform";
 import { usesRegionalPrice } from "./normalize-aws";
 import { addDecimal, compareUsd, computePeriodUsd, divideTermUsd, multiplyDecimal, subtractDecimal } from "./money";
@@ -11,7 +12,9 @@ const Label = z.string().trim().min(1).max(256).regex(/^[^\u0000-\u001f\u007f]+$
 const Decimal = z.string().regex(/^(?:0|[1-9]\d{0,14})(?:\.\d{1,15})?$/);
 const Time = z.string().datetime({ offset: true });
 const Scope = z.object({ provider: z.enum(["aws", "gcp", "azure"]), region: Label });
-const Evidence = Scope.extend({ source: Label, retrievedAt: Time, effectiveAt: Time, expiresAt: Time });
+const AccountEvidence = z.object({ accountId: Label, bindingSha256: z.string().regex(/^[0-9a-f]{64}$/), documentId: Label, rowId: Label,
+  sha256: z.string().regex(/^[0-9a-f]{64}$/), retrievedAt: Time, effectiveAt: Time, expiresAt: Time }).strict();
+const Evidence = Scope.extend({ accountEvidence: AccountEvidence.optional(), source: Label, retrievedAt: Time, effectiveAt: Time, expiresAt: Time });
 export const PurchaseModel = z.enum(["on_demand", "spot", "commitment", "private"]);
 const ProviderModels = z.array(PurchaseModel).max(4);
 export const ScenarioSchema = z.object({
@@ -75,6 +78,7 @@ type Option = z.infer<typeof OptionSchema>;
 type Charge = z.infer<typeof ChargeSchema>;
 type Scenario = z.infer<typeof ScenarioSchema>;
 export interface ScenarioQuote {
+  accountPricing?: AccountPriceBasis;
   platform: VmPlatform;
   model: z.infer<typeof PurchaseModel>;
   id: string;
@@ -85,7 +89,7 @@ export interface ScenarioQuote {
   term?: { months: number; upfrontUsd: string; recurringMonthlyUsd: string; totalObligationUsd: string };
   components?: z.infer<typeof ComponentSchema>[];
   monthlyTotalUsd: string;
-  charges: { key: string; unit: string; quantity: string; monthlyUsd: string; source: string; retrievedAt: string; billedQuantity: string; billingUnit: string }[];
+  charges: { accountEvidence?: z.infer<typeof AccountEvidence>; key: string; unit: string; quantity: string; monthlyUsd: string; source: string; retrievedAt: string; billedQuantity: string; billingUnit: string }[];
 }
 export function priceBookPath(root: string, workspaceId: string, environmentId: string) {
   return resolve(root, createHash("sha256").update(JSON.stringify([workspaceId, environmentId])).digest("hex") + ".json");
@@ -128,7 +132,7 @@ function tierTotal(quantity: string, tariff: Charge): string {
   }
   return total;
 }
-export function scenarioQuote(offer: ComputeOffer, scenario: Scenario, index: ReturnType<typeof indexBook>, hours: number, count: number, currentBase: boolean): ScenarioQuote | null {
+export function scenarioQuote(offer: ComputeOffer, scenario: Scenario, index: ReturnType<typeof indexBook>, hours: number, count: number, currentBase: boolean, accounts?: AccountPricingContext, horizon?: number): ScenarioQuote | null {
   const regionalPrice = offer.provider !== "aws" || !offer.zone || usesRegionalPrice("availability-zone", offer.zone, offer.region) || usesRegionalPrice("availability-zone-id", offer.zone, offer.region);
   if (!regionalPrice && scenario.monthlyUsage.length) return null;
   const charges: ScenarioQuote["charges"] = [];
@@ -140,16 +144,38 @@ export function scenarioQuote(offer: ComputeOffer, scenario: Scenario, index: Re
     const billedQuantity = multiplyDecimal(usage.quantity, tariff.billing?.unitsPerInputUnit ?? "1");
     const total = tierTotal(billedQuantity, tariff);
     additions = addDecimal(additions, total);
-    charges.push({ ...usage, billedQuantity, billingUnit: tariff.billing?.unit ?? usage.unit, monthlyUsd: total, source: tariff.source, retrievedAt: tariff.retrievedAt });
+    charges.push({ ...(accounts && tariff.accountEvidence ? { accountEvidence: tariff.accountEvidence } : {}), ...usage, billedQuantity, billingUnit: tariff.billing?.unit ?? usage.unit, monthlyUsd: total, source: tariff.source, retrievedAt: tariff.retrievedAt });
   }
   const platforms = scenario.platforms ?? [BASE_PLATFORM];
   const models = scenario.providerModels?.[offer.provider] ?? scenario.models;
   const quotes: ScenarioQuote[] = [];
   const currentNative: VmPlatform[] = [];
-  function record(platform: VmPlatform, model: ScenarioQuote["model"], id: string, source: string, retrievedAt: string, monthly: string, hourly: string | null, term?: ScenarioQuote["term"], components?: ScenarioQuote["components"]) {
-    quotes.push({ platform, model, id, source, retrievedAt, monthlyComputeUsd: monthly, hourlyComputeUsd: hourly, monthlyTotalUsd: addDecimal(monthly, additions), charges, ...(term ? { term } : {}), ...(components ? { components } : {}) });
+  function record(platform: VmPlatform, model: ScenarioQuote["model"], id: string, source: string, retrievedAt: string, monthly: string, hourly: string | null, term?: ScenarioQuote["term"], components?: ScenarioQuote["components"], accountPricing?: AccountPriceBasis) {
+    quotes.push({ ...(accountPricing ? { accountPricing } : {}), platform, model, id, source, retrievedAt, monthlyComputeUsd: monthly, hourlyComputeUsd: hourly, monthlyTotalUsd: addDecimal(monthly, additions), charges, ...(term ? { term } : {}), ...(components ? { components } : {}) });
   }
-  if (models.includes("on_demand")) {
+  if (accounts) {
+    const projectionEnd = horizon ?? accountProjectionEnd(index.now, hours);
+    // Production receives only independently admitted public catalog evidence and
+    // verified account books. Already-held allocations create no new purchase term.
+    for (const platform of platforms) {
+      const alternate = offer.platformRates?.find(r => samePlatform(r.platform, platform))?.price;
+      const age = alternate && index.now - Date.parse(alternate.source.retrievedAt);
+      const native = samePlatform(platform, BASE_PLATFORM) ? (currentBase ? offer.price : null) :
+        regionalPrice && alternate && age !== undefined && age >= 0 && age <= index.maxAgeMs &&
+        (!alternate.effectiveAt || Date.parse(alternate.effectiveAt) <= index.now) ? alternate : undefined;
+      const compared = compareAccountRate(accounts[offer.provider], offer, platform, native?.hourlyUsd, regionalPrice, index.now, index.maxAgeMs, hours, count, projectionEnd);
+      const basis = compared.basis;
+      if (basis.basis === "account_terms" && compared.monthlyUsd !== undefined) {
+        const model = basis.kind === "reservation" || basis.kind === "committed_use" ? "commitment" : "private";
+        if (models.includes("on_demand") || models.includes(model)) {
+          record(platform, model, basis.rowId, basis.documentId, basis.retrievedAt, compared.monthlyUsd, compared.hourlyUsd ?? null, undefined, undefined, basis);
+        }
+      } else if (native && models.includes("on_demand")) {
+        record(platform, "on_demand", native.nativeSku ?? offer.id, native.source.url, native.source.retrievedAt,
+          computePeriodUsd(native.hourlyUsd, hours, count), computePeriodUsd(native.hourlyUsd, 1, count), undefined, undefined, basis);
+      }
+    }
+  } else if (models.includes("on_demand")) {
     const addNative = (platform: VmPlatform, price: NonNullable<ComputeOffer["price"]>) => {
       if (!platforms.some(p => samePlatform(p, platform))) return;
       currentNative.push(platform);
@@ -168,19 +194,29 @@ export function scenarioQuote(offer: ComputeOffer, scenario: Scenario, index: Re
   const zonalIds = new Set(zonal.map(optionKey));
   const regional = regionalPrice ? index.options.get(JSON.stringify([...prefix, null])) ?? [] : [];
   const matching = regional.filter(row => !zonalIds.has(optionKey(row))).concat(zonal);
+  const spotCounts = new Map<string, number>();
+  if (accounts) for (const row of matching) {
+    if (row.model !== "spot") continue;
+    const platform = row.platform ?? BASE_PLATFORM;
+    const key = platform.operatingSystem + "/" + platform.tenancy;
+    spotCounts.set(key, (spotCounts.get(key) ?? 0) + 1);
+  }
   for (const row of matching) {
     const platform = row.platform ?? BASE_PLATFORM;
     if (!platforms.some(p => samePlatform(p, platform))) continue;
+    if (accounts && row.model === "spot" && spotCounts.get(platform.operatingSystem + "/" + platform.tenancy) !== 1) continue;
     if (!models.includes(row.model) || (row.provider === "aws" && row.model === "spot" && !row.zone)) continue;
     if (row.model === "on_demand" && (currentNative.some(p => samePlatform(p, platform)) || matching.filter(r => r.model === "on_demand" && samePlatform(r.platform ?? BASE_PLATFORM, platform)).length !== 1)) continue;
+    const evidence = accounts && row.accountEvidence ? { ...row.accountEvidence, basis: "verified_purchase_option" as const,
+      kind: row.model === "spot" ? "spot" as const : "reservation_offer" as const } : undefined;
     if (row.model === "commitment") {
       if (row.months > scenario.maxCommitmentMonths) continue;
       const upfrontUsd = multiplyDecimal(row.upfrontUsd, String(count));
       const recurringMonthlyUsd = multiplyDecimal(row.recurringMonthlyUsd, String(count));
       const totalObligationUsd = addDecimal(upfrontUsd, multiplyDecimal(recurringMonthlyUsd, String(row.months)));
-      record(platform, row.model, row.id, row.source, row.retrievedAt, divideTermUsd(totalObligationUsd, row.months), null, { months: row.months, upfrontUsd, recurringMonthlyUsd, totalObligationUsd });
+      record(platform, row.model, row.id, row.source, row.retrievedAt, divideTermUsd(totalObligationUsd, row.months), null, { months: row.months, upfrontUsd, recurringMonthlyUsd, totalObligationUsd }, undefined, evidence);
     } else {
-      record(platform, row.model, row.id, row.source, row.retrievedAt, computePeriodUsd(row.hourlyUsd, hours, count), computePeriodUsd(row.hourlyUsd, 1, count), undefined, row.model === "on_demand" ? row.components : undefined);
+      record(platform, row.model, row.id, row.source, row.retrievedAt, computePeriodUsd(row.hourlyUsd, hours, count), computePeriodUsd(row.hourlyUsd, 1, count), undefined, row.model === "on_demand" ? row.components : undefined, evidence);
     }
   }
   const priority = ["on_demand", "private", "spot", "commitment"];

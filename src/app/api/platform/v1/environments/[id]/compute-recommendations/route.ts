@@ -5,11 +5,14 @@
  */
 import { BrokerError, notFound } from "@/lib/capabilities/errors";
 import { platformBroker } from "@/lib/capabilities/platform";
+import { loadAdmittedCatalog, productionComputeEvidenceRequired } from "@/lib/compute-catalog/admitted-catalog";
 import { customQueuePath, queueCustomShapes } from "@/lib/compute-catalog/custom-queue";
+import { resolveComputeAccounts } from "@/lib/compute-catalog/account-identity";
+import { readProductionAccountPricing } from "@/lib/compute-catalog/account-prices";
 import { readPriceBook } from "@/lib/compute-catalog/price-book";
 import { readAudienceObservations } from "@/lib/compute-catalog/latency";
 import { ComputeRecommendationInputSchema, ComputeRecommendationRequestSchema, recommendCompute } from "@/lib/compute-catalog/recommend";
-import { ComputeCatalogUnavailableError, ComputeCatalogValidationError, loadComputeCatalog } from "@/lib/compute-catalog/store";
+import { ComputeCatalogUnavailableError, ComputeCatalogValidationError, computeCatalogPath, loadComputeCatalog } from "@/lib/compute-catalog/store";
 import type { ComputeCatalog, ComputeProvider } from "@/lib/compute-catalog/types";
 import { db } from "@/lib/db/store";
 import { regionInfo, regionSatisfiesResidency } from "@/lib/placement/latency";
@@ -24,15 +27,16 @@ export const runtime = "nodejs";
 const isComputeProvider = (provider: string): provider is ComputeProvider =>
   provider === "aws" || provider === "gcp" || provider === "azure";
 
-async function trustedCatalog(): Promise<ComputeCatalog> {
+async function trustedCatalog(targets: Partial<Record<ComputeProvider, string>>): Promise<ComputeCatalog> {
   try {
+    if (productionComputeEvidenceRequired()) return await loadAdmittedCatalog(computeCatalogPath(), process.env.ZENITH_COMPUTE_RECONCILIATION_DIR, targets, Date.now());
     return await loadComputeCatalog();
   } catch (error) {
     if (error instanceof ComputeCatalogUnavailableError || error instanceof ComputeCatalogValidationError) {
       throw new BrokerError(
         "platform_store_unavailable",
         "A validated compute catalog is not available.",
-        "Ask an operator to import current provider snapshots with compute:catalog, then retry.",
+        "Ask an operator to refresh with compute:catalog and publish the matching compute:reconcile receipt, then retry.",
         { reason: error instanceof ComputeCatalogUnavailableError ? "compute_catalog_unavailable" : "compute_catalog_invalid" },
       );
     }
@@ -82,7 +86,12 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
   const boundedInput = parseWith(ComputeRecommendationRequestSchema, {
     ...input, budgetUsdMonthly, maxRttP95Ms, audience, latencyMetric: input.latencyMetric ?? "tcp_connect_p95_ms",
   });
-  const catalog = await trustedCatalog();
+  const requiresVerifiedEvidence = productionComputeEvidenceRequired();
+  const offlineCatalog = requiresVerifiedEvidence ? undefined : await trustedCatalog({});
+  const workspaceConnections = await placementReads.connections(caller.workspaceId);
+  const environmentConnection = data.connections.find(c => c.workspaceId === caller.workspaceId && c.id === env.connectionId) ?? { id: env.connectionId };
+  const accountTargets = resolveComputeAccounts(caller.workspaceId, environmentConnection, workspaceConnections);
+  const catalog = offlineCatalog ?? await trustedCatalog(accountTargets);
   const policyRejections: Record<string, string[]> = Object.create(null);
   for (const offer of catalog.offers) {
     const reasons: string[] = [];
@@ -101,7 +110,7 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
     }
     if (reasons.length) policyRejections[offer.id] = reasons;
   }
-  const connectedProviders = [...new Set((await placementReads.connections(caller.workspaceId))
+  const connectedProviders = [...new Set(workspaceConnections
     .filter((connection) => connection.workspaceId === caller.workspaceId && connection.verified)
     .map((connection) => connection.provider).filter(isComputeProvider))].sort();
   let latencyObservations;
@@ -112,8 +121,9 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
     throw new BrokerError("platform_store_unavailable", "Regional latency evidence could not be validated.",
       "Ask an operator to check the scoped compute:latency output and retry.", { reason: "compute_latency_invalid" });
   }
+  const accountPricing = requiresVerifiedEvidence ? await readProductionAccountPricing(caller.workspaceId, env.id, accountTargets) : undefined;
   let priceBook;
-  if (process.env.ZENITH_COMPUTE_PRICE_BOOK_DIR) {
+  if (!accountPricing && process.env.ZENITH_COMPUTE_PRICE_BOOK_DIR) {
     try { priceBook = await readPriceBook(caller.workspaceId, env.id); }
     catch {
       throw new BrokerError("platform_store_unavailable", "The environment price book could not be validated.",
@@ -121,7 +131,7 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
     }
   }
   const result = recommendCompute(catalog, boundedInput, {
-    now: new Date().toISOString(), connectedProviders, policyRejections, latencyObservations, priceBook,
+    now: new Date().toISOString(), connectedProviders, policyRejections, latencyObservations, priceBook, accountPricing,
   });
   const discovery = result.customShapeDiscovery;
   if (discovery && boundedInput.customShapes === "queue") {

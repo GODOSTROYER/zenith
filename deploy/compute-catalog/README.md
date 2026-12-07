@@ -34,3 +34,23 @@ By default, each provider must return at least one priced offer, explicitly requ
 The SQLite output stores source evidence once and writes each cloud region incrementally. GCP and Azure partition global responses into a temporary SQLite database under the worker’s temporary directory. Budget disk for these partitions and the native page archive. The published SQLite catalog supports up to one million normalized offers and a 2 GiB database. JSON retains its 64 MiB and 100,000-offer limits. Raw collection and individual joins retain their documented bounds. Provision adequate memory for the largest native join and for API workers that load the active catalog.
 
 [Native sources, collection limits and permissions](../../docs/platform/operations/COMPUTE-CATALOG.md)
+
+
+## Publish a reconciled production generation
+
+Use the existing timer and service account. Set a systemd `ExecStart` override for the service to run the paired publisher in the repository working directory:
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/opt/zenith/deploy/compute-catalog/refresh-reconciled.sh /etc/zenith/compute-catalog.json /var/lib/zenith/compute-catalog
+```
+
+Configure the API with the following read-only locations:
+
+```sh
+ZENITH_COMPUTE_CATALOG_PATH=/var/lib/zenith/compute-catalog/current/catalog.sqlite
+ZENITH_COMPUTE_RECONCILIATION_DIR=/var/lib/zenith/compute-catalog/current/receipt
+```
+
+Ensure the authorized scope, AWS identity and provider token files are available to the worker. Reload systemd and start the service once. Review its printed generation path. The publisher takes an exclusive lock, refreshes into a private generation, independently reconciles that catalog, and atomically switches the `current` link after validating that there are admitted offers. A blocked run preserves the last publication. A partial generation serves its admitted rows and exits 2 so monitoring sees the exclusions. As evidence ages out, individual inventory rows and platform rates stop qualifying. The worker retains private native evidence and failed attempts under `generations/`. Size this volume and set a retention period that preserves the active generation and the billing/audit history required by the account owner.

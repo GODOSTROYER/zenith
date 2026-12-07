@@ -18,6 +18,30 @@ The fixtures exercise code paths offline. Production acceptance requires an appr
 
 Hardware ranges use guest-visible vCPUs and MiB of RAM. A physical-core constraint uses a separate provider observation. Set `min` and `max` to the same value for an exact size. An oversized machine can qualify for a minimum and win on price or measured latency. CPU generation or workload throughput requires its own evidence.
 
+## Production account rollout
+
+Production recommendations require both the active catalog and a matching account reconciliation receipt. The API resolves the AWS account, GCP project and Azure subscription from verified workspace connections. A request can select hardware and pricing preferences. Only the operator chooses the evidence stores.
+
+1. **Establish account scope.** Provide the current owner-approved `ZENITH_LIVE_SCOPE_FILE` and `ZENITH_LIVE_CATALOG_REFRESH=1`. Grant AWS STS identity and EC2 region, type and offering reads, Google Compute regions and machine types plus Billing Catalog reads, and Azure subscription locations and Compute Resource SKUs reads. Configure the account’s permitted regions in the refresh plan. Copy GCP and Azure token files through the deployment secret mechanism. An expired grant or account mismatch produces a recorded exclusion.
+2. **Publish and reconcile.** The worker enumerates provider account regions, records restricted and out-of-scope regions, takes a second native inventory and price reading, and compares it to the exact published catalog. Individual offer and OS/tenancy prices require current, matching source evidence. Keep the receipt, native page archives and checksums in a private volume. Review `coverage.json` and `exclusions.ndjson` for per-region counts, missing prices, stale rates and differing meters. An unknown account directory has a null denominator.
+3. **Publish applicable account terms.** Use the billing export or signed contract for the target account. Publish its source-bound terms for the exact Zenith workspace, environment and provider account. Check a matching offer and an offer without an applicable term. The quote reports the chosen basis and reason for public fallback. Unsupported required charges exclude the quote. [Account pricing formats](../../compute-account-terms.md)
+4. **Register and deploy probes.** Obtain the intended audience’s actual worker hostname and each regional TLS endpoint identity and IP. Install the registered configuration on that worker and share the protected evidence store with the API. Check `compute:latency -- status --all-registered --catalog <published-catalog>`. Review every audience/region cell, timestamp, sample count and exclusion. Configure the API with the same registration and observation directories. [Worker installation and coverage](../../../deploy/compute-latency/README.md)
+5. **Exercise the serving API.** For each target account, run public and negotiated scenarios and repeat a latency-weighted request. Check the selected amount and basis against the source export. Confirm that a stale price, changed catalog file, mismatched account and stale probe each remove the affected rate or observation. Record scope, catalog SHA-256, receipt assessment time and applicable exclusions before declaring regional coverage.
+
+For a single read-only assessment against an existing catalog, use the following command. The output directory must be new.
+
+```sh
+npm run compute:reconcile -- --config /etc/zenith/compute-catalog.json \
+  --catalog /var/lib/zenith/compute-catalog/catalog.sqlite \
+  --out /var/lib/zenith/compute-catalog/assessment-001
+```
+
+A verified report exits 0. Partial or blocked coverage exits 2. The serving path only accepts independently admitted hardware and current rates from the matched account. An admitted machine with an excluded public meter can still qualify for a documented negotiated rate. Missing, mismatched or expired receipts close production recommendations until valid evidence is available.
+
+For scheduled publication, configure the paired publisher and API paths in the [worker guide](../../../deploy/compute-catalog/README.md#publish-a-reconciled-production-generation). The production CLI reads the same scoped sources as the API. Supply `--workspace`, `--environment`, and the intended `--aws-account`, `--gcp-project` or `--azure-subscription` values. The CLI takes its comparison timestamp from the service clock. Outside production, explicitly pass `--offline` for historical replay with local files.
+
+[December 8 coverage report and per-location exclusions](../../build/production/evidence/compute-coverage/2026-12-08/README.md)
+
 ## Provider inputs and supported joins
 
 | Provider | Inventory and price inputs | Normalization |
@@ -355,7 +379,7 @@ For a GPU workload, `"hardware": {"gpuDevice": {"models": ["A100"], "count": {"m
 The default platform is Linux on shared tenancy. AWS list rates cover supported license-included OS operations and Azure list rates cover Windows VM meters. GCP premium images and other OS/tenancy combinations require complete, independently sourced billing evidence for the selected platform. A scoped price-book row may set `platform` explicitly. Legacy rows default to Linux/shared. For dedicated instance terms, include applicable region-wide or ancillary fees in the modeled workload. `pricing.models` selects acceptable purchase models globally. `pricing.providerModels` can narrow the list per cloud. For example, an application allowed to restart on AWS alone may select global models `["on_demand","spot"]`, set `allowInterruptions: true`, and set `providerModels: {"gcp":["on_demand"],"azure":["on_demand"]}`.
 
 ```sh
-npm run compute:catalog -- recommend \
+npm run compute:catalog -- recommend --offline \
   --catalog .data/compute-catalog/catalog-2026-11-27.1.json \
   --request requirements.json
 ```

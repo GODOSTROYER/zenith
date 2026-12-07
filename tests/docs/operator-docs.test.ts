@@ -56,7 +56,7 @@ const SOURCE_SNAPSHOTS: Record<string, { branch: string; commit: string }> = {
   "MIXED-RECOVERY.md": { branch: "prod/compose", commit: "443bfeaf537dd5d5324d33c84fc544ede0baa632" },
   "RESTORE-RUNBOOK.md": { branch: "prod/compose", commit: "443bfeaf537dd5d5324d33c84fc544ede0baa632" },
   "SUPPLY-CHAIN.md": { branch: "prod/compose", commit: "443bfeaf537dd5d5324d33c84fc544ede0baa632" },
-  "COMPUTE-CATALOG.md": { branch: "prepan", commit: "eae645831e3cce46e1a11f2daf18995a00b2904d" },
+  "COMPUTE-CATALOG.md": { branch: "prepan", commit: "c66683471778d56f48bb4898d8b87390eedf4884" },
 };
 
 /* -------------------------------- structure ------------------------------- */
@@ -905,7 +905,7 @@ describe("operator claims match current wiring", () => {
     const jobs = source("src/lib/platform/critical-jobs.ts");
     expect(jobs).toContain('async "runner-reaper"(db: Sql)');
     expect(jobs).toContain("await reapRunnerJobs(db)");
-    expect([...cron.matchAll(/await reapPlatformJobs\(\)/g)]).toHaveLength(2);
+    expect([...cron.matchAll(/await reapPlatformJobs((?:true)?)/g)]).toHaveLength(2);
     const app = source("src/lib/platform/app.ts");
     expect(app).toContain("return db.tx(async (tx)");
     expect(app).toContain("await reapExpiredJobs(runnerPorts(tx))");

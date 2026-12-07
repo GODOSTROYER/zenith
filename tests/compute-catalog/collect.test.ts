@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { collectComputeSnapshots, type ComputeCollectionDeps } from "@/lib/compute-catalog/collect";
-import { COMPUTE_SCOPE_PROJECT, COMPUTE_SCOPE_SUBSCRIPTION, writeComputeScopeFixture } from "./scope-fixture";
+import { COMPUTE_SCOPE_PROJECT, COMPUTE_SCOPE_SUBSCRIPTION, syntheticAwsIdentity, writeComputeScopeFixture } from "./scope-fixture";
 
 const now = () => "2026-11-27T00:00:00.000Z";
 let scopeDirectory: string;
@@ -41,7 +41,7 @@ describe("read-only official compute collection", () => {
       .mockResolvedValueOnce({ InstanceTypes: [{ InstanceType: "test" }], NextToken: "next" })
       .mockResolvedValueOnce({ InstanceTypes: [], $metadata: { requestId: "transport" } })
       .mockResolvedValueOnce({ InstanceTypeOfferings: [] });
-    const output = await collectComputeSnapshots({ provider: "aws", regions: ["ap-south-1"], awsInventory: true }, { ...deps(fetcher), awsInventoryPage: inventory });
+    const output = await collectComputeSnapshots({ provider: "aws", regions: ["ap-south-1"], awsInventory: true }, { ...deps(fetcher), awsIdentity: syntheticAwsIdentity, awsInventoryPage: inventory });
     expect(inventory).toHaveBeenNthCalledWith(2, "ap-south-1", "types", "next");
     expect(output[2].url).toContain("NextToken=next");
     expect(output[2].data).not.toHaveProperty("$metadata");

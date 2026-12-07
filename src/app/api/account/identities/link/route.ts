@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured, SUPABASE_OAUTH_PROVIDERS, type OAuthProvider } from "@/lib/supabase/env";
 import { IDENTITY_LINK_COOKIE, IDENTITY_LINK_TTL_SECONDS, type IdentityLinkIntent } from "@/lib/auth/identity-link";
+import { publicOrigin } from "@/lib/auth/public-origin";
 
 export const dynamic = "force-dynamic";
 const failure = (message: string, status: number, fix?: string) =>
@@ -12,7 +13,7 @@ const failure = (message: string, status: number, fix?: string) =>
 export async function POST(request: NextRequest) {
   // This endpoint writes authentication cookies. Only a JSON POST from this
   // origin may start a link, even when the caller already has a valid session.
-  if (request.headers.get("origin") !== request.nextUrl.origin ||
+  if (request.headers.get("origin") !== publicOrigin(request) ||
       !request.headers.get("content-type")?.toLowerCase().startsWith("application/json"))
     return failure("Open account settings to connect a sign-in method.", 403);
   if (!isSupabaseConfigured()) return failure("Authentication is not configured.", 503);
@@ -32,7 +33,7 @@ export async function POST(request: NextRequest) {
       userId: account.user.id, provider: provider as OAuthProvider,
       state: randomUUID(), createdAt: Date.now(),
     };
-    const callback = new URL("/auth/callback", request.nextUrl.origin);
+    const callback = new URL("/auth/callback", publicOrigin(request));
     callback.searchParams.set("intent", "link");
     callback.searchParams.set("link_state", intent.state);
     const { data, error } = await supabase.auth.linkIdentity({

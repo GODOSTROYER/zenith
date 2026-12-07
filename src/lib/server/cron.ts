@@ -63,8 +63,9 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { ApiError, errorResponse, json } from "@/lib/server/errors";
 import { db, flushPendingAsync, isPostgres } from "@/lib/db/store";
+import type { StorePass } from "@/lib/db/postgres-store";
 import { outsideSnapshot } from "@/lib/db/request-snapshot";
-import { engine, engineTick } from "@/lib/engine/engine";
+import { engine, engineTick, ensureEngine } from "@/lib/engine/engine";
 import { evaluateAll, replayOutbox } from "@/lib/alerts";
 import { log, withRequestId } from "@/lib/log";
 import { isServerless } from "@/lib/serverless";
@@ -78,20 +79,20 @@ export async function ensurePlatformCron(): Promise<boolean> {
   return ensurePlatformApp();
 }
 
-async function reapPlatformJobs(): Promise<void> {
+async function reapPlatformJobs(scheduled = false): Promise<void> {
   if (!(await ensurePlatformCron())) return;
   // Same lease, record and durable-deferral as the Temporal maintenance schedule (PROD-OBS-04).
   const { runFallbackJob, MAINTENANCE_JOBS } = await import("@/lib/platform/critical-jobs");
-  await runFallbackJob("runner-reaper", (db) => MAINTENANCE_JOBS["runner-reaper"](db), { ran: false, jobs: 0 });
+  await runFallbackJob("runner-reaper", (db) => MAINTENANCE_JOBS["runner-reaper"](db), { ran: false, jobs: 0 }, { remember: scheduled });
 }
 
 /** Control-store-only pass; authentication belongs to the calling cron route. */
-export async function housekeepingTickPass(): Promise<import("@/lib/platform/housekeeping").HousekeepingResult> {
+export async function housekeepingTickPass(scheduled = false): Promise<import("@/lib/platform/housekeeping").HousekeepingResult> {
   if (!(await ensurePlatformCron())) return { ran: false, idempotencyKeys: 0, nonces: 0, uncertain: 0, expired: 0 };
   try {
     const { runFallbackJob, MAINTENANCE_JOBS } = await import("@/lib/platform/critical-jobs");
     const idle = { ran: false, idempotencyKeys: 0, nonces: 0, uncertain: 0, expired: 0 };
-    const { deferred: _deferred, ...result } = await runFallbackJob("housekeeping", (db) => MAINTENANCE_JOBS.housekeeping(db), idle);
+    const { deferred: _deferred, ...result } = await runFallbackJob("housekeeping", (db) => MAINTENANCE_JOBS.housekeeping(db), idle, { remember: scheduled });
     return result;
   } catch {
     throw new ApiError("Platform housekeeping could not complete; check control store connectivity and schema.", 503);
@@ -99,10 +100,10 @@ export async function housekeepingTickPass(): Promise<import("@/lib/platform/hou
 }
 
 /** Signed-runbook schedules and due runs; control-store only, bounded, lease-guarded. */
-export async function runbookTickPass(): Promise<import("@/lib/platform/runbooks").RunbookTickResult> {
+export async function runbookTickPass(scheduled = false): Promise<import("@/lib/platform/runbooks").RunbookTickResult> {
   if (!(await ensurePlatformCron())) return { ran: false, created: 0, missed: 0, blocked: 0, executed: 0 };
   const { runFallbackJob, MAINTENANCE_JOBS } = await import("@/lib/platform/critical-jobs");
-  const { deferred: _deferred, ...result } = await runFallbackJob("runbooks", () => MAINTENANCE_JOBS.runbooks(), { ran: false, created: 0, missed: 0, blocked: 0, executed: 0 });
+  const { deferred: _deferred, ...result } = await runFallbackJob("runbooks", () => MAINTENANCE_JOBS.runbooks(), { ran: false, created: 0, missed: 0, blocked: 0, executed: 0 }, { remember: scheduled });
   return result;
 }
 
@@ -191,6 +192,23 @@ export async function inCronScope<T>(pass: () => Promise<T>): Promise<T> {
     await flushPendingAsync();
     return out;
   });
+}
+
+/**
+ * Run a product-store pass in a cron scope, but only when it has something to do.
+ *
+ * On Postgres the scope costs a snapshot of the whole install, so the cheap
+ * question is asked first and an idle pass answers `idle` without loading it.
+ * Callers run this inside the job's lease and run record, so an idle pass is
+ * still recorded as a successful run and the job stays healthy. The file store
+ * has no load to save and always runs.
+ */
+export async function inCronScopeIfWork<T extends object>(pass: StorePass, idle: T, run: () => Promise<T>): Promise<T> {
+  if (isPostgres()) {
+    const { storePassHasWork } = await import("@/lib/db/postgres-store");
+    if (!(await storePassHasWork(pass))) return idle;
+  }
+  return inCronScope(run);
 }
 
 /* --------------------------------- passes --------------------------------- */
@@ -314,34 +332,42 @@ export async function jobTickPass(): Promise<JobTickResult> {
   return { ran: true, queued, remaining: (await queuedJobs()).length };
 }
 
+/** What each product-store pass reports when there was nothing to do. */
+export const IDLE_PASS = {
+  engine: (): EngineTickResult => ({ deployments: 0, ticks: 0, remaining: 0, timedOut: false, ms: 0 }),
+  alerts: (): AlertTickResult => ({ changed: 0 }),
+  outbox: (): OutboxTickResult => ({ pending: 0 }),
+};
+
+const isStorePass = (name: string): name is StorePass => name === "engine" || name === "alerts" || name === "outbox";
+
 /* ------------------------------ the scheduler ------------------------------ */
 
 /**
  * How often one scheduled pass starts on a long-lived Postgres host.
  *
- * Every pass primes an unfiltered snapshot, which is one round trip per table,
- * so this is not the engine's 250 ms — but `engineTickPass()` loops internally
- * at `ENGINE_STEP_MS` until nothing is in flight, so a deployment is advanced
- * step after step *within* one pass rather than one step per interval. Two
- * seconds is the worst-case wait before a fresh deployment is picked up, and
- * an idle install costs one prefetch per two seconds and no writes.
+ * A pass with work primes an unfiltered snapshot of the whole install, so this
+ * is deliberately slow: at two seconds it was the largest reader of the
+ * database by far. `engineTickPass()` loops internally at `ENGINE_STEP_MS`, so
+ * a deployment is advanced step after step *within* one pass, and `nudge()`
+ * advances one a person is watching between passes. Twenty seconds is the
+ * worst-case wait before an unwatched deployment is picked up, and an idle
+ * install loads no snapshot at all (`inCronScopeIfWork()`).
  */
-export const SCHEDULER_INTERVAL_MS = 2_000;
+export const SCHEDULER_INTERVAL_MS = 20_000;
 
 /**
- * Alerts and the outbox run every Nth pass — ~16 s, which is the 15 s cadence
- * `startAlertEvaluator()` uses on a file-store host. Evaluating alert rules
- * eight times more often than that buys nothing and costs a full pass.
+ * Alerts and the outbox run every Nth pass. One, because the interval is already
+ * close to the 15 s cadence `startAlertEvaluator()` uses on a file-store host.
  */
-export const SCHEDULER_SLOW_EVERY = 8;
+export const SCHEDULER_SLOW_EVERY: number = 1;
 
 /**
- * The engine budget one scheduled pass may spend. Shorter than the route's
- * `ENGINE_BUDGET_MS`: a route answers when its pass ends, while this one holds
- * the only scheduler slot, and a 20 s pass would delay the alert evaluation
- * behind it by 20 s.
+ * The engine budget one scheduled pass may spend. Shorter than the interval, so
+ * a pass with work does not swallow the next one, and long enough that a running
+ * deployment is being advanced for most of it. An idle pass spends none of it.
  */
-export const SCHEDULER_ENGINE_BUDGET_MS = 5_000;
+export const SCHEDULER_ENGINE_BUDGET_MS = 15_000;
 
 /**
  * The passes one scheduled tick runs, indirected so a test can observe them.
@@ -349,17 +375,18 @@ export const SCHEDULER_ENGINE_BUDGET_MS = 5_000;
  * Not a plugin point: production reads these passes in this order, and
  * `/api/internal/tick/*` calls the same functions directly. `jobTickPass()` is
  * deliberately absent — the hosted job runner reads the hosted authority, not
- * the product snapshot, so it never lost its own 250 ms ticker
+ * the product snapshot, so it never lost its own ticker
  * (`startHostedJobRunner()`, called by `ensureHosted()` before boot's Postgres
  * return). Adding it here would tick it twice.
  */
 export const scheduledPasses = {
   // Same lease, run record and durable-deferral as the HTTP routes (PROD-OBS-04); the result shape is unchanged.
-  engine: (budgetMs?: number) => fallbackPass("engine", async () => ({ ...(await engineTickPass(budgetMs)) })) as unknown as Promise<EngineTickResult>,
-  alerts: () => fallbackPass("alerts", async () => ({ ...(await alertTickPass()) })) as unknown as Promise<AlertTickResult>,
-  outbox: () => fallbackPass("outbox", async () => ({ ...(await outboxTickPass()) })) as unknown as Promise<OutboxTickResult>,
-  housekeeping: housekeepingTickPass,
-  runbooks: runbookTickPass,
+  // Each opens its own scope, after the deferral: a pass Temporal already covers loads nothing.
+  engine: (budgetMs?: number) => fallbackPass("engine", async () => ({ ...(await inCronScopeIfWork("engine", IDLE_PASS.engine(), () => engineTickPass(budgetMs))) }), true) as unknown as Promise<EngineTickResult>,
+  alerts: () => fallbackPass("alerts", async () => ({ ...(await inCronScopeIfWork("alerts", IDLE_PASS.alerts(), alertTickPass)) }), true) as unknown as Promise<AlertTickResult>,
+  outbox: () => fallbackPass("outbox", async () => ({ ...(await inCronScopeIfWork("outbox", IDLE_PASS.outbox(), outboxTickPass)) }), true) as unknown as Promise<OutboxTickResult>,
+  housekeeping: () => housekeepingTickPass(true),
+  runbooks: () => runbookTickPass(true),
 };
 
 export interface SchedulerPassResult {
@@ -398,24 +425,22 @@ export async function runScheduledPass(): Promise<SchedulerPassResult | null> {
   g.__zenithCronPassRunning = true;
   const started = Date.now();
   const count = (g.__zenithCronPassCount = (g.__zenithCronPassCount ?? 0) + 1);
-  const slow = count % SCHEDULER_SLOW_EVERY === 1;
+  const slow = (count - 1) % SCHEDULER_SLOW_EVERY === 0;
   try {
-    return await outsideSnapshot(() =>
-      inCronScope(async () => {
-        const engineResult = await scheduledPasses.engine(SCHEDULER_ENGINE_BUDGET_MS);
-        const result: SchedulerPassResult = { engine: engineResult, ms: 0 };
-        if (slow) {
-          result.alerts = await scheduledPasses.alerts();
-          result.outbox = await scheduledPasses.outbox();
-          await reapPlatformJobs();
-          result.housekeeping = await scheduledPasses.housekeeping();
-          // a runbook failure must never take the engine pass down with it
-          try { result.runbooks = await scheduledPasses.runbooks(); } catch { log.warn("runbook pass failed", { scope: "cron" }); }
-        }
-        result.ms = Date.now() - started;
-        return result;
-      })
-    );
+    return await outsideSnapshot(async () => {
+      const engineResult = await scheduledPasses.engine(SCHEDULER_ENGINE_BUDGET_MS);
+      const result: SchedulerPassResult = { engine: engineResult, ms: 0 };
+      if (slow) {
+        result.alerts = await scheduledPasses.alerts();
+        result.outbox = await scheduledPasses.outbox();
+        await reapPlatformJobs(true);
+        result.housekeeping = await scheduledPasses.housekeeping();
+        // a runbook failure must never take the engine pass down with it
+        try { result.runbooks = await scheduledPasses.runbooks(); } catch { log.warn("runbook pass failed", { scope: "cron" }); }
+      }
+      result.ms = Date.now() - started;
+      return result;
+    });
   } finally {
     g.__zenithCronPassRunning = false;
   }
@@ -443,6 +468,8 @@ export function startCronScheduler(): boolean {
   const g = globalThis as GScheduler;
   if (g.__zenithCronScheduler) return false;
   if (isServerless() || !isPostgres()) return false;
+  // Register the provider adapters now: an idle engine pass no longer reaches the engine, which is what used to.
+  ensureEngine();
   const timer = setInterval(() => {
     void runScheduledPass().catch((err) => {
       // A background pass must not take the process down: an unhandled
@@ -478,11 +505,11 @@ export const cronSchedulerRunning = (): boolean =>
 /* --------------------------------- routing -------------------------------- */
 
 /** Engine/alerts/outbox are durable-first (PROD-OBS-04): the HTTP trigger shares the lease and run record and defers while Temporal is current. */
-async function fallbackPass(name: string, run: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
-  if (name !== "engine" && name !== "alerts" && name !== "outbox") return run();
+async function fallbackPass(name: string, run: () => Promise<Record<string, unknown>>, scheduled = false): Promise<Record<string, unknown>> {
+  if (!isStorePass(name)) return run();
   if (!(await ensurePlatformCron())) return run();
   const { runFallbackJob, countsOf } = await import("@/lib/platform/critical-jobs");
-  return runFallbackJob(name, async () => { const value = await run(); return { value, performed: true, counts: countsOf(value) }; }, {} as Record<string, unknown>);
+  return runFallbackJob(name, async () => { const value = await run(); return { value, performed: true, counts: countsOf(value) }; }, {} as Record<string, unknown>, { remember: scheduled });
 }
 
 /**
@@ -510,7 +537,11 @@ export function cronRoute(
           await ensureBoot();
         }
         const started = Date.now();
-        const counts = housekeeping ? await housekeepingTickPass() : await inCronScope(() => fallbackPass(name, () => pass(req)));
+        const counts = housekeeping
+          ? await housekeepingTickPass()
+          : isStorePass(name)
+            ? await fallbackPass(name, () => inCronScopeIfWork<Record<string, unknown>>(name, { ...IDLE_PASS[name]() }, () => pass(req)))
+            : await inCronScope(() => pass(req));
         const body = { pass: housekeeping ? "housekeeping" : name, ok: true, ms: Date.now() - started, ...counts };
         log.info("internal tick", { scope: "cron", ...body });
         const res = json(body);

@@ -3,7 +3,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, open, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { iterateComputeSnapshots, type ComputeCollectionDeps, type ComputeCollectionRequest } from "./collect";
+import { prepareComputeCollection, type ComputeCollectionDeps, type ComputeCollectionRequest } from "./collect";
+import { GCP_CUSTOM_MACHINE_TARGET } from "./gcp-machine";
+import { importCloudRegions } from "./cloud-partitions";
 import { normalizeComputeSnapshots } from "./normalize";
 import { parseComputeCatalog, parseRawComputeSnapshots, readBoundedBytes, readBoundedJson } from "./store";
 import type { ComputeCatalog, NormalizeComputeOptions, RawComputeSnapshot } from "./types";
@@ -17,6 +19,7 @@ const ManifestSchema = z.object({
     provider: z.enum(["aws", "gcp", "azure"]),
     regions: z.array(z.string().regex(/^[a-z][a-z0-9-]{1,63}$/)).min(1).max(1000).optional(),
     awsInventory: z.boolean().optional(),
+    gcpCustomMachines: z.array(z.string().max(160).regex(GCP_CUSTOM_MACHINE_TARGET)).min(1).max(1000).optional(),
     gcpProject: z.string().regex(/^[a-z0-9][a-z0-9-]{1,127}$/).optional(),
     azureSubscription: z.string().regex(/^[a-f0-9-]{1,64}$/i).optional(),
   }).strict(),
@@ -54,7 +57,8 @@ export async function fetchComputeArchive(request: ComputeCollectionRequest, dep
   await mkdir(staging, { mode: 0o700 });
   try {
     const files: Manifest["files"] = [];
-    for await (const snapshot of iterateComputeSnapshots(request, deps)) {
+    const collection = prepareComputeCollection(request, deps);
+    for await (const snapshot of collection.snapshots) {
       parseRawComputeSnapshots({ schemaVersion: 1, snapshots: [snapshot] });
       if (files.length >= 10_000) throw new Error("Collection exceeds the archive page bound.");
       const file = `snapshot-${String(files.length).padStart(5, "0")}.json`;
@@ -63,7 +67,9 @@ export async function fetchComputeArchive(request: ComputeCollectionRequest, dep
       await writePrivateFile(join(staging, file), bytes);
       files.push({ file, sha256: hash(bytes), kind: snapshot.kind, ...(snapshot.region ? { region: snapshot.region } : {}) });
     }
-    const manifest = ManifestSchema.parse({ schemaVersion: 1, collectedAt: deps.now(), request, files });
+    const effective = request.provider === "aws" && request.awsInventory && !request.regions
+      ? { ...collection.request, regions: [...new Set(files.map(file => file.region!))].sort() } : collection.request;
+    const manifest = ManifestSchema.parse({ schemaVersion: 1, collectedAt: deps.now(), request: effective, files });
     await writePrivateFile(join(staging, "manifest.json"), Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`));
     await requireNewDirectory(destination);
     await rename(staging, destination);
@@ -109,8 +115,21 @@ function restrictRegions(catalog: ComputeCatalog, requested?: readonly string[])
   });
 }
 
-/** Verify file hashes, then normalize one AWS region at a time; other clouds join their pages together. */
-export async function importComputeArchive(directory: string, options: NormalizeComputeOptions): Promise<ComputeCatalog> {
+async function readEntry(root: string, entry: Manifest["files"][number]): Promise<RawComputeSnapshot> {
+  const path = join(root, entry.file);
+  if (!(await lstat(path)).isFile()) throw new Error("Archived snapshots must be regular files, not symbolic links.");
+  const bytes = await readBoundedBytes(path, MAX_RAW_COMPUTE_SNAPSHOT_BYTES);
+  if (hash(bytes) !== entry.sha256) throw new Error("Archived snapshot checksum mismatch; recollect before importing.");
+  let input: unknown;
+  try { input = JSON.parse(bytes.toString("utf8")) as unknown; }
+  catch { throw new Error("Archived snapshot is not valid JSON."); }
+  const parsed = parseRawComputeSnapshots(input);
+  if (parsed.length !== 1 || parsed[0]!.kind !== entry.kind || parsed[0]!.region !== entry.region) throw new Error("Archived snapshot does not match its manifest entry.");
+  return parsed[0]!;
+}
+
+/** Verify archive hashes and join native pages by region. */
+export async function* importComputeArchiveParts(directory: string, options: NormalizeComputeOptions): AsyncGenerator<ComputeCatalog> {
   const root = resolve(directory);
   const manifest = ManifestSchema.parse(await readBoundedJson(join(root, "manifest.json"), 4 * 1024 * 1024));
   const seen = new Set<string>();
@@ -125,7 +144,11 @@ export async function importComputeArchive(directory: string, options: Normalize
     entries.push(file);
     groups.set(key, entries);
   }
-  const catalogs: ComputeCatalog[] = [];
+  if (manifest.request.provider !== "aws") {
+    async function* pages() { for (const entry of manifest.files) yield await readEntry(root, entry); }
+    yield* importCloudRegions(pages(), manifest.request.regions, options, MAX_COMPUTE_JOIN_BYTES);
+    return;
+  }
   for (const entries of groups.values()) {
     let groupBytes = 0;
     for (const entry of entries) {
@@ -135,17 +158,13 @@ export async function importComputeArchive(directory: string, options: Normalize
       if (groupBytes > MAX_COMPUTE_JOIN_BYTES) throw new Error("Snapshot join group exceeds the 512 MiB in-memory import limit. Use a smaller complete collection or a streaming index importer.");
     }
     const snapshots: RawComputeSnapshot[] = [];
-    for (const entry of entries) {
-      const bytes = await readBoundedBytes(join(root, entry.file), MAX_RAW_COMPUTE_SNAPSHOT_BYTES);
-      if (hash(bytes) !== entry.sha256) throw new Error("Archived snapshot checksum mismatch; recollect before importing.");
-      let input: unknown;
-      try { input = JSON.parse(bytes.toString("utf8")) as unknown; }
-      catch { throw new Error("Archived snapshot is not valid JSON."); }
-      const parsed = parseRawComputeSnapshots(input);
-      if (parsed.length !== 1 || parsed[0]!.kind !== entry.kind || parsed[0]!.region !== entry.region) throw new Error("Archived snapshot does not match its manifest entry.");
-      snapshots.push(parsed[0]!);
-    }
-    catalogs.push(normalizeComputeSnapshots(snapshots, options));
+    for (const entry of entries) snapshots.push(await readEntry(root, entry));
+    yield restrictRegions(normalizeComputeSnapshots(snapshots, options), manifest.request.regions);
   }
-  return restrictRegions(mergeComputeCatalogs(catalogs, options), manifest.request.regions);
+}
+
+export async function importComputeArchive(directory: string, options: NormalizeComputeOptions): Promise<ComputeCatalog> {
+  const catalogs: ComputeCatalog[] = [];
+  for await (const catalog of importComputeArchiveParts(directory, options)) catalogs.push(catalog);
+  return mergeComputeCatalogs(catalogs, options);
 }

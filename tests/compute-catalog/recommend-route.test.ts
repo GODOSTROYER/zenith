@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { NextRequest as RequestType } from "next/server";
 import type { ComputeCatalog, ComputeOffer, ComputeProvider, SourceEvidence } from "@/lib/compute-catalog/types";
+import { publishProbeSnapshot, type ProbeSnapshot } from "@/lib/compute-catalog/latency";
 import { tempDataDir } from "../_support/data-dir";
 
 tempDataDir("zenith-compute-route-");
@@ -252,6 +253,52 @@ describe("compute recommendation REST discovery", () => {
     expect(JSON.stringify(body.result.rejected)).toMatch(/latency/i);
   });
 
+  it("strictly filters offered and connected modes and retains explicit catalog discovery", async () => {
+    vi.mocked(catalogStore.loadComputeCatalog).mockResolvedValue(catalog([
+      { ...offer("restricted", "azure", "centralindia", "0.01"), offeringState: "catalog_only" },
+      offer("listed", "gcp", "asia-south1", "0.02"), offer("connected", "aws", "ap-south-1", "0.03"),
+    ]));
+    expect((await (await request()).json()).result.chosen.offer.id).toBe("listed");
+    const connected = (await (await request("env-a", { ...baseRequest, selectionMode: "connected_offerings" })).json()).result;
+    expect(connected.chosen.offer.id).toBe("connected");
+    expect(connected.rejected).toEqual(expect.arrayContaining([
+      expect.objectContaining({offerId: "restricted", reasonCodes: expect.arrayContaining(["regional_offering_unverified"])}),
+      expect.objectContaining({offerId: "listed", reasonCodes: ["provider_connection_required"]}),
+    ]));
+    expect((await (await request("env-a", { ...baseRequest, selectionMode: "discovery" })).json()).result.chosen.offer.id).toBe("restricted");
+  });
+
+  it("uses scoped measurements to change the winner, honors manifest audiences and the tightest hard limit", async () => {
+    const observed = (provider: ComputeProvider, region: string, valueMs: number) => ({ provider, region, valueMs,
+      observedAt: RETRIEVED_AT, sampleCount: 100, targetId: provider });
+    const snapshot: ProbeSnapshot = { workspaceId: "ws-a", environmentId: "env-a", audienceId: "Mumbai", vantageId: "office",
+      schemaVersion: 1, metric: "tcp_connect_p95_ms", observations: [observed("aws", "ap-south-1", 5), observed("gcp", "asia-south1", 90)] };
+    await publishProbeSnapshot(snapshot);
+    db().projects[0].workingManifest = ManifestV2.parse({ version: 2, constraints: { latencyTargetMs: 80, userRegions: ["Mumbai"] } });
+    const weighted = { ...baseRequest, costWeight: 0.5, latencyWeight: 0.5, maxRttP95Ms: 1000 };
+    const body = await (await request("env-a", weighted)).json();
+    expect(body.result.request).toMatchObject({ maxRttP95Ms: 80, audience: [{id: "Mumbai", weight: 1}], latencyMetric: "tcp_connect_p95_ms" });
+    expect(body.result.chosen).toMatchObject({ offer: {id: "aws-india"}, weightedLatencyP95Ms: 5, weightedRttP95Ms: null, latencyMetric: "tcp_connect_p95_ms" });
+    expect(body.result.rejected.find((entry: {offerId: string}) => entry.offerId === "gcp-india").reasonCodes).toContain("latency_target_exceeded");
+    const tighter = await (await request("env-a", { ...weighted, maxRttP95Ms: 2 })).json();
+    expect(tighter.result.chosen).toBeNull();
+    const missing = await (await request("env-a", { ...weighted, audience: [{id: "unnamed", weight: 1}] })).json();
+    expect(missing.result.chosen).toBeNull();
+    expect(missing.result.request.audience).toContainEqual({id: "Mumbai", weight: 1});
+    const stale = await (await request("env-a", { ...weighted, maxLatencyAgeMinutes: 1 })).json();
+    expect(stale.result.chosen).toBeNull();
+    expect(JSON.stringify(stale.result.rejected)).toContain("latency_stale");
+  });
+
+  it.each([
+    { placement: {provider: "auto", zones: 2} }, { constraints: { availabilityTarget: 99.9 } },
+    { constraints: { tolerateSingleFailure: true } }, { constraints: { latencyTargetMs: 80 } },
+  ])("fails closed on a topology objective or unenforceable audience policy", async (policy) => {
+    db().projects[0].workingManifest = ManifestV2.parse({ version: 2, ...policy });
+    expect((await request()).status).toBe(400);
+    expect(catalogStore.loadComputeCatalog).not.toHaveBeenCalled();
+  });
+
   it("classifies only the exact POST endpoint for linked-agent access", () => {
     const path = "/api/platform/v1/environments/env-a/compute-recommendations";
     expect(platformAccess(path, "POST")).toBe("bearer-capable");
@@ -259,4 +306,24 @@ describe("compute recommendation REST discovery", () => {
     expect(platformAccess(`${path}/apply`, "POST")).toBeUndefined();
     expect(platformAccess("/api/platform/v1/environments/env.a/compute-recommendations", "POST")).toBeUndefined();
   });
+});
+
+it("loads private rates for the authenticated workspace and environment and refuses request-supplied evidence", async () => {
+  const { priceBookPath } = await import("@/lib/compute-catalog/price-book");
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "scoped-pricing-"));
+  vi.stubEnv("ZENITH_COMPUTE_PRICE_BOOK_DIR", dir);
+  const rate = { id: "account-contract", source: "contract", model: "private", hourlyUsd: "0.05", provider: "aws",
+    region: "ap-south-1", instanceType: "aws-synthetic-4", retrievedAt: RETRIEVED_AT, effectiveAt: RETRIEVED_AT, expiresAt: "2026-11-27T00:00:00Z" };
+  const payload = { ...baseRequest, pricing: { models: ["private"] } };
+  const headers = { authorization: TEST_BEARER };
+  try {
+    await writeFile(priceBookPath(dir, "ws-b", "env-b"), JSON.stringify({ version: 1, workspaceId: "ws-b", environmentId: "env-b", options: [rate], charges: [] }));
+    expect((await (await request("env-a", payload, headers)).json()).result.chosen).toBeNull();
+    await writeFile(priceBookPath(dir, "ws-a", "env-a"), JSON.stringify({ version: 1, workspaceId: "ws-a", environmentId: "env-a", options: [rate], charges: [] }));
+    expect((await (await request("env-a", payload, headers)).json()).result.chosen).toMatchObject({ pricing: { model: "private", monthlyTotalUsd: "36.5" } });
+    expect((await request("env-a", { ...payload, priceBook: { options: [rate] } }, headers)).status).toBe(400);
+  } finally { vi.unstubAllEnvs(); await rm(dir, { recursive: true, force: true }); }
 });

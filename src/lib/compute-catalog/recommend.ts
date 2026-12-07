@@ -1,3 +1,4 @@
+import { ScenarioSchema, indexBook, scenarioQuote, type PriceBook, type ScenarioQuote } from "./price-book";
 import { z } from "zod";
 import { compareUsd, computePeriodUsd, decimalFromNumber, usdForScore } from "./money";
 import type { ComputeCatalog, ComputeCatalogCoverage, ComputeOffer, ComputeProvider } from "./types";
@@ -7,7 +8,11 @@ const IdentifierSchema = z.string().min(1).max(256).refine((value) => !/[\u0000-
 const TimestampSchema = z.string().datetime({ offset: true });
 
 /** Only requirements/preferences belong to public input. Evidence comes from the server. */
-export const ComputeRecommendationRequestSchema = z.object({
+export const ComputeLatencyMetricSchema = z.enum(["rtt_p95_ms", "tcp_connect_p95_ms"]);
+export const ComputeRecommendationInputSchema = z.object({
+  pricing: ScenarioSchema.optional(),
+  selectionMode: z.enum(["offered", "connected_offerings", "discovery"]).default("offered"),
+  latencyMetric: ComputeLatencyMetricSchema.optional(),
   minimumVcpus: z.number().int().positive().max(1_048_576),
   minimumMemoryMiB: z.number().int().positive().max(10_000_000_000),
   // An explicit empty list denies every offer. Omission means unrestricted.
@@ -25,10 +30,13 @@ export const ComputeRecommendationRequestSchema = z.object({
   latencyReferenceMs: z.number().finite().min(0.001).max(3_600_000).default(80),
   maxRttP95Ms: z.number().finite().positive().max(3_600_000).optional(),
   audience: z.array(z.object({ id: IdentifierSchema, weight: z.number().finite().positive().max(1_000_000) }).strict()).max(32).default([]),
+  maxInventoryAgeHours: z.number().finite().positive().max(720).default(24),
   maxPriceAgeHours: z.number().finite().positive().max(720).default(24),
   maxLatencyAgeMinutes: z.number().finite().positive().max(1440).default(60),
   limit: z.number().int().min(1).max(100).default(10),
-}).strict().superRefine((value, context) => {
+}).strict();
+
+export const ComputeRecommendationRequestSchema = ComputeRecommendationInputSchema.superRefine((value, context) => {
   if (Math.abs(value.costWeight + value.latencyWeight - 1) > 1e-9) {
     context.addIssue({ code: "custom", path: ["costWeight"], message: "Cost and latency weights must sum to 1." });
   }
@@ -48,7 +56,7 @@ export interface ComputeLatencyObservation {
   provider: ComputeProvider;
   region: string;
   audienceId: string;
-  metric: "rtt_p95_ms";
+  metric: z.infer<typeof ComputeLatencyMetricSchema>;
   valueMs: number;
   sampleCount: number;
   observedAt: string;
@@ -60,6 +68,7 @@ export interface ComputeRecommendationContext {
   now: string;
   /** A verified connection is not proof of eligibility, quota, or available capacity. */
   connectedProviders?: readonly ComputeProvider[];
+  priceBook?: PriceBook;
   latencyObservations?: readonly ComputeLatencyObservation[];
   /** Additional policy is enforced before scoring; callers cannot relax it through preferences. */
   policyRejections?: Readonly<Record<string, readonly string[]>>;
@@ -67,19 +76,25 @@ export interface ComputeRecommendationContext {
 
 export type ComputeValidation = "account_eligibility" | "quota" | "capacity" | "image_compatibility" | "application_performance" | "regional_offering";
 export type ComputeRejectionCode =
+  | "stale_inventory" | "regional_offering_unverified" | "provider_connection_required"
   | "policy" | "provider_not_allowed" | "region_not_allowed" | "insufficient_vcpus" | "insufficient_memory"
   | "architecture_not_allowed" | "sustained_cpu_required" | "unsupported_offer" | "invalid_spec_evidence"
-  | "missing_price" | "invalid_price" | "invalid_price_evidence" | "stale_price" | "future_price"
+  | "incomplete_pricing_scenario" | "missing_price" | "invalid_price" | "invalid_price_evidence" | "stale_price" | "future_price"
   | "budget_exceeded" | "latency_missing" | "latency_stale" | "latency_invalid" | "latency_target_exceeded";
 
 export interface ComputeCandidate {
   offer: ComputeOffer;
   /** Requested instance count multiplied by the per-instance hourly rate. */
-  hourlyComputeUsd: string;
+  hourlyComputeUsd: string | null;
+  monthlyComparedUsd: string;
+  pricing?: ScenarioQuote;
   /** Exact public rate × requested hours × instance count, before excluded charges. */
   monthlyComputeUsd: string;
-  /** Weighted mean of audience-level RTT p95s. This is NOT a global or application p95. */
+  /** Weighted mean of regional audience p95s for the selected measurement method. */
+  weightedLatencyP95Ms: number | null;
+  /** Legacy RTT metric. TCP connection measurements are reported in weightedLatencyP95Ms. */
   weightedRttP95Ms: number | null;
+  latencyMetric: z.infer<typeof ComputeLatencyMetricSchema>;
   latencyObservations: ComputeLatencyObservation[];
   /** Lower is preferred. This is a preference score, not a performance prediction. */
   score: number;
@@ -87,7 +102,7 @@ export interface ComputeCandidate {
   requiresConnection: boolean;
   validationRequired: ComputeValidation[];
   discoveryOnly: true;
-  costScope: "compute_only";
+  costScope: "compute_only" | "modeled_usage";
   warnings: string[];
 }
 
@@ -100,7 +115,7 @@ export interface ComputeRejection {
 export interface ComputeRecommendationResult {
   kind: "compute_comparison";
   discoveryOnly: true;
-  costScope: "compute_only";
+  costScope: "compute_only" | "modeled_usage";
   asOf: string;
   catalogVersion: string;
   catalogGeneratedAt: string;
@@ -128,7 +143,7 @@ const EXCLUSIONS = [
   "Taxes, negotiated account rates, credits, commitments, and Spot/preemptible pricing.",
 ];
 const BASE_VALIDATIONS: ComputeValidation[] = ["account_eligibility", "quota", "capacity", "image_compatibility", "application_performance"];
-const MIN_LATENCY_SAMPLES = 100;
+export const MIN_LATENCY_SAMPLES = 100;
 const MAX_REJECTION_DETAILS = 500;
 const lexicalCompare = (left: string, right: string): number => left < right ? -1 : left > right ? 1 : 0;
 
@@ -171,14 +186,14 @@ function evaluateLatency(offer: ComputeOffer, request: ComputeRecommendationRequ
     const available = index.get(latencyKey(offer.provider, offer.region, group.id)) ?? [];
     const wellFormed = available.filter((measurement) => {
       const at = timestamp(measurement.observedAt);
-      return measurement.metric === "rtt_p95_ms" && Number.isFinite(measurement.valueMs) && measurement.valueMs >= 0 && measurement.valueMs <= 3_600_000 &&
+      return measurement.metric === (request.latencyMetric ?? "rtt_p95_ms") && Number.isFinite(measurement.valueMs) && measurement.valueMs >= 0 && measurement.valueMs <= 3_600_000 &&
         Number.isSafeInteger(measurement.sampleCount) && measurement.sampleCount >= MIN_LATENCY_SAMPLES &&
         typeof measurement.source === "string" && measurement.source.trim().length > 0 && at !== null && at <= now;
     });
     const fresh = wellFormed.filter((measurement) => now - Date.parse(measurement.observedAt) <= request.maxLatencyAgeMinutes * 60_000);
     if (fresh.length === 0) {
       const code = available.length === 0 ? "latency_missing" : wellFormed.length === 0 ? "latency_invalid" : "latency_stale";
-      failures.push({ code, reason: `${code}: audience ${group.id} has no fresh measured RTT p95 with at least ${MIN_LATENCY_SAMPLES} samples in ${offer.provider}/${offer.region}.` });
+      failures.push({ code, reason: `${code}: audience ${group.id} has no fresh ${request.latencyMetric ?? "rtt_p95_ms"} with at least ${MIN_LATENCY_SAMPLES} samples in ${offer.provider}/${offer.region}.` });
       continue;
     }
     // Prefer newest evidence. Equal-time measurements use the conservative RTT,
@@ -196,7 +211,7 @@ function evaluateLatency(offer: ComputeOffer, request: ComputeRecommendationRequ
     totalWeight += weight;
     weightedValue += selected.valueMs * weight;
     if (request.maxRttP95Ms !== undefined && selected.valueMs > request.maxRttP95Ms) {
-      failures.push({ code: "latency_target_exceeded", reason: `latency_target_exceeded: audience ${group.id} RTT p95 ${selected.valueMs} ms exceeds ${request.maxRttP95Ms} ms.` });
+      failures.push({ code: "latency_target_exceeded", reason: `latency_target_exceeded: audience ${group.id} ${selected.metric} ${selected.valueMs} ms exceeds ${request.maxRttP95Ms} ms.` });
     }
   }
   return {
@@ -219,7 +234,15 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
   const latencyIndex = indexLatency(context.latencyObservations ?? []);
   const latencyCache = new Map<string, LatencyResult>();
   const needsLatency = request.latencyWeight > 0 || request.maxRttP95Ms !== undefined;
+  const pricing = request.pricing ?? (context.priceBook?.options.some(row => row.model === "on_demand") ? ScenarioSchema.parse({}) : undefined);
+  const priceIndex = pricing ? indexBook(context.priceBook, now, request.maxPriceAgeHours) : undefined;
+  const costScope = request.pricing?.monthlyUsage.length ? "modeled_usage" : "compute_only";
+  // Keep only the requested top k while still counting and scoring every eligible offer.
   const eligible: ComputeCandidate[] = [];
+  let eligibleCount = 0;
+  const allowedRegions = request.allowedRegions && new Set(request.allowedRegions.map(r => JSON.stringify([r.provider, r.region])));
+  const compareRank = (score: number, cost: string, id: string, other: ComputeCandidate) =>
+    score - other.score || compareUsd(cost, other.monthlyComparedUsd) || lexicalCompare(id, other.offer.id);
   const rejected: ComputeRejection[] = [];
   let rejectedCount = 0;
 
@@ -237,10 +260,16 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
 
     const policyReasons = context.policyRejections && Object.hasOwn(context.policyRejections, offer.id) ? context.policyRejections[offer.id] : [];
     for (const reason of policyReasons) reject("policy", `policy: ${reason}`);
+    if (request.selectionMode !== "discovery" && offer.offeringState !== "offered") {
+      reject("regional_offering_unverified", "regional_offering_unverified: provider inventory does not confirm this location and type as offered.");
+    }
+    if (request.selectionMode === "connected_offerings" && !connected.has(offer.provider)) {
+      reject("provider_connection_required", "provider_connection_required: a verified workspace provider connection is required.");
+    }
     if (request.allowedProviders !== undefined && !request.allowedProviders.includes(offer.provider)) {
       reject("provider_not_allowed", `provider_not_allowed: ${offer.provider} is outside the allowed providers.`);
     }
-    if (request.allowedRegions !== undefined && !request.allowedRegions.some((region) => region.provider === offer.provider && region.region === offer.region)) {
+    if (allowedRegions && !allowedRegions.has(JSON.stringify([offer.provider, offer.region]))) {
       reject("region_not_allowed", `region_not_allowed: ${offer.provider}/${offer.region} is outside the allowed regions.`);
     }
     if (!Number.isFinite(offer.vcpus) || offer.vcpus < request.minimumVcpus) {
@@ -260,6 +289,7 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     }
     const specAt = timestamp(offer.specSource.retrievedAt);
     if (specAt === null || specAt > now) reject("invalid_spec_evidence", "invalid_spec_evidence: hardware evidence has an invalid or future retrieval time.");
+    else if (request.selectionMode !== "discovery" && now - specAt > request.maxInventoryAgeHours * 3_600_000) reject("stale_inventory", "stale_inventory: offering evidence exceeds the allowed inventory age.");
     // Beyond the diagnostic limit, an already-ineligible offer only needs to
     // be counted. Continue evaluating every offer that could still qualify.
     if (hasRejection && !keepRejectionDetails) {
@@ -269,29 +299,44 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
 
     let monthlyComputeUsd: string | null = null;
     let hourlyComputeUsd: string | null = null;
+    let baseValid = true;
+    const rejectBase = (code: ComputeRejectionCode, reason: string) => {
+      baseValid = false;
+      if (!pricing) reject(code, reason);
+    };
     if (offer.price === null) {
-      reject("missing_price", "missing_price: no matching public hourly USD price is available; unknown prices are not zero.");
+      rejectBase("missing_price", "missing_price: no matching public hourly USD price is available; unknown prices are not zero.");
     } else {
       const retrievedAt = timestamp(offer.price.source.retrievedAt);
       const effectiveAt = offer.price.effectiveAt === undefined ? undefined : timestamp(offer.price.effectiveAt);
       if (retrievedAt === null || retrievedAt > now || effectiveAt === null) {
-        reject("invalid_price_evidence", "invalid_price_evidence: price evidence has an invalid or future retrieval time, or an invalid effective time.");
+        rejectBase("invalid_price_evidence", "invalid_price_evidence: price evidence has an invalid or future retrieval time, or an invalid effective time.");
       } else if (now - retrievedAt > request.maxPriceAgeHours * 3_600_000) {
-        reject("stale_price", `stale_price: price evidence is older than the ${request.maxPriceAgeHours}-hour freshness limit.`);
+        rejectBase("stale_price", `stale_price: price evidence is older than the ${request.maxPriceAgeHours}-hour freshness limit.`);
       }
       if (effectiveAt !== undefined && effectiveAt !== null && effectiveAt > now) {
-        reject("future_price", "future_price: this rate is not yet effective at the comparison time.");
+        rejectBase("future_price", "future_price: this rate is not yet effective at the comparison time.");
       }
       try {
         hourlyComputeUsd = computePeriodUsd(offer.price.hourlyUsd, 1, request.instanceCount);
         monthlyComputeUsd = computePeriodUsd(offer.price.hourlyUsd, request.hoursPerMonth, request.instanceCount);
         usdForScore(monthlyComputeUsd);
-        if (request.budgetUsdMonthly !== undefined && compareUsd(monthlyComputeUsd, decimalFromNumber(request.budgetUsdMonthly)) > 0) {
-          reject("budget_exceeded", `budget_exceeded: compute alone costs $${monthlyComputeUsd} for the requested month, above the $${decimalFromNumber(request.budgetUsdMonthly)} limit.`);
-        }
+
       } catch {
-        reject("invalid_price", "invalid_price: the hourly USD rate cannot produce a valid exact compute estimate.");
+        rejectBase("invalid_price", "invalid_price: the hourly USD rate cannot produce a valid exact compute estimate.");
       }
+    }
+    let quote: ScenarioQuote | null = null;
+    let monthlyComparedUsd = monthlyComputeUsd;
+    if (pricing && priceIndex) {
+      quote = scenarioQuote(offer, pricing, priceIndex, request.hoursPerMonth, request.instanceCount, baseValid);
+      if (!quote) reject("incomplete_pricing_scenario", "incomplete_pricing_scenario: no current permitted VM rate and unambiguous rates for every requested usage item.");
+      monthlyComparedUsd = quote?.monthlyTotalUsd ?? null;
+      monthlyComputeUsd = quote?.monthlyComputeUsd ?? null;
+      hourlyComputeUsd = quote?.hourlyComputeUsd ?? null;
+    }
+    if (monthlyComparedUsd !== null && request.budgetUsdMonthly !== undefined && compareUsd(monthlyComparedUsd, decimalFromNumber(request.budgetUsdMonthly)) > 0) {
+      reject("budget_exceeded", "budget_exceeded: the monthly comparison costs $" + monthlyComparedUsd + ", above the $" + decimalFromNumber(request.budgetUsdMonthly) + " limit.");
     }
     if (hasRejection && !keepRejectionDetails) {
       rejectedCount++;
@@ -306,50 +351,60 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     }
     if (needsLatency) for (const failure of latency.failures) reject(failure.code, failure.reason);
 
-    if (hasRejection || monthlyComputeUsd === null || hourlyComputeUsd === null) {
+    if (hasRejection || monthlyComputeUsd === null || monthlyComparedUsd === null) {
       rejectedCount++;
       if (keepRejectionDetails) rejected.push({ offerId: offer.id, reasons, reasonCodes });
       continue;
     }
 
-    const costScore = request.costWeight * usdForScore(monthlyComputeUsd) / request.costReferenceUsd;
+    const costScore = request.costWeight * usdForScore(monthlyComparedUsd) / request.costReferenceUsd;
     const latencyScore = request.latencyWeight * (latency.valueMs ?? 0) / request.latencyReferenceMs;
+    eligibleCount++;
+    const score = costScore + latencyScore;
+    if (eligible.length === request.limit && compareRank(score, monthlyComparedUsd, offer.id, eligible[eligible.length - 1]!) >= 0) continue;
     const requiresConnection = !connected.has(offer.provider);
     const validationRequired = [...BASE_VALIDATIONS];
     const warnings = [
       ...offer.warnings,
       "Discovery estimate: account eligibility, quota, capacity, image compatibility, and application performance remain unverified.",
-      "Only base VM compute is priced; excluded infrastructure charges can exceed this estimate.",
+      request.pricing ? "Costs include the selected purchase model and requested usage. Other charges may apply." : "Only base VM compute is priced; excluded infrastructure charges can exceed this estimate.",
     ];
     if (requiresConnection) warnings.push("No verified workspace connection is available for this provider.");
     if (latency.valueMs === null) warnings.push("Measured audience RTT p95 is unavailable; no latency benefit or application SLO is claimed.");
+    else if (request.latencyMetric === "tcp_connect_p95_ms") warnings.push("Latency is the audience-weighted mean of TCP connection p95s to authenticated regional probe endpoints. Zone-specific and application latency remain unmeasured.");
     else warnings.push("The latency score uses a weighted mean of measured audience RTT p95s, not a global percentile or application response time.");
     if (offer.cpuMode !== "sustained") warnings.push("CPU mode is not sustained capacity; burst/shared limits or unknown behavior can affect performance.");
     if (offer.offeringState === "catalog_only") {
       validationRequired.push("regional_offering");
       warnings.push("Pricing catalog evidence alone does not verify a regional hardware offering.");
     }
-    eligible.push({
+    const candidate: ComputeCandidate = {
       offer,
       hourlyComputeUsd,
       monthlyComputeUsd,
-      weightedRttP95Ms: latency.valueMs,
+      monthlyComparedUsd,
+      ...(quote ? { pricing: quote } : {}),
+      weightedRttP95Ms: request.latencyMetric === "tcp_connect_p95_ms" ? null : latency.valueMs,
+      weightedLatencyP95Ms: latency.valueMs,
+      latencyMetric: request.latencyMetric ?? "rtt_p95_ms",
       latencyObservations: latency.observations,
-      score: costScore + latencyScore,
+      score,
       scoreBreakdown: { cost: costScore, latency: latencyScore },
       requiresConnection,
       validationRequired,
       discoveryOnly: true,
-      costScope: "compute_only",
+      costScope,
       warnings: [...new Set(warnings)].sort(lexicalCompare),
-    });
+    };
+    const before = eligible.findIndex(other => compareRank(score, monthlyComparedUsd, offer.id, other) < 0);
+    if (before < 0) eligible.push(candidate); else eligible.splice(before, 0, candidate);
+    if (eligible.length > request.limit) eligible.pop();
   }
 
-  eligible.sort((a, b) => a.score - b.score || compareUsd(a.monthlyComputeUsd, b.monthlyComputeUsd) || lexicalCompare(a.offer.id, b.offer.id));
   return {
     kind: "compute_comparison",
     discoveryOnly: true,
-    costScope: "compute_only",
+    costScope,
     asOf: context.now,
     catalogVersion: catalog.version,
     catalogGeneratedAt: catalog.generatedAt,
@@ -360,13 +415,13 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     rejectedCount,
     rejectedTruncated: rejectedCount > rejected.length,
     consideredCount: catalog.offers.length,
-    eligibleCount: eligible.length,
+    eligibleCount,
     coverage: catalog.coverage,
-    exclusions: [...EXCLUSIONS],
+    exclusions: request.pricing ? ["Charges outside the explicit monthly usage and selected VM terms, including unmodeled taxes, fees, and deployment-specific billing adjustments."] : [...EXCLUSIONS],
     warnings: [...new Set([
       ...catalog.warnings,
       "Coverage is limited to the imported provider snapshots; no claim of all-region or all-service completeness is made.",
-      "Prices are timestamped public catalog rates, not live account quotes or invoices.",
+      request.pricing ? "Pricing uses timestamped evidence from the catalog and scoped rate book. Spot can change and monthly commitment amortization differs from cash due." : "Prices are timestamped public catalog rates, not live account quotes or invoices.",
       "A compute estimate below a budget does not establish that the complete deployment fits that budget.",
       "Equal vCPU and memory specifications do not establish equivalent application performance.",
     ])].sort(lexicalCompare),

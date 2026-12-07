@@ -74,12 +74,9 @@ export function normalizeAzureSnapshots(snapshots: readonly RawComputeSnapshot[]
     for (const sku of rows(data.value)) {
       if (sku.resourceType !== "virtualMachines") continue;
       const instanceType = text(sku.name);
-      const caps = capabilities(sku);
-      // Constrained-vCPU sizes bill differently while exposing fewer usable CPUs.
-      const vcpus = positiveInteger(caps.vCPUsAvailable ?? caps.vCPUs);
-      const memory = memoryMiB(caps.MemoryGB);
+      const baseCaps = capabilities(sku);
       const regions = Array.isArray(sku.locations) ? sku.locations.filter((r): r is string => typeof r === "string" && !!r) : [];
-      if (!instanceType || !vcpus || !memory || !regions.length) { invalidShapes++; continue; }
+      if (!instanceType || !regions.length) { invalidShapes++; continue; }
       for (const region of regions) {
         if (snapshot.region && region !== snapshot.region) continue;
         const locationInfo = rows(sku.locationInfo).find(location => location.location === region);
@@ -87,6 +84,16 @@ export function normalizeAzureSnapshots(snapshots: readonly RawComputeSnapshot[]
         const zones = Array.isArray(rawZones) ? [...new Set(rawZones.filter((zone): zone is string => typeof zone === "string" && !!zone))] : [];
         const resolved = resolvePrice(prices.get(key(region, instanceType)) ?? []);
         for (const zone of zones.length ? zones : [undefined]) {
+          const caps = { ...baseCaps };
+          // ARM's zoneDetails can override regional SKU capabilities for the named zones.
+          for (const detail of rows(locationInfo?.zoneDetails)) {
+            // REST samples use both the schema's "Name" and the SDK's "name".
+            const names = detail.name ?? detail.Name;
+            if (zone && Array.isArray(names) && names.includes(zone)) Object.assign(caps, capabilities(detail));
+          }
+          const vcpus = positiveInteger(caps.vCPUsAvailable ?? caps.vCPUs);
+          const memory = memoryMiB(caps.MemoryGB);
+          if (!vcpus || !memory) { invalidShapes++; continue; }
           const restricted = restrictionFor(sku, region, zone);
           const arch = architecture(caps.CpuArchitectureType);
           const mode = cpuMode(sku);

@@ -36,3 +36,7 @@ export function writeComputeScopeFixture(directory: string, manifest = computeSc
   writeFileSync(file, JSON.stringify(manifest), { mode: 0o600 });
   return { ZENITH_LIVE_CATALOG_REFRESH: "1", ZENITH_LIVE_SCOPE_FILE: file };
 }
+
+export const syntheticAwsIdentity = async () => ({
+  accountId: "123456789012", credentials: { accessKeyId: "offline-key", secretAccessKey: "offline-secret" },
+});

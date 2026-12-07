@@ -1,22 +1,15 @@
 import type { ComputeOffer, RawComputeSnapshot } from "./types";
-import { architecture, decimalText, decimalUnits, effectiveTime, googleMoney, isFutureOrInvalid, object, offerId, positiveInteger, resolvePrice, rows, source, text, type ObjectValue, type PriceCandidate, type ProviderNormalization } from "./normalize-common";
+import { architecture, effectiveTime, googleMoney, isFutureOrInvalid, object, offerId, positiveInteger, rows, source, text, type ObjectValue, type PriceCandidate, type ProviderNormalization } from "./normalize-common";
 
-// These are public Compute Engine SKU labels, not inferred prices or generic VM aliases.
-// https://cloud.google.com/skus/sku-groups/on-demand-vms
-// https://cloud.google.com/skus/sku-groups/on-demand-t2a-vms
-const FAMILY_METERS: readonly [string, RegExp][] = [
-  ["e2", /^E2 Instance (Core|Ram) running in /i],
-  ["n1", /^N1 Predefined Instance (Core|Ram) running in /i],
-  ["n2", /^N2 Instance (Core|Ram) running in /i],
-  ["n2d", /^N2D AMD Instance (Core|Ram) running in /i],
-  ["t2d", /^T2D AMD Instance (Core|Ram) running in /i],
-  ["t2a", /^T2A Arm Instance (Core|Ram) running in /i],
-];
+import { gcpMachineResource } from "./gcp-machine";
+import { composeGcpPrice, gcpMeter, gcpPriceParts } from "./gcp-meters";
 
-function machineRows(snapshot: RawComputeSnapshot): { machine: ObjectValue; zone?: string }[] {
+export function gcpMachineRows(snapshot: RawComputeSnapshot): { machine: ObjectValue; zone?: string }[] {
   const data = object(snapshot.data);
   const warning = object(data.warning);
   if (warning.code && warning.code !== "NO_RESULTS_ON_PAGE") throw new Error(`Incomplete GCP machine inventory: ${String(warning.code)}.`);
+  const single = gcpMachineResource(snapshot.url, data);
+  if (single) return [single];
   if (Array.isArray(data.items)) {
     const pathZone = new URL(snapshot.url).pathname.match(/\/zones\/([^/]+)\/machineTypes\/?$/)?.[1];
     return rows(data.items).map(machine => ({ machine, zone: text(machine.zone)?.split("/").at(-1) ?? pathZone }));
@@ -44,7 +37,6 @@ export function normalizeGcpSnapshots(snapshots: readonly RawComputeSnapshot[], 
   const prices = new Map<string, PriceCandidate[]>();
   const warnings: string[] = [];
   let unsupportedPrices = 0;
-  const componentKey = (region: string, family: string, component: string) => `${region}:${family}:${component}`;
   for (const snapshot of snapshots.filter(s => s.kind === "gcp_skus")) {
     const data = object(snapshot.data);
     if (!Array.isArray(data.skus)) throw new Error("GCP billing snapshots require a native skus array.");
@@ -52,10 +44,8 @@ export function normalizeGcpSnapshots(snapshots: readonly RawComputeSnapshot[], 
     for (const sku of rows(data.skus)) {
       const category = object(sku.category);
       if (category.usageType !== "OnDemand" || category.serviceDisplayName !== "Compute Engine" || category.resourceFamily !== "Compute") continue;
-      const description = text(sku.description) ?? "";
-      const rule = FAMILY_METERS.find(([, pattern]) => pattern.test(description));
-      if (!rule) continue;
-      const component = rule[1].exec(description)![1]!.toLowerCase() === "core" ? "cpu" : "memory";
+      const meter = gcpMeter(text(sku.description) ?? "");
+      if (!meter) continue;
       const nativeSku = text(sku.skuId) ?? text(sku.name)?.split("/").at(-1);
       const regions = Array.isArray(sku.serviceRegions) ? sku.serviceRegions.filter((r): r is string => typeof r === "string" && r.length > 0) : [];
       if (!nativeSku || !regions.length) { unsupportedPrices++; continue; }
@@ -64,14 +54,13 @@ export function normalizeGcpSnapshots(snapshots: readonly RawComputeSnapshot[], 
         const expression = object(pricingInfo.pricingExpression);
         const tiers = rows(expression.tieredRates);
         const amount = tiers.length === 1 ? googleMoney(tiers[0]!.unitPrice) : undefined;
-        const expectedUnit = component === "cpu" ? "h" : "GiBy.h";
-        const supported = expression.usageUnit === expectedUnit && tiers.length === 1 && Number(tiers[0]!.startUsageAmount ?? 0) === 0 && amount !== undefined;
+        const supported = expression.usageUnit === meter.unit && tiers.length === 1 && Number(tiers[0]!.startUsageAmount ?? 0) === 0 && amount !== undefined;
         if (!supported) unsupportedPrices++;
         const effectiveAt = effectiveTime(pricingInfo.effectiveTime, asOf);
         const candidate: PriceCandidate = { amount: supported ? amount! : null, source: evidence, nativeSku, ...(effectiveAt ? { effectiveAt } : {}) };
         for (const region of regions) {
           if (snapshot.region && region !== snapshot.region) continue;
-          const key = componentKey(region, rule[0], component);
+          const key = `${region}:${meter.name}`;
           const candidates = prices.get(key) ?? [];
           candidates.push(candidate);
           prices.set(key, candidates);
@@ -87,48 +76,28 @@ export function normalizeGcpSnapshots(snapshots: readonly RawComputeSnapshot[], 
     const evidence = source(snapshot);
     const data = object(snapshot.data);
     if (Array.isArray(data.unreachables) && data.unreachables.length) throw new Error("GCP machine inventory has unreachable scopes; import a complete successful result.");
-    for (const { machine, zone } of machineRows(snapshot)) {
+    for (const { machine, zone } of gcpMachineRows(snapshot)) {
       const instanceType = text(machine.name);
       const vcpus = positiveInteger(machine.guestCpus);
       const memoryMiB = positiveInteger(machine.memoryMb);
       const region = zone?.match(/^(.+\d)-[a-z]$/)?.[1];
       if (!instanceType || !vcpus || !memoryMiB || !region || !zone) { invalidShapes++; continue; }
       if (snapshot.region && snapshot.region !== region) throw new Error("GCP machine region does not match its snapshot scope.");
-      const family = instanceType.split("-")[0]!;
       const shared = machine.isSharedCpu === true || /^(?:e2-(?:micro|small|medium)|f1-micro|g1-small)$/.test(instanceType);
       const cpuMode = shared ? "shared" as const : machine.isSharedCpu === false ? "sustained" as const : "unknown" as const;
       const offerWarnings: string[] = [];
       const deprecatedState = text(object(machine.deprecated).state);
       if (deprecatedState && deprecatedState !== "ACTIVE") offerWarnings.push(`The imported machine type has deprecation state ${deprecatedState}.`);
       let price: ComputeOffer["price"] = null;
-      // Shared-core, custom, GPU, and newer family pricing can have different meters or premiums.
-      const supported = !shared && /^(?:e2|n1|n2|n2d|t2d|t2a)-(?:standard|highmem|highcpu)-\d+$/.test(instanceType);
-      if (!supported) {
-        unsupportedCompositions++;
-        offerWarnings.push("This native machine type is retained, but its shared-core, custom, accelerator, or family billing composition is not supported yet.");
+      // Accelerator-equipped and mandatory local-SSD variants require additional billable components.
+      const accelerators = machine.accelerators;
+      const parts = machine.bundledLocalSsds === undefined && (accelerators === undefined || (Array.isArray(accelerators) && !accelerators.length))
+        ? gcpPriceParts(instanceType, vcpus, memoryMiB, shared) : undefined;
+      if (parts) {
+        price = composeGcpPrice(region, parts, prices, offerWarnings);
       } else {
-        const cpu = resolvePrice(prices.get(componentKey(region, family, "cpu")) ?? []);
-        const ram = resolvePrice(prices.get(componentKey(region, family, "memory")) ?? []);
-        if (cpu.price && ram.price) {
-          const cpuAmount = decimalUnits(cpu.price.hourlyUsd)! * BigInt(vcpus);
-          const memoryNumerator = decimalUnits(ram.price.hourlyUsd)! * BigInt(memoryMiB);
-          if (memoryNumerator % 1024n !== 0n) {
-            offerWarnings.push("The composed memory price exceeds supported decimal precision; it was not rounded.");
-          } else {
-            // Use the older component's retrieval time so combined-price freshness cannot hide stale input.
-            const evidence = Date.parse(cpu.price.source.retrievedAt) <= Date.parse(ram.price.source.retrievedAt) ? cpu.price.source : ram.price.source;
-            const effectiveAt = [cpu.price.effectiveAt, ram.price.effectiveAt].filter((t): t is string => !!t).sort().at(-1);
-            price = {
-              hourlyUsd: decimalText(cpuAmount + memoryNumerator / 1024n), source: evidence,
-              nativeSku: `${cpu.price.nativeSku}+${ram.price.nativeSku}`,
-              ...(effectiveAt ? { effectiveAt } : {}),
-            };
-            offerWarnings.push(`Composed from CPU SKU ${cpu.price.nativeSku} (snapshot ${cpu.price.source.sha256}) and RAM SKU ${ram.price.nativeSku} (snapshot ${ram.price.source.sha256}); both sources are retained in the catalog.`);
-          }
-        } else {
-          if (cpu.warning) offerWarnings.push(`CPU: ${cpu.warning}`);
-          if (ram.warning) offerWarnings.push(`RAM: ${ram.warning}`);
-        }
+        unsupportedCompositions++;
+        offerWarnings.push("This machine type has no supported complete billing composition.");
       }
       const arch = architecture(machine.architecture);
       if (arch === "unknown") offerWarnings.push("CPU architecture is not established by the supplied machine metadata.");

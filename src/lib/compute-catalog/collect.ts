@@ -4,8 +4,10 @@ import {
   EC2Client, DescribeInstanceTypesCommand, DescribeInstanceTypeOfferingsCommand,
 } from "@aws-sdk/client-ec2";
 import type { ComputeProvider, ComputeSnapshotKind, RawComputeSnapshot } from "./types";
+import { guardAwsAttempt, verifiedAwsCredentials, type AwsIdentityResolver } from "./aws-identity";
+import { GCP_CUSTOM_MACHINE_TARGET, gcpMachineResource } from "./gcp-machine";
 import { hasCredentialQuery } from "./source-url";
-import { assertComputeScopeRegions, isAwsInventoryRegion, requireComputeCollectionScope } from "./scope";
+import { assertComputeScopeRegions, isAwsInventoryRegion, requireComputeCollectionScope, resolveComputeCollectionRegions } from "./scope";
 
 const AWS_PRICE_HOST = "pricing.us-east-1.amazonaws.com";
 const GCP_COMPUTE_HOST = "compute.googleapis.com";
@@ -24,6 +26,8 @@ export interface ComputeCollectionRequest {
   /** AWS SDK credential chain is used only when this is explicitly enabled. */
   awsInventory?: boolean;
   gcpProject?: string;
+  /** Additional native zonal custom machine names not enumerated by aggregatedList. */
+  gcpCustomMachines?: string[];
   azureSubscription?: string;
 }
 
@@ -36,9 +40,12 @@ export interface ComputeCollectionDeps {
   gcpAccessToken?: string;
   azureAccessToken?: string;
   sleep?: (ms: number) => Promise<void>;
+  awsIdentity?: AwsIdentityResolver;
   /** Injectable AWS SDK seam for offline pagination and failure tests. */
   awsInventoryPage?: (region: string, kind: "types" | "offerings", token?: string) => Promise<unknown>;
 }
+
+type AuthorizedDeps = ComputeCollectionDeps & { checkScope: () => void };
 
 export class ComputeCollectionError extends Error {
   constructor(message: string) { super(message); this.name = "ComputeCollectionError"; }
@@ -90,9 +97,10 @@ async function responseBytes(response: Response): Promise<Buffer> {
   return Buffer.concat(chunks, total);
 }
 
-async function fetchSnapshot(url: URL, kind: ComputeSnapshotKind, deps: ComputeCollectionDeps, region?: string, token?: string): Promise<RawComputeSnapshot> {
+async function fetchSnapshot(url: URL, kind: ComputeSnapshotKind, deps: AuthorizedDeps, region?: string, token?: string): Promise<RawComputeSnapshot> {
   let response: Response | undefined;
   for (let attempt = 0; attempt < 4; attempt++) {
+    deps.checkScope();
     try {
       response = await deps.fetch(url.toString(), {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -115,13 +123,19 @@ async function fetchSnapshot(url: URL, kind: ComputeSnapshotKind, deps: ComputeC
   return { kind, url: url.toString(), retrievedAt: deps.now(), sha256: createHash("sha256").update(bytes).digest("hex"), ...(region ? { region } : {}), data };
 }
 
-async function* collectAws(request: ComputeCollectionRequest, deps: ComputeCollectionDeps, scope: ReturnType<typeof requireComputeCollectionScope>): AsyncGenerator<RawComputeSnapshot> {
+async function* collectAws(request: ComputeCollectionRequest, deps: AuthorizedDeps, scope: ReturnType<typeof requireComputeCollectionScope>): AsyncGenerator<RawComputeSnapshot> {
   const indexUrl = checkedUrl(`https://${AWS_PRICE_HOST}/offers/v1.0/aws/AmazonEC2/current/region_index.json`, AWS_PRICE_HOST, "/offers/v1.0/aws/AmazonEC2/");
   const index = record((await fetchSnapshot(indexUrl, "aws_ec2_prices", deps)).data);
   const regions = record(index.regions);
-  const requested = request.regions ?? Object.keys(regions).sort();
+  const approved = new Set(scope.manifest.sandboxes.aws.regions);
+  const requested = request.regions ?? Object.keys(regions).filter(region => !request.awsInventory || approved.has(region)).sort();
+  if (!requested.length) throw new ComputeCollectionError("No published AWS price location matches the requested collection scope.");
   // Preflight the entire discovered region set before the first regional SDK call.
   if (request.awsInventory) assertComputeScopeRegions(scope, "aws", requested.filter(isAwsInventoryRegion));
+  const firstInventoryRegion = request.awsInventory ? requested.find(isAwsInventoryRegion) : undefined;
+  if (firstInventoryRegion) deps.checkScope();
+  const credentials = firstInventoryRegion
+    ? await verifiedAwsCredentials(firstInventoryRegion, scope.manifest.sandboxes.aws.accountId!, deps.awsIdentity, deps.checkScope) : undefined;
   for (const region of requested) {
     const entry = record(regions[region]);
     if (typeof entry.currentVersionUrl !== "string") throw new ComputeCollectionError(`AWS has no public EC2 price file for ${region}.`);
@@ -130,13 +144,15 @@ async function* collectAws(request: ComputeCollectionRequest, deps: ComputeColle
     // The price index can contain Local/Wavelength Zone locations. They are not
     // EC2 region endpoints and must remain separate price-only evidence.
     if (!request.awsInventory || !isAwsInventoryRegion(region)) continue;
-    const client = deps.awsInventoryPage ? undefined : new EC2Client({ region, maxAttempts: 3 });
+    const client = deps.awsInventoryPage ? undefined : new EC2Client({ region, credentials, maxAttempts: 3 });
+    client?.middlewareStack.addRelativeTo(guardAwsAttempt(deps.checkScope), { name: "checkComputeInventoryScope", relation: "after", toMiddleware: "retryMiddleware" });
     try {
       for (const kind of ["types", "offerings"] as const) {
         let next: string | undefined;
         const seen = new Set<string>();
         for (let page = 0; page < MAX_PAGES; page++) {
           let data: unknown;
+          deps.checkScope();
           try {
             data = deps.awsInventoryPage
               ? await deps.awsInventoryPage(region, kind, next)
@@ -164,7 +180,7 @@ async function* collectAws(request: ComputeCollectionRequest, deps: ComputeColle
   }
 }
 
-async function* collectGcp(request: ComputeCollectionRequest, deps: ComputeCollectionDeps): AsyncGenerator<RawComputeSnapshot> {
+async function* collectGcp(request: ComputeCollectionRequest, deps: AuthorizedDeps): AsyncGenerator<RawComputeSnapshot> {
   if (!request.gcpProject || !deps.gcpAccessToken?.trim()) throw new ComputeCollectionError("GCP collection requires an explicit project and access token with Compute inventory and Billing Catalog read access.");
   for (const kind of ["gcp_machine_types", "gcp_skus"] as const) {
     const host = kind === "gcp_machine_types" ? GCP_COMPUTE_HOST : GCP_BILLING_HOST;
@@ -192,19 +208,32 @@ async function* collectGcp(request: ComputeCollectionRequest, deps: ComputeColle
       url.searchParams.set("pageToken", next);
     }
   }
+  for (const target of request.gcpCustomMachines ?? []) {
+    const [zone, type] = target.split("/");
+    const path = `/compute/v1/projects/${encodeURIComponent(request.gcpProject)}/zones/${zone}/machineTypes/${type}`;
+    const url = checkedUrl(`https://${GCP_COMPUTE_HOST}${path}`, GCP_COMPUTE_HOST, path);
+    const snapshot = await fetchSnapshot(url, "gcp_machine_types", deps, undefined, deps.gcpAccessToken);
+    gcpMachineResource(snapshot.url, snapshot.data);
+    yield snapshot;
+  }
 }
 
-async function* collectAzure(request: ComputeCollectionRequest, deps: ComputeCollectionDeps): AsyncGenerator<RawComputeSnapshot> {
+async function* collectAzure(request: ComputeCollectionRequest, deps: AuthorizedDeps): AsyncGenerator<RawComputeSnapshot> {
   if (!request.azureSubscription || !deps.azureAccessToken?.trim()) throw new ComputeCollectionError("Azure collection requires an explicit subscription and access token with Resource SKUs read access.");
-  for (const kind of ["azure_resource_skus", "azure_retail_prices"] as const) {
+  // Retail uses an OData URL filter. Keep even long approved location names well below
+  // the provider and evidence-URL size bounds. Each batch paginates independently.
+  const queries: { kind: "azure_resource_skus" | "azure_retail_prices"; regions: string[] }[] = [{ kind: "azure_resource_skus", regions: [] }];
+  const regions = request.regions!;
+  for (let start = 0; start < regions.length; start += 20) queries.push({ kind: "azure_retail_prices", regions: regions.slice(start, start + 20) });
+  for (const { kind, regions } of queries) {
     const host = kind === "azure_resource_skus" ? AZURE_ARM_HOST : AZURE_PRICE_HOST;
     const prefix = kind === "azure_resource_skus" ? `/subscriptions/${encodeURIComponent(request.azureSubscription)}/providers/Microsoft.Compute/skus` : "/api/retail/prices";
     let url = checkedUrl(`https://${host}${prefix}`, host, prefix);
     url.searchParams.set("api-version", kind === "azure_resource_skus" ? "2021-07-01" : "2023-01-01-preview");
     if (kind === "azure_retail_prices") {
       url.searchParams.set("currencyCode", "USD");
-      const regionFilter = request.regions?.length ? ` and (${request.regions.map((region) => `armRegionName eq '${region}'`).join(" or ")})` : "";
-      url.searchParams.set("$filter", `serviceName eq 'Virtual Machines'${regionFilter}`);
+      const regionFilter = regions.map(region => `armRegionName eq '${region}'`).join(" or ");
+      url.searchParams.set("$filter", `serviceName eq 'Virtual Machines' and (${regionFilter})`);
     }
     const seen = new Set<string>();
     for (let page = 0; page < MAX_PAGES; page++) {
@@ -222,19 +251,46 @@ async function* collectAzure(request: ComputeCollectionRequest, deps: ComputeCol
   }
 }
 
-/** Stream into a staging archive. Consumers must only publish after iteration completes. */
-export async function* iterateComputeSnapshots(request: ComputeCollectionRequest, deps: ComputeCollectionDeps): AsyncGenerator<RawComputeSnapshot> {
+function validateRegionNames(regions: string[]): void {
+  if (!regions.length || regions.length > 1000 || regions.some(region => !/^[a-z][a-z0-9-]{1,63}$/.test(region)) || new Set(regions).size !== regions.length) {
+    throw new ComputeCollectionError("Regions must be unique native region identifiers.");
+  }
+}
+
+/** Resolve the approved output scope once, shared by the stream and its archive manifest. */
+export function prepareComputeCollection(input: ComputeCollectionRequest, deps: ComputeCollectionDeps): { request: ComputeCollectionRequest; snapshots: AsyncGenerator<RawComputeSnapshot> } {
   if (deps.env.ZENITH_LIVE_CATALOG_REFRESH !== "1") throw new ComputeCollectionError("Set ZENITH_LIVE_CATALOG_REFRESH=1 to allow read-only official API collection.");
-  if (request.regions && (!request.regions.length || request.regions.some((region) => !/^[a-z][a-z0-9-]{1,63}$/.test(region)) || new Set(request.regions).size !== request.regions.length)) throw new ComputeCollectionError("Regions must be unique native region identifiers.");
-  if (request.gcpProject && !/^[a-z0-9][a-z0-9-]{1,127}$/.test(request.gcpProject)) throw new ComputeCollectionError("Invalid GCP project identifier.");
-  if (request.azureSubscription && !/^[a-f0-9-]{1,64}$/i.test(request.azureSubscription)) throw new ComputeCollectionError("Invalid Azure subscription identifier.");
-  const scope = requireComputeCollectionScope(request, deps.env, deps.now);
+  if (input.regions) validateRegionNames(input.regions);
+  if (input.gcpProject && !/^[a-z0-9][a-z0-9-]{1,127}$/.test(input.gcpProject)) throw new ComputeCollectionError("Invalid GCP project identifier.");
+  if (input.azureSubscription && !/^[a-f0-9-]{1,64}$/i.test(input.azureSubscription)) throw new ComputeCollectionError("Invalid Azure subscription identifier.");
+  const scope = requireComputeCollectionScope(input, deps.env, deps.now);
+  const request = resolveComputeCollectionRegions(input, scope);
+  if (!input.regions && request.regions) validateRegionNames(request.regions);
+  if (request.gcpCustomMachines) {
+    const targets = request.gcpCustomMachines;
+    if (request.provider !== "gcp" || !targets.length || targets.length > 1000 || new Set(targets).size !== targets.length ||
+        targets.some(target => target.length > 160 || !request.regions?.includes(GCP_CUSTOM_MACHINE_TARGET.exec(target)?.[1] ?? ""))) {
+      throw new ComputeCollectionError("GCP custom machines must be unique native zone/type names within the requested and approved regions.");
+    }
+  }
+  const authorized: AuthorizedDeps = { ...deps, checkScope: () => {
+    if (deps.env.ZENITH_LIVE_CATALOG_REFRESH !== "1") throw new ComputeCollectionError("Live catalog refresh is no longer enabled.");
+    const current = requireComputeCollectionScope(request, deps.env, deps.now);
+    if (current.manifest.approval.approvedDigest !== scope.manifest.approval.approvedDigest) {
+      throw new ComputeCollectionError("Compute collection scope changed during collection. Start a new snapshot.");
+    }
+  } };
   switch (request.provider) {
-    case "aws": yield* collectAws(request, deps, scope); break;
-    case "gcp": yield* collectGcp(request, deps); break;
-    case "azure": yield* collectAzure(request, deps); break;
+    case "aws": return { request, snapshots: collectAws(request, authorized, scope) };
+    case "gcp": return { request, snapshots: collectGcp(request, authorized) };
+    case "azure": return { request, snapshots: collectAzure(request, authorized) };
     default: throw new ComputeCollectionError("Unsupported compute provider.");
   }
+}
+
+/** Stream into a staging archive. Consumers must only publish after iteration completes. */
+export async function* iterateComputeSnapshots(request: ComputeCollectionRequest, deps: ComputeCollectionDeps): AsyncGenerator<RawComputeSnapshot> {
+  yield* prepareComputeCollection(request, deps).snapshots;
 }
 
 /** Convenience for bounded collections. Errors never return a partial result. */

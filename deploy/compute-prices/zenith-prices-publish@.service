@@ -1,0 +1,17 @@
+[Unit]
+Description=Zenith compute price publish for %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=zenith
+WorkingDirectory=/opt/zenith
+EnvironmentFile=/etc/zenith/compute-prices/%i.env
+StateDirectory=zenith/compute-prices/%i
+StateDirectoryMode=0700
+ExecStart=/usr/bin/bash /opt/zenith/deploy/compute-prices/refresh.sh publish
+TimeoutStartSec=9min
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true

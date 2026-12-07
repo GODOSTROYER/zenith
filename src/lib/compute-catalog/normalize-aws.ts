@@ -24,7 +24,7 @@ function priceArchitecture(value: unknown): ComputeArchitecture {
   return "unknown";
 }
 
-function usesRegionalPrice(locationType: string, location: string, region: string): boolean {
+export function usesRegionalPrice(locationType: string, location: string, region: string): boolean {
   if (locationType === "region") return true;
   // Local/Wavelength Zones share the EC2 regional inventory endpoint, but have
   // separate prices. Only ordinary AZ names/IDs establish a regional price join.

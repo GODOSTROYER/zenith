@@ -1,0 +1,9 @@
+{
+  "sources": [
+    { "provider": "aws", "regions": ["us-east-1"], "awsInventory": true },
+    { "provider": "gcp", "regions": "all", "gcpProject": "replace-with-approved-project", "tokenFile": "/run/zenith/gcp-access-token" },
+    { "provider": "azure", "regions": "all", "azureSubscription": "00000000-0000-0000-0000-000000000000", "tokenFile": "/run/zenith/azure-access-token" }
+  ],
+  "minimumPricedPerRegion": 0,
+  "minimumRetainedPricedFraction": 0.5
+}

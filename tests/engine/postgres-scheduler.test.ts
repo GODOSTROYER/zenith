@@ -32,21 +32,47 @@ process.env.ZENITH_STORE = "postgres";
 process.env.NEXT_PUBLIC_SUPABASE_URL ||= "https://project.supabase.co";
 process.env.SUPABASE_SERVICE_ROLE_KEY ||= "service-role-test-key";
 
-/** A project that answers every select with no rows: the prime still happens. */
-function emptyProject() {
-  const chain: Record<string, unknown> = {};
-  for (const name of ["select", "in", "or", "eq", "like", "order", "limit"])
-    chain[name] = () => chain;
-  chain.then = (resolve: (v: unknown) => unknown) =>
-    Promise.resolve(resolve({ data: [], error: null, count: 0 }));
-  return { from: () => chain };
+const store = vi.hoisted(() => ({
+  /** tables whose one-id question finds a row */
+  work: new Set<string>(),
+  /** tables whose one-id question fails */
+  broken: new Set<string>(),
+  /** every read, as "table:columns" */
+  reads: [] as string[],
+}));
+
+/** A project with no rows to load, whose one-id questions answer from `store`. */
+function fakeProject() {
+  return {
+    from: (table: string) => {
+      let columns = "*";
+      const chain: Record<string, unknown> = {};
+      for (const name of ["in", "or", "eq", "not", "like", "order", "limit"]) chain[name] = () => chain;
+      chain.select = (wanted: string) => {
+        columns = wanted;
+        return chain;
+      };
+      chain.then = (resolve: (v: unknown) => unknown) => {
+        store.reads.push(`${table}:${columns}`);
+        if (columns === "id" && store.broken.has(table))
+          return Promise.resolve(resolve({ data: null, error: { message: "quota exceeded" } }));
+        const data = columns === "id" && store.work.has(table) ? [{ id: "row-1" }] : [];
+        return Promise.resolve(resolve({ data, error: null, count: 0 }));
+      };
+      return chain;
+    },
+  };
 }
 
-vi.mock("@supabase/supabase-js", () => ({ createClient: () => emptyProject() }));
+vi.mock("@supabase/supabase-js", () => ({ createClient: () => fakeProject() }));
+
+/** Whole-table reads: what loading a snapshot costs. */
+const loads = (): string[] => store.reads.filter((r) => r.endsWith(":*"));
 
 const cron = await import("@/lib/server/cron");
 const { requestSnapshot, runWithSnapshot } = await import("@/lib/db/request-snapshot");
 const { log } = await import("@/lib/log");
+const { engine } = await import("@/lib/engine/engine");
 const pg = await import("@/lib/db/postgres-store");
 
 const engineResult = { deployments: 0, ticks: 0, remaining: 0, timedOut: false, ms: 0 };
@@ -78,6 +104,9 @@ beforeEach(() => {
   delete (globalThis as G).__zenithCronPassCount;
   pg.clearProcessSnapshot();
   pg.resetPgClient();
+  store.work.clear();
+  store.broken.clear();
+  store.reads.length = 0;
   process.env.ZENITH_STORE = "postgres";
   delete process.env.ZENITH_SERVERLESS;
   vi.useFakeTimers();
@@ -117,15 +146,23 @@ describe("where the scheduler starts", () => {
 });
 
 describe("what one scheduled tick does", () => {
-  it("runs the passes inside a primed cron snapshot", async () => {
+  it("runs engine, then alerts, then the outbox", async () => {
     const seen = stubPasses();
+    cron.startCronScheduler();
+    await vi.advanceTimersByTimeAsync(cron.SCHEDULER_INTERVAL_MS);
+    expect(seen.names).toEqual(["engine", "alerts", "outbox"]);
+  });
+
+  it("runs a pass that has work inside a primed cron snapshot", async () => {
+    store.work.add("deployments");
+    const snapshots: unknown[] = [];
+    vi.spyOn(engine, "resumeInFlight").mockImplementation(() => void snapshots.push(requestSnapshot()));
     cron.startCronScheduler();
 
     await vi.advanceTimersByTimeAsync(cron.SCHEDULER_INTERVAL_MS);
 
-    // The first pass is a slow one: engine, then alerts, then the outbox.
-    expect(seen.names).toEqual(["engine", "alerts", "outbox"]);
-    const snapshot = seen.snapshots[0] as { scope: Set<string>; baseline: Map<string, unknown> };
+    expect(snapshots).toHaveLength(1);
+    const snapshot = snapshots[0] as { scope: Set<string>; baseline: Map<string, unknown> };
     // A real snapshot, in scope, and the one `inCronScope()` primed — not
     // `undefined` (which is what `db()` refuses on) and not a request's.
     expect(snapshot).toBeDefined();
@@ -134,7 +171,9 @@ describe("what one scheduled tick does", () => {
   });
 
   it("primes its own snapshot even when it inherited a request's", async () => {
-    const seen = stubPasses();
+    store.work.add("deployments");
+    const snapshots: unknown[] = [];
+    vi.spyOn(engine, "resumeInFlight").mockImplementation(() => void snapshots.push(requestSnapshot()));
     const foreign = { data: {}, baseline: new Map(), scope: new Set(["ws-someone-else"]) };
 
     // The shape the real hazard has: the interval is created while a request's
@@ -144,9 +183,9 @@ describe("what one scheduled tick does", () => {
       await vi.advanceTimersByTimeAsync(cron.SCHEDULER_INTERVAL_MS);
     });
 
-    expect(seen.snapshots).toHaveLength(1);
-    expect(seen.snapshots[0]).not.toBe(foreign);
-    expect(seen.snapshots[0]).toBe(pg.currentSnapshot());
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0]).not.toBe(foreign);
+    expect(snapshots[0]).toBe(pg.currentSnapshot());
   });
 
   it("runs alerts and the outbox every Nth pass, and the engine every time", async () => {
@@ -158,6 +197,45 @@ describe("what one scheduled tick does", () => {
     expect(seen.names.filter((n) => n === "engine")).toHaveLength(cron.SCHEDULER_SLOW_EVERY);
     expect(seen.names.filter((n) => n === "alerts")).toHaveLength(1);
     expect(seen.names.filter((n) => n === "outbox")).toHaveLength(1);
+  });
+});
+
+describe("an idle install", () => {
+  it("loads no snapshot: one id per question and nothing else", async () => {
+    const resume = vi.spyOn(engine, "resumeInFlight");
+    const result = await cron.runScheduledPass();
+
+    expect(loads()).toEqual([]);
+    expect(store.reads.sort()).toEqual(["alert_outbox:id", "alert_rules:id", "deployments:id", "environments:id"]);
+    expect(resume).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ engine: cron.IDLE_PASS.engine(), alerts: { changed: 0 }, outbox: { pending: 0 } });
+  });
+
+  it.each([
+    ["deployments", "engine"],
+    ["environments", "engine"],
+    ["alert_rules", "alerts"],
+    ["alert_outbox", "outbox"],
+  ] as const)("still loads when %s has a row the %s pass acts on", async (table, pass) => {
+    store.work.add(table);
+    expect(await pg.storePassHasWork(pass)).toBe(true);
+    const run = vi.fn(async () => ({ ran: true }));
+    expect(await cron.inCronScopeIfWork(pass, { ran: false }, run)).toEqual({ ran: true });
+    expect(run).toHaveBeenCalledOnce();
+    expect(loads().length).toBeGreaterThan(0);
+  });
+
+  it("treats an unreachable store as a failed pass, never as idle", async () => {
+    store.broken.add("deployments");
+    const run = vi.fn(async () => ({ ran: true }));
+    await expect(cron.inCronScopeIfWork("engine", { ran: false }, run)).rejects.toThrow();
+    expect(run).not.toHaveBeenCalled();
+    expect(loads()).toEqual([]);
+  });
+
+  it("checks every 20 seconds and leaves room between engine passes", () => {
+    expect(cron.SCHEDULER_INTERVAL_MS).toBe(20_000);
+    expect(cron.SCHEDULER_ENGINE_BUDGET_MS).toBeLessThan(cron.SCHEDULER_INTERVAL_MS);
   });
 });
 

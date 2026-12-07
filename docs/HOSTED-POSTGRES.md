@@ -428,7 +428,7 @@ host, and there are only two answers:
 | Host | What ticks | You must schedule |
 | --- | --- | --- |
 | **Serverless** (Vercel — the topology this document is written for) | nothing in-process; `nudge()` advances a watched deploy on the request path | **yes** — `/api/internal/tick/{engine,alerts,outbox,jobs}` with the bearer. That is `tick.yml`'s job |
-| **Long-lived** (Docker, a VM, `npm start`) | the **in-process scheduler**: `startCronScheduler()` (`src/lib/server/cron.ts`), started by `boot()` — an unref'd 2 s interval running the engine pass every tick and the alerts and outbox passes every eighth, each inside `inCronScope()`, single-flight. The hosted publish-job runner keeps its own 250 ms ticker (`ensureHosted()`), because it reads the authority rather than the product snapshot | no — optional. The same passes, so pointing cron at the routes as well is safe |
+| **Long-lived** (Docker, a VM, `npm start`) | the **in-process scheduler**: `startCronScheduler()` (`src/lib/server/cron.ts`), started by `boot()` — an unref'd 20 s interval running the engine, alerts and outbox passes, each through `inCronScopeIfWork()` so a pass with nothing to do loads no snapshot, single-flight. The hosted publish-job runner keeps its own ticker (`ensureHosted()`), because it reads the authority rather than the product snapshot: 250 ms while anything is queued, 15 s while the queue is empty | no — optional. The same passes, so pointing cron at the routes as well is safe |
 
 Boot says which one this process has, in one line:
 `{"msg":"durable catch-up deferred to the scheduler","scheduler":"in-process"}`.

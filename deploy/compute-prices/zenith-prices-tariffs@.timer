@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh public tariffs and native compute options for %i every twelve hours
+
+[Timer]
+OnCalendar=*-*-* 00,12:00:00 UTC
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -23,6 +23,13 @@
     "gimbal:build": "node scripts/gimbal-build.mjs",
     "gimbal:verify": "node scripts/gimbal-verify.mjs",
     "cost:catalog": "tsx scripts/cost/refresh-catalog.ts",
+    "compute:spot": "node --import tsx scripts/cost/spot-prices.ts",
+    "compute:vm-bindings": "node --import tsx scripts/cost/vm-price-bindings.ts",
+    "compute:reserved": "node --import tsx scripts/cost/aws-reserved-options.ts",
+    "compute:native-options": "node --import tsx scripts/cost/native-price-options.ts",
+    "compute:price-book": "node --import tsx scripts/cost/price-book.ts",
+    "compute:prices": "node --import tsx scripts/cost/service-prices.ts",
+    "compute:latency": "node --import tsx scripts/cost/compute-latency.ts",
     "compute:catalog": "node --import tsx scripts/cost/compute-catalog.ts",
     "mixed:cost": "tsx scripts/acceptance/mixed/cost-report.ts",
     "mixed:live": "tsx scripts/acceptance/mixed/live-run.ts",
@@ -113,6 +120,7 @@
     "@vitejs/plugin-react": "5.1.4",
     "@xyflow/react": "^12.6.4",
     "clsx": "^2.1.1",
+    "csv-parse": "6.1.0",
     "e2b": "2.46.1",
     "gsap": "^3.15.0",
     "jose": "6.2.12",
@@ -132,7 +140,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "minimatch-v11": "npm:minimatch@11.0.3",
+    "minimatch-v11": "npm:minimatch@11.0.10",
     "@eslint/eslintrc": "3.3.7",
     "@gltf-transform/core": "^4.5.0",
     "@gltf-transform/extensions": "^4.5.0",
@@ -170,17 +178,20 @@
     "undici@7": "7.30.1",
     "undici@8": "8.12.3",
     "fast-uri": "3.1.9",
+    "csv-parse": "6.1.0",
     "e2b": {
-      "undici8": "npm:undici@8.12.3"
+      "undici8": "npm:undici@8.12.3",
+      "tar": "8.1.2"
     },
     "next": {
       "postcss": "8.5.23"
     },
     "@next/eslint-plugin-next@15.5.29": {
-      "fast-glob": "npm:glob@14.0.3"
+      "fast-glob": "npm:glob@14.0.6"
     },
-    "glob@13": "14.0.3",
-    "minimatch@10": "11.0.3",
+    "glob@13": "14.0.6",
+    "cross-spawn@7": "7.1.0",
+    "minimatch@10": "11.0.10",
     "eslint": { "minimatch": "file:../../vendor/minimatch3-compat" },
     "eslint-plugin-react": { "minimatch": "file:../../vendor/minimatch3-compat" },
     "eslint-plugin-import": { "minimatch": "file:../../vendor/minimatch3-compat" },

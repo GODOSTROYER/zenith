@@ -12,7 +12,7 @@ function canonicalUrl(value: string): string {
 }
 
 /** Import complete page chains. A page containing a next token is never silently treated as complete. */
-function validatePagination(snapshots: readonly RawComputeSnapshot[]): void {
+export function validatePagination(snapshots: readonly RawComputeSnapshot[]): void {
   const key = (s: RawComputeSnapshot, url = s.url) => JSON.stringify([s.kind, s.region ?? null, canonicalUrl(url)]);
   const lookup = new Map<string, number>();
   snapshots.forEach((s, i) => {
@@ -35,17 +35,19 @@ function validatePagination(snapshots: readonly RawComputeSnapshot[]): void {
     next.set(i, destination);
     incoming.add(destination);
   });
+  const checked = new Set<number>();
   snapshots.forEach((snapshot, i) => {
     const url = new URL(snapshot.url);
     const continuation = [...url.searchParams].some(([key, value]) => /^(?:NextToken|pageToken|\$skiptoken|\$skip)$/i.test(key) && value !== "" && value !== "0");
     if (continuation && !incoming.has(i)) throw new Error(`Pagination for ${snapshot.kind} starts after the first page; import the complete chain.`);
     const seen = new Set<number>();
     let cursor: number | undefined = i;
-    while (cursor !== undefined) {
+    while (cursor !== undefined && !checked.has(cursor)) {
       if (seen.has(cursor)) throw new Error(`Pagination cycle detected for ${snapshot.kind}.`);
       seen.add(cursor);
       cursor = next.get(cursor);
     }
+    for (const page of seen) checked.add(page);
   });
 }
 

@@ -294,7 +294,7 @@ Three topologies, three answers. Get this wrong and a deployment sits in
 | Host | Store | What advances deployments, evaluates alerts, drains the outbox |
 | --- | --- | --- |
 | long-lived (`npm start`, Docker, a VM) | `file` | the engine's **250 ms ticker**, the alert evaluator's 15 s timer, and boot's outbox replay — all in-process, all started by `boot()` |
-| long-lived | `postgres` | the **in-process scheduler**: an unref'd 2 s interval that runs the same passes the tick routes run, inside a primed snapshot. No ticker, no boot catch-up |
+| long-lived | `postgres` | the **in-process scheduler**: an unref'd 20 s interval that runs the same passes the tick routes run; a pass with nothing to do loads no snapshot. No ticker, no boot catch-up |
 | serverless (Vercel) | either | **nothing in-process.** An external schedule must call the tick routes below; `nudge()` covers the gap on the request path |
 
 On `ZENITH_STORE=postgres` the 250 ms ticker is off deliberately: `db()` reads a
@@ -302,8 +302,9 @@ snapshot loaded before the caller ran, a timer callback has no caller, and an
 unprimed read is a fault rather than a silent answer from somewhere else. So the
 work moved into passes that prime a snapshot first — `startCronScheduler()` in
 `src/lib/server/cron.ts` on a long-lived host, and the five routes below
-anywhere. The scheduler runs the engine pass every tick and the alerts and
-outbox passes every eighth, is single-flight (a pass that overruns its period is
+anywhere. The scheduler runs the engine, alerts and outbox passes every
+tick. Each first asks the database, with one-id queries, whether it has anything
+to do, and loads the install-wide snapshot only when it does. It is single-flight (a pass that overruns its period is
 never doubled up), and logs a failing pass rather than throwing out of a timer.
 Its log line at boot says which scheduler this install has:
 `{"msg":"durable catch-up deferred to the scheduler","scheduler":"in-process"}`
@@ -332,8 +333,9 @@ if ticks stop, look there first.
 it is not yours. You do not need a replacement: the in-process scheduler covers
 the engine, alerts and outbox passes on a long-lived host, and the hosted
 publish-job pass is not in it because it does not need to be — `ensureHosted()`
-starts the job runner's own 250 ms ticker on that host (it reads the hosted
-authority, not the product snapshot, so it never lost its timer). Pointing cron
+starts the job runner's own ticker on that host (it reads the hosted authority,
+not the product snapshot, so it never lost its timer): 250 ms while anything is
+queued, 15 s while the queue is empty. A job the same process admits wakes it. Pointing cron
 at your own `/api/internal/tick/*` as well is safe: the passes are the same and
 the in-process one is single-flight. Run one process, though — two copies means
 two schedulers, and the coordination that would make that correct (leases across

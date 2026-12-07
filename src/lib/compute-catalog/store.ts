@@ -1,5 +1,5 @@
 import { constants, type BigIntStats } from "node:fs";
-import { mkdir, open, rename, unlink, type FileHandle } from "node:fs/promises";
+import { mkdir, open, rename, stat as pathStat, unlink, type FileHandle } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -101,7 +101,22 @@ function sourceKey(source: z.infer<typeof SourceSchema>): string {
 
 /** Validate a snapshot before either publication or use by an authenticated route. */
 export function parseComputeCatalog(input: unknown): ComputeCatalog {
-  const result = CatalogSchema.safeParse(input);
+  return validateCatalog(input, CatalogSchema);
+}
+
+export const MAX_INDEXED_OFFERS = 1_000_000;
+export const MAX_INDEXED_BYTES = 2 * 1024 ** 3;
+const IndexedCatalogSchema = CatalogSchema.extend({
+  sources: z.array(SourceSchema).min(1).max(100_000),
+  offers: z.array(OfferSchema).max(MAX_INDEXED_OFFERS),
+});
+
+export function parseIndexedComputeCatalog(input: unknown): ComputeCatalog {
+  return validateCatalog(input, IndexedCatalogSchema);
+}
+
+function validateCatalog(input: unknown, schema: typeof CatalogSchema): ComputeCatalog {
+  const result = schema.safeParse(input);
   if (!result.success) throw new ComputeCatalogValidationError(result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
   const catalog = result.data;
   const issues: string[] = [];
@@ -226,7 +241,8 @@ export async function loadComputeCatalog(path = computeCatalogPath()): Promise<C
   try {
     handle = await open(key, constants.O_RDONLY);
     const stat = await handle.stat({ bigint: true });
-    fileSize(stat, MAX_COMPUTE_CATALOG_BYTES);
+    const indexed = key.endsWith(".sqlite");
+    fileSize(stat, indexed ? MAX_INDEXED_BYTES : MAX_COMPUTE_CATALOG_BYTES);
     const identity = statIdentity(stat);
     const cached = catalogCache.get(key);
     if (cached?.identity === identity) {
@@ -239,6 +255,14 @@ export async function loadComputeCatalog(path = computeCatalogPath()): Promise<C
 
     const opened = handle;
     const entry: CachedCatalog = { identity, promise: (async () => {
+      if (indexed) {
+        const { readIndexedCatalog } = await import("./indexed-store");
+        const catalog = readIndexedCatalog(key);
+        // SQLite opens its own read descriptor. Do not associate a replacement
+        // file with a cache identity obtained just before its atomic rename.
+        if (statIdentity(await pathStat(key, { bigint: true })) !== identity) throw new ComputeCatalogValidationError(["Indexed catalog changed during opening. Retry after publication."]);
+        return freezeCatalog(catalog);
+      }
       const bytes = await readOpenedBytes(opened, stat, MAX_COMPUTE_CATALOG_BYTES);
       if (statIdentity(await opened.stat({ bigint: true })) !== identity) throw new ComputeCatalogValidationError(["Snapshot changed during reading. Retry after publication completes."]);
       return freezeCatalog(parseComputeCatalog(parseJson(bytes)));
@@ -260,6 +284,13 @@ export async function loadComputeCatalog(path = computeCatalogPath()): Promise<C
 
 /** Parse before writing; rename publishes one complete version to concurrent readers. */
 export async function saveComputeCatalog(input: unknown, path = computeCatalogPath()): Promise<ComputeCatalog> {
+  if (path.endsWith(".sqlite")) {
+    const catalog = parseIndexedComputeCatalog(input);
+    const { publishIndexedCatalog } = await import("./indexed-store");
+    await publishIndexedCatalog([catalog], path, catalog);
+    catalogCache.delete(resolve(path));
+    return catalog;
+  }
   const catalog = parseComputeCatalog(input);
   const bytes = Buffer.from(`${JSON.stringify(catalog, null, 2)}\n`);
   if (bytes.byteLength > MAX_COMPUTE_CATALOG_BYTES) throw new ComputeCatalogValidationError(["Normalized catalog exceeds the publication size bound."]);

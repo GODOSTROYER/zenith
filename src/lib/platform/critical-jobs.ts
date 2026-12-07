@@ -98,10 +98,11 @@ export async function recordLeasedRun<T>(db: Sql, job: CriticalJobName, source: 
 
 /** Run one critical job exactly once from either trigger source. */
 /** `force`: an operator's explicit run-now skips the deferral to a recent durable tick; the lease still applies, so it never runs concurrently. */
-export async function runCriticalJob<T>(db: Sql, job: CriticalJobName, source: JobSource, fn: (signal: AbortSignal) => Promise<JobOutcome<T>>, options: { force?: boolean } = {}): Promise<CriticalRunResult<T>> {
+export async function runCriticalJob<T>(db: Sql, job: CriticalJobName, source: JobSource, fn: (signal: AbortSignal) => Promise<JobOutcome<T>>, options: { force?: boolean; onDefer?: (currentForMs: number) => void } = {}): Promise<CriticalRunResult<T>> {
   if (source === "fallback" && !options.force) {
     const row = await repos.scheduledJobs.getScheduledJob(db, job).catch(() => null);
     if (row && row.lastSuccessSource === "temporal" && row.lastSuccessAgeMs !== null && row.lastSuccessAgeMs < FALLBACK_DEFER_MS) {
+      options.onDefer?.(FALLBACK_DEFER_MS - row.lastSuccessAgeMs);
       await repos.scheduledJobs.recordSkip(db, job).catch(() => undefined);
       return { status: "skipped", reason: "durable_current" };
     }
@@ -123,21 +124,22 @@ export async function runCriticalJob<T>(db: Sql, job: CriticalJobName, source: J
 /** The three jobs the durable maintenance schedule runs. Each is a thin call into the existing implementation. */
 /**
  * Legacy-product passes (engine, alerts, outbox): same functions and same snapshot loader as the HTTP
- * route (ensureBoot + inCronScope primes the unfiltered snapshot and awaits the write-back). A boot
- * failure throws, so the run is recorded failed; nothing is skipped silently.
+ * route (ensureBoot + inCronScopeIfWork, which primes the unfiltered snapshot and awaits the write-back
+ * only when there is work). An idle pass is a successful run with zero counts. A boot failure throws, so
+ * the run is recorded failed; nothing is skipped silently.
  */
 async function productPass<T extends object>(run: (cron: typeof import("@/lib/server/cron")) => Promise<T>): Promise<JobOutcome<T>> {
   const { ensureBoot } = await import("@/lib/server/boot");
   await ensureBoot();
   const cron = await import("@/lib/server/cron");
-  const value = await cron.inCronScope(() => run(cron));
+  const value = await run(cron);
   return { value, performed: true, counts: countsOf(value) };
 }
 
 export const MAINTENANCE_JOBS = {
-  engine: () => productPass((c) => c.engineTickPass(15_000)),
-  alerts: () => productPass((c) => c.alertTickPass()),
-  outbox: () => productPass((c) => c.outboxTickPass()),
+  engine: () => productPass((c) => c.inCronScopeIfWork("engine", c.IDLE_PASS.engine(), () => c.engineTickPass(15_000))),
+  alerts: () => productPass((c) => c.inCronScopeIfWork("alerts", c.IDLE_PASS.alerts(), c.alertTickPass)),
+  outbox: () => productPass((c) => c.inCronScopeIfWork("outbox", c.IDLE_PASS.outbox(), c.outboxTickPass)),
   async housekeeping(db: Sql): Promise<JobOutcome<import("./housekeeping").HousekeepingResult>> {
     const { housekeepingPass } = await import("./housekeeping");
     const r = await housekeepingPass(db);
@@ -242,14 +244,25 @@ export async function criticalJobHealth(db: Sql): Promise<{ healthy: boolean; jo
 export type Deferred = "durable_current" | "busy" | "inner_busy";
 
 /**
+ * Until when the durable scheduler is known to be current, per store and job. A
+ * success read from the store cannot become older than the deferral window any
+ * sooner than it says, so asking again before then only costs round trips.
+ */
+const durableCurrentUntil = new WeakMap<Sql, Map<CriticalJobName, number>>();
+
+/**
  * The GitHub cron / in-process scheduler entry. It runs the same job under the same lease and
  * record as the durable scheduler, and reports `deferred` instead of running when the durable
  * scheduler is current or another run holds the job. `idle` is the job's own "did nothing" shape.
+ * `remember` is for a caller on a timer: it skips the store read while the answer cannot have changed.
  */
-export async function runFallbackJob<T extends object>(job: CriticalJobName, fn: (db: Sql, signal: AbortSignal) => Promise<JobOutcome<T>>, idle: T): Promise<T & { deferred?: Deferred }> {
+export async function runFallbackJob<T extends object>(job: CriticalJobName, fn: (db: Sql, signal: AbortSignal) => Promise<JobOutcome<T>>, idle: T, options: { remember?: boolean } = {}): Promise<T & { deferred?: Deferred }> {
   const { platformDb } = await import("@/lib/controlplane/db");
   const db = await platformDb();
-  const r = await runCriticalJob(db, job, "fallback", (signal) => fn(db, signal));
+  const until = durableCurrentUntil.get(db) ?? new Map<CriticalJobName, number>();
+  durableCurrentUntil.set(db, until);
+  if (options.remember && Date.now() < (until.get(job) ?? 0)) return { ...idle, deferred: "durable_current" };
+  const r = await runCriticalJob(db, job, "fallback", (signal) => fn(db, signal), { onDefer: (ms) => until.set(job, Date.now() + ms) });
   if (r.status === "ok") return r.value;
   if (r.status === "busy") return { ...idle, deferred: "busy" };
   return { ...(r.value ?? idle), deferred: r.reason };

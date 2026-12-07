@@ -1,32 +1,38 @@
 /** Operator CLI for reviewed compute discovery catalogs; never creates cloud resources. */
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { realpath, stat } from "node:fs/promises";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { stat } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import { fetchComputeArchive, importComputeArchive, mergeComputeCatalogs, MAX_COMPUTE_JOIN_BYTES, MAX_RAW_COMPUTE_SNAPSHOT_BYTES } from "../../src/lib/compute-catalog/archive";
+import { fetchComputeArchive, importComputeArchiveParts, mergeComputeCatalogs, MAX_COMPUTE_JOIN_BYTES, MAX_RAW_COMPUTE_SNAPSHOT_BYTES } from "../../src/lib/compute-catalog/archive";
 import type { ComputeCollectionRequest } from "../../src/lib/compute-catalog/collect";
 import { normalizeComputeSnapshots } from "../../src/lib/compute-catalog/normalize";
-import { recommendCompute } from "../../src/lib/compute-catalog/recommend";
+import { PriceBookSchema } from "../../src/lib/compute-catalog/price-book";
+import { ComputeLatencyMetricSchema, recommendCompute } from "../../src/lib/compute-catalog/recommend";
 import { requireComputeCollectionScope } from "../../src/lib/compute-catalog/scope";
-import { computeCatalogPath, loadComputeCatalog, parseRawComputeSnapshots, readBoundedBytes, readBoundedJson, saveComputeCatalog } from "../../src/lib/compute-catalog/store";
+import { readComputeAccessToken, refreshComputeCatalog, refreshStatus } from "../../src/lib/compute-catalog/refresh";
+import { canonicalPath } from "../../src/lib/compute-catalog/paths";
+import { publishIndexedCatalog } from "../../src/lib/compute-catalog/indexed-store";
+import { computeCatalogPath, loadComputeCatalog, parseRawComputeSnapshots, readBoundedJson, saveComputeCatalog } from "../../src/lib/compute-catalog/store";
 import type { ComputeCatalog, RawComputeSnapshot } from "../../src/lib/compute-catalog/types";
 
 const HELP = `Compute catalog commands:
   fetch --provider aws|gcp|azure (--regions r1,r2 | --all-regions) --out <new-directory>
-        [--aws-inventory] [--gcp-project <id> --gcp-token-file <file>]
+        [--aws-inventory] [--gcp-project <id> --gcp-token-file <file> [--gcp-custom-machine <zone/type>]...]
         [--azure-subscription <id> --azure-token-file <file>]
-  import (--snapshots <directory> | --input <envelope.json>)... --version <id> --out <catalog.json>
+  import (--snapshots <directory> | --input <envelope.json>)... --version <id> --out <catalog.json|catalog.sqlite>
          [--generated-at <ISO timestamp>]
-  inspect [--catalog <catalog.json>]
-  recommend --request <requirements.json> [--catalog <catalog.json>] [--latency-file <observations.json>] [--now <ISO timestamp>]
+  refresh --config <refresh.json> [--catalog <catalog.json|catalog.sqlite>]
+  status [--catalog <catalog.json|catalog.sqlite>]
+  inspect [--catalog <catalog.json|catalog.sqlite>]
+  recommend --request <requirements.json> [--catalog <catalog.json|catalog.sqlite>] [--latency-file <observations.json>] [--price-book <book.json>] [--now <ISO timestamp>]
 
 fetch requires ZENITH_LIVE_CATALOG_REFRESH=1 and an approved compute-catalog read grant
 in the scope manifest selected by ZENITH_LIVE_SCOPE_FILE. AWS price-only uses public;
-authenticated inventory uses aws, gcp, or azure. GCP/Azure require explicit approved regions
-and the matching sandbox project/subscription; their inventory responses remain global.
-AWS inventory checks approved regions, not the ambient SDK credential account; operators
-must select credentials for the approved AWS account. Offline commands require no live scope.
+authenticated inventory uses aws, gcp, or azure. GCP/Azure --all-regions selects all regions approved for
+the matching sandbox project/subscription. Their native inventory responses remain global.
+AWS inventory verifies credentials against the approved account with STS before regional EC2 reads.
+Offline commands require no live scope.
 import accepts multiple archives or raw envelopes and atomically writes the explicit output.
 The API reads ZENITH_COMPUTE_CATALOG_PATH or $ZENITH_DATA/compute-catalog/catalog.json.
 See docs/platform/operations/COMPUTE-CATALOG.md for scope, permissions, and examples.`;
@@ -34,22 +40,23 @@ See docs/platform/operations/COMPUTE-CATALOG.md for scope, permissions, and exam
 const OPTIONS = {
   provider: { type: "string" }, regions: { type: "string" }, "all-regions": { type: "boolean" },
   out: { type: "string" }, "aws-inventory": { type: "boolean" },
-  "gcp-project": { type: "string" }, "gcp-token-file": { type: "string" },
+  "gcp-project": { type: "string" }, "gcp-token-file": { type: "string" }, "gcp-custom-machine": { type: "string", multiple: true },
   "azure-subscription": { type: "string" }, "azure-token-file": { type: "string" },
   snapshots: { type: "string", multiple: true }, input: { type: "string", multiple: true },
   version: { type: "string" }, "generated-at": { type: "string" },
-  catalog: { type: "string" }, request: { type: "string" }, "latency-file": { type: "string" }, now: { type: "string" },
+  config: { type: "string" }, catalog: { type: "string" }, request: { type: "string" }, "latency-file": { type: "string" }, "price-book": { type: "string" }, now: { type: "string" },
   help: { type: "boolean" },
 } as const;
 const ALLOWED: Record<string, readonly string[]> = {
-  fetch: ["provider", "regions", "all-regions", "out", "aws-inventory", "gcp-project", "gcp-token-file", "azure-subscription", "azure-token-file"],
+  fetch: ["provider", "regions", "all-regions", "out", "aws-inventory", "gcp-project", "gcp-token-file", "gcp-custom-machine", "azure-subscription", "azure-token-file"],
   import: ["snapshots", "input", "version", "generated-at", "out"],
+  refresh: ["config", "catalog"], status: ["catalog"],
   inspect: ["catalog"],
-  recommend: ["catalog", "request", "latency-file", "now"],
+  recommend: ["catalog", "request", "latency-file", "price-book", "now"],
 };
 const LatencyFileSchema = z.array(z.object({
   provider: z.enum(["aws", "gcp", "azure"]), region: z.string().min(1).max(256), audienceId: z.string().min(1).max(256),
-  metric: z.literal("rtt_p95_ms"), valueMs: z.number().finite().nonnegative(), sampleCount: z.number().int().nonnegative(),
+  metric: ComputeLatencyMetricSchema, valueMs: z.number().finite().nonnegative(), sampleCount: z.number().int().nonnegative(),
   observedAt: z.string().datetime({ offset: true }), source: z.string().min(1).max(4096),
 }).strict()).max(100_000);
 
@@ -58,24 +65,6 @@ export interface ComputeCatalogCliRuntime {
   fetch: typeof fetch;
   now: () => string;
   write: (text: string) => void;
-}
-
-async function accessToken(path: string): Promise<string> {
-  let token: string;
-  try { token = (await readBoundedBytes(resolve(path), 16 * 1024)).toString("utf8").trim(); }
-  catch { throw new Error("Cannot read the access-token file; use a regular file of at most 16 KiB."); }
-  if (!token || /\s/.test(token)) throw new Error("The access-token file must contain one token without internal whitespace.");
-  return token;
-}
-
-/** Resolve existing aliases, including a destination whose final directories do not exist yet. */
-async function canonicalPath(path: string): Promise<string> {
-  const absolute = resolve(path);
-  try { return await realpath(absolute); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT" || dirname(absolute) === absolute) throw error;
-    return join(await canonicalPath(dirname(absolute)), basename(absolute));
-  }
 }
 
 function isInside(path: string, directory: string): boolean {
@@ -98,18 +87,25 @@ export async function runComputeCatalogCli(argv: string[], runtime: ComputeCatal
     return value;
   };
   const path = () => typeof values.catalog === "string" ? resolve(values.catalog) : computeCatalogPath(runtime.env);
+  if (command === "refresh" || command === "status") {
+    const report = command === "refresh"
+      ? await refreshComputeCatalog(resolve(need("config")), path(), runtime)
+      : await refreshStatus(path(), runtime.now());
+    runtime.write(JSON.stringify(report, null, 2));
+    return;
+  }
   if (command === "fetch") {
     // Check permission before opening operator credential files.
     if (runtime.env.ZENITH_LIVE_CATALOG_REFRESH !== "1") throw new Error("Set ZENITH_LIVE_CATALOG_REFRESH=1 to allow read-only official API collection.");
     const provider = z.enum(["aws", "gcp", "azure"]).parse(need("provider"));
     if ((typeof values.regions === "string") === (values["all-regions"] === true)) throw new Error("Choose exactly one of --regions or --all-regions.");
-    const providerOptions = provider === "aws" ? ["aws-inventory"] : provider === "gcp" ? ["gcp-project", "gcp-token-file"] : ["azure-subscription", "azure-token-file"];
-    if (["aws-inventory", "gcp-project", "gcp-token-file", "azure-subscription", "azure-token-file"].some(key => values[key] !== undefined && !providerOptions.includes(key))) throw new Error("Credential and inventory options must match the selected provider.");
+    const providerOptions = provider === "aws" ? ["aws-inventory"] : provider === "gcp" ? ["gcp-project", "gcp-token-file", "gcp-custom-machine"] : ["azure-subscription", "azure-token-file"];
+    if (["aws-inventory", "gcp-project", "gcp-token-file", "gcp-custom-machine", "azure-subscription", "azure-token-file"].some(key => values[key] !== undefined && !providerOptions.includes(key))) throw new Error("Credential and inventory options must match the selected provider.");
     const request: ComputeCollectionRequest = {
       provider,
       ...(typeof values.regions === "string" ? { regions: values.regions.split(",").map(region => region.trim()) } : {}),
       ...(provider === "aws" ? { awsInventory: values["aws-inventory"] === true } : {}),
-      ...(provider === "gcp" ? { gcpProject: need("gcp-project") } : {}),
+      ...(provider === "gcp" ? { gcpProject: need("gcp-project"), gcpCustomMachines: Array.isArray(values["gcp-custom-machine"]) ? values["gcp-custom-machine"] : undefined } : {}),
       ...(provider === "azure" ? { azureSubscription: need("azure-subscription") } : {}),
     };
     // Scope must be approved before reading an operator's token file. The collector
@@ -118,8 +114,8 @@ export async function runComputeCatalogCli(argv: string[], runtime: ComputeCatal
     const output = resolve(need("out"));
     const manifest = await fetchComputeArchive(request, {
       env: runtime.env, fetch: runtime.fetch, now: runtime.now,
-      ...(provider === "gcp" ? { gcpAccessToken: await accessToken(need("gcp-token-file")) } : {}),
-      ...(provider === "azure" ? { azureAccessToken: await accessToken(need("azure-token-file")) } : {}),
+      ...(provider === "gcp" ? { gcpAccessToken: await readComputeAccessToken(need("gcp-token-file")) } : {}),
+      ...(provider === "azure" ? { azureAccessToken: await readComputeAccessToken(need("azure-token-file")) } : {}),
     }, output);
     runtime.write(JSON.stringify({ archive: output, snapshots: manifest.files.length, provider, collectedAt: manifest.collectedAt }, null, 2));
     return;
@@ -132,19 +128,27 @@ export async function runComputeCatalogCli(argv: string[], runtime: ComputeCatal
     const output = resolve(need("out"));
     const canonicalOutput = await canonicalPath(output);
     for (const input of inputs) if (await canonicalPath(input) === canonicalOutput) throw new Error("Catalog output must not overwrite a raw snapshot input.");
-    const catalogs: ComputeCatalog[] = [];
     for (const archive of archives) {
       if (isInside(canonicalOutput, await canonicalPath(archive))) throw new Error("Catalog output must be outside its source archive.");
-      catalogs.push(await importComputeArchive(archive, options));
     }
-    const raw: RawComputeSnapshot[] = [];
     let inputBytes = 0;
     for (const input of inputs) {
       inputBytes += (await stat(resolve(input))).size;
       if (inputBytes > MAX_COMPUTE_JOIN_BYTES) throw new Error("Raw inputs exceed the 512 MiB in-memory join limit. Use snapshot archives for regional AWS imports.");
     }
-    for (const input of inputs) raw.push(...parseRawComputeSnapshots(await readBoundedJson(resolve(input), MAX_RAW_COMPUTE_SNAPSHOT_BYTES)));
-    if (raw.length) catalogs.push(normalizeComputeSnapshots(raw, options));
+    async function* parts() {
+      for (const archive of archives) yield* importComputeArchiveParts(archive, options);
+      const raw: RawComputeSnapshot[] = [];
+      for (const input of inputs) raw.push(...parseRawComputeSnapshots(await readBoundedJson(resolve(input), MAX_RAW_COMPUTE_SNAPSHOT_BYTES)));
+      if (raw.length) yield normalizeComputeSnapshots(raw, options);
+    }
+    if (output.endsWith(".sqlite")) {
+      const coverage = await publishIndexedCatalog(parts(), output, options);
+      runtime.write(JSON.stringify({ catalog: output, ...coverage }, null, 2));
+      return;
+    }
+    const catalogs: ComputeCatalog[] = [];
+    for await (const part of parts()) catalogs.push(part);
     const catalog = await saveComputeCatalog(mergeComputeCatalogs(catalogs, options), output);
     runtime.write(JSON.stringify({ catalog: output, version: catalog.version, generatedAt: catalog.generatedAt, coverage: catalog.coverage }, null, 2));
     return;
@@ -156,7 +160,8 @@ export async function runComputeCatalogCli(argv: string[], runtime: ComputeCatal
   }
   const request = await readBoundedJson(resolve(need("request")), 256 * 1024);
   const latencyObservations = typeof values["latency-file"] === "string" ? LatencyFileSchema.parse(await readBoundedJson(resolve(values["latency-file"]))) : undefined;
-  const result = recommendCompute(catalog, request, { now: typeof values.now === "string" ? values.now : runtime.now(), latencyObservations });
+  const priceBook = typeof values["price-book"] === "string" ? PriceBookSchema.parse(await readBoundedJson(resolve(values["price-book"]), 128 * 1024 * 1024)) : undefined;
+  const result = recommendCompute(catalog, request, { now: typeof values.now === "string" ? values.now : runtime.now(), latencyObservations, priceBook });
   runtime.write(JSON.stringify(result, null, 2));
 }
 

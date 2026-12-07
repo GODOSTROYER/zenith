@@ -118,7 +118,25 @@ export const phaseDataOf = (job: HostedJob): PhaseData => ({ ...job.phaseData })
  */
 export async function seedPhaseData(jobId: string, seed: PhaseData): Promise<void> {
   await authority().tx((repos) => repos.jobs.setPhaseData(jobId, seed));
+  wakeJobRunner();
 }
+
+/** How long the runner keeps its full cadence after this process admits a job. */
+export const JOB_WAKE_MS = 5_000;
+
+type WakeGlobals = typeof globalThis & { __zenithJobAwakeUntil?: number };
+
+/**
+ * Ask this process's job runner to look for work at full cadence for a while. A
+ * window rather than one look, because an admission nested in a caller's own
+ * `tx()` is not visible to the runner until that commits.
+ */
+export function wakeJobRunner(): void {
+  (globalThis as WakeGlobals).__zenithJobAwakeUntil = Date.now() + JOB_WAKE_MS;
+}
+
+/** True while a recent admission in this process keeps the runner awake. */
+export const jobRunnerAwake = (): boolean => Date.now() < ((globalThis as WakeGlobals).__zenithJobAwakeUntil ?? 0);
 
 /**
  * Record the phase this worker is about to enter, with everything it has

@@ -84,6 +84,14 @@ function azureMeter(overrides: Record<string, unknown> = {}) {
 }
 
 describe("native compute snapshot normalization", () => {
+  it("uses native Azure capabilities for the matching zone and retains base capacities elsewhere", () => {
+    const sku = azureSku({ locationInfo: [{ location: "eastus", zones: ["1", "2"], zoneDetails: [
+      { Name: ["2"], capabilities: [{ name: "vCPUsAvailable", value: "2" }, { name: "MemoryGB", value: "8" }] },
+    ] }] });
+    const catalog = normalizeComputeSnapshots([snapshot("azure_resource_skus", { value: [sku] })], OPTIONS);
+    expect(catalog.offers.map(offer => [offer.zone, offer.vcpus, offer.memoryMiB])).toEqual([["1", 4, 16384], ["2", 2, 8192]]);
+  });
+
   it("preserves native AWS names and exact decimal prices without asserting offering inventory", () => {
     const catalog = normalizeComputeSnapshots([awsPrices()], OPTIONS);
     expect(catalog.offers).toHaveLength(1);
@@ -161,7 +169,49 @@ describe("native compute snapshot normalization", () => {
     expect(catalog.offers).toHaveLength(4);
     expect(catalog.offers.filter(o => o.price !== null)).toHaveLength(1);
     expect(catalog.offers.find(o => o.instanceType === "e2-medium")!.cpuMode).toBe("shared");
-    expect(catalog.coverage[0]!.warnings.join(" ")).toContain("3 native GCP offers");
+    expect(catalog.coverage[0]!.warnings.join(" ")).toContain("2 native GCP offers");
+  });
+
+  it.each([
+    ["c2", "Compute optimized"], ["c2d", "C2D AMD Instance"], ["c3", "C3 Instance"], ["c3d", "C3D Instance"],
+    ["c4", "C4 Instance"], ["c4d", "C4D Instance"], ["c4a", "C4A Arm Instance"], ["n4", "N4 Instance"],
+    ["n4a", "N4A Instance"], ["n4d", "N4D Instance"],
+  ])("prices the native %s family against exact public SKU labels", (family, prefix) => {
+    const skus = [
+      gcpSku("CPU", "Core", 20_000_000, { description: `${prefix} Core running in Americas` }),
+      gcpSku("RAM", "Ram", 3_000_000, { description: `${prefix} Ram running in Americas` }),
+      gcpSku("SINGLE-TENANT", "Core", 1, { description: `${prefix} Sole Tenancy Core running in Americas` }),
+    ];
+    const catalog = normalizeComputeSnapshots([gcpMachines([
+      gcpMachine(`${family}-standard-4`), gcpMachine(`${family}-standard-4-lssd`),
+      gcpMachine(`${family}-highmem-4`, { accelerators: [{ guestAcceleratorType: "example-gpu", guestAcceleratorCount: 1 }] }),
+    ]), gcpPrices(skus)], OPTIONS);
+    expect(catalog.offers.filter(o => o.price).map(o => [o.instanceType, o.price!.hourlyUsd])).toEqual([[`${family}-standard-4`, "0.128"]]);
+  });
+
+  it.each([
+    ["custom-4-32768-ext", "Custom", "Custom Extended Ram", 32768, "0.218"],
+    ["n2d-custom-4-40960-ext", "N2D AMD Custom", "N2D AMD Custom Extended Ram", 40960, "0.256"],
+    ["n4-custom-4-40960-ext", "N4 Custom", "N4 Custom Extended Instance Ram", 40960, "0.256"],
+    ["e2-custom-4-16384", "E2 Custom", "", 16384, "0.128"],
+  ] as const)("quotes %s with its native custom premium meters and separately billed excess memory", (type, prefix, extendedLabel, memoryMb, expected) => {
+    const skus = [
+      gcpSku("CUSTOM-CPU", "Core", 20_000_000, { description: `${prefix} Instance Core running in Americas` }),
+      gcpSku("CUSTOM-RAM", "Ram", 3_000_000, { description: `${prefix} Instance Ram running in Americas` }),
+    ];
+    if (extendedLabel) {
+      const incomplete = normalizeComputeSnapshots([gcpMachines([gcpMachine(type, { memoryMb })]), gcpPrices(skus)], OPTIONS);
+      expect(incomplete.offers[0]!.price).toBeNull();
+      skus.push(gcpSku("EXT-RAM", "Ram", 10_000_000, { description: `${extendedLabel} running in Americas` }));
+    }
+    const catalog = normalizeComputeSnapshots([gcpMachines([gcpMachine(type, { memoryMb })]), gcpPrices(skus)], OPTIONS);
+    expect(catalog.offers[0]!.price).toMatchObject({ hourlyUsd: expected, nativeSku: extendedLabel ? "CUSTOM-CPU+CUSTOM-RAM+EXT-RAM" : "CUSTOM-CPU+CUSTOM-RAM" });
+  });
+
+  it.each([["f1-micro", "Micro Instance with burstable CPU"], ["g1-small", "Small Instance with 1 VCPU"]])("prices shared %s from the VM-hour bundle exactly once", (type, label) => {
+    const catalog = normalizeComputeSnapshots([gcpMachines([gcpMachine(type, { guestCpus: 1, memoryMb: 614, isSharedCpu: true })]),
+      gcpPrices([gcpSku("VM-HOUR", "Core", 8_000_000, { description: `${label} running in Americas` })])], OPTIONS);
+    expect(catalog.offers[0]).toMatchObject({ cpuMode: "shared", price: { nativeSku: "VM-HOUR", hourlyUsd: "0.008" } });
   });
 
   it("chooses the latest effective GCP component version and excludes future/committed meters", () => {

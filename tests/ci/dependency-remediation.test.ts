@@ -33,12 +33,15 @@ describe("approved dependency remediation", () => {
 
   it.each([
     // brace-expansion 1 came only with minimatch 3, now vendor/minimatch3-compat over minimatch 11.
-    ["minimatch-v11/node_modules/brace-expansion", "5.0.12"],
-    ["glob/node_modules/brace-expansion", "5.0.12"],
-    ["@typescript-eslint/typescript-estree/node_modules/brace-expansion", "5.0.12"],
-  ])("retains normal expansion behavior in %s", (modulePath, version) => {
-    const directory = path.join(root, "node_modules", modulePath);
-    expect(JSON.parse(fs.readFileSync(path.join(directory, "package.json"), "utf8")).version).toBe(version);
+    // Every consumer is named and resolved the way it resolves it, so hoisting cannot hide another copy.
+    ["minimatch-v11", "5.0.12"],
+    ["glob", "5.0.12"],
+    ["@typescript-eslint/typescript-estree", "5.0.12"],
+  ])("retains normal expansion behavior in what %s resolves", (consumer, version) => {
+    const from = createRequire(path.join(root, "node_modules", consumer, "package.json"));
+    const manifest = from.resolve("brace-expansion/package.json");
+    expect(JSON.parse(fs.readFileSync(manifest, "utf8")).version).toBe(version);
+    const directory = path.dirname(manifest);
     const loaded = require(directory);
     const expand = typeof loaded === "function" ? loaded : loaded.expand ?? loaded.default;
     expect(expand("src/{one,two}/file{1,2}.ts")).toEqual([

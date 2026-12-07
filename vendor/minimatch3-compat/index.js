@@ -1,5 +1,5 @@
 "use strict";
-// The minimatch 3.x API (a callable default export with static helpers) over the patched minimatch 11.0.3.
+// The minimatch 3.x API (a callable default export with static helpers) over the patched minimatch 11.0.10.
 // eslint 9, @eslint/eslintrc and the import, jsx-a11y and react plugins call the 3.x API; no patched 3.x exists
 // for GHSA-g3hv-75wg-m249. shortcut: drop this package once those packages move to minimatch >= 11.0.1.
 const { minimatch, Minimatch } = require("minimatch-v11");

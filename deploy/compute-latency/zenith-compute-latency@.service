@@ -1,0 +1,14 @@
+[Unit]
+Description=Regional compute latency probes for %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=zenith
+WorkingDirectory=/opt/zenith
+EnvironmentFile=/etc/zenith/compute-latency/%i.env
+ExecStart=/usr/bin/env node --import tsx scripts/cost/compute-latency.ts --config /etc/zenith/compute-latency/%i.json
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true

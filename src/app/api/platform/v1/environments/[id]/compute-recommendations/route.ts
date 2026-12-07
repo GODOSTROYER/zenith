@@ -5,7 +5,9 @@
  */
 import { BrokerError, notFound } from "@/lib/capabilities/errors";
 import { platformBroker } from "@/lib/capabilities/platform";
-import { ComputeRecommendationRequestSchema, recommendCompute } from "@/lib/compute-catalog/recommend";
+import { readPriceBook } from "@/lib/compute-catalog/price-book";
+import { readAudienceObservations } from "@/lib/compute-catalog/latency";
+import { ComputeRecommendationInputSchema, ComputeRecommendationRequestSchema, recommendCompute } from "@/lib/compute-catalog/recommend";
 import { ComputeCatalogUnavailableError, ComputeCatalogValidationError, loadComputeCatalog } from "@/lib/compute-catalog/store";
 import type { ComputeCatalog, ComputeProvider } from "@/lib/compute-catalog/types";
 import { db } from "@/lib/db/store";
@@ -53,7 +55,7 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
   }
   // Resolve scope access before request-shape errors can reveal whether an
   // environment outside the caller's permitted projects or workspace exists.
-  const input = parseWith(ComputeRecommendationRequestSchema, await readJson(req));
+  const input = parseWith(ComputeRecommendationInputSchema, await readJson(req));
 
   const parsed = parseManifest(project.workingManifest);
   if (!parsed.ok) throw new BrokerError("invalid_request", "The working manifest is invalid.", "Fix the working manifest before requesting compute recommendations.");
@@ -64,7 +66,21 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
   const budgets = [manifest?.constraints?.budgetUsdMonthly, env.policies.budgetUsdMonthly, input.budgetUsdMonthly]
     .filter((value): value is number => value !== undefined);
   const budgetUsdMonthly = budgets.length ? Math.min(...budgets) : undefined;
-  const boundedInput = parseWith(ComputeRecommendationRequestSchema, { ...input, ...(budgetUsdMonthly !== undefined ? { budgetUsdMonthly } : {}) });
+  const constraints = manifest?.constraints;
+  if ((placement?.zones ?? 1) > 1 || constraints?.availabilityTarget !== undefined || constraints?.tolerateSingleFailure) {
+    throw new BrokerError("invalid_request", "A single VM offer cannot satisfy the manifest's availability or multi-zone objective.",
+      "Use the environment placement solver to compare topologies for this manifest.");
+  }
+  const limits = [input.maxRttP95Ms, constraints?.latencyTargetMs].filter((value): value is number => value !== undefined);
+  const maxRttP95Ms = limits.length ? Math.min(...limits) : undefined;
+  const audience = [...input.audience];
+  if (input.latencyWeight > 0 || maxRttP95Ms !== undefined) {
+    const included = new Set(audience.map((group) => group.id));
+    for (const id of new Set(constraints?.userRegions)) if (!included.has(id)) audience.push({ id, weight: 1 });
+  }
+  const boundedInput = parseWith(ComputeRecommendationRequestSchema, {
+    ...input, budgetUsdMonthly, maxRttP95Ms, audience, latencyMetric: input.latencyMetric ?? "tcp_connect_p95_ms",
+  });
   const catalog = await trustedCatalog();
   const policyRejections: Record<string, string[]> = Object.create(null);
   for (const offer of catalog.offers) {
@@ -87,8 +103,24 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
   const connectedProviders = [...new Set((await placementReads.connections(caller.workspaceId))
     .filter((connection) => connection.workspaceId === caller.workspaceId && connection.verified)
     .map((connection) => connection.provider).filter(isComputeProvider))].sort();
+  let latencyObservations;
+  try {
+    latencyObservations = (await Promise.all(boundedInput.audience.map(({ id: audienceId }) =>
+      readAudienceObservations({ workspaceId: caller.workspaceId, environmentId: env.id, audienceId })))).flat();
+  } catch {
+    throw new BrokerError("platform_store_unavailable", "Regional latency evidence could not be validated.",
+      "Ask an operator to check the scoped compute:latency output and retry.", { reason: "compute_latency_invalid" });
+  }
+  let priceBook;
+  if (process.env.ZENITH_COMPUTE_PRICE_BOOK_DIR) {
+    try { priceBook = await readPriceBook(caller.workspaceId, env.id); }
+    catch {
+      throw new BrokerError("platform_store_unavailable", "The environment price book could not be validated.",
+        "Ask an operator to republish the scoped price book.", { reason: "compute_price_book_invalid" });
+    }
+  }
   const result = recommendCompute(catalog, boundedInput, {
-    now: new Date().toISOString(), connectedProviders, policyRejections,
+    now: new Date().toISOString(), connectedProviders, policyRejections, latencyObservations, priceBook,
   });
   return { body: {
     workspaceId: caller.workspaceId,
@@ -99,7 +131,9 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
       ...(placement?.provider && placement.provider !== "auto" ? { provider: placement.provider } : {}),
       ...(placement?.regions.length ? { regions: placement.regions } : {}),
       ...(placement?.residency?.length ? { residency: placement.residency } : {}),
-      scope: "compute_only",
+      ...(constraints?.latencyTargetMs !== undefined ? { latencyTargetMs: constraints.latencyTargetMs } : {}),
+      ...(constraints?.userRegions?.length ? { userRegions: constraints.userRegions } : {}),
+      scope: result.costScope,
       note: "These limits screen VM discovery estimates. They do not establish full-environment budget, availability, or deployment eligibility.",
     },
     result,

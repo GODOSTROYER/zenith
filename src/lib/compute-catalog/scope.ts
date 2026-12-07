@@ -38,16 +38,19 @@ export function requireComputeCollectionScope(
   if (request.provider === "azure" && request.azureSubscription?.toLowerCase() !== scope.manifest.sandboxes.azure.subscriptionId?.toLowerCase()) {
     throw new ScopeError("sandbox_unconfirmed", "The Azure subscription must match the approved compute-catalog sandbox.");
   }
-  if (request.provider !== "aws" && !request.regions?.length) {
-    throw new ScopeError("sandbox_unconfirmed", "Authenticated GCP/Azure collection requires explicit approved regions; --all-regions is not supported.");
-  }
   if (request.regions) {
     const regions = request.provider === "aws" ? request.regions.filter(isAwsInventoryRegion) : request.regions;
     assertComputeScopeRegions(scope, request.provider, regions);
   }
   // GCP/Azure APIs still return global machine/SKU metadata for the matched account.
   // Regions constrain requested output, not the wire response. AWS regions are also
-  // checked after index discovery; its ambient SDK credential account is not verified
-  // here. Operators must select the credential chain for the approved AWS account.
+  // checked after index discovery. The collector verifies the AWS account with STS
+  // and pins those credentials for subsequent native reads.
   return scope;
+}
+
+/** An all-regions archive must record the authorized output because native inventories are global. */
+export function resolveComputeCollectionRegions(request: ComputeCollectionRequest, scope: Scope): ComputeCollectionRequest {
+  if (request.provider === "aws" || request.regions !== undefined) return request;
+  return { ...request, regions: [...scope.manifest.sandboxes[request.provider].regions].sort() };
 }

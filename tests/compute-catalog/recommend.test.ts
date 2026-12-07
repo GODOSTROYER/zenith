@@ -173,7 +173,7 @@ describe("compute hard constraints and evidence", () => {
 
   it("labels both offered and price-only records as discovery with unverified account prerequisites", () => {
     const result = recommendCompute(catalog([priced("unconnected", "0.1", { provider: "gcp", offeringState: "catalog_only" }), priced("connected", "0.2")]),
-      requirement, { ...context, connectedProviders: ["aws"] });
+      { ...requirement, selectionMode: "discovery" }, { ...context, connectedProviders: ["aws"] });
     expect(result.chosen).toMatchObject({ discoveryOnly: true, costScope: "compute_only", requiresConnection: true });
     expect(result.chosen?.validationRequired).toEqual(expect.arrayContaining(["account_eligibility", "quota", "capacity", "regional_offering"]));
     expect(result.alternatives[0]).toMatchObject({ discoveryOnly: true, requiresConnection: false });
@@ -309,4 +309,45 @@ describe("measured latency and deterministic ranking", () => {
     expect(a.alternatives.map((item) => item.offer.id)).toEqual(["offer-00000", "offer-05001"]);
     expect(a.coverage).toEqual(data.coverage);
   });
+});
+
+describe("scoped pricing scenarios", () => {
+  const evidence = { provider: "aws" as const, region: "aws-test-region", source: "operator-contract-123", retrievedAt: RECENT, effectiveAt: RECENT, expiresAt: "2026-11-27T00:00:00Z" };
+  const hardware = { ...evidence, instanceType: "aws-test-vm" };
+  const priceBook = { version: 1 as const, workspaceId: "w", environmentId: "e", options: [
+    { ...hardware, id: "ri", model: "commitment" as const, upfrontUsd: "180", recurringMonthlyUsd: "2", months: 12 },
+    { ...hardware, model: "spot" as const, id: "spot1", zone: "use1-az1", hourlyUsd: "0.05" },
+  ], charges: [{ ...evidence, key: "egress", unit: "GB", tiers: [{ from: "0", unitUsd: "0.1" }, { from: "100", unitUsd: "0.05" }] }] };
+  const shape = priced("A", "0.2", { zone: "use1-az1" });
+  const solve = (pricing: object, input = {}, offers = [shape]) => recommendCompute(catalog(offers), { ...requirement, pricing, ...input }, { ...context, priceBook });
+  it("chooses the least expensive allowed plan, applies tiered fleet usage once, and reports the entire commitment", () => {
+    const pricing = { models: ["on_demand", "commitment", "spot"], maxCommitmentMonths: 12, allowInterruptions: true, monthlyUsage: [{ key: "egress", unit: "GB", quantity: "200" }] };
+    const result = solve(pricing, { instanceCount: 2 });
+    expect(result.chosen).toMatchObject({ monthlyComputeUsd: "34", hourlyComputeUsd: null, monthlyComparedUsd: "49", pricing: { model: "commitment", term: { upfrontUsd: "360", recurringMonthlyUsd: "4", totalObligationUsd: "408" }, charges: [{ monthlyUsd: "15" }] } });
+    expect(solve(pricing, { instanceCount: 2, budgetUsdMonthly: 48 }).rejected[0]?.reasonCodes).toContain("budget_exceeded");
+  });
+  it("requires fresh and dimensionally complete evidence, even when base rates are cheap", () => {
+    const pricing = { models: ["spot"], allowInterruptions: true };
+    expect(solve(pricing, {}, [priced("missing-zone", "0.01")]).chosen).toBeNull();
+    expect(solve(pricing, { maxPriceAgeHours: 0.1 }).chosen).toBeNull();
+    expect(solve({ monthlyUsage: [{ key: "egress", unit: "GiB", quantity: "1" }] }).chosen).toBeNull();
+    expect(solve({ models: ["commitment"], maxCommitmentMonths: 12 }, {}, [priced("local", "1", { zone: "usw2-lax1-az1" })]).chosen).toBeNull();
+    expect(solve(pricing, {}, [{ ...shape, price: null }]).chosen?.pricing?.model).toBe("spot");
+  });
+  it("requires explicit pricing tradeoffs and compares deployment costs across all matching offers", () => {
+    expect(() => solve({ models: ["spot"] })).toThrow();
+    expect(() => solve({ models: ["commitment"] })).toThrow();
+    const azure = priced("azure", "0.01", { provider: "azure" });
+    expect(solve({}, {}, [shape, azure]).chosen?.offer.id).toBe("azure");
+    expect(solve({ monthlyUsage: [{ key: "egress", unit: "GB", quantity: "200" }] }, {}, [shape, azure]).chosen?.offer.id).toBe("A");
+  });
+});
+
+it("keeps exact top-k across the entire input and counts all eligible hardware", () => {
+  const offers = Array.from({ length: 600 }, (_, i) => priced("c" + String(i).padStart(3, "0"), String(600 - i)));
+  const result = recommendCompute(catalog(offers.reverse()), { ...requirement, limit: 3 }, context);
+  expect(result.eligibleCount).toBe(600);
+  expect([result.chosen, ...result.alternatives].map(c => c?.offer.id)).toEqual(["c599", "c598", "c597"]);
+  const old = offer("old", { specSource: source("aws", "2026-11-20T00:00:00Z") });
+  expect(recommendCompute(catalog([old]), requirement, context).rejected[0]?.reasonCodes).toContain("stale_inventory");
 });

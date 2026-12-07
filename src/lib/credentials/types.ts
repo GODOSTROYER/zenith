@@ -309,11 +309,13 @@ export interface CredentialBroker {
   /**
    * Verify a connection can be assumed (read-only identity call). When
    * `opts.workspaceId` is given the connection must belong to that workspace,
-   * otherwise it is reported as not found (no cross-tenant probing).
+   * otherwise it is reported as not found (no cross-tenant probing). AWS
+   * connections check the observe role by default; `role: "deploy"` checks the
+   * deploy role the same way (assume it, then compare the caller identity).
    */
   verifyConnection(
     connectionId: string,
-    opts?: { workspaceId?: string }
+    opts?: { workspaceId?: string; role?: "observe" | "deploy" }
   ): Promise<{ ok: boolean; detail: string; accountId?: string }>;
 }
 

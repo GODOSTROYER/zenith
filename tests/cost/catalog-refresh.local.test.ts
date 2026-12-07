@@ -23,13 +23,12 @@ import { node } from "../placement/fixtures";
 
 const ROOT = process.cwd();
 const FIXTURES = join(ROOT, "tests/cost/fixtures/price-snapshots");
-const TSX = join(ROOT, "node_modules/tsx/dist/cli.mjs");
 const VERSION = "2026-10-07.1";
 const WEAK = ["model_knowledge", "derived", "internal_assumption"];
 const key = (e: { provider: string; region: string; sku: string }) => `${e.provider}|${e.region}|${e.sku}`;
 
 function run(script: string, args: string[]) {
-  const r = spawnSync(process.execPath, [TSX, join(ROOT, script), ...args], { cwd: ROOT, encoding: "utf8", timeout: 120_000, env: { ...process.env, ZENITH_LIVE_CATALOG_REFRESH: "", NODE_OPTIONS: "" } });
+  const r = spawnSync(process.execPath, ["--import", "tsx", join(ROOT, script), ...args], { cwd: ROOT, encoding: "utf8", timeout: 120_000, env: { ...process.env, ZENITH_LIVE_CATALOG_REFRESH: "", NODE_OPTIONS: "" } });
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 }
 

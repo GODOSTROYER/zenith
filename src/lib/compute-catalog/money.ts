@@ -56,3 +56,25 @@ export function usdForScore(value: string): number {
   if (!Number.isFinite(number)) throw new Error("Price is outside the supported scoring range.");
   return number;
 }
+
+/** Addition and subtraction preserve the precision of provider billing units. */
+function combine(a: string, b: string, sign: 1n | -1n): string {
+  const left = parse(a), right = parse(b);
+  const scale = Math.max(left.scale, right.scale);
+  const coefficient = left.coefficient * 10n ** BigInt(scale - left.scale) + sign * right.coefficient * 10n ** BigInt(scale - right.scale);
+  if (coefficient < 0n) throw Error("Negative billing quantity.");
+  return format({ coefficient, scale });
+}
+export const addDecimal = (a: string, b: string) => combine(a, b, 1n);
+export const subtractDecimal = (a: string, b: string) => combine(a, b, -1n);
+export function multiplyDecimal(a: string, b: string): string {
+  const left = parse(a), right = parse(b);
+  return format({ coefficient: left.coefficient * right.coefficient, scale: left.scale + right.scale });
+}
+/** Conservatively round fractional monthly amortization up to 12 decimal places. */
+export function divideTermUsd(total: string, months: number): string {
+  if (!Number.isSafeInteger(months) || months <= 0) throw Error("Invalid commitment term.");
+  const value = parse(total);
+  const divisor = BigInt(months) * 10n ** BigInt(value.scale);
+  return format({ coefficient: (value.coefficient * 10n ** 12n + divisor - 1n) / divisor, scale: 12 });
+}

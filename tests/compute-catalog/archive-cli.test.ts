@@ -6,7 +6,7 @@ import { fetchComputeArchive, importComputeArchive } from "@/lib/compute-catalog
 import { loadComputeCatalog } from "@/lib/compute-catalog/store";
 import type { RawComputeSnapshot } from "@/lib/compute-catalog/types";
 import { runComputeCatalogCli } from "../../scripts/cost/compute-catalog";
-import { writeComputeScopeFixture } from "./scope-fixture";
+import { computeScopeFixture, syntheticAwsIdentity, writeComputeScopeFixture } from "./scope-fixture";
 
 // Deliberately synthetic rates; these fixtures are never shipped as live pricing.
 const NOW = "2026-11-27T00:00:00.000Z";
@@ -42,7 +42,7 @@ const inventory = async (region: string, kind: "types" | "offerings") => kind ==
 describe("compute snapshot archives and operator commands", () => {
   it("stages provider pages separately, checksums them, and joins all imported AWS regions", async () => {
     const dir = await directory(), archive = join(dir, "aws");
-    const manifest = await fetchComputeArchive({ provider: "aws", awsInventory: true }, { env, fetch: awsFetch(), now: () => NOW, awsInventoryPage: inventory }, archive);
+    const manifest = await fetchComputeArchive({ provider: "aws", awsInventory: true }, { env, fetch: awsFetch(), now: () => NOW, awsIdentity: syntheticAwsIdentity, awsInventoryPage: inventory }, archive);
     expect(manifest.files).toHaveLength(6);
     expect((await readdir(dir)).sort()).toEqual(["aws"]);
     const catalog = await importComputeArchive(archive, options);
@@ -73,7 +73,8 @@ describe("compute snapshot archives and operator commands", () => {
   it("keeps Local Zone price locations separate and never sends them to a regional SDK endpoint", async () => {
     const dir = await directory(), archive = join(dir, "aws");
     const inventoryPage = vi.fn(inventory);
-    await fetchComputeArchive({ provider: "aws", awsInventory: true }, { env, fetch: awsFetch(["us-east-1", "us-east-1-lim-1"]), now: () => NOW, awsInventoryPage: inventoryPage }, archive);
+    const grant = writeComputeScopeFixture(dir, computeScopeFixture(manifest => { manifest.sandboxes.aws.regions.push("us-east-1-lim-1"); }));
+    await fetchComputeArchive({ provider: "aws", awsInventory: true }, { env: grant, fetch: awsFetch(["us-east-1", "us-east-1-lim-1"]), now: () => NOW, awsIdentity: syntheticAwsIdentity, awsInventoryPage: inventoryPage }, archive);
     expect(inventoryPage.mock.calls.every(([region]) => region === "us-east-1")).toBe(true);
     const catalog = await importComputeArchive(archive, options);
     expect(catalog.offers.find(offer => offer.region === "us-east-1-lim-1")?.offeringState).toBe("catalog_only");
@@ -81,7 +82,7 @@ describe("compute snapshot archives and operator commands", () => {
 
   it("refuses an oversized join before reading or parsing its payloads", async () => {
     const dir = await directory(), archive = join(dir, "aws");
-    const manifest = await fetchComputeArchive({ provider: "aws", regions: ["us-east-1"], awsInventory: true }, { env, fetch: awsFetch(), now: () => NOW, awsInventoryPage: inventory }, archive);
+    const manifest = await fetchComputeArchive({ provider: "aws", regions: ["us-east-1"], awsInventory: true }, { env, fetch: awsFetch(), now: () => NOW, awsIdentity: syntheticAwsIdentity, awsInventoryPage: inventory }, archive);
     // Sparse files exercise the aggregate bound without allocating hundreds of MiB.
     await truncate(join(archive, manifest.files[0]!.file), 300 * 1024 * 1024);
     await truncate(join(archive, manifest.files[1]!.file), 300 * 1024 * 1024);
@@ -107,6 +108,7 @@ describe("compute snapshot archives and operator commands", () => {
     const snapshots: RawComputeSnapshot[] = [
       { kind: "aws_ec2_prices", url: "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/us-east-1/index.json", region: "us-east-1", retrievedAt: NOW, data: awsPrices("us-east-1") },
       { kind: "aws_instance_types", url: "https://ec2.us-east-1.amazonaws.com/?Action=DescribeInstanceTypes", region: "us-east-1", retrievedAt: NOW, data: awsTypes },
+      { kind: "aws_instance_offerings", url: "https://ec2.us-east-1.amazonaws.com/?Action=DescribeInstanceTypeOfferings", region: "us-east-1", retrievedAt: NOW, data: await inventory("us-east-1", "offerings") },
     ];
     await writeFile(raw, JSON.stringify({ schemaVersion: 1, snapshots }));
     await writeFile(request, JSON.stringify({ minimumVcpus: 4, minimumMemoryMiB: 16384 }));

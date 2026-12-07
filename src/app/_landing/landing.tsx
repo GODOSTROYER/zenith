@@ -5,11 +5,8 @@ import { useCta } from "./cta";
 import { LandingExperienceProvider } from "./landing-experience";
 import { LandingHeader } from "./landing-header";
 import { SpaceHero } from "./space-hero";
-import { Statement } from "./statement";
-import { BentoBody, BentoClose } from "./bento-body";
-import { GimbalCompanion } from "./gimbal-companion";
+import { V2Body } from "./v2/v2-body";
 import { LandingWaitlist } from "./landing-waitlist";
-import { useSheetHandoff } from "./landing-motion";
 import { useLandingNavigation } from "./landing-navigation";
 import "./landing.css";
 
@@ -29,12 +26,9 @@ export interface ProviderRow {
  * FIRST VIEWPORT: The wordmark across the sky, the real CTA, the marks Zenith works with.
  * FORM: Few words, big rounded cards, one shared state, motion that reveals rather than decorates.
  */
-export function Landing({ providers }: { providers: ProviderRow[] }) {
+export function Landing(_props: { providers: ProviderRow[] }) {
   const cta = useCta();
-  const paper = useRef<HTMLDivElement>(null);
-  const ink = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
-  useSheetHandoff(paper, ink);
   useLandingNavigation(page);
   return (
     <LandingExperienceProvider>
@@ -43,19 +37,12 @@ export function Landing({ providers }: { providers: ProviderRow[] }) {
         <LandingHeader cta={cta} />
         <main id="main">
           <SpaceHero cta={cta} />
-          {/* After the opening come two raised sheets, each sliding over what precedes it as it recedes and darkens:
-              the porcelain over the sky, then the ink over the porcelain. */}
-          <div ref={paper} className="zenith-sheet" data-sheet>
+          {/* V2: the opening sky stays; one raised porcelain sheet slides over it and carries the whole new body. */}
+          <div className="zenith-sheet" data-sheet>
             <span className="zenith-sheet-edge" data-sheet-edge aria-hidden="true" />
-            <Statement />
-            <BentoBody providers={providers} />
-            <span className="zenith-sheet-dim" data-sheet-dim aria-hidden="true" />
-          </div>
-          <div ref={ink} className="zenith-sheet zenith-sheet-ink zenith-ink" data-sheet-ink>
-            <BentoClose cta={cta} />
+            <V2Body />
           </div>
         </main>
-        <GimbalCompanion />
         {cta.href === "/waitlist" && <LandingWaitlist signedIn={cta.signedIn} />}
       </div>
     </LandingExperienceProvider>

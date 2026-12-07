@@ -6,11 +6,18 @@ import { ArrowUpRight, Menu, X } from "lucide-react";
 import { OrbitMark, Wordmark } from "@/components/shell/wordmark";
 import { GlassCta, LandingCta } from "./landing-cta";
 import type { Cta } from "./cta";
-import { CHAPTERS } from "./landing-state";
 import { useHeaderState } from "./landing-motion";
 import { GLASS, useLiquidGlass } from "./liquid-glass";
 
-const LINKS = CHAPTERS.filter((c) => c.nav).map((c) => ({ href: `#${c.id}`, label: c.nav as string }));
+/** V2 body sections (ids from the exported body). */
+const LINKS = [
+  { href: "#overview", label: "System" },
+  { href: "#plan-first", label: "Plan" },
+  { href: "#navigator", label: "Navigator" },
+  { href: "#observe", label: "Observe" },
+  { href: "#cloud", label: "Cloud" },
+  { href: "#pricing", label: "Pricing" },
+];
 
 /** A floating liquid-glass capsule; its text follows whatever it floats over (`data-tone`). */
 export function LandingHeader({ cta }: { cta: Cta }) {

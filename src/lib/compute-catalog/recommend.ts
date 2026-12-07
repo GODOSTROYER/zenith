@@ -1,3 +1,4 @@
+import { legacyOfferingSources, matchesOfferingRegion } from "./offering-evidence";
 import { ScenarioSchema, indexBook, scenarioQuote, type PriceBook, type ScenarioQuote } from "./price-book";
 import { z } from "zod";
 import { compareUsd, computePeriodUsd, decimalFromNumber, usdForScore } from "./money";
@@ -233,6 +234,7 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
   const connected = new Set(context.connectedProviders ?? []);
   const latencyIndex = indexLatency(context.latencyObservations ?? []);
   const latencyCache = new Map<string, LatencyResult>();
+  const legacyOfferings = request.selectionMode === "discovery" ? undefined : legacyOfferingSources(catalog.sources);
   const needsLatency = request.latencyWeight > 0 || request.maxRttP95Ms !== undefined;
   const pricing = request.pricing ?? (context.priceBook?.options.some(row => row.model === "on_demand") ? ScenarioSchema.parse({}) : undefined);
   const priceIndex = pricing ? indexBook(context.priceBook, now, request.maxPriceAgeHours) : undefined;
@@ -289,7 +291,16 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     }
     const specAt = timestamp(offer.specSource.retrievedAt);
     if (specAt === null || specAt > now) reject("invalid_spec_evidence", "invalid_spec_evidence: hardware evidence has an invalid or future retrieval time.");
-    else if (request.selectionMode !== "discovery" && now - specAt > request.maxInventoryAgeHours * 3_600_000) reject("stale_inventory", "stale_inventory: offering evidence exceeds the allowed inventory age.");
+    else if (request.selectionMode !== "discovery" && now - specAt > request.maxInventoryAgeHours * 3_600_000) reject("stale_inventory", "stale_inventory: hardware evidence exceeds the allowed inventory age.");
+    if (request.selectionMode !== "discovery" && offer.provider === "aws" && offer.offeringState === "offered") {
+      const proof = offer.offeringSource ?? legacyOfferings?.get(offer.region);
+      const observed = proof && timestamp(proof.retrievedAt);
+      if (!proof || !matchesOfferingRegion(proof, offer.region) || observed == null || observed > now) {
+        reject("regional_offering_unverified", "regional_offering_unverified: the AWS type and location lack attributable offering evidence.");
+      } else if (now - observed > request.maxInventoryAgeHours * 3_600_000) {
+        reject("stale_inventory", "stale_inventory: the AWS offering observation exceeds the allowed inventory age.");
+      }
+    }
     // Beyond the diagnostic limit, an already-ineligible offer only needs to
     // be counted. Continue evaluating every offer that could still qualify.
     if (hasRejection && !keepRejectionDetails) {

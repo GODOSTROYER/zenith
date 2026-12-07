@@ -10,6 +10,7 @@ import { usesRegionalPrice } from "../../src/lib/compute-catalog/normalize-aws";
 import { canonicalPath } from "../../src/lib/compute-catalog/paths";
 import { OptionSchema } from "../../src/lib/compute-catalog/price-book";
 import type { ComputeOffer } from "../../src/lib/compute-catalog/types";
+import { matchesOfferingRegion } from "../../src/lib/compute-catalog/offering-evidence";
 import { providerRegions } from "./service-prices/hardware";
 
 const TTL = 24 * 3_600_000;
@@ -31,6 +32,7 @@ function zonalSku(offer: ComputeOffer, asOf: number): string | undefined {
   if (!offer.zone || !usesRegionalPrice("availability-zone-id", offer.zone, offer.region) &&
       !usesRegionalPrice("availability-zone", offer.zone, offer.region)) return;
   if (offer.offeringState !== "offered" || offer.operatingSystem !== "linux" || offer.tenancy !== "shared" ||
+      !offer.offeringSource || !matchesOfferingRegion(offer.offeringSource, offer.region) || !fresh(time(offer.offeringSource.retrievedAt), asOf) ||
       offer.specSource.kind !== "aws_instance_types" || !fresh(time(offer.specSource.retrievedAt), asOf) ||
       offer.price?.source.kind !== "aws_ec2_prices" || !fresh(time(offer.price.source.retrievedAt), asOf)) return;
   return offer.price.nativeSku;

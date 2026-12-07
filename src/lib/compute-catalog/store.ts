@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { ComputeCatalog, ComputeProvider, ComputeSnapshotKind, RawComputeSnapshot } from "./types";
+import { legacyOfferingSources, matchesOfferingRegion } from "./offering-evidence";
 import { hasCredentialQuery } from "./source-url";
 
 /** Operator-owned local snapshots follow the existing reviewed catalog workflow. */
@@ -60,6 +61,7 @@ const OfferSchema = z.object({
     effectiveAt: TimestampSchema.optional(),
   }).strict().nullable(),
   specSource: SourceSchema,
+  offeringSource: SourceSchema.optional(),
   offeringState: z.enum(["offered", "catalog_only"]),
   warnings: z.array(WarningSchema).max(200),
 }).strict();
@@ -122,6 +124,7 @@ function validateCatalog(input: unknown, schema: typeof CatalogSchema): ComputeC
   const issues: string[] = [];
   const generatedAt = Date.parse(catalog.generatedAt);
   const sourceKeys = new Set(catalog.sources.map(sourceKey));
+  const legacyOfferings = legacyOfferingSources(catalog.sources);
   const ids = new Set<string>();
   const nativeOffers = new Set<string>();
   const providers = new Set<string>();
@@ -133,7 +136,14 @@ function validateCatalog(input: unknown, schema: typeof CatalogSchema): ComputeC
     if (ids.has(offer.id) || nativeOffers.has(nativeKey)) issues.push(`Duplicate offer ${offer.id}.`);
     ids.add(offer.id);
     nativeOffers.add(nativeKey);
-    for (const source of [offer.specSource, ...(offer.price ? [offer.price.source] : [])]) {
+    if (offer.provider === "aws" && offer.offeringState === "offered" && !offer.offeringSource) {
+      const legacy = legacyOfferings.get(offer.region);
+      if (legacy) offer.offeringSource = legacy;
+    }
+    if (offer.offeringSource && (offer.provider !== "aws" || !matchesOfferingRegion(offer.offeringSource, offer.region))) {
+      issues.push(`Offer ${offer.id} must reference AWS offering evidence for its own region.`);
+    }
+    for (const source of [offer.specSource, ...(offer.offeringSource ? [offer.offeringSource] : []), ...(offer.price ? [offer.price.source] : [])]) {
       if (!sourceKeys.has(sourceKey(source))) issues.push(`Offer ${offer.id} references a source absent from the catalog.`);
       if (!source.kind.startsWith(`${offer.provider}_`)) issues.push(`Offer ${offer.id} references a different provider's source.`);
     }

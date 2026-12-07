@@ -146,6 +146,9 @@ not evidence that a production process has run with that configuration.
 | `ZENITH_PLATFORM_DB_URL` | falls back to `SUPABASE_DB_URL` | **yes** (carries the password) | app composition, broker/runner routes, worker, migrations, tests | `postgres://` or `postgresql://` URI. For Supavisor use its transaction-pooler URI (port 6543); prepared statements are disabled and the store uses no session state or advisory locks. Pooler/TLS operation is not verified here. |
 | `ZENITH_PLATFORM_DB_MAX` | `5` | no | same | Connection pool size, integer 1 to 100. Postgres only. |
 | `ZENITH_DATA` | `<cwd>/.data` | no | same | PGlite files live in `<ZENITH_DATA>/platform-pg`. One process per directory: PGlite has no cross-process locking. |
+| `ZENITH_COMPUTE_CATALOG_PATH` | `$ZENITH_DATA/compute-catalog/catalog.json` | no | same | Absolute JSON or SQLite inventory snapshot published by the compute refresh worker. |
+| `ZENITH_COMPUTE_LATENCY_DIR` | `$ZENITH_DATA/compute-catalog/latency` | no | same | Private shared directory for environment- and audience-scoped regional probe measurements. |
+| `ZENITH_COMPUTE_PRICE_BOOK_DIR` | unset | no | same | Private directory of per-environment purchase terms and workload rates. Mount the published directory read-only in API workers. |
 | `SUPABASE_DB_URL` | unset | **yes** | the product store, and as the fallback above | Supabase's own name for the same connection string. |
 
 In a production build (`NODE_ENV=production`) the broker **refuses** to use a store that

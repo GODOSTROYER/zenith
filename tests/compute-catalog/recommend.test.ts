@@ -1,3 +1,4 @@
+import { awsOffering } from "./offering-fixture";
 import { describe, expect, it } from "vitest";
 import { ComputeRecommendationRequestSchema, recommendCompute, type ComputeLatencyObservation, type ComputeRecommendationContext } from "@/lib/compute-catalog/recommend";
 import type { ComputeCatalog, ComputeOffer, ComputeProvider, SourceEvidence } from "@/lib/compute-catalog/types";
@@ -21,6 +22,7 @@ function offer(id: string, overrides: Partial<ComputeOffer> = {}): ComputeOffer 
     vcpus: 4, memoryMiB: 16_384, architecture: "x86_64", cpuMode: "sustained",
     operatingSystem: "linux", tenancy: "shared", purchaseModel: "on_demand",
     price: { hourlyUsd: "0.2", source: source(provider) }, specSource: source(provider),
+    ...(provider === "aws" ? { offeringSource: awsOffering(overrides.region ?? `${provider}-test-region`, RECENT) } : {}),
     offeringState: "offered", warnings: [], ...overrides,
   };
 }
@@ -33,7 +35,7 @@ function catalog(offers: ComputeOffer[]): ComputeCatalog {
   const providers = [...new Set(offers.map((item) => item.provider))].sort();
   return {
     schemaVersion: 1, version: "synthetic-ranking-test", generatedAt: NOW, warnings: [],
-    sources: providers.map((provider) => source(provider)), offers,
+    sources: [...providers.map((provider) => source(provider)), ...offers.flatMap(o => o.offeringSource ?? [])], offers,
     coverage: providers.map((provider) => {
       const group = offers.filter((item) => item.provider === provider);
       return { provider, regions: [...new Set(group.map((item) => item.region))].sort(), offerCount: group.length,
@@ -350,4 +352,26 @@ it("keeps exact top-k across the entire input and counts all eligible hardware",
   expect([result.chosen, ...result.alternatives].map(c => c?.offer.id)).toEqual(["c599", "c598", "c597"]);
   const old = offer("old", { specSource: source("aws", "2026-11-20T00:00:00Z") });
   expect(recommendCompute(catalog([old]), requirement, context).rejected[0]?.reasonCodes).toContain("stale_inventory");
+});
+
+it.each(["offered", "connected_offerings"])("checks the zonal offering's own age with fresh hardware for %s selection", selectionMode => {
+  const old = offer("old-AZ", { region: "us-east-1", offeringSource: awsOffering("us-east-1", "2026-11-20T00:00:00Z") });
+  const input = { ...requirement, selectionMode, maxInventoryAgeHours: 24 };
+  const ctx = { ...context, connectedProviders: ["aws"] as const };
+  const stale = recommendCompute(catalog([old]), input, ctx);
+  expect(stale.chosen).toBeNull();
+  expect(stale.rejected[0]?.reasonCodes).toContain("stale_inventory");
+  expect(recommendCompute(catalog([old]), { ...requirement, selectionMode: "discovery" }, ctx).chosen).not.toBeNull();
+});
+
+it("strictly attributes legacy AWS offerings only to a single complete page from the matching region", () => {
+  const legacy = catalog([offer("legacy-AZ", { region: "us-east-1", offeringSource: undefined })]);
+  const single = awsOffering("us-east-1", RECENT);
+  const req = { ...requirement, selectionMode: "connected_offerings" };
+  const ctx = { ...context, connectedProviders: ["aws"] as const };
+  const strict = (pages: SourceEvidence[]) => recommendCompute({ ...legacy, sources: [...legacy.sources, ...pages] }, req, ctx);
+  expect(strict([single]).chosen?.offer.id).toBe("legacy-AZ");
+  for (const pages of [[], [awsOffering("us-west-1", RECENT)], [single, { ...single, url: single.url + "&NextToken=test" }], [{ ...single, sha256: undefined }]]) {
+    expect(strict(pages).rejected[0]?.reasonCodes).toContain("regional_offering_unverified");
+  }
 });

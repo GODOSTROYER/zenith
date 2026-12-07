@@ -51,4 +51,20 @@ describe("native GCP VM price components", () => {
     await expect(bindVmPrice(config(), catalog, "2026-12-09T00:00:00Z")).rejects.toThrow(/stale/);
     await expect(bindVmPrice({ ...config(), zone: "us-central1-b" }, catalog, at)).rejects.toThrow(/unique native/);
   });
+  it("refuses ambiguous native meter identities and stale component pricing with fresh hardware", async () => {
+    async function* ambiguous() {
+      for await (const row of rates()) { yield row; if (row.sku === "SKU-0") yield row; }
+    }
+    await publishTariffs(db, "gcp", service, ambiguous());
+    await expect(bindVmPrice(config(), catalog, at)).rejects.toThrow(/ambiguous native meter/);
+    async function* stalePrices() {
+      for await (const row of rates()) yield { ...row, retrievedAt: "2026-12-05T00:00:00Z",
+        native: { ...row.native, pricingInfo: [{ effectiveTime: "2026-12-01T00:00:00Z", pricingExpression: {
+          usageUnit: components.find(c => c.sku === row.sku)!.unit, tieredRates: [{ unitPrice: { currencyCode: "USD", nanos: 10_000_000 } }],
+        } }] } };
+    }
+    await publishTariffs(db, "gcp", service, stalePrices());
+    await expect(bindVmPrice(config(), catalog, at)).rejects.toThrow(/current flat regional rate/);
+  });
+
 });

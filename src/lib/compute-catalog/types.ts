@@ -54,6 +54,8 @@ export interface ComputeOffer {
     effectiveAt?: string;
   } | null;
   specSource: SourceEvidence;
+  /** Native AWS page proving this exact type and location were offered when observed. */
+  offeringSource?: SourceEvidence;
   /** A pricing record alone does not establish a regional hardware offering. */
   offeringState: "offered" | "catalog_only";
   warnings: string[];

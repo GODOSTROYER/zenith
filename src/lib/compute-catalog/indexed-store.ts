@@ -9,8 +9,9 @@ import { MAX_INDEXED_OFFERS, parseIndexedComputeCatalog } from "./store";
 import type { ComputeCatalog, ComputeOffer, ComputeProvider, NormalizeComputeOptions } from "./types";
 
 const FORMAT_VERSION = 1;
-interface StoredOffer extends Omit<ComputeOffer, "specSource" | "price"> {
+interface StoredOffer extends Omit<ComputeOffer, "specSource" | "offeringSource" | "price"> {
   specSource: number;
+  offeringSource?: number;
   price: (Omit<NonNullable<ComputeOffer["price"]>, "source"> & { source: number }) | null;
 }
 
@@ -58,7 +59,9 @@ function readOffers(db: DatabaseSync, header: CatalogHeader, selection?: { provi
   for (const row of rows) {
     if (offers.length >= MAX_INDEXED_OFFERS || typeof row.data !== "string") throw new Error("Invalid indexed offer data or count.");
     const value = JSON.parse(row.data) as StoredOffer;
-    offers.push({ ...value, specSource: header.sources[value.specSource]!,
+    const { offeringSource, ...rest } = value;
+    if (offeringSource !== undefined && (!Number.isInteger(offeringSource) || !header.sources[offeringSource])) throw Error("Invalid indexed offering source.");
+    offers.push({ ...rest, ...(offeringSource === undefined ? {} : { offeringSource: header.sources[offeringSource]! }), specSource: header.sources[value.specSource]!,
       price: value.price ? { ...value.price, source: header.sources[value.price.source]! } : null });
   }
   return offers;
@@ -114,7 +117,8 @@ export async function publishIndexedCatalog(
       count += catalog.offers.length;
       if (count > MAX_INDEXED_OFFERS) throw new Error("Indexed catalog exceeds the offer count limit.");
       for (const offer of catalog.offers) {
-        const compact: StoredOffer = { ...offer, specSource: coverage.sourceId(offer.specSource),
+        const { offeringSource, ...rest } = offer;
+        const compact: StoredOffer = { ...rest, ...(offeringSource ? { offeringSource: coverage.sourceId(offeringSource) } : {}), specSource: coverage.sourceId(offer.specSource),
           price: offer.price ? { ...offer.price, source: coverage.sourceId(offer.price.source) } : null };
         add.run(offer.id, offer.provider, offer.region, offer.zone ?? "", offer.instanceType, JSON.stringify(compact));
       }

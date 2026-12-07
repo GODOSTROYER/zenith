@@ -1,3 +1,4 @@
+import { awsOffering } from "./offering-fixture";
 import { afterEach, describe, expect, it } from "vitest";
 import { mkdtemp, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -151,4 +152,29 @@ describe("operator compute catalog store", () => {
     expect(evicted).not.toBe(entries[0]!.value);
     expect(evicted).toEqual(entries[0]!.value);
   });
+});
+
+it.each(["json", "sqlite"])("round-trips the bound AWS offering evidence in %s and rejects cross-region or unlisted proof", async format => {
+  const catalog = fixture();
+  const offer = catalog.offers[0]!;
+  const offering = awsOffering(offer.region, "2026-11-24T06:00:00Z");
+  offer.offeringSource = offering;
+  offer.offeringState = "offered";
+  expect(() => parseComputeCatalog(catalog)).toThrow("absent");
+  catalog.sources.push(offering);
+  const dir = await mkdtemp(join(tmpdir(), "zenith-offering-"));
+  dirs.push(dir);
+  const path = join(dir, "catalog." + format);
+  await saveComputeCatalog(catalog, path);
+  const active = (await loadComputeCatalog(path)).offers[0]!;
+  expect(active.offeringSource).toEqual(offering);
+  expect(active.specSource.retrievedAt).not.toBe(offering.retrievedAt);
+  // Legacy catalog retains the matching single page; a continuation makes the binding ambiguous.
+  delete offer.offeringSource;
+  expect(parseComputeCatalog(catalog).offers[0]?.offeringSource).toEqual(offering);
+  catalog.sources.push({ ...offering, url: offering.url + "&NextToken=xyz" });
+  expect(parseComputeCatalog(catalog).offers[0]?.offeringSource).toBeUndefined();
+  offer.offeringSource = awsOffering("us-east-1", offering.retrievedAt);
+  catalog.sources.push(offer.offeringSource);
+  expect(() => parseComputeCatalog(catalog)).toThrow("own region");
 });

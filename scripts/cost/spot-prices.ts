@@ -13,6 +13,7 @@ import { OptionSchema } from "../../src/lib/compute-catalog/price-book";
 import { isAwsInventoryRegion, requireComputeCollectionScope } from "../../src/lib/compute-catalog/scope";
 import { computeCatalogPath } from "../../src/lib/compute-catalog/store";
 import type { ComputeOffer } from "../../src/lib/compute-catalog/types";
+import { matchesOfferingRegion } from "../../src/lib/compute-catalog/offering-evidence";
 import { providerRegions } from "./service-prices/hardware";
 
 const RECHECK_MS = 10 * 60_000;
@@ -128,9 +129,10 @@ export async function captureAwsSpot(hardware: AsyncIterable<HardwareRegion> | I
     const offered = new Set<string>();
     for (const offer of offers) {
       const age = now - Date.parse(offer.specSource.retrievedAt);
+      const offeringAge = offer.offeringSource && matchesOfferingRegion(offer.offeringSource, region) ? now - Date.parse(offer.offeringSource.retrievedAt) : NaN;
       if (offer.region === region && offer.provider === "aws" && offer.offeringState === "offered" && offer.zone &&
           offer.operatingSystem === "linux" && offer.tenancy === "shared" && offer.specSource.kind === "aws_instance_types" &&
-          age >= 0 && age <= 24 * 3_600_000) offered.add(locationKey(offer.zone, offer.instanceType));
+          age >= 0 && age <= 24 * 3_600_000 && offeringAge >= 0 && offeringAge <= 24 * 3_600_000) offered.add(locationKey(offer.zone, offer.instanceType));
     }
     if (!offered.size) continue;
     credentials ??= await verifiedAwsCredentials(region, account, runtime.identity);

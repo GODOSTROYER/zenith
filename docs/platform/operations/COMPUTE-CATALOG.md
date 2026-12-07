@@ -38,7 +38,8 @@ memory uses a separate GiB-hour meter above 6.5 GiB per vCPU for N1 and
 and g1-small use VM-hour bundles. Exact zonal machine evidence supplies the
 CPU count and memory. Unmatched families, GPUs, E2 shared-core shapes, and
 mandatory local-SSD variants retain their hardware and an explicit unpriced
-state. Missing, ambiguous or future meter versions cannot establish a price.
+state in the baseline catalog. Complete regional VM bindings can supplement
+non-shared-core machines with their native component rates. Missing, ambiguous or future meter versions cannot establish a price.
 See [public Compute SKU labels](https://cloud.google.com/skus/sku-groups/on-demand-compute-in-india)
 and [custom memory rules](https://docs.cloud.google.com/compute/docs/instances/creating-instance-with-custom-machine-type).
 
@@ -365,7 +366,7 @@ considered/eligible/rejected counts, at most 500 rejection details, a truncation
 flag, coverage, source evidence, score components, and cost exclusions.
 The response carries the selected hourly and monthly compute estimate, monthly comparison total, and any commitment obligation. A pure upfront commitment has a null hourly quote. The original base VM rate remains in `offer.price`. A usage scenario sets `costScope` to `modeled_usage`.
 
-`selectionMode: "offered"` requires fresh offering evidence. `"connected_offerings"` also requires a verified workspace connection to the provider. `"discovery"` includes catalog-only entries for investigation. Price and inventory freshness default to 24 hours. A connection does not establish account-specific entitlement to each SKU.
+`selectionMode: "offered"` requires fresh offering evidence. `"connected_offerings"` also requires a verified workspace connection to the provider. `"discovery"` includes catalog-only entries for investigation. AWS checks hardware and the individual regional or zonal offering page independently. Legacy AWS catalogs need one unambiguous checksummed offering page for that region to qualify in strict modes. Recollect older paginated catalogs to associate each offer with its source. Price and inventory freshness default to 24 hours. A connection does not establish account-specific entitlement to each SKU.
 
 ## Latency evidence and scoring
 

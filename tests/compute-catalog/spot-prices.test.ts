@@ -1,3 +1,4 @@
+import { awsOffering } from "./offering-fixture";
 import { describe, expect, it, vi } from "vitest";
 import type { AvailabilityZone, SpotPrice } from "@aws-sdk/client-ec2";
 import { captureAwsSpot } from "../../scripts/cost/spot-prices";
@@ -14,7 +15,7 @@ const name = "us-east-1d";
 const machine = "m6i.xlarge";
 const offer: ComputeOffer = { provider: "aws", region, zone, id: "m6i", instanceType: machine, vcpus: 4, memoryMiB: 16384,
   operatingSystem: "linux", tenancy: "shared", purchaseModel: "on_demand", architecture: "x86_64", cpuMode: "sustained", offeringState: "offered",
-  price: null, specSource: { kind: "aws_instance_types", url: "https://example.test/inventory", retrievedAt: COMPUTE_SCOPE_NOW }, warnings: [] };
+  offeringSource: awsOffering(region, COMPUTE_SCOPE_NOW), price: null, specSource: { kind: "aws_instance_types", url: "https://example.test/inventory", retrievedAt: COMPUTE_SCOPE_NOW }, warnings: [] };
 const catalog = [{ region, offers: [offer, { ...offer, zone: "use1-az2", id: "restricted", offeringState: "catalog_only" as const }] }];
 function row(extra: Partial<SpotPrice> = {}): SpotPrice {
   return { InstanceType: machine, AvailabilityZone: name, ProductDescription: "Linux/UNIX", SpotPrice: "0.052300",
@@ -51,6 +52,8 @@ describe("AWS zonal Spot rate collection", () => {
     const transport = readerFor([row()]);
     const stale = [{ region, offers: [{ ...offer, specSource: { ...offer.specSource, retrievedAt: "2026-11-25T00:00:00Z" } }] }];
     expect(await captureAwsSpot(stale, [region], { env, now, identity: syntheticAwsIdentity, reader: transport.reader })).toEqual([]);
+    const oldZone = [{ region, offers: [{ ...offer, offeringSource: awsOffering(region, "2026-11-25T00:00:00Z") }] }];
+    expect(await captureAwsSpot(oldZone, [region], { env, now, identity: syntheticAwsIdentity, reader: transport.reader })).toEqual([]);
     expect(transport.reader).not.toHaveBeenCalled();
   });
   it("skips ambiguous latest prices without substituting an earlier price", async () => {

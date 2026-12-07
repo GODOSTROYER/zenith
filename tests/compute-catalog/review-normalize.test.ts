@@ -120,3 +120,18 @@ describe("provider normalization review regressions", () => {
     expect(normalizeComputeSnapshots([snapshot], OPTIONS).offers[0]!.cpuMode).toBe(expectedMode);
   });
 });
+
+it("binds each AWS AZ to its actual paginated offering evidence independently of shape evidence", () => {
+  const url = "https://ec2.us-west-2.amazonaws.com/?Action=DescribeInstanceTypeOfferings";
+  const older = "2026-11-20T00:00:00Z";
+  const offering = (Location: string) => [{ InstanceType: "m5.xlarge", LocationType: "availability-zone-id", Location }];
+  const catalog = normalizeComputeSnapshots([...awsInventoryAndPrice(),
+    { kind: "aws_instance_offerings", region: "us-west-2", retrievedAt: older, url,
+      data: { NextToken: "page2", InstanceTypeOfferings: offering("usw2-az1") } },
+    { kind: "aws_instance_offerings", region: "us-west-2", retrievedAt: RETRIEVED, url: url + "&NextToken=page2",
+      data: { InstanceTypeOfferings: offering("usw2-az2") } },
+  ], OPTIONS);
+  expect(catalog.offers.map(o => [o.zone, o.specSource.retrievedAt, o.offeringSource?.retrievedAt, o.offeringSource?.url])).toEqual([
+    ["usw2-az1", RETRIEVED, older, url], ["usw2-az2", RETRIEVED, RETRIEVED, url + "&NextToken=page2"],
+  ]);
+});

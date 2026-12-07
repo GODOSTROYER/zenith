@@ -1,3 +1,4 @@
+import { awsOffering } from "./offering-fixture";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,14 +16,15 @@ const spec: SourceEvidence = { kind: "aws_instance_types", url: "https://ec2.us-
 const price: SourceEvidence = { kind: "aws_ec2_prices", url: "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/us-east-1/index.json", retrievedAt: asOf };
 const base: ComputeOffer = { id: "native", provider: "aws", instanceType: machine, region, zone: "use1-az1",
   vcpus: 2, memoryMiB: 8192, architecture: "x86_64", cpuMode: "sustained", operatingSystem: "linux", tenancy: "shared", purchaseModel: "on_demand",
-  price: { hourlyUsd: "0.1", source: price, nativeSku: sku }, specSource: spec, offeringState: "offered", warnings: [] };
+  price: { hourlyUsd: "0.1", source: price, nativeSku: sku }, specSource: spec, offeringSource: awsOffering(region, asOf), offeringState: "offered", warnings: [] };
 let dir: string, rates: string, catalog: string, options: string;
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "zenith-reserved-"));
   rates = join(dir, "ec2.sqlite"); catalog = join(dir, "hardware.sqlite"); options = join(dir, "options.json");
-  const offers = [base, { ...base, id: "local", zone: "us-east-1-atl-1a" }, { ...base, id: "wavelength", zone: "use1-wl1-bos1-wlz-1" },
+  const staleOffering = awsOffering(region, "2026-11-20T12:00:00Z");
+  const offers = [base, { ...base, id: "old-offering", zone: "use1-az5", offeringSource: staleOffering }, { ...base, id: "local", zone: "us-east-1-atl-1a" }, { ...base, id: "wavelength", zone: "use1-wl1-bos1-wlz-1" },
     { ...base, id: "catalog-only", zone: "use1-az2", offeringState: "catalog_only" as const }];
-  await saveComputeCatalog({ schemaVersion: 1, version: "fixture", generatedAt: asOf, sources: [spec, price], offers,
+  await saveComputeCatalog({ schemaVersion: 1, version: "fixture", generatedAt: asOf, sources: [spec, price, base.offeringSource!, staleOffering], offers,
     coverage: [{provider: "aws", regions: [region], offerCount: offers.length, pricedOfferCount: offers.length, scope: "imported_snapshots", warnings: []}], warnings: [] }, catalog);
 });
 afterEach(async () => { await rm(dir, { recursive: true, force: true }); });

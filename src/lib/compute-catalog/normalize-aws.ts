@@ -37,7 +37,7 @@ export function usesRegionalPrice(locationType: string, location: string, region
 export function normalizeAwsSnapshots(snapshots: readonly RawComputeSnapshot[], asOf: string): ProviderNormalization {
   const shapes = new Map<string, Shape>();
   const prices = new Map<string, PriceCandidate[]>();
-  const locations = new Map<string, Map<string, boolean>>();
+  const locations = new Map<string, Map<string, { regionalPrice: boolean; source: SourceEvidence }>>();
   const warnings: string[] = [];
   let unsupportedShapes = 0;
   let unsupportedPrices = 0;
@@ -71,6 +71,7 @@ export function normalizeAwsSnapshots(snapshots: readonly RawComputeSnapshot[], 
 
   for (const snapshot of snapshots.filter(s => s.kind === "aws_instance_offerings")) {
     const data = object(snapshot.data);
+    const evidence = source(snapshot);
     if (!Array.isArray(data.InstanceTypeOfferings)) throw new Error("AWS offering snapshots require an InstanceTypeOfferings array.");
     for (const item of rows(data.InstanceTypeOfferings)) {
       const instanceType = text(item.InstanceType);
@@ -82,10 +83,14 @@ export function normalizeAwsSnapshots(snapshots: readonly RawComputeSnapshot[], 
         continue;
       }
       if (snapshot.region && region !== snapshot.region) throw new Error("AWS offering region does not match its snapshot scope.");
-      const existing = locations.get(key(region, instanceType)) ?? new Map<string, boolean>();
+      const existing = locations.get(key(region, instanceType)) ?? new Map<string, { regionalPrice: boolean; source: SourceEvidence }>();
       const zone = type === "region" ? "" : location;
       const regionalPrice = usesRegionalPrice(type!, location, region);
-      existing.set(zone, (existing.get(zone) ?? true) && regionalPrice);
+      const previous = existing.get(zone);
+      existing.set(zone, {
+        regionalPrice: (previous?.regionalPrice ?? true) && regionalPrice,
+        source: previous && Date.parse(previous.source.retrievedAt) > Date.parse(evidence.retrievedAt) ? previous.source : evidence,
+      });
       locations.set(key(region, instanceType), existing);
     }
   }
@@ -147,7 +152,8 @@ export function normalizeAwsSnapshots(snapshots: readonly RawComputeSnapshot[], 
     const zones = locationSet?.size ? [...locationSet.keys()].filter(zone => zone || locationSet.size === 1) : [""];
     const resolved = resolvePrice(prices.get(shapeKey) ?? []);
     for (const zone of zones) {
-      const regionalPrice = !locationSet || locationSet.get(zone) === true;
+      const location = locationSet?.get(zone);
+      const regionalPrice = location?.regionalPrice ?? true;
       const offerWarnings = [
         ...(resolved.warning ? [resolved.warning] : []),
         ...(!regionalPrice ? ["The supplied zonal location is not established as an ordinary Availability Zone; parent-region prices were not applied."] : []),
@@ -159,7 +165,7 @@ export function normalizeAwsSnapshots(snapshots: readonly RawComputeSnapshot[], 
         id: offerId("aws", shape.region, shape.instanceType, zone || undefined), provider: "aws", region: shape.region,
         ...(zone ? { zone } : {}), instanceType: shape.instanceType, vcpus: shape.vcpus, memoryMiB: shape.memoryMiB,
         architecture: shape.architecture, cpuMode: shape.cpuMode, operatingSystem: "linux", tenancy: "shared", purchaseModel: "on_demand",
-        price: regionalPrice ? resolved.price : null, specSource: shape.source, offeringState: locationSet ? "offered" : "catalog_only", warnings: offerWarnings,
+        price: regionalPrice ? resolved.price : null, specSource: shape.source, ...(location ? { offeringSource: location.source } : {}), offeringState: location ? "offered" : "catalog_only", warnings: offerWarnings,
       });
     }
   }

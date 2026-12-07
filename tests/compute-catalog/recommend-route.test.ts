@@ -1,3 +1,4 @@
+import { awsOffering } from "./offering-fixture";
 /** Real request parsing, caller resolution and ranking with trusted synthetic
  * catalog fixtures. Authorities and SQL connection reads never reach a cloud. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,12 +44,12 @@ function evidence(provider: ComputeProvider, price = false): SourceEvidence {
 function offer(id: string, provider: ComputeProvider, region: string, hourlyUsd: string): ComputeOffer {
   return { id, provider, region, instanceType: `${provider}-synthetic-4`, vcpus: 4, memoryMiB: 16384,
     architecture: "x86_64", cpuMode: "sustained", operatingSystem: "linux", tenancy: "shared", purchaseModel: "on_demand",
-    price: { hourlyUsd, source: evidence(provider, true) }, specSource: evidence(provider), offeringState: "offered", warnings: [] };
+    price: { hourlyUsd, source: evidence(provider, true) }, specSource: evidence(provider), ...(provider === "aws" ? { offeringSource: awsOffering(region, RETRIEVED_AT) } : {}), offeringState: "offered", warnings: [] };
 }
 function catalog(offers: ComputeOffer[]): ComputeCatalog {
   const providers = [...new Set(offers.map((entry) => entry.provider))];
   return { schemaVersion: 1, version: "synthetic-route-fixture", generatedAt: NOW,
-    sources: providers.flatMap((provider) => [evidence(provider), evidence(provider, true)]), offers,
+    sources: [...providers.flatMap((provider) => [evidence(provider), evidence(provider, true)]), ...offers.flatMap(o => o.offeringSource ?? [])], offers,
     coverage: providers.map((provider) => ({ provider, regions: [...new Set(offers.filter((entry) => entry.provider === provider).map((entry) => entry.region))],
       offerCount: offers.filter((entry) => entry.provider === provider).length,
       pricedOfferCount: offers.filter((entry) => entry.provider === provider && entry.price !== null).length, scope: "imported_snapshots", warnings: [] })), warnings: [] };

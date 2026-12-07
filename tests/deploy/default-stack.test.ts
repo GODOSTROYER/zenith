@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomBytes, generateKeyPairSync } from 'node:crypto';
+import { createPrivateKey, randomBytes, generateKeyPairSync } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { load } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
@@ -38,6 +38,36 @@ interface Service { image:string; labels:Record<string,string>; volumes:string[]
 interface Stack { services:Record<string,Service>; volumes:Record<string,{labels:Record<string,string>}>; networks:Record<string,{labels:Record<string,string>}>; }
 
 describe('default stack pure configuration contracts', () => {
+  it('accepts generated key bytes containing placeholder-like text and still validates metadata and key shape', () => {
+    const config = structuredClone(fixture);
+    const random = randomBytes(32).toString('base64url');
+    const encoded = random.slice(0, 8) + 'your-' + random.slice(13);
+    const privateKey = createPrivateKey({
+      key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(encoded, 'base64url')]),
+      format: 'der', type: 'pkcs8',
+    });
+    const jwk = privateKey.export({ format: 'jwk' });
+    expect(jwk.d).toBe(encoded);
+    const env = config.environment;
+    env.ZENITH_CONTROL_SIGNING_JWK = JSON.stringify(jwk);
+    env.ZENITH_RUNNER_RESULT_KEY = encoded;
+    env.ZENITH_RUNNER_RESULT_PREVIOUS_KEYS = JSON.stringify([encoded]);
+    expect(() => validateInput(config, true)).not.toThrow();
+
+    env.ZENITH_CONTROL_SIGNING_JWK = JSON.stringify({ ...jwk, kid: 'your-control-key' });
+    expect(() => validateInput(config, true)).toThrow('installation:ZENITH_CONTROL_SIGNING_JWK');
+    env.ZENITH_CONTROL_SIGNING_JWK = JSON.stringify({ ...jwk, d: 'replace-me' });
+    expect(() => validateInput(config, true)).toThrow('installation:ZENITH_CONTROL_SIGNING_JWK');
+    env.ZENITH_CONTROL_SIGNING_JWK = JSON.stringify(jwk);
+    env.ZENITH_RUNNER_RESULT_KEY = 'your-result-key';
+    expect(() => validateInput(config, true)).toThrow('installation:ZENITH_RUNNER_RESULT_KEY');
+    env.ZENITH_RUNNER_RESULT_KEY = encoded;
+    env.ZENITH_CONTROL_EXTRA_PUBLIC_JWKS = JSON.stringify([jwk]);
+    expect(() => validateInput(config, true)).toThrow('installation:ZENITH_CONTROL_EXTRA_PUBLIC_JWKS');
+    delete env.ZENITH_CONTROL_EXTRA_PUBLIC_JWKS;
+    env.ZENITH_OIDC_SIGNING_JWK = JSON.stringify(generateKeyPairSync('rsa', { modulusLength: 1024 }).privateKey.export({ format: 'jwk' }));
+    expect(() => validateInput(config, true)).toThrow('installation:ZENITH_OIDC_SIGNING_JWK');
+  });
   it('moves every owned host port by one bounded offset while the registry keeps its pinned address', () => {
     const shifted = portsFor(1000);
     for (const [name, port] of Object.entries(portsFor(0))) expect(shifted[name as keyof typeof shifted]).toBe(name === 'registry' ? 5000 : port + 1000);

@@ -10,6 +10,7 @@ import {
   type AnyManifest,
   type ChangeItem,
   type Changeset,
+  type ChangesetCost,
   type Manifest,
   type Resource,
   type Service,
@@ -255,9 +256,25 @@ export const isStatefulKind = (kind: string | undefined): boolean => STATEFUL.in
  * This is what the Plan drawer renders — every item carries an explanation
  * and a cost delta, so nothing changes silently.
  */
-export function diffManifests(deployedManifest: AnyManifest, workingManifest: AnyManifest): Changeset {
+/**
+ * Prices nodes for one environment. Without one, `diffManifests` uses the flat
+ * table (`@/lib/cost/pricing`); deploy planning passes the catalog pricer from
+ * `@/lib/cost/estimate` so the plan agrees with placement.
+ */
+export interface ChangesetPricer {
+  nodeUsd(m: AnyManifest, nodeId: string): number;
+  sharedUsd(m: AnyManifest): number;
+  totalUsd(m: AnyManifest): number;
+  provenance?(m: AnyManifest): Omit<ChangesetCost, "currentMonthlyUsd" | "sharedMonthlyUsd" | "perNodeMonthlyUsd">;
+  perNode?(m: AnyManifest): Record<string, number>;
+}
+
+export function diffManifests(deployedManifest: AnyManifest, workingManifest: AnyManifest, pricer?: ChangesetPricer): Changeset {
   const deployed = v1View(deployedManifest);
   const working = v1View(workingManifest);
+  const nodeCost = (side: "deployed" | "working", nodeId: string): number => pricer
+    ? pricer.nodeUsd(side === "deployed" ? deployedManifest : workingManifest, nodeId)
+    : nodeMonthlyCostUsd(side === "deployed" ? deployed : working, nodeId);
   const items: ChangeItem[] = [];
 
   type Collection = "services" | "resources" | "routes" | "bindings";
@@ -285,7 +302,7 @@ export function diffManifests(deployedManifest: AnyManifest, workingManifest: An
           nodeId: node.id,
           nodeName: name,
           explanation: explainCreate(working, nodeType, node.id),
-          costDeltaUsd: nodeMonthlyCostUsd(working, node.id),
+          costDeltaUsd: nodeCost("working", node.id),
           risk: riskFor("create", nodeType, stateful),
         });
       } else if (JSON.stringify(prev) !== JSON.stringify(node)) {
@@ -298,7 +315,7 @@ export function diffManifests(deployedManifest: AnyManifest, workingManifest: An
           fields: fieldDiffs(prev, node),
           explanation: explainUpdate(nodeType, name, fieldDiffs(prev, node)),
           costDeltaUsd:
-            nodeMonthlyCostUsd(working, node.id) - nodeMonthlyCostUsd(deployed, node.id),
+            nodeCost("working", node.id) - nodeCost("deployed", node.id),
           risk: riskFor("update", nodeType, stateful),
         });
       }
@@ -315,7 +332,7 @@ export function diffManifests(deployedManifest: AnyManifest, workingManifest: An
             nodeType === "resource" && stateful
               ? `Removes ${displayName(deployed, nodeType, node.id)} and its data. This is destructive and cannot be undone by rollback alone.`
               : `Removes ${displayName(deployed, nodeType, node.id)} from the system.`,
-          costDeltaUsd: -nodeMonthlyCostUsd(deployed, node.id),
+          costDeltaUsd: -nodeCost("deployed", node.id),
           risk: riskFor("delete", nodeType, stateful),
         });
       }
@@ -332,19 +349,44 @@ export function diffManifests(deployedManifest: AnyManifest, workingManifest: An
     explanation: `Updates manifest settings: ${fields.map((f) => f.field).join(", ")}.`,
     costDeltaUsd: 0, risk: "medium",
   });
-  const totalCostDeltaUsd = round2(items.reduce((a, i) => a + i.costDeltaUsd, 0));
+  if (pricer) {
+    // Shared networking has no V1 node; show it as its own line so the
+    // per-resource rows add up to the total.
+    const before = isEmptyManifest(deployed) ? 0 : pricer.sharedUsd(deployedManifest);
+    const after = pricer.sharedUsd(workingManifest);
+    const delta = round2(after - before);
+    if (delta !== 0) items.push({
+      op: before === 0 ? "create" : after === 0 ? "delete" : "update", nodeType: "manifest", nodeId: "shared-infrastructure",
+      nodeName: "Shared networking",
+      explanation: `Shared networking (load balancer, NAT gateway, public IPs, egress) ${before === 0 ? "starts at" : "moves to"} $${after.toFixed(2)}/month (estimate).`,
+      costDeltaUsd: delta, risk: "low",
+    });
+  }
+  const totalCostDeltaUsd = pricer
+    ? round2(pricer.totalUsd(workingManifest) - (isEmptyManifest(deployed) ? 0 : pricer.totalUsd(deployedManifest)))
+    : round2(items.reduce((a, i) => a + i.costDeltaUsd, 0));
   const warnings: string[] = [];
   if (items.some((i) => i.op === "delete" && i.risk === "high"))
     warnings.push("This plan deletes stateful resources. Their data will be destroyed.");
-  if (fields.some((f) => f.field !== "version"))
+  if (!pricer && fields.some((f) => f.field !== "version"))
     warnings.push("V2 settings are included in this change. The product cost estimate covers V1 services and resources; it does not price placement, native nodes or provider tuning.");
   if (deployedManifest.version === 2 && workingManifest.version === 1) {
     const dropped = v2OnlySections(deployedManifest);
     if (dropped.length) warnings.push(`Saving V1 drops V2-only sections: ${dropped.join(", ")}.`);
   }
-  const projectedMonthlyUsd = round2(monthlyCostUsd(working));
+  const projectedMonthlyUsd = round2(pricer ? pricer.totalUsd(workingManifest) : monthlyCostUsd(working));
+  const cost: ChangesetCost | undefined = pricer?.provenance ? {
+    ...pricer.provenance(workingManifest),
+    currentMonthlyUsd: isEmptyManifest(deployed) ? 0 : round2(pricer.totalUsd(deployedManifest)),
+    sharedMonthlyUsd: round2(pricer.sharedUsd(workingManifest)),
+    perNodeMonthlyUsd: pricer.perNode?.(workingManifest) ?? {},
+  } : undefined;
 
-  return { items, totalCostDeltaUsd, projectedMonthlyUsd, warnings };
+  return { items, totalCostDeltaUsd, projectedMonthlyUsd, warnings, ...(cost ? { cost } : {}) };
+}
+
+function isEmptyManifest(m: Manifest): boolean {
+  return !m.services.length && !m.resources.length && !m.routes.length;
 }
 
 function manifestSettings(m: AnyManifest): object {

@@ -1,5 +1,6 @@
 "use client";
 
+import type { SourcePlan } from "@/lib/analysis/summary";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/client/api";
@@ -49,6 +50,8 @@ export interface SourceInspection {
   truncated: boolean;
   unknowns: string[];
   buildSource?: { repo: string; ref: string; dockerfile: string; contextDir: string; contextDigest: string };
+  /** Browser-safe deploy plan (names only, never env values); see `@/lib/analysis/summary`. */
+  plan?: SourcePlan;
 }
 
 export interface RepositorySelection {

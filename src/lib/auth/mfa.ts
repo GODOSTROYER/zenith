@@ -1,4 +1,5 @@
 /** Server-only human step-up. Credentials and execution authority stay with their existing owners. */
+import { configuredOriginSetting } from "./public-origin";
 import { createServerClient } from "@supabase/ssr";
 import type { NextRequest } from "next/server";
 import { ApiError } from "@/lib/server/errors";
@@ -17,7 +18,7 @@ const required = (code: "mfa_required" | "browser_session_required" = "mfa_requi
 export async function requireStepUp(req: NextRequest, options: { subject: string; workspaceId?: string; sessionId?: string }): Promise<{ subject: string; aal: "aal2" }> {
   if (req.headers.has("authorization") || req.headers.has("x-zenith-actor") || req.headers.has("x-zenith-actor-key")) throw required("browser_session_required");
   if (!["GET", "HEAD", "OPTIONS"].includes(req.method.toUpperCase())) {
-    const configured = process.env.ZENITH_PLATFORM_ORIGIN ?? process.env.ZENITH_AGENT_ORIGIN;
+    const configured = configuredOriginSetting();
     const origin = configured ?? new URL(req.url).origin;
     // A malformed configured origin refuses rather than falling back to the request host.
     let validOrigin = false;

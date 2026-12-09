@@ -9,12 +9,19 @@ import { contentHash } from "@/lib/domain/types";
 import { parseManifest, ManifestV2, ConcreteProvider } from "@/lib/resources/manifest-v2";
 import { upgradeManifest } from "@/lib/resources/upgrade";
 import { RecommendOptions, recommendPlacement, type PlacementRecommendation, type RecommendedCandidate } from "@/lib/placement/recommend";
+import { costTargetFor, estimateManifestCost, providerName, type ManifestCostEstimate } from "@/lib/cost/estimate";
+import { environmentCostTarget } from "@/lib/cost/environment";
+import { q } from "@/lib/db/store";
+import { fmtUsd } from "@/lib/format";
 import { requireProject } from "./_shared";
 import "./project-manifest";
 
 const Input = RecommendOptions.extend({ projectId: z.string().min(1).optional(), environmentId: z.string().min(1).optional() }).strict();
 type Input = z.infer<typeof Input>;
-const Apply = Input.extend({ candidateId: z.string().min(1).max(500), expectedHash: z.string().min(1), expectedSeed: z.string().min(1) }).strict();
+/** `targetEnvironmentId`: the environment the staged manifest is priced for
+ * (defaults to `environmentId`). It does not change the recommendation inputs. */
+const Apply = Input.extend({ candidateId: z.string().min(1).max(500), expectedHash: z.string().min(1), expectedSeed: z.string().min(1),
+  targetEnvironmentId: z.string().min(1).max(100).optional() }).strict();
 type Apply = z.infer<typeof Apply>;
 
 async function recommend(ctx: ActionContext, input: Input): Promise<PlacementRecommendation> {
@@ -74,6 +81,37 @@ export function manifestForPlacement(raw: unknown, candidate: RecommendedCandida
   return ManifestV2.parse({ ...manifest, nodePlacement, placement: { ...manifest.placement, provider: site.provider, regions: [site.region], zones: candidate.availabilityZones } });
 }
 
+/** Where a candidate runs: its primary compute site (what env.setTarget records). */
+export function candidateSite(candidate: Pick<RecommendedCandidate, "assignments">): { provider: string; region: string } | undefined {
+  const entries = Object.entries(candidate.assignments).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const compute = entries.find(([address]) => /^(container_service|scheduled_job|static_site)\//.test(address));
+  const site = compute?.[1] ?? entries[0]?.[1];
+  return site ? { provider: site.provider, region: site.region } : undefined;
+}
+
+const asOf = (e: ManifestCostEstimate): string =>
+  e.basis === "catalog" ? ` (catalog ${e.catalogVersion}, prices as of ${e.priceDate})` : " (flat-rate fallback)";
+
+/**
+ * Price the working manifest before and the staged manifest after with the
+ * engine the deploy plan uses, so the review dialog, env.setTarget and
+ * deploy.plan show one figure. Before = the environment's current target;
+ * after = the candidate's site, on the environment's current connection.
+ */
+function stagedCost(input: Apply, projectId: string, before: unknown, after: ManifestV2, site: { provider: string; region: string }) {
+  const envId = input.targetEnvironmentId ?? input.environmentId;
+  const found = envId ? q.environment(envId) : undefined;
+  if (envId && (!found || found.projectId !== projectId)) throw new Error("Choose an environment of this project to price the placement for.");
+  const env = found ?? undefined;
+  const connection = env ? q.connection(env.connectionId) : undefined;
+  const options = env ? { envName: env.name, envClass: env.class } : {};
+  const afterTarget = costTargetFor({ region: site.region, target: { provider: site.provider, region: site.region, selectedAt: "" } }, connection?.provider ?? site.provider, connection?.region);
+  const beforeTarget = env ? environmentCostTarget(env) : afterTarget;
+  const was = estimateManifestCost(before as ManifestV2, beforeTarget, options);
+  const now = estimateManifestCost(after, afterTarget, options);
+  return { env, was, now };
+}
+
 async function application(ctx: ActionContext, input: Apply) {
   if (ctx.actor.type !== "user" || ctx.integration) throw new Error("A person must review and apply placement in the browser.");
   const project = requireProject(ctx, input.projectId);
@@ -88,11 +126,27 @@ async function application(ctx: ActionContext, input: Apply) {
   const edit = getAction("project.updateManifest");
   const editInput = { projectId: project.id, manifest, expectedHash: input.expectedHash };
   const editPlan = await edit.plan(ctx, editInput);
-  // The editor owns validation, concurrency and saving for both versions.
+  const site = candidateSite(candidate) ?? { provider: manifest.placement!.provider, region: manifest.placement!.regions[0]! };
+  const { env, was, now } = stagedCost(input, project.id, project.workingManifest, manifest, site);
+  const where = `${providerName(now.pricedProvider)} ${now.pricedRegion}`;
+  const differs = Math.abs(now.totalUsd - candidate.cost.monthlyUsd) >= 0.01;
+  // The editor owns validation, concurrency and saving for both versions. Its
+  // flat V1 cost delta is replaced by the environment-target pricing above.
   const plan: ActionPlan = { ...editPlan, summary: `Stage ${candidate.id} in the working manifest.`,
-    details: [`Provider ${manifest.placement?.provider}; regions ${manifest.placement?.regions.join(", ")}; ${candidate.availabilityZones ?? 1} zones.`,
-      `Candidate estimate $${candidate.cost.monthlyUsd.toFixed(2)}/month; catalog ${candidate.cost.catalogVersion}.`,
-      "The environment keeps its current connection. Review and change that separately before any deployment.", ...editPlan.details] };
+    costDeltaUsd: Math.round((now.totalUsd - was.totalUsd) * 100) / 100,
+    details: [
+      `Estimated ${fmtUsd(now.totalUsd)}/month on ${where}${asOf(now)}${now.simulated ? "; simulated: not billed" : ""}.`,
+      env
+        ? `${env.name} is priced at ${fmtUsd(was.totalUsd)}/month today on ${providerName(was.pricedProvider)} ${was.pricedRegion}${was.simulated ? " (simulated: not billed)" : ""}.`
+        : "No environment was chosen, so only the staged manifest is priced.",
+      ...(differs ? [`The comparison showed ${fmtUsd(candidate.cost.monthlyUsd)}/month for this option; the figure above prices the whole staged manifest on ${where}.${now.approximation ? ` ${now.approximation}` : ""}`] : []),
+      `Provider ${manifest.placement?.provider}; regions ${manifest.placement?.regions.join(", ")}; ${candidate.availabilityZones ?? 1} zones.`,
+      env
+        ? `${env.name} keeps its current connection until you choose this cloud for it (the next step), which re-prices its deploy plan for ${where}.`
+        : "No environment's connection changes. Choose this cloud for an environment before deploying.",
+      // The editor's flat-rate monthly total would contradict the figure above.
+      ...editPlan.details.filter((d) => !/^Projected monthly total/i.test(d))],
+    warnings: [...editPlan.warnings, ...(now.basis === "flat_fallback" ? [now.label] : [])] };
   return { plan, edit, editInput };
 }
 

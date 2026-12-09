@@ -20,6 +20,7 @@ import { explainPlacement } from "./explain";
 import { loadDefaultCatalog } from "./pricebook";
 import { assessFeasibility, type FeasibilityReport } from "./feasibility";
 import { costDisclosure, type CostDisclosure } from "@/lib/cost/wording";
+import { estimateManifestCost } from "@/lib/cost/estimate";
 import { regionInfo, regionSatisfiesResidency } from "./latency";
 import type { PlacementCandidate, PlacementConstraints, PlacementResult } from "./types";
 import type { ProviderKey, ResourceGraph } from "@/lib/resources/types";
@@ -252,7 +253,27 @@ export async function recommendPlacement(raw: RecommendInput, reads: RecommendRe
     return kept;
   };
   const rejected = [...connected.rejected];
-  const annotate = (c: PlacementCandidate): RecommendedCandidate => {
+  /**
+   * Items the price catalog has no model for (e.g. an email sender) are not
+   * free. Carry them on the same labelled flat-rate lines the environment
+   * estimate uses, so the candidate, the review and deploy.plan agree.
+   */
+  const withFlatItems = (c: PlacementCandidate): PlacementCandidate => {
+    const site = Object.entries(c.assignments).find(([address]) => /^(container_service|scheduled_job|static_site)\//.test(address))?.[1] ?? Object.values(c.assignments)[0];
+    if (!site) return c;
+    const estimate = estimateManifestCost(manifest, { provider: site.provider, region: site.region, simulated: false });
+    if (estimate.basis !== "catalog" || !estimate.flatNodes.length) return c;
+    const v1 = [...(manifest.services ?? []), ...(manifest.resources ?? [])] as { id: string; name: string }[];
+    const lines = estimate.flatNodes.map((id) => {
+      const monthlyUsd = estimate.perNode[id] ?? 0;
+      const name = v1.find((n) => n.id === id)?.name ?? id;
+      return { description: `${name}: flat-rate fallback (not in the price catalog)`, sku: "zenith.flat_fallback", quantity: 1, unit: "month" as const, unitUsd: monthlyUsd, monthlyUsd, basis: "Flat-rate table; the catalog has no price for this kind." };
+    });
+    const extra = lines.reduce((a, l) => a + l.monthlyUsd, 0);
+    return { ...c, cost: { ...c.cost, monthlyUsd: Math.round((c.cost.monthlyUsd + extra) * 100) / 100, lines: [...c.cost.lines, ...lines] as typeof c.cost.lines } };
+  };
+  const annotate = (raw: PlacementCandidate): RecommendedCandidate => {
+    const c = withFlatItems(raw);
     const missingProviders = [...new Set(Object.values(c.assignments).map((a) => a.provider))].filter((p) => !connectedProviders.includes(p)).sort();
     return { ...c, requiresConnection: missingProviders.length > 0, missingProviders,
       warnings: [...c.warnings, ...(missingProviders.length ? [`Connect and verify ${missingProviders.join(", ")} before applying. This discovery option is not ranked above connected placements.`] : [])] };

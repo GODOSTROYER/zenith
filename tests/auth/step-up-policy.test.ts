@@ -168,6 +168,8 @@ describe("D2: trust and security changes always step up", () => {
     ["/api/secrets", "POST"], ["/api/settings", "PUT"], ["/api/account", "DELETE"], ["/api/integrations/agent/link/approve", "POST"],
     ["/api/platform/v1/connections", "POST"], ["/api/platform/v1/github/binding", "POST"], ["/api/platform/v1/runners/tokens", "POST"],
     ["/api/platform/v1/operations/op/approve", "POST"],
+    // Integration: workspace API key mutations (fix/api-keys) are trust changes too.
+    ["/api/platform/v1/api-keys", "POST"], ["/api/platform/v1/api-keys/zk_ABCDEFGHIJKLMNOP/revoke", "POST"],
   ])("route %s %s still needs AAL2", async (path, method) => {
     const res = await mutation(request(path, {}, method), ctx);
     expect(res.status).toBe(403); expect(changed).not.toHaveBeenCalled();

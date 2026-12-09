@@ -285,6 +285,35 @@ export interface Project {
     | { type: "import"; source: "github-analysis"; repository: string; commitSha: string; root: string };
 }
 
+/**
+ * How Zenith runs an environment (product decision D3). Chosen explicitly,
+ * never inferred from the connection:
+ * - `manual`: Zenith compiles the exact OpenTofu workspace it would apply; you
+ *   download and run it. Zenith never touches your cloud.
+ * - `zenith_managed`: Zenith deploys into YOUR cloud account through the
+ *   observe/deploy IAM roles you grant it.
+ * - `fully_managed`: Zenith hosts it on Zenith's own accounts.
+ */
+export const ManagementMode = z.enum(["manual", "zenith_managed", "fully_managed"]);
+export type ManagementMode = z.infer<typeof ManagementMode>;
+
+/**
+ * The cloud and region a person picked for an environment (from placement or
+ * at setup). The connection still decides what executes a deploy; the target
+ * decides what the environment is priced and planned against.
+ */
+export interface EnvironmentTarget {
+  provider: string;
+  region: string;
+  /** placement candidate it came from, when it came from one */
+  candidateId?: string;
+  /** dated catalog version the choice was priced with */
+  catalogVersion?: string;
+  /** candidate monthly estimate at selection time (USD, estimate) */
+  monthlyUsd?: number;
+  selectedAt: string;
+}
+
 export interface Environment {
   id: string;
   projectId: string;
@@ -304,6 +333,10 @@ export interface Environment {
    * replaced, whichever finishes last. Undefined when nothing is in flight.
    */
   activeDeploymentId?: string;
+  /** D3 management mode; undefined means "not chosen yet" (shown as such, never guessed) */
+  managementMode?: ManagementMode;
+  /** the cloud/region chosen for this environment, when one was chosen */
+  target?: EnvironmentTarget;
   createdAt: string;
 }
 
@@ -454,12 +487,38 @@ export interface ChangeItem {
   risk: "low" | "medium" | "high";
 }
 
+/** How a changeset's dollar figures were priced (present when priced for an environment). */
+export interface ChangesetCost {
+  basis: "catalog" | "flat_fallback";
+  /** provider/region the figures are list prices for */
+  provider: string;
+  region: string;
+  /** true when the environment runs on Sandbox or LocalStack: nothing is billed */
+  simulated: boolean;
+  catalogVersion?: string;
+  priceDate?: string;
+  /** one-line provenance for the UI */
+  label: string;
+  /** est. monthly cost of what is deployed now */
+  currentMonthlyUsd: number;
+  /** shared networking (load balancer, NAT, egress) after apply */
+  sharedMonthlyUsd: number;
+  /** per manifest node id, after apply */
+  perNodeMonthlyUsd: Record<string, number>;
+  /** per manifest node id, for what is deployed now (running-cost view) */
+  deployedPerNodeMonthlyUsd?: Record<string, number>;
+  /** shared networking for what is deployed now */
+  deployedSharedMonthlyUsd?: number;
+}
+
 export interface Changeset {
   items: ChangeItem[];
   totalCostDeltaUsd: number;
   /** est. monthly cost after apply */
   projectedMonthlyUsd: number;
   warnings: string[];
+  /** pricing provenance, when the changeset was priced for an environment */
+  cost?: ChangesetCost;
 }
 
 /* ---------------------------- security findings ---------------------------- */

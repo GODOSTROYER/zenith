@@ -24,6 +24,7 @@
  */
 import type { ActionDef } from "@/lib/actions/core";
 import type { Environment } from "@/lib/domain/types";
+import { environmentTier } from "@/lib/domain/environment-tier";
 import { isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
 import { privilegedAction, trustOrSecurityAction } from "./mfa-routes";
 
@@ -50,10 +51,6 @@ export interface StepUpDecision {
 
 type Def = Pick<ActionDef, "id" | "requiredRole" | "risk" | "mutates" | "category">;
 
-/** Providers that simulate: no real infrastructure, credentials or spend behind them. */
-const SIMULATED_PROVIDERS = new Set(["sandbox", "localstack"]);
-/** Environment classes that are, by their stored class, not production-tier. */
-const NON_PRODUCTION_CLASSES = new Set(["sandbox", "staging"]);
 
 const required = (reason: StepUpReason, environmentId?: string): StepUpDecision => ({ requirement: "required", reason, ...(environmentId ? { environmentId } : {}) });
 const notRequired = (reason: StepUpReason, environmentId?: string): StepUpDecision => ({ requirement: "not_required", reason, ...(environmentId ? { environmentId } : {}) });
@@ -127,11 +124,14 @@ export async function environmentStepUp(env: Environment, workspaceId: string): 
   // dangling id is not "probably sandbox" here, even though the executor
   // defaults to the engine for it: unknown fails safe.
   const provider = conn && conn.workspaceId === workspaceId ? conn.provider : undefined;
-  if (provider && SIMULATED_PROVIDERS.has(provider)) return notRequired("simulated_provider", env.id);
-  if (env.policies?.approvalRequired !== false) return required("approval_required_environment", env.id);
-  if (!NON_PRODUCTION_CLASSES.has(env.class)) return required("production_environment", env.id);
-  if (!provider) return required("unknown_provider", env.id);
-  return notRequired("non_production_environment", env.id);
+  // The one tier concept (src/lib/domain/environment-tier.ts) decides; this only names the reason.
+  switch (environmentTier(env, provider)) {
+    case "simulated": return notRequired("simulated_provider", env.id);
+    case "standard": return notRequired("non_production_environment", env.id);
+    case "unverified": return required("unknown_provider", env.id);
+    case "production":
+      return required(env.policies?.approvalRequired !== false ? "approval_required_environment" : "production_environment", env.id);
+  }
 }
 
 /**

@@ -28,9 +28,14 @@ export function StepProvider({ providers, connections, loading, initialChoice, o
   const currentHealth = rechecked ?? health.data;
   const probing = health.loading || rechecking;
   const reachable = !probing && !recheckError && !!currentHealth?.ok;
-  const selectable = providers.filter((p) => p.availability === "available" || p.id === "aws" && p.availability === "preview");
+  // Fully Zenith-managed hosting is not a connection this step can create: it
+  // needs a signed-in workspace admin and the operator's managed cluster, and is
+  // enabled later from the project (audit B3). It is explained, never offered as
+  // a choice that would fail on "Create".
+  const managedOffered = providers.some((p) => p.id === "zenith");
+  const selectable = providers.filter((p) => p.id !== "zenith" && (p.availability === "available" || p.id === "aws" && p.availability === "preview"));
   const future = [
-    ...providers.filter((p) => !selectable.some((s) => s.id === p.id)),
+    ...providers.filter((p) => p.id !== "zenith" && !selectable.some((s) => s.id === p.id)),
     ...[{ id: "azure", displayName: "Azure" }, { id: "oracle", displayName: "Oracle Cloud" }].filter((p) => !providers.some((s) => s.id === p.id)).map((p) => ({ ...p, availability: "planned" as const, tagline: "Provider support is not implemented.", regions: [] })),
   ];
   const chosen = selectable.find((p) => p.id === picked);
@@ -73,6 +78,10 @@ export function StepProvider({ providers, connections, loading, initialChoice, o
         {p.id === "localstack" && <p className={cx("mt-3 text-xs", reachable ? "text-ok" : "text-warn")}>{probing ? "Checking LocalStack…" : reachable ? "Local endpoint responded to the latest probe. Connection preflight still runs before creation." : recheckError ?? currentHealth?.probe?.fix ?? currentHealth?.checks.find((c) => c.status !== "pass")?.fix ?? "LocalStack is not reachable. Start the configured endpoint (usually localhost:4566), then recheck below."}</p>}
       </button>)}
     </div>
+    {managedOffered && <div className="rounded-card border border-dashed border-line p-4 sm:p-5" data-managed-note>
+      <h2 className="font-medium text-ink">Fully Zenith-managed hosting</h2>
+      <p className="mt-2 text-sm leading-relaxed text-ink-mute">Zenith can host the project on its own infrastructure, with nothing granted from your cloud. It is not set up in this step: start with one of the choices above, then open the project&apos;s Deploys page and choose <span className="text-ink">Fully Zenith-managed</span>. Enabling it needs a workspace admin signed in as a person, and the operator&apos;s managed cluster settings (ZENITH_MANAGED_*) on this installation; the Deploys page shows which of those are missing.</p>
+    </div>}
     {providers.some((p) => p.id === "localstack") && <Button variant="quiet" size="sm" busy={rechecking} onClick={recheck} icon={<RefreshCw className="h-3.5 w-3.5" />}>Recheck LocalStack</Button>}
     <div className="border-y border-line py-5"><h3 className="text-sm font-medium text-ink">Access and limits</h3><ul className="mt-3 space-y-2 text-sm text-ink-mute">{permissions.map((permission) => <li key={permission} className="flex gap-2"><Lock className="mt-1 h-3.5 w-3.5 shrink-0 text-signal" /><span>{permission}</span></li>)}</ul>
       {existing && <p className="mt-3 text-xs text-ink-faint">Existing connection: {existing.label} · {existing.status}. These are declared permissions; this screen does not grant access or recheck the saved connection.</p>}

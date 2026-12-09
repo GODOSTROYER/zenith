@@ -8,10 +8,12 @@
  * Supports both the current publishable-key variable and the legacy anon-key
  * name so a cloud project or `supabase start` output can be pasted as-is.
  */
-export const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+export const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || "";
+// `||`, not `??`: an empty NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY= line (as in
+// .env.local.example) must fall through to the legacy anon key, not win as "".
 export const SUPABASE_PUBLIC_KEY =
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
   "";
 
 /** True when the public client can be constructed. Safe to call anywhere. */

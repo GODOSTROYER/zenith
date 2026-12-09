@@ -6,6 +6,9 @@ import { edgeAdmit } from "@/lib/ops/edge";
 import { isPlatformBearerRequest, platformAccess } from "@/app/api/platform/v1/_lib/bearer-paths";
 import { HSTS_VALUE, buildContentSecurityPolicy, createNonce, requestIsHttps } from "@/lib/security/csp";
 
+/** `/api/healthz` (liveness) and `/api/readyz` (readiness): see src/app/api/{healthz,readyz}. */
+export const HEALTH_PROBE_PATHS: ReadonlySet<string> = new Set(["/api/healthz", "/api/readyz"]);
+
 export async function middleware(request: NextRequest) {
   // Hosted customer apps first and untouched: the gateway sets their CSP, and
   // the platform's nonce policy would block every script those apps ship.
@@ -43,6 +46,10 @@ export async function middleware(request: NextRequest) {
 
 async function platformGate(request: NextRequest): Promise<Response> {
   if (isPlatformStaticPath(request.nextUrl.pathname)) return NextResponse.next({ request });
+  // Liveness and readiness probes (prod-infra): no auth, no session refresh and no anonymous rate-limit bucket,
+  // so a load balancer or kubelet on a Supabase build gets 200/503 from the probe itself, never a 401 or a 429.
+  // GET/HEAD only; both handlers expose fixed reason codes and never error text.
+  if ((request.method === "GET" || request.method === "HEAD") && HEALTH_PROBE_PATHS.has(request.nextUrl.pathname)) return NextResponse.next({ request });
   // PROD-OPS-02: coarse per-client shield and the host-level read-only override, before any gate or database work.
   // The hosted data plane was already rewritten above and never reaches this line.
   const shed = edgeAdmit({ method: request.method, pathname: request.nextUrl.pathname, headers: request.headers });

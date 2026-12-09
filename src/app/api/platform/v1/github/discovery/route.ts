@@ -4,8 +4,8 @@ import { route } from "@/lib/server/request";
 import { createGithubApp, githubAppConfig } from "@/lib/sources/github/app";
 import { createGithubSourceStore, digest, githubReturnTo } from "@/lib/sources/github/store";
 import { GithubSourceError, numericId } from "@/lib/sources/github/types";
-import { browserCaller, callbackUrl, cookieOptions, currentAdminMutation, safeFailure, GITHUB_INSTALL_COOKIE } from "../_lib/admin";
-import { jsonResponse, onlyKeys, readSmallJson } from "../_lib/json";
+import { browserCaller, callbackUrl, cookieOptions, currentAdminMutation, GITHUB_INSTALL_COOKIE } from "../_lib/admin";
+import { jsonResponse, onlyKeys, readSmallJson, githubErrorResponse } from "../_lib/json";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -21,7 +21,7 @@ export const GET = route({ workspaceRole: "admin" }, async req => {
     const repositories = session.repositories.filter(r => `${r.owner}/${r.repo}`.includes(q)).sort((a, b) => `${a.owner}/${a.repo}`.localeCompare(`${b.owner}/${b.repo}`));
     const offset = Number(cursor), page = repositories.slice(offset, offset + 50);
     return jsonResponse({ repositories: page, nextCursor: offset + page.length < repositories.length ? String(offset + page.length) : null, expiresAt: session.expiresAt, truncated: session.truncated });
-  } catch (error) { return safeFailure(error); }
+  } catch (error) { return githubErrorResponse(error); }
 });
 
 export const POST = route({ workspaceRole: "admin" }, async req => {
@@ -58,5 +58,5 @@ export const POST = route({ workspaceRole: "admin" }, async req => {
     const out = jsonResponse({ authorizeUrl: `https://github.com/login/oauth/authorize?${params}` });
     out.cookies.set(GITHUB_INSTALL_COOKIE, intent.browserProof, cookieOptions(req));
     return out;
-  } catch (error) { return safeFailure(error); }
+  } catch (error) { return githubErrorResponse(error); }
 });

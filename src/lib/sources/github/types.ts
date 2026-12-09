@@ -20,11 +20,58 @@ export interface GithubAppConfig {
   clientId?: string;
   clientSecretFile?: string;
 }
+/**
+ * Provider outcomes a person can act on. They refine a failure without changing its
+ * `code`, so every existing caller that switches on `code` keeps its behaviour; the
+ * readable text travels in `detail`, which the HTTP layer already prefers.
+ */
+export type GithubFailureReason = "not_found" | "no_access" | "rate_limited" | "too_large";
+export interface GithubFailure {
+  reason: GithubFailureReason;
+  /** Seconds until GitHub accepts requests again, when GitHub said so. */
+  retryAfterSeconds?: number;
+}
 export class GithubSourceError extends Error {
-  constructor(readonly code: "invalid" | "unavailable" | "refused" | "conflict", readonly detail?: string) {
+  readonly failure?: GithubFailure;
+  constructor(readonly code: "invalid" | "unavailable" | "refused" | "conflict", readonly detail?: string, failure?: GithubFailure) {
     super({ invalid: "GitHub source input is invalid.", unavailable: "GitHub source access could not be confirmed.", refused: "GitHub source access was refused.", conflict: "GitHub source binding changed; start again." }[code]);
     this.name = "GithubSourceError";
+    if (failure) this.failure = Object.freeze({ ...failure });
   }
+  get reason(): GithubFailureReason | undefined { return this.failure?.reason; }
+}
+
+const MIB = 1024 * 1024;
+const shown = (value: string) => value.length > 100 ? `${value.slice(0, 100)}…` : value;
+/**
+ * A readable provider failure. Only validated coordinates (owner/repo, ref) and numbers
+ * are interpolated: never a provider response body, header value or credential.
+ */
+export function githubFailure(reason: GithubFailureReason, context: { repository?: string; ref?: string; scope?: "repository" | "ref" | "either"; retryAfterSeconds?: number; limitBytes?: number; expanded?: boolean } = {}): GithubSourceError {
+  const repo = context.repository ? shown(context.repository) : "the repository";
+  let text: string;
+  if (reason === "not_found") {
+    const ref = context.ref ? shown(context.ref) : undefined;
+    text = context.scope === "ref" && ref ? `GitHub could not find the ref '${ref}' in ${repo}.`
+      : context.scope === "repository" || !ref ? `GitHub could not find ${repo}. Check the owner and name; if the repository is private, install the Zenith GitHub App on it to connect.`
+      : `GitHub could not find ${repo} or the ref '${ref}'.`;
+  } else if (reason === "no_access") {
+    text = "This repository is private. Install the Zenith GitHub App on it to connect.";
+  } else if (reason === "rate_limited") {
+    const wait = context.retryAfterSeconds;
+    text = wait !== undefined && Number.isFinite(wait) ? `GitHub rate limit reached; try again in ${Math.max(1, Math.ceil(wait))} seconds.` : "GitHub rate limit reached; try again in a few minutes.";
+  } else {
+    const limit = context.limitBytes && context.limitBytes > 0 ? `${Math.round(context.limitBytes / MIB)} MiB` : undefined;
+    text = context.expanded
+      ? `The repository archive expands past Zenith's ${limit ?? "decompressed size"} limit.`
+      : `The repository archive is larger than Zenith's ${limit ?? "download size"} limit.`;
+  }
+  const retryAfterSeconds = reason === "rate_limited" && context.retryAfterSeconds !== undefined && Number.isFinite(context.retryAfterSeconds) ? Math.max(1, Math.ceil(context.retryAfterSeconds)) : undefined;
+  return new GithubSourceError("unavailable", text, { reason, ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}) });
+}
+/** Browser-safe check that a server message is one of the readable provider failures above. */
+export function isGithubFailureMessage(message: string): boolean {
+  return /^(GitHub could not find |This repository is private\. Install the Zenith GitHub App|GitHub rate limit reached; try again in |The repository archive (is larger than|expands past) Zenith's )/.test(message);
 }
 export function repository(owner: string, repo: string): GithubRepository {
   if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(owner) || !/^[A-Za-z0-9._-]{1,100}$/.test(repo) || [".", ".."].includes(repo)) throw new GithubSourceError("invalid");

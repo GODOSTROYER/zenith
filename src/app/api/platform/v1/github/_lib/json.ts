@@ -1,6 +1,7 @@
 /** Small JSON helpers for the browser-only GitHub source routes (not a route module). */
 import { NextResponse, type NextRequest } from "next/server";
 import { GithubSourceError } from "@/lib/sources/github/types";
+import { safeFailure } from "./admin";
 
 const HEADERS = { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" };
 export function jsonResponse(body: unknown, init: { status?: number } = {}): NextResponse {
@@ -19,4 +20,20 @@ export async function readSmallJson(req: NextRequest): Promise<Record<string, un
 }
 export function onlyKeys(value: Record<string, unknown>, allowed: readonly string[]): void {
   if (Object.keys(value).some(key => !allowed.includes(key))) throw new GithubSourceError("invalid");
+}
+
+const FAILURE_STATUS = { not_found: 404, no_access: 403, rate_limited: 429, too_large: 413 } as const;
+/**
+ * The HTTP answer for a readable GitHub provider failure (404 not found, 403 no access, 429 rate
+ * limited with Retry-After, 413 too large); anything else goes through the shared opaque mapping.
+ * Only the server-composed text is sent: never a provider body, header value or credential.
+ */
+export function githubErrorResponse(error: unknown): NextResponse {
+  if (error instanceof GithubSourceError && error.failure && error.detail) {
+    const { reason, retryAfterSeconds } = error.failure;
+    const out = jsonResponse({ error: { message: error.detail, reason, ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}) } }, { status: FAILURE_STATUS[reason] });
+    if (reason === "rate_limited") out.headers.set("retry-after", String(retryAfterSeconds ?? 60));
+    return out;
+  }
+  return safeFailure(error);
 }

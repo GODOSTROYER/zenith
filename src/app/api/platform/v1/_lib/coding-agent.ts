@@ -46,7 +46,7 @@ export async function agentAdmin(req: NextRequest): Promise<AgentRouteCaller> {
 export function mapAgentError(error: unknown): never {
   if (error instanceof GithubSourceError) {
     const code = { invalid: "invalid_request", conflict: "conflict", refused: "policy_denied", unavailable: "platform_store_unavailable" } as const;
-    throw new BrokerError(code[error.code], error.message, "Refresh the repository selection, confirm access, and inspect the source again.");
+    throw new BrokerError(code[error.code], error.reason ? error.detail ?? error.message : error.message, "Refresh the repository selection, confirm access, and inspect the source again.");
   }
   if (error instanceof AgentServiceError) {
     if (error.code === "not_found") throw notFound();

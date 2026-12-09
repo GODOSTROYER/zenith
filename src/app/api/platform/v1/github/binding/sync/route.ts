@@ -4,8 +4,8 @@ import { route } from "@/lib/server/request";
 import { createGithubApp, githubAppConfig } from "@/lib/sources/github/app";
 import { createGithubSourceStore } from "@/lib/sources/github/store";
 import { GithubSourceError, identifier, numericId } from "@/lib/sources/github/types";
-import { browserCaller, currentAdminMutation, safeFailure } from "../../_lib/admin";
-import { jsonResponse, onlyKeys, readSmallJson } from "../../_lib/json";
+import { browserCaller, currentAdminMutation } from "../../_lib/admin";
+import { jsonResponse, onlyKeys, readSmallJson, githubErrorResponse } from "../../_lib/json";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -25,5 +25,5 @@ export const POST = route({ workspaceRole: "admin" }, async req => {
     await createGithubApp(config).withRepositoryAccess(current.binding, async () => undefined, AbortSignal.any([req.signal, AbortSignal.timeout(45_000)]));
     await currentAdminMutation(req, caller, true, store => store.assertCurrent(current.binding));
     return jsonResponse({ state: "connected", verifiedAt: new Date().toISOString() });
-  } catch (error) { return safeFailure(error); }
+  } catch (error) { return githubErrorResponse(error); }
 });

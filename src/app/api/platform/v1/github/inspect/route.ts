@@ -11,8 +11,8 @@ import { route } from "@/lib/server/request";
 import { createGithubSourceInspector } from "@/lib/sources/github/inspect";
 import { createGithubSourceStore } from "@/lib/sources/github/store";
 import { GithubSourceError, repository } from "@/lib/sources/github/types";
-import { browserCaller, safeFailure } from "../_lib/admin";
-import { jsonResponse } from "../_lib/json";
+import { browserCaller } from "../_lib/admin";
+import { jsonResponse, githubErrorResponse } from "../_lib/json";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -47,5 +47,5 @@ export const GET = route({ workspaceRole: "admin" }, async (req) => {
       signal: AbortSignal.any([req.signal, AbortSignal.timeout(60_000)]),
     });
     return jsonResponse(result);
-  } catch (error) { return safeFailure(error); }
+  } catch (error) { return githubErrorResponse(error); }
 });

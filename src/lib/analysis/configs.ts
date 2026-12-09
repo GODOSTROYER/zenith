@@ -86,10 +86,15 @@ function readCompose(ctx: Ctx, path: string): void {
   }
   const images = new Map<string, string>();
   const commands = new Map<string, string>();
+  /** Entries that are not deployable on their own: override fragments (no image, no build) and opt-in profiles. */
+  const fragments = new Set<string>();
+  const optIn = new Set<string>();
   for (const key of keys) {
     const svc = rawServices[key];
     if (!isRecord(svc)) continue;
     const name = slugify(key, "service");
+    if (svc.image === undefined && svc.build === undefined) fragments.add(name);
+    if (Array.isArray(svc.profiles) && svc.profiles.length > 0) optIn.add(name);
     if (typeof svc.image === "string") images.set(name, svc.image.toLowerCase());
     const cmd = svc.command ?? svc.entrypoint;
     if (typeof cmd === "string") commands.set(name, sanitizeInline(cmd, 300));
@@ -131,9 +136,19 @@ function readCompose(ctx: Ctx, path: string): void {
     return ctx.roots.find((r) => r.dir === dir)?.dir ?? ownerOf(ctx.roots, dir === "" ? "x" : `${dir}/x`).dir;
   };
 
+  // A compose file only partially describing a service (compose.override.yml, docker-compose.dev.yml) is merged
+  // onto the base file by Docker Compose; on its own it is not a service. Same for profile-gated services.
+  for (const name of [...fragments].sort()) if (!dataStoreNames.has(name)) ctx.unknowns.add(`${path}: compose service "${displayPath(name, 40)}" declares no image or build (an override fragment); it was not treated as a separate service.`);
+  for (const name of [...optIn].sort()) if (!fragments.has(name) && !dataStoreNames.has(name)) ctx.unknowns.add(`${path}: compose service "${displayPath(name, 40)}" only runs under a compose profile; it was not treated as a deployed service.`);
+
   const serviceRoot = new Map<string, string>(); // importer service name → root dir
   for (const s of imported.manifest.services) {
     if (dataStoreNames.has(s.name) || unmodeled.has(s.name)) continue;
+    if (fragments.has(s.name) || optIn.has(s.name)) {
+      // still evidence of what the app reads, attributed to the compose file's project
+      for (const e of s.env) addEnv(ctx, e.key, composeRoot, "medium", ev(path, "compose:environment", lineOfService(s.name)));
+      continue;
+    }
     const line = lineOfService(s.name);
     if (s.source.type === "git") {
       const root = rootFor(s.source.repo);
@@ -149,17 +164,28 @@ function readCompose(ctx: Ctx, path: string): void {
       for (const e of s.env) addEnv(ctx, e.key, root, "medium", ev(path, "compose:environment", line));
     } else if (s.source.type === "image") {
       serviceRoot.set(s.name, composeRoot);
+      for (const e of s.env) addEnv(ctx, e.key, composeRoot, "medium", ev(path, "compose:environment", line));
+      // The same compose service in several files (compose.yml + compose.deploy.yml) is one service.
+      const image = sanitizeInline(s.source.image, 120);
+      const twin = ctx.extraServices.find((x) => x.root === composeRoot && x.name === s.name && x.image === image);
+      if (twin) {
+        if (twin.port === undefined && s.port !== undefined) {
+          twin.port = s.port;
+          twin.kind = "web";
+        }
+        if (!twin.healthPath && s.healthPath) twin.healthPath = s.healthPath;
+        continue;
+      }
       ctx.extraServices.push({
         name: s.name,
         root: composeRoot,
         kind: s.kind === "worker" ? "worker" : "web",
-        image: sanitizeInline(s.source.image, 120),
+        image,
         ...(s.port !== undefined ? { port: s.port } : {}),
         ...(s.healthPath ? { healthPath: s.healthPath } : {}),
         ...(commands.get(s.name) ? { command: commands.get(s.name) } : {}),
         evidence: ev(path, "compose:service", line),
       });
-      for (const e of s.env) addEnv(ctx, e.key, composeRoot, "medium", ev(path, "compose:environment", line));
     }
   }
 
@@ -384,6 +410,8 @@ function readEnvFile(ctx: Ctx, path: string): void {
 /* ------------------------------------ driver -------------------------------- */
 
 const COMPOSE_FILE = /^(?:docker-)?compose(?:\.[a-z0-9_-]{1,30})?\.ya?ml$/;
+/** Compose files that describe a test or CI run, not the deployment. */
+const TEST_COMPOSE_FILE = /^(?:docker-)?compose\.(?:test|tests|testing|ci|e2e|integration)\.ya?ml$/;
 
 /** Read every repo-level deployment/config file. `paths` is the sorted list of all indexed paths. */
 export function readRepoConfigs(ctx: Ctx, paths: string[]): void {
@@ -391,7 +419,9 @@ export function readRepoConfigs(ctx: Ctx, paths: string[]): void {
   for (const path of paths) {
     const base = basename(path).toLowerCase();
     const inK8s = /(?:^|\/)(?:k8s|kubernetes|deploy|deployment|deployments|manifests|kustomize|overlays|base)\//.test(path) && /\.ya?ml$/.test(base);
-    if (COMPOSE_FILE.test(base)) readCompose(ctx, path);
+    if (TEST_COMPOSE_FILE.test(base)) {
+      ctx.infrastructure.add(`compose\u0000${path}`, { kind: "docker-compose", path, detail: "test/CI compose file; not part of the deployment" }, "high", ev(path, "file:docker-compose"));
+    } else if (COMPOSE_FILE.test(base)) readCompose(ctx, path);
     else if (base.endsWith(".tf")) tf.push(path);
     else if (base === "vercel.json") readVercel(ctx, path);
     else if (base === "fly.toml") readFly(ctx, path);

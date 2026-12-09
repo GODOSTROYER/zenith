@@ -106,6 +106,10 @@ describe("workspace controls and return navigation", () => {
   it.each([undefined, "https://attacker.test", "//attacker.test", "/\\attacker.test", "/auth/callback", "/api/actions/deploy.approve", "/platform\n/approve"])("rejects unsafe return %s", (path) => {
     expect(mfaReturnPath(path)).toBe("/platform");
   });
+  it("returns an invitee to the invitation they were accepting (audit M3)", () => {
+    expect(mfaReturnPath("/invite?invite=inv_1")).toBe("/invite?invite=inv_1");
+    expect(mfaReturnPath("/invitex")).toBe("/platform");
+  });
   it("preserves the local review URL only", () => {
     expect(mfaReturnPath("/platform/operations/op?workspace=ws-a#plan")).toBe("/platform/operations/op?workspace=ws-a#plan");
   });

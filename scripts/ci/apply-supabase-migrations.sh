@@ -109,6 +109,8 @@ MIGRATIONS=(
   "0025_platform_core.sql"
   "0026_platform_core.sql"
   "0027_product_flush_atomic.sql"
+  "0028_member_email_rebind_to_invites.sql"
+  "0029_revoked_sessions.sql"
 )
 
 if [ -z "${SUPABASE_DB_URL:-}" ]; then

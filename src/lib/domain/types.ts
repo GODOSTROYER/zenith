@@ -503,6 +503,10 @@ export interface ChangesetCost {
   sharedMonthlyUsd: number;
   /** per manifest node id, after apply */
   perNodeMonthlyUsd: Record<string, number>;
+  /** per manifest node id, for what is deployed now (running-cost view) */
+  deployedPerNodeMonthlyUsd?: Record<string, number>;
+  /** shared networking for what is deployed now */
+  deployedSharedMonthlyUsd?: number;
 }
 
 export interface Changeset {

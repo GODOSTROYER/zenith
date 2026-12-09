@@ -17,7 +17,9 @@ import type { ProjectRow } from "@/app/(product)/overview/rows";
 process.env.ZENITH_DATA = fs.mkdtempSync(path.join(os.tmpdir(), "zenith-overview-"));
 
 const { appendAudit, resetDb } = await import("@/lib/db/store");
-const { monthlyCostUsd } = await import("@/lib/cost/pricing");
+const { estimateManifestCost, costTargetFor } = await import("@/lib/cost/estimate");
+/** Overview figures are catalog estimates for each environment's provider and region (sandbox → AWS equivalent). */
+const price = (m: Parameters<typeof estimateManifestCost>[0]) => estimateManifestCost(m, costTargetFor({ region: "us-east-1" }, undefined), { envName: "staging", envClass: "staging" }).totalUsd;
 const { emptyManifest } = await import("@/lib/domain/types");
 const OverviewPage = (await import("@/app/(product)/overview/page")).default;
 
@@ -193,14 +195,14 @@ describe("the overview card", () => {
   });
 
   it("separates working cost from deployed cost (V2)", () => {
-    expect(rows[0].workingUsd).toBe(monthlyCostUsd(working));
-    expect(rows[0].deployedUsd).toBe(monthlyCostUsd(deployed));
+    expect(rows[0].workingUsd).toBe(price(working));
+    expect(rows[0].deployedUsd).toBe(price(deployed));
     expect(rows[0].workingUsd).toBeGreaterThan(rows[0].deployedUsd);
   });
 
   it("carries the environment's budget so it can be shown against the projection (V7)", () => {
     expect(rows[0].environments[0].budgetUsd).toBe(250);
-    expect(rows[0].environments[0].projectedUsd).toBe(monthlyCostUsd(working));
+    expect(rows[0].environments[0].projectedUsd).toBe(price(working));
   });
 
   it("reports the last successful deploy, not the last attempt (V9)", () => {
@@ -221,7 +223,7 @@ describe("the overview header", () => {
 
   it("totals the workspace's working and deployed cost (V3)", () => {
     const total = rows.reduce((n, r) => n + r.workingUsd, 0);
-    expect(total).toBe(monthlyCostUsd(working));
+    expect(total).toBe(price(working));
   });
 });
 

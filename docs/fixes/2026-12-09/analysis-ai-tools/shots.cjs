@@ -7,13 +7,13 @@ const OUT = process.env.OUT;
 const BASE = process.env.BASE || "http://localhost:3400";
 const shot = (page, name) => page.screenshot({ path: `${OUT}/${name}.png`, fullPage: true });
 (async () => {
-  const b = await chromium.launch();
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 1000 }, deviceScaleFactor: 2 });
+  const b = await chromium.launch(process.env.PW_EXEC ? { executablePath: process.env.PW_EXEC } : {});
+  const ctx = await b.newContext({ viewport: { width: 1280, height: Number(process.env.VH || 1000) }, deviceScaleFactor: 2 });
   await ctx.route(/https?:\/\/([a-z0-9-]+\.)?(github\.com|githubusercontent\.com)\//, (r) => r.abort());
   const page = await ctx.newPage();
   const open = async () => { await page.goto(`${BASE}/platform/source`, { waitUntil: "networkidle" }); };
   const inspect = async (repo) => {
-    await page.getByLabel(/Repository/).first().fill(repo);
+    await page.getByLabel(/Public repository/).first().fill(repo);
     const resp = page.waitForResponse((r) => r.url().includes("/github/inspect"), { timeout: 90000 });
     await page.getByRole("button", { name: /^Inspect/ }).first().click();
     const r = await resp; await page.waitForTimeout(700); return r.status();
@@ -32,7 +32,7 @@ const shot = (page, name) => page.screenshot({ path: `${OUT}/${name}.png`, fullP
     if (slug === "single-app") {
       const review = page.getByRole("button", { name: /Review changes/ }).first();
       if (await review.count()) { await review.click(); await page.waitForTimeout(1500); await shot(page, `${String(n++).padStart(2, "0")}-${slug}-apply-review`);
-        const confirm = page.getByRole("button", { name: /^Apply/ }).last();
+        const confirm = page.getByRole("button", { name: /^(Create project|Replace working copy|Apply)/ }).last();
         if (await confirm.isEnabled()) { await confirm.click(); await page.waitForTimeout(1500); await shot(page, `${String(n++).padStart(2, "0")}-${slug}-applied`); } }
     }
   }
@@ -42,7 +42,7 @@ const shot = (page, name) => page.screenshot({ path: `${OUT}/${name}.png`, fullP
   // Loading state: hold the inspect request briefly.
   await open();
   await page.route("**/api/platform/v1/github/inspect**", async (r) => { await new Promise((s) => setTimeout(s, 4000)); await r.continue(); });
-  await page.getByLabel(/Repository/).first().fill(JSON.parse(process.env.REPOS)[0][1]);
+  await page.getByLabel(/Public repository/).first().fill(JSON.parse(process.env.REPOS)[0][1]);
   await page.getByRole("button", { name: /^Inspect/ }).first().click(); await page.waitForTimeout(800);
   await shot(page, `${String(n++).padStart(2, "0")}-loading`); await page.waitForTimeout(5000); await page.unroute("**/api/platform/v1/github/inspect**");
   for (const [name, status, code, message] of [

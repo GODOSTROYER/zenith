@@ -8,12 +8,39 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api } from "@/lib/client/api";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { mutationError } from "../_lib/browser-api";
+import { runCallErrorText, type RunCallFailure } from "./labels";
 
 const BASE = "/api/platform/v1/coding-agent/runs";
+
+/** A refusal from the run routes, keeping the finite error code and reason (the shared client drops them). */
+class RunCallError extends Error {
+  constructor(readonly failure: RunCallFailure) {
+    super(`Request failed (${failure.status}).`);
+    this.name = "RunCallError";
+  }
+  get status(): number {
+    return this.failure.status;
+  }
+}
+
+/** Same-origin JSON POST to a run route. Only the code, `details.reason` and whether the message names MFA are read from an error body. */
+async function postRun<T>(workspaceId: string, path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, { method: "POST", credentials: "same-origin", cache: "no-store", headers: { "content-type": "application/json", "x-zenith-workspace": workspaceId }, body: JSON.stringify(body) });
+  const json = (await res.json().catch(() => ({}))) as { error?: { code?: unknown; message?: unknown; details?: { reason?: unknown } } };
+  if (!res.ok || json?.error) {
+    const e = json?.error;
+    throw new RunCallError({
+      status: res.status,
+      ...(typeof e?.code === "string" ? { code: e.code } : {}),
+      ...(typeof e?.details?.reason === "string" ? { reason: e.details.reason } : {}),
+      mentionsMfa: typeof e?.message === "string" && /\bMFA\b/.test(e.message),
+    });
+  }
+  return json as T;
+}
 
 function useCall(workspaceId: string) {
   const inFlight = useRef(false);
@@ -27,9 +54,9 @@ function useCall(workspaceId: string) {
     setError(undefined);
     setNotice(undefined);
     try {
-      return await api<T>(path, { method: "POST", credentials: "same-origin", headers: { "x-zenith-workspace": workspaceId }, body: JSON.stringify(body) });
+      return await postRun<T>(workspaceId, path, body);
     } catch (failure) {
-      setError(mutationError(failure));
+      setError((failure instanceof RunCallError ? runCallErrorText(failure.failure) : undefined) ?? mutationError(failure));
       return undefined;
     } finally {
       inFlight.current = false;

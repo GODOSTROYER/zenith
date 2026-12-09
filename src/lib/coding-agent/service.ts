@@ -63,7 +63,10 @@ export interface AgentControlDeps {
   resolveSource: SourceResolver;
   launcher: RunLauncher;
   newId?: () => string;
-  /** Whether a model is configured for runs. Absent means "assume yes" (tests). */
+  /**
+   * Optional up-front check that a model is configured. Production leaves it out: the key lives on the
+   * execution worker, which fails a keyless run with `model_not_configured`; the web cannot see it.
+   */
   modelConfigured?: () => boolean;
 }
 

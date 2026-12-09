@@ -1,10 +1,15 @@
-# Expand-only platform migration Job for scripts/ops/rolling-upgrade.mjs (PROD-OPS-03). Placeholder digest;
-# the runbook deletes the previous completed Job, so substitute the real migration image digest before applying.
+# Expand-only platform migration Job for scripts/ops/rolling-upgrade.mjs (PROD-OPS-03). Runs
+# deploy/self-hosted/migrations.Dockerfile, which CI publishes as ghcr.io/godostroyer/zenith-platform-migrate
+# (worker-image.yml step summary; linux/arm64 only). The digest is a zero placeholder: substitute the real digest
+# before applying (scripts/deploy/pin-digests.mjs --image migrate=..., or the rolling-upgrade runbook does it).
+# Order: this Job must reach Complete BEFORE the API and worker Deployments roll (README.md, "Order"). Job templates
+# are immutable, so delete the previous completed Job first (the runbook does).
 apiVersion: batch/v1
 kind: Job
 metadata: {name: zenith-platform-migrate, labels: {app.kubernetes.io/name: zenith, app.kubernetes.io/component: platform-migrate}}
 spec:
   backoffLimit: 0
+  activeDeadlineSeconds: 900
   ttlSecondsAfterFinished: 86400
   template:
     metadata: {labels: {app.kubernetes.io/name: zenith, app.kubernetes.io/component: platform-migrate}}
@@ -13,8 +18,16 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 1001, runAsGroup: 1001}
       containers:
         - name: platform-migrate
-          image: registry.invalid/zenith/migrate@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          image: ghcr.io/godostroyer/zenith-platform-migrate@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          # ZENITH_PLATFORM_DB_URL (a role that may run DDL on schema `platform`) comes from the Secret.
           envFrom: [{secretRef: {name: zenith-migration-env}}]
+          env:
+            - {name: NODE_ENV, value: production}
+            - {name: ZENITH_PLATFORM_DB, value: postgres}
+            - {name: ZENITH_PLATFORM_DB_MAX, value: "1"}
           securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
           volumeMounts: [{name: tmp, mountPath: /tmp}]
       volumes: [{name: tmp, emptyDir: {sizeLimit: 128Mi}}]

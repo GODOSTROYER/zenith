@@ -88,7 +88,7 @@ export function createGithubApp(config: GithubAppConfig, deps: { fetchImpl?: typ
       if (deadline.aborted) throw new GithubSourceError("unavailable");
       const pending = (deps.fetchImpl ?? fetch)(oauth ? OAUTH : `${API}${path}`, {
         method: method ?? (body === undefined ? "GET" : "POST"), redirect: "error", signal: deadline,
-        headers: { Accept: "application/vnd.github+json", "User-Agent": "zenith-github-source", "X-GitHub-Api-Version": "2026-03-10", ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+        headers: { Accept: oauth ? "application/json" : "application/vnd.github+json", "User-Agent": "zenith-github-source", "X-GitHub-Api-Version": "2026-03-10", ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       void pending.then((late) => { if (deadline.aborted) void late.body?.cancel().catch(() => undefined); }, () => undefined);

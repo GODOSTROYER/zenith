@@ -225,26 +225,27 @@ export function replicaOfTask(t: Task): ReplicaStatus | undefined {
 
 /**
  * The service's current tasks (desiredStatus RUNNING: running, starting, or
- * failing their health check). Undefined when there are more than we list —
- * a truncated list next to full counts would be a lie.
+ * failing their health check). Throws (surfacing a `replicas_*` signal) when
+ * the list would be truncated or incomplete — a partial list next to full
+ * counts would be a lie.
  */
 async function currentReplicas(ecs: ECSClient, cluster: string, service: string, signal: AbortSignal): Promise<ReplicaStatus[] | undefined> {
   const listed = await abortable(
     ecs.send(new ListTasksCommand({ cluster, serviceName: service, desiredStatus: "RUNNING", maxResults: MAX_REPLICAS }), { abortSignal: signal }),
     signal
   );
-  if (listed.nextToken) return undefined;
+  if (listed.nextToken) throw new Error("more tasks than listed");
   const arns = listed.taskArns ?? [];
   if (arns.length === 0) return [];
   const described = await abortable(ecs.send(new DescribeTasksCommand({ cluster, tasks: arns }), { abortSignal: signal }), signal);
-  if ((described.failures ?? []).length > 0) return undefined;
+  if ((described.failures ?? []).length > 0) throw new Error("describe tasks reported failures");
   const out: ReplicaStatus[] = [];
   for (const t of described.tasks ?? []) {
     const r = replicaOfTask(t);
-    if (!r) return undefined;
+    if (!r) throw new Error("task without an id");
     out.push(r);
   }
-  return out.sort((a, b) => a.id.localeCompare(b.id));
+  return out.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
 async function recentStoppedReasons(
@@ -370,6 +371,13 @@ async function ecsServiceState(
     partial.push(`replicas_${readFailedSignal(err)}`);
   }
   const c = classifyEcs(facts);
+  // A task can be RUNNING (counted in runningCount) yet failing its container
+  // health check; the replica list must not sit beside a "healthy" verdict.
+  const failing = replicas?.filter((r) => r.status === "failing").length ?? 0;
+  if (failing > 0) {
+    c.signals.push(`replica_failing:${failing}`);
+    if (c.health === "healthy") c.health = "degraded";
+  }
   // counts look fine but the load balancer's view could not be read: not "healthy", just unverified
   const health: HealthState = targetsUnreadable && c.health === "healthy" ? "unknown" : c.health;
   return { address: node.address, health, counts: c.counts, signals: [...c.signals, ...partial], observedAt, source: HEALTH_SOURCE.ecs, simulated: false, ...(replicas ? { replicas } : {}) };

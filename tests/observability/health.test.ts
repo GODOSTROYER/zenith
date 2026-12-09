@@ -415,6 +415,37 @@ describe("ECS per-replica status", () => {
     expect(s.signals.some((x) => x.startsWith("replicas_"))).toBe(true);
   });
 
+  it("a failing replica keeps a healthy-by-counts service from reading healthy", async () => {
+    ecs.on(DescribeServicesCommand).resolves({ services: [svc({ desiredCount: 2, runningCount: 2 })] });
+    ecs.on(ListTasksCommand).callsFake((i) => ({ taskArns: i.desiredStatus === "STOPPED" ? [] : ["a", "b"] }));
+    ecs.on(DescribeTasksCommand).callsFake((i) => ({ tasks: i.tasks?.length ? [task("aaa"), task("bbb", { healthStatus: "UNHEALTHY" })] : [] }));
+    const [s] = await health();
+    expect(s.health).toBe("degraded");
+    expect(s.signals).toContain("replica_failing:1");
+  });
+
+  it("drops the list with a signal when truncated, when DescribeTasks reports failures, or when it throws", async () => {
+    ecs.on(DescribeServicesCommand).resolves({ services: [svc({ desiredCount: 1, runningCount: 1 })] });
+    ecs.on(ListTasksCommand).callsFake((i) => (i.desiredStatus === "STOPPED" ? { taskArns: [] } : { taskArns: ["a"], nextToken: "more" }));
+    let [s] = await health();
+    expect(s).not.toHaveProperty("replicas");
+    expect(s.signals.some((x) => x.startsWith("replicas_"))).toBe(true);
+
+    ecs.on(ListTasksCommand).callsFake((i) => ({ taskArns: i.desiredStatus === "STOPPED" ? [] : ["a"] }));
+    ecs.on(DescribeTasksCommand).callsFake((i) => (i.tasks?.length ? { tasks: [task("aaa")], failures: [{ arn: "a", reason: "MISSING" }] } : { tasks: [] }));
+    [s] = await health();
+    expect(s).not.toHaveProperty("replicas");
+    expect(s.signals.some((x) => x.startsWith("replicas_"))).toBe(true);
+
+    ecs.on(DescribeTasksCommand).callsFake((i) => {
+      if (!i.tasks?.length) return { tasks: [] };
+      throw Object.assign(new Error("denied"), { name: "AccessDeniedException" });
+    });
+    [s] = await health();
+    expect(s).not.toHaveProperty("replicas");
+    expect(s.signals.some((x) => x.startsWith("replicas_"))).toBe(true);
+  });
+
   it("replicaOfTask never invents state", () => {
     expect(replicaOfTask(task("x", { healthStatus: "UNKNOWN" }))?.status).toBe("ready");
     expect(replicaOfTask(task("x", { lastStatus: "STOPPING" }))?.status).toBe("failing");

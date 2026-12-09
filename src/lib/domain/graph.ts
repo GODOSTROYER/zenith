@@ -380,6 +380,8 @@ export function diffManifests(deployedManifest: AnyManifest, workingManifest: An
     currentMonthlyUsd: isEmptyManifest(deployed) ? 0 : round2(pricer.totalUsd(deployedManifest)),
     sharedMonthlyUsd: round2(pricer.sharedUsd(workingManifest)),
     perNodeMonthlyUsd: pricer.perNode?.(workingManifest) ?? {},
+    deployedPerNodeMonthlyUsd: isEmptyManifest(deployed) ? {} : pricer.perNode?.(deployedManifest) ?? {},
+    deployedSharedMonthlyUsd: isEmptyManifest(deployed) ? 0 : round2(pricer.sharedUsd(deployedManifest)),
   } : undefined;
 
   return { items, totalCostDeltaUsd, projectedMonthlyUsd, warnings, ...(cost ? { cost } : {}) };

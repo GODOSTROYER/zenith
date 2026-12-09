@@ -6,10 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Chip } from "@/components/ui/chip";
 import { CostDelta } from "@/components/ui/cost-delta";
+import { CostBasisChips, CostProvenance, SimulatedChip, isSimulatedProvider } from "@/components/cost/cost-provenance";
+import { costChangeRows, pendingChangeCount } from "@/components/cost/running-cost-model";
 import { Input } from "@/components/ui/input";
 import { RiskBadge } from "@/components/ui/risk-badge";
 import { useToasts } from "@/components/ui/toast";
 import { useProjectData } from "@/components/shell/project-context";
+import { useShellOptional } from "@/components/shell/shell-context";
 import { ChangeRow, SectionTitle } from "@/components/screens/shared";
 import { api, ApiError, executeAction, planAction, useJson } from "@/lib/client/api";
 import type { ActionPlan } from "@/lib/actions/core";
@@ -57,6 +60,7 @@ export interface ChangesReviewProps {
  */
 export function ChangesReview({ changeset, onDeployed }: ChangesReviewProps) {
   const { project, selectedEnv, selectedEnvId, workingIssues, refresh } = useProjectData();
+  const boot = useShellOptional()?.boot;
   const toasts = useToasts();
   const [plan, setPlan] = useState<ActionPlan | null>(null);
   const [message, setMessage] = useState("");
@@ -122,6 +126,12 @@ export function ChangesReview({ changeset, onDeployed }: ChangesReviewProps) {
         .filter((i) => i.level === "error")
         .map((i) => `${i.message}${i.fix ? ` ${i.fix}` : ""}`);
   const warnings = plan?.warnings ?? changeset.warnings;
+  // Sandbox and LocalStack bill nothing: every dollar figure below says so.
+  // The server's pricing decides; the connection only stands in before it lands.
+  const connectionProvider = boot?.connections.find((c) => c.id === selectedEnv?.connectionId)?.provider;
+  const simulated = changeset.cost?.simulated ?? isSimulatedProvider(connectionProvider);
+  const changeCount = pendingChangeCount(changeset);
+  const nowUsd = changeset.cost?.currentMonthlyUsd ?? changeset.projectedMonthlyUsd - changeset.totalCostDeltaUsd;
   const needsApproval = plan?.requiresApproval ?? selectedEnv?.policies.approvalRequired ?? false;
   const isProd = selectedEnv?.class === "production";
   const envName = selectedEnv?.name ?? "";
@@ -166,15 +176,22 @@ export function ChangesReview({ changeset, onDeployed }: ChangesReviewProps) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h2 className="text-[20px] font-semibold text-ink">
-          {changeset.items.length} pending change{changeset.items.length === 1 ? "" : "s"} for{" "}
+          {changeCount} pending change{changeCount === 1 ? "" : "s"} for{" "}
           {selectedEnv?.name ?? "this environment"}
         </h2>
-        <span className="tnum font-mono text-[12.5px] text-ink-mute">
-          {fmtUsd(changeset.projectedMonthlyUsd)}
-          <span className="text-ink-faint">/mo est. after deploy</span>{" "}
-          <CostDelta usd={changeset.totalCostDeltaUsd} />
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="tnum font-mono text-[12.5px] text-ink-mute" data-testid="cost-total">
+            <span className="text-ink-faint">now </span>
+            {fmtUsd(nowUsd)}
+            <span className="text-ink-faint"> → after </span>
+            {fmtUsd(changeset.projectedMonthlyUsd)}
+            <span className="text-ink-faint">/mo est.</span>{" "}
+            <CostDelta usd={changeset.totalCostDeltaUsd} bare />
+          </span>
+          <CostBasisChips cost={changeset.cost} simulated={simulated} />
         </span>
       </div>
+      <CostProvenance cost={changeset.cost} />
       <p className="text-[13px] text-ink-mute">Rehearse the working configuration against {selectedEnv?.deployedRevisionId ? "the revision deployed here" : "this environment’s first deployment"}. Review each affected resource before anything runs.</p>
       {isProd && <Chip tone="prod">Production · {envName}</Chip>}
 
@@ -188,6 +205,7 @@ export function ChangesReview({ changeset, onDeployed }: ChangesReviewProps) {
           >
             <CostDelta usd={plan.costDeltaUsd} bare /> est./mo
           </Chip>
+          {simulated && <SimulatedChip />}
           {plan.requiresApproval && (
             <Chip
               tone="prod"
@@ -237,6 +255,8 @@ export function ChangesReview({ changeset, onDeployed }: ChangesReviewProps) {
         </div>
       ) : <ChangeRehearsal currentManifest={currentManifest} proposedManifest={v1View(project.workingManifest)} changeset={changeset} selectedId={selectedId} onSelect={setSelectedId} environmentName={envName || "This environment"} />}
 
+      <CostByResource changeset={changeset} nowUsd={nowUsd} simulated={simulated} />
+
       <div className="space-y-3">
         {GROUPS.map(({ op, label }) => {
           const items = changeset.items.filter((i) => i.op === op);
@@ -250,7 +270,9 @@ export function ChangesReview({ changeset, onDeployed }: ChangesReviewProps) {
                   one field list, wherever a change is read. */}
               <ul className="overflow-hidden rounded-card border border-line bg-bg1">
                 {items.map((i) => (
-                  <ChangeRow key={`${i.op}-${i.nodeId}`} item={i} selected={selectedId === i.nodeId} onSelect={() => setSelectedId(i.nodeId)} />
+                  // Whole-manifest lines (settings, shared networking) have no
+                  // node on the map to inspect.
+                  <ChangeRow key={`${i.op}-${i.nodeId}`} item={i} selected={selectedId === i.nodeId} onSelect={i.nodeType === "manifest" ? undefined : () => setSelectedId(i.nodeId)} />
                 ))}
               </ul>
             </div>
@@ -312,6 +334,59 @@ export function ChangesReview({ changeset, onDeployed }: ChangesReviewProps) {
         </Button>
       </div>
     </div>
+  );
+}
+
+const OP_WORD: Record<ChangeItem["op"], string> = { create: "added", update: "changed", delete: "removed" };
+
+/**
+ * Cost per resource before and after this deploy, shared networking as its
+ * own line, and the total. Every figure was priced on the server for this
+ * environment's provider and region (`changeset.cost`).
+ */
+function CostByResource({ changeset, nowUsd, simulated }: { changeset: Changeset; nowUsd: number; simulated: boolean }) {
+  const rows = costChangeRows(changeset);
+  if (rows.length === 0) return null;
+  return (
+    <section aria-label="Cost by resource" className="space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SectionTitle>Cost by resource · per month, estimated</SectionTitle>
+        {simulated && <SimulatedChip />}
+      </div>
+      <div className="overflow-x-auto rounded-card border border-line bg-bg1">
+        <table className="w-full text-[12.5px]">
+          <thead>
+            <tr className="border-b border-line text-left text-[11px] tracking-[0.04em] text-ink-faint uppercase">
+              <th scope="col" className="px-3 py-1.5 font-medium">Resource</th>
+              <th scope="col" className="px-3 py-1.5 text-right font-medium">Now</th>
+              <th scope="col" className="px-3 py-1.5 text-right font-medium">After</th>
+              <th scope="col" className="px-3 py-1.5 text-right font-medium">Change</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-line last:border-b-0">
+                <th scope="row" className="px-3 py-1.5 text-left font-normal text-ink">
+                  <span className="break-all font-mono">{r.name}</span> <span className="text-ink-faint">{OP_WORD[r.op]}</span>
+                </th>
+                <td className="tnum px-3 py-1.5 text-right font-mono text-ink-mute">{fmtUsd(r.beforeUsd)}</td>
+                <td className="tnum px-3 py-1.5 text-right font-mono text-ink">{fmtUsd(r.afterUsd)}</td>
+                <td className="px-3 py-1.5 text-right"><CostDelta usd={r.deltaUsd} bare /></td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t border-line-strong">
+              <th scope="row" className="px-3 py-1.5 text-left font-medium text-ink">Environment total</th>
+              <td className="tnum px-3 py-1.5 text-right font-mono text-ink-mute">{fmtUsd(nowUsd)}</td>
+              <td className="tnum px-3 py-1.5 text-right font-mono font-medium text-ink">{fmtUsd(changeset.projectedMonthlyUsd)}</td>
+              <td className="px-3 py-1.5 text-right"><CostDelta usd={changeset.totalCostDeltaUsd} bare /></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <p className="text-[11.5px] text-ink-faint">Only resources whose estimate changes are listed; the total covers everything in the environment.</p>
+    </section>
   );
 }
 

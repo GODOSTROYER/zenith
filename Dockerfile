@@ -74,6 +74,19 @@ ENV NODE_ENV=production \
 
 RUN addgroup -S -g 1001 nodejs && adduser -S -u 1001 -G nodejs zenith
 
+# Optional GitHub App (private repository access) is configured at RUN time and
+# never baked in. Unset, the app boots and shows the GitHub App as not
+# configured. The secrets are files, the environment holds only their absolute
+# paths, and each file must be owned by uid 1001 (this `zenith` user), mode 0600:
+#   ZENITH_GITHUB_APP_ID                   numeric App ID (web and worker)
+#   ZENITH_GITHUB_APP_PRIVATE_KEY_FILE     App private key PEM (web and worker)
+#   ZENITH_GITHUB_APP_CLIENT_ID            OAuth client ID (web)
+#   ZENITH_GITHUB_APP_CLIENT_SECRET_FILE   OAuth client secret file (web)
+#   ZENITH_GITHUB_APP_WEBHOOK_SECRET_FILE  webhook secret file in a 0700 directory (web)
+#   ZENITH_PLATFORM_ORIGIN                 exact public https origin, no trailing slash (web)
+# Mount the files (for example a uid-1001-owned 0700 directory at
+# /run/zenith-github); see docs/platform/operations/GITHUB-APP-SETUP.md.
+
 # standalone/ carries server.js and the traced node_modules; static/ and
 # public/ are NOT traced into it and must be copied alongside by hand.
 COPY --from=builder --chown=zenith:nodejs /app/public ./public

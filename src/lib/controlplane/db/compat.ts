@@ -138,6 +138,21 @@ export const CONTRACT_MIGRATION_APPROVALS: readonly ContractMigrationApproval[] 
   sqlSha256: "2b53e22219cf351ba8d2bbeb3e7de031e113526e91f3bf68629f13c373c9ba25",
   approvalRef: "user-2026-10-26-teardown-wp5-hold-generations",
   rationale: "Owner decision 1 of 2026-10-26 (hold generations). The holds key moves to (workspace_id,hold_seq) so one environment can hold several generations; an N-1 writer that inserts a second hold for a scope fails. Drain previous writers before applying.",
+}, {
+  version: 64,
+  sqlSha256: "b0707a6ac9a251f7515ab0f5f36bd057410ab7f8b66eaf5003a9024048fd8a39",
+  approvalRef: "user-2026-11-03-fix-verification-findings",
+  rationale: "The authorized verification repair gates the already published repository-grant primary-key replacement: previous ON CONFLICT(workspace_id) writers break. Drain previous writers and explicitly admit version 64; its historical SQL remains unchanged.",
+}, {
+  version: 66,
+  sqlSha256: "d2b942472bd3727aa9c0220e8fe29c6b56aab22ff6e4c65dbb151ba220ff244e",
+  approvalRef: "user-2026-11-03-fix-verification-findings",
+  rationale: "The authorized repair preserves valid legacy coding-agent JSON and rejects unknown budget data. Validated JSONB/spend guards reject the previous double-encoding writers, which must be drained before explicit admission. Unrepairable rows abort with a pre-flight report unless the operator explicitly opts in to quarantine (zenith.migration_0066_bad_rows); see GITHUB-SOURCE-MIGRATIONS.md.",
+}, {
+  version: 67,
+  sqlSha256: "780ab138a5fb8aa53885e785d391ecbe39b9ce4b3667a6756cc7f2a8507267eb",
+  approvalRef: "user-2026-11-03-fix-verification-findings",
+  rationale: "The authorized repository-name reuse repair retains stable grant history and changes unique-name authority to the current row. Previous name-based writers do not understand that distinction; drain them and explicitly admit the index/constraint replacement.",
 }];
 
 /** Exact reviewed Wave 5 blocks only: role grants/revokes on newly created tables.
@@ -199,17 +214,20 @@ function targetTable(stmt: string): string | undefined {
 /** Classify one platform migration for N-1 compatibility. Pure. */
 export function assessPlatformMigration(migration: PlatformMigration, baseline: number = compatBaseline()): MigrationCompatAssessment {
   const statements = splitStatements(migration.sql);
-  // This exact migration replaces an existing CHECK inside an anonymous block.
-  // It must not inherit the generic data-block class and bypass contract admission.
-  const sourceWiden = (migration.version === 49 && migration.name === "managed_source_provider") || (migration.version === 58 && migration.name === "kubernetes_source_provider");
+  // Existing-table key/constraint replacements and validated guards inside an
+  // anonymous block must never inherit the generic data-block classification.
+  // Version-specific classification remains conservative even if a name changes;
+  // admission still requires the reviewed exact SQL digest below.
+  const contractBlock = [49, 58, 64, 66, 67].includes(migration.version);
   const created = new Set<string>();
   for (const stmt of statements) {
     const t = createdTable(stmt);
     if (t) created.add(t);
   }
-  let cls: MigrationClass = sourceWiden ? "contract" : "none";
+  let cls: MigrationClass = contractBlock ? "contract" : "none";
   let local = 0;
   const findings = new Set<string>();
+  if (contractBlock) findings.add("contract: reviewed existing-table key, index or validated constraint change inside an anonymous block");
   for (const stmt of statements) {
     const target = targetTable(stmt);
     if (target && created.has(target)) { local += 1; continue; }

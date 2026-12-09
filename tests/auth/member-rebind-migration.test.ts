@@ -1,5 +1,5 @@
 /**
- * Migration 0028 against real SQL (PGlite): legacy member rows bound to nobody
+ * Migration 0030 against real SQL (PGlite): legacy member rows bound to nobody
  * become pending invitations, nothing bound to a real account is touched,
  * ownership is never handed over on an email, and re-running is a no-op.
  * The converted offer is then accepted through 0008's own sharing RPC, which
@@ -30,7 +30,7 @@ async function workspace(ws: string, ownerId: string | null) {
   );
 }
 const rows = async <T>(text: string, params: unknown[] = []) => (await db.query<T>(text, params)).rows;
-const migrate = () => db.exec(sql("0028_member_email_rebind_to_invites.sql"));
+const migrate = () => db.exec(sql("0030_member_email_rebind_to_invites.sql"));
 const accept = (ws: string, inviteId: string, id: string, email: string) =>
   rows<{ r: { member?: { id: string; role: string } } }>(
     `select public.zenith_workspace_sharing('accept', $1, $2, $3, 'Person', null, null, $4, null, null) as r`,
@@ -40,12 +40,12 @@ const accept = (ws: string, inviteId: string, id: string, email: string) =>
 beforeEach(async () => {
   db = new PGlite();
   for (const role of ["service_role", "anon", "authenticated"]) await db.exec(`create role ${role} nologin`);
-  // The tables 0028 and the sharing RPC touch, exactly as committed.
+  // The tables 0030 and the sharing RPC touch, exactly as committed.
   await db.exec(sql("0001_system_of_record.sql"));
   await db.exec(sql("0008_workspace_ownership.sql"));
 });
 
-describe("0028 member email rebind", () => {
+describe("0030 member email rebind", () => {
   it("turns a legacy email-only owner row into an admin invite and does not hand ownership to anyone by email", async () => {
     await workspace("ws-legacy", "m-legacy-owner");
     await member("ws-legacy", "m-legacy-owner", "Owner@Example.com", "admin");

@@ -28,7 +28,7 @@
  *     do not pay it — they rely on layer 1.
  *
  * Where the store lives — the least invasive durable place per store kind:
- *  * `ZENITH_STORE=postgres`: `public.revoked_sessions` (migration 0029), read
+ *  * `ZENITH_STORE=postgres`: `public.revoked_sessions` (migration 0031), read
  *    and written straight through the service-role client, NOT through the
  *    request snapshot. The check runs inside `prefetch()`, before the snapshot
  *    exists, and a revocation must be visible to every instance at once, not

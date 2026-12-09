@@ -1,5 +1,9 @@
 # Product, hosted, agent and platform schemas share the Supabase database.
 # Supabase, authenticated durable Temporal and ingress are prerequisites; see INSTALLATION.md.
+# GitHub App (optional): scripts/deploy/installation.mjs does not yet accept ZENITH_GITHUB_APP_* fields or mount their
+# secret files, so a generated installation runs with the GitHub App reported as not configured (public repositories
+# still work; ZENITH_AGENT_ORIGIN is generated from NEXT_PUBLIC_SITE_URL). Variables, file custody and the API (uid 1001)
+# and worker (uid 10001) ownership rules: docs/platform/operations/GITHUB-APP-SETUP.md.
 x-ownership: &ownership
   io.zenith.installation: ${ZENITH_INSTALLATION_ID:?prepare private configuration}
 x-restrictions: &restrictions

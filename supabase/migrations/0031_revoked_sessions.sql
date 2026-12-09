@@ -1,4 +1,4 @@
--- 0029 — signed-out sessions, refused before their access token expires (auth.md §3 H4).
+-- 0031 — signed-out sessions, refused before their access token expires (auth.md §3 H4).
 --
 -- Supabase access tokens are verified by signature (`getClaims()`), so a token
 -- copied before sign-out stayed valid for the rest of its `jwt_expiry` (1 h).

@@ -18,8 +18,10 @@
  * repositories legitimately contain symlinks. Its `safeEntryPath` idea is
  * mirrored here with configurable limits.
  *
- * Limits are a defence against resource exhaustion, not a guarantee: the
- * decompressed archive is held in memory (up to `maxUncompressedBytes`).
+ * Limits are a defence against resource exhaustion, not a guarantee:
+ * decompression is streamed (off the event loop) and stopped at
+ * `maxUncompressedBytes`, but the data of every file within `maxFileBytes` is
+ * held in memory until the archive has been read.
  */
 import zlib from "node:zlib";
 import { redactEnvFile, isEnvFileName } from "./envfile";
@@ -92,6 +94,16 @@ const SENSITIVE_SUFFIXES = [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore",
 export function isSensitivePath(path: string): boolean {
   const lower = basename(path).toLowerCase();
   return SENSITIVE_BASENAMES.has(lower) || SENSITIVE_SUFFIXES.some((s) => lower.endsWith(s));
+}
+
+/** Selective agent evidence; generated/vendor directories remain excluded even when documentation is requested. */
+export function isEvidencePath(path: string): boolean {
+  const parts = path.toLowerCase().split("/");
+  if (parts.some(part => ["node_modules", ".git", "vendor", "dist", "build", "coverage", ".next", ".terraform"].includes(part))) return false;
+  const name = parts[parts.length - 1];
+  return /^(readme|agents|claude|deploy(?:ment)?|architecture)(?:[._-].*)?\.(?:md|txt|rst)$/.test(name)
+    || (parts[0] === ".github" && parts[1] === "workflows" && /\.ya?ml$/.test(name))
+    || ((parts.some(p => ["tests", "test", "__tests__", "spec"].includes(p)) || /\.(test|spec)\./.test(name)) && /\.(?:[cm]?[jt]sx?|py|go|rs)$/.test(name));
 }
 
 export type FileClass = "source" | "config" | "env" | "marker";
@@ -228,7 +240,8 @@ export class SnapshotBuilder {
 
   constructor(
     readonly limits: SnapshotLimits,
-    private source: SnapshotSource
+    private source: SnapshotSource,
+    private includeEvidence = false
   ) {}
 
   setCommit(commit: string): void {
@@ -242,16 +255,22 @@ export class SnapshotBuilder {
     this.skips.set(reason, entry);
   }
 
-  /** Offer one regular file (already path-normalised) to the snapshot. */
-  add(path: string, bytes: Uint8Array): void {
+  /**
+   * Offer one regular file (already path-normalised) to the snapshot. `size`
+   * is the file's real length; a tar reader passes it with empty `bytes` for a
+   * file it did not retain because it is over `maxFileBytes` (such a file is
+   * either refused as oversize or kept as a content-less marker).
+   */
+  add(path: string, bytes: Uint8Array, size: number = bytes.length): void {
     if (this.kept.has(path)) return this.skip("duplicate", path);
-    if (isIgnoredPath(path)) return this.skip("irrelevant", path);
+    const evidence = this.includeEvidence && isEvidencePath(path);
+    if (isIgnoredPath(path) && !evidence) return this.skip("irrelevant", path);
     // Files that usually hold secrets are never read; they are counted so the analysis can say they exist.
     if (isSensitivePath(path)) return this.skip("sensitive", path);
-    const cls = classifyPath(path);
+    const cls = evidence ? "evidence" : classifyPath(path);
     if (cls === undefined) return this.skip("irrelevant", path);
     // A marker's bytes are dropped, so its size and encoding do not matter.
-    if (cls !== "marker" && bytes.length > this.limits.maxFileBytes) return this.skip("oversize", path);
+    if (cls !== "marker" && size > this.limits.maxFileBytes) return this.skip("oversize", path);
     if (this.kept.size >= this.limits.maxKeptFiles) {
       this.truncated = true;
       return this.skip("limit_kept_files", path);
@@ -285,10 +304,10 @@ export class SnapshotBuilder {
  */
 export function snapshotFromFiles(
   files: Record<string, string> | RepoFile[],
-  opts: { source?: SnapshotSource; limits?: Partial<SnapshotLimits> } = {}
+  opts: { source?: SnapshotSource; limits?: Partial<SnapshotLimits>; includeEvidence?: boolean } = {}
 ): RepoSnapshot {
   const limits = { ...DEFAULT_SNAPSHOT_LIMITS, ...opts.limits };
-  const builder = new SnapshotBuilder(limits, opts.source ?? { kind: "fixture" });
+  const builder = new SnapshotBuilder(limits, opts.source ?? { kind: "fixture" }, opts.includeEvidence);
   const list: RepoFile[] = Array.isArray(files) ? files : Object.entries(files).map(([path, content]) => ({ path, content }));
   for (const f of [...list].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
     const check = checkEntryPath(f.path, limits);
@@ -374,25 +393,224 @@ function parsePax(data: Buffer): { path?: string; size?: number; comment?: strin
 interface RawEntry {
   path: string;
   kind: "file" | "dir" | "symlink" | "hardlink" | "special";
-  dataStart: number;
+  /** The entry's bytes, or undefined when they were not retained (not a file, or over `maxFileBytes`). */
+  data?: Buffer;
   size: number;
 }
 
 const SINGLE_TOP_KEEP = new Set(["src", "app", "lib", "pkg", "cmd", "internal", "config", "public", "static", "scripts", "apps", "packages", "services", "prisma", "db"]);
 
-function gunzip(input: Buffer, limits: SnapshotLimits): Buffer {
-  const gzipped = input.length >= 2 && input[0] === 0x1f && input[1] === 0x8b;
-  if (!gzipped) {
+const isGzip = (input: Buffer): boolean => input.length >= 2 && input[0] === 0x1f && input[1] === 0x8b;
+
+const cancelled = (): AnalysisInputError => new AnalysisInputError("fetch_failed", "Reading the archive was cancelled.");
+
+/**
+ * Decompressed bytes of `input`, chunk by chunk, never more than
+ * `maxUncompressedBytes` in total. Inflation runs in a zlib stream (libuv
+ * threadpool), so a large archive does not block the event loop; the stream is
+ * destroyed the moment the output passes the ceiling, so a gzip bomb is
+ * stopped after at most one chunk beyond it and nothing is buffered here.
+ */
+async function* decompressedChunks(input: Buffer, limits: SnapshotLimits, signal?: AbortSignal): AsyncGenerator<Buffer> {
+  if (signal?.aborted) throw cancelled();
+  if (!isGzip(input)) {
     if (input.length > limits.maxUncompressedBytes)
       throw new AnalysisInputError("uncompressed_too_large", `The archive is larger than the ${limits.maxUncompressedBytes} byte ceiling.`);
-    return input;
+    yield input;
+    return;
   }
+  const gz = zlib.createGunzip();
+  const onAbort = () => gz.destroy();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  let total = 0;
   try {
-    return zlib.gunzipSync(input, { maxOutputLength: limits.maxUncompressedBytes });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE")
-      throw new AnalysisInputError("uncompressed_too_large", `The archive expands past the ${limits.maxUncompressedBytes} byte decompression ceiling.`);
-    throw new AnalysisInputError("not_gzip", "The upload is not a readable gzip stream.");
+    gz.end(input);
+    try {
+      for await (const chunk of gz as AsyncIterable<Buffer>) {
+        if (signal?.aborted) throw cancelled();
+        total += chunk.length;
+        if (total > limits.maxUncompressedBytes)
+          throw new AnalysisInputError("uncompressed_too_large", `The archive expands past the ${limits.maxUncompressedBytes} byte decompression ceiling.`);
+        yield chunk;
+      }
+    } catch (err) {
+      if (err instanceof AnalysisInputError) throw err;
+      if (signal?.aborted) throw cancelled();
+      throw new AnalysisInputError("not_gzip", "The upload is not a readable gzip stream.");
+    }
+    if (signal?.aborted) throw cancelled();
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    gz.destroy();
+  }
+}
+
+/** FIFO of buffers: take/skip from the front without re-concatenating everything received. */
+class ByteQueue {
+  private chunks: Buffer[] = [];
+  private head = 0;
+  length = 0;
+
+  push(chunk: Buffer): void {
+    if (chunk.length === 0) return;
+    this.chunks.push(chunk);
+    this.length += chunk.length;
+  }
+
+  /** Remove up to `n` bytes from the front; returns the pieces (views into the received chunks). */
+  shift(n: number): Buffer[] {
+    const out: Buffer[] = [];
+    while (n > 0 && this.chunks.length > 0) {
+      const first = this.chunks[0];
+      const avail = first.length - this.head;
+      const take = Math.min(avail, n);
+      out.push(first.subarray(this.head, this.head + take));
+      this.head += take;
+      n -= take;
+      this.length -= take;
+      if (this.head === first.length) {
+        this.chunks.shift();
+        this.head = 0;
+      }
+    }
+    return out;
+  }
+
+  take(n: number): Buffer {
+    const parts = this.shift(n);
+    return parts.length === 1 ? parts[0] : Buffer.concat(parts);
+  }
+}
+
+/**
+ * Incremental tar header walk. Feeds on decompressed chunks and records the
+ * entries the snapshot needs; only data that can be used is retained (pax /
+ * GNU long-name records and regular files within `maxFileBytes`), everything
+ * else is skipped as it streams past.
+ */
+class TarWalker {
+  readonly entries: RawEntry[] = [];
+  commit: string | undefined;
+  truncated = false;
+  limitEntries = false;
+  /** No further entries will be read (end marker, damage or entry limit); remaining input is only drained. */
+  done = false;
+
+  private readonly queue = new ByteQueue();
+  private pendingPath: string | undefined;
+  private pendingSize: number | undefined;
+  private seen = 0;
+  /** Current entry, while its data is streaming. */
+  private cur: { typeflag: string; rawPath: string; size: number; remaining: number; keep: boolean; parts: Buffer[]; padding: number } | undefined;
+
+  constructor(private readonly lim: SnapshotLimits) {}
+
+  push(chunk: Buffer): void {
+    if (this.done) return;
+    this.queue.push(chunk);
+    this.drain();
+  }
+
+  /** End of input: an entry whose data did not fully arrive means the archive was cut short. */
+  end(): void {
+    if (this.done) return;
+    if (this.cur !== undefined && this.cur.remaining > 0) this.truncated = true;
+    this.done = true;
+  }
+
+  private drain(): void {
+    while (!this.done) {
+      const cur = this.cur;
+      if (cur === undefined) {
+        if (this.queue.length < BLOCK) return;
+        this.header(this.queue.take(BLOCK));
+        continue;
+      }
+      if (cur.remaining > 0) {
+        if (this.queue.length === 0) return;
+        const n = Math.min(cur.remaining, this.queue.length);
+        const pieces = this.queue.shift(n);
+        if (cur.keep) for (const p of pieces) cur.parts.push(p);
+        cur.remaining -= n;
+        if (cur.remaining > 0) return;
+        this.complete(cur);
+        continue;
+      }
+      if (cur.padding > 0) {
+        if (this.queue.length === 0) return;
+        const n = Math.min(cur.padding, this.queue.length);
+        this.queue.shift(n);
+        cur.padding -= n;
+        if (cur.padding > 0) return;
+      }
+      this.cur = undefined;
+    }
+  }
+
+  private header(header: Buffer): void {
+    if (isZeroBlock(header)) {
+      this.done = true;
+      return;
+    }
+    if (!checksumOk(header)) {
+      this.truncated = true;
+      this.done = true;
+      return;
+    }
+    const size = this.pendingSize ?? readOctal(header, 124, 12);
+    if (size === null || size === undefined) {
+      this.truncated = true;
+      this.done = true;
+      return;
+    }
+    const typeflag = String.fromCharCode(header[156] ?? 0);
+    const posix = header.subarray(257, 263).toString("latin1") === "ustar\u0000" && header.subarray(263, 265).toString("latin1") === "00";
+    const prefix = posix ? cstr(header, 345, 155) : "";
+    const named = cstr(header, 0, 100);
+    const rawPath = this.pendingPath ?? (prefix ? `${prefix}/${named}` : named);
+    this.pendingPath = undefined;
+    this.pendingSize = undefined;
+    const meta = typeflag === "x" || typeflag === "X" || typeflag === "g" || typeflag === "L";
+    const regular = typeflag === "0" || typeflag === "\u0000";
+    const keep = meta || (regular && size <= this.lim.maxFileBytes);
+    const cur = { typeflag, rawPath, size, remaining: size, keep, parts: [] as Buffer[], padding: Math.ceil(size / BLOCK) * BLOCK - size };
+    this.cur = cur;
+    if (size === 0) this.complete(cur);
+  }
+
+  /** The entry's data has fully arrived (padding may still follow). */
+  private complete(cur: NonNullable<TarWalker["cur"]>): void {
+    const data = cur.keep ? (cur.parts.length === 1 ? cur.parts[0] : Buffer.concat(cur.parts, cur.size)) : undefined;
+    cur.parts = [];
+    const { typeflag, rawPath, size } = cur;
+    if (typeflag === "x" || typeflag === "X") {
+      const pax = parsePax(data!);
+      this.pendingPath = pax.path;
+      this.pendingSize = pax.size;
+      return;
+    }
+    if (typeflag === "g") {
+      const c = parsePax(data!).comment;
+      if (c !== undefined && /^[0-9a-f]{40}$/.test(c)) this.commit = c;
+      return;
+    }
+    if (typeflag === "L") {
+      this.pendingPath = data!.toString("utf8").replace(/\u0000+$/, "");
+      return;
+    }
+    if (typeflag === "K") return; // GNU long link target: only ever paired with a link entry
+
+    this.seen++;
+    if (this.seen > this.lim.maxEntries) {
+      this.truncated = true;
+      this.limitEntries = true;
+      this.done = true;
+      return;
+    }
+    const kind: RawEntry["kind"] =
+      typeflag === "0" || typeflag === "\u0000" ? "file" : typeflag === "5" ? "dir" : typeflag === "2" ? "symlink" : typeflag === "1" ? "hardlink" : "special";
+    // Copy out of the (possibly much larger) decompressed chunk so only the entry itself stays alive.
+    this.entries.push({ path: rawPath, kind, size, ...(kind === "file" && data !== undefined ? { data: Buffer.from(data) } : {}) });
   }
 }
 
@@ -402,90 +620,40 @@ function gunzip(input: Buffer, limits: SnapshotLimits): Buffer {
  * Refused-and-reported, never thrown, per entry: links, devices, traversal and
  * absolute paths, oversize and binary files. Thrown for the archive as a
  * whole: empty input, compressed size over the cap, decompression over the
- * cap, unreadable gzip. A damaged or truncated tar stops the read and marks
- * the snapshot `truncated`.
+ * cap, unreadable gzip, cancellation through `signal` (`fetch_failed`). A
+ * damaged or truncated tar stops the read and marks the snapshot `truncated`.
+ *
+ * Decompression is streamed off the event loop and the tar is walked as it
+ * arrives, so the decompressed archive is never held whole: only the data of
+ * files within `maxFileBytes` is retained until the strip decision is made.
  *
  * `stripComponents`: `"auto"` removes a single shared top-level directory
  * (what `git archive --prefix` and GitHub produce) unless it is a conventional
  * source directory such as `src`; a number strips exactly that many leading
  * components.
  */
-export function snapshotFromTarball(
+export async function snapshotFromTarball(
   input: Buffer,
   limits: Partial<SnapshotLimits> = {},
-  opts: { source?: SnapshotSource; stripComponents?: number | "auto" } = {}
-): RepoSnapshot {
+  opts: { source?: SnapshotSource; stripComponents?: number | "auto"; includeEvidence?: boolean; signal?: AbortSignal } = {}
+): Promise<RepoSnapshot> {
   const lim: SnapshotLimits = { ...DEFAULT_SNAPSHOT_LIMITS, ...limits };
   if (input.length === 0) throw new AnalysisInputError("empty_archive", "The upload is empty.");
   if (input.length > lim.maxCompressedBytes)
     throw new AnalysisInputError("compressed_too_large", `The archive is ${input.length} bytes; the ceiling is ${lim.maxCompressedBytes}.`);
-  const buf = gunzip(input, lim);
-  const builder = new SnapshotBuilder(lim, opts.source ?? { kind: "tarball" });
 
-  /* pass 1: walk headers, no copying */
-  const entries: RawEntry[] = [];
-  let offset = 0;
-  let pendingPath: string | undefined;
-  let pendingSize: number | undefined;
-  let commit: string | undefined;
-  let seen = 0;
-  while (offset + BLOCK <= buf.length) {
-    const header = buf.subarray(offset, offset + BLOCK);
-    if (isZeroBlock(header)) break;
-    if (!checksumOk(header)) {
-      builder.truncated = true;
-      break;
-    }
-    const size = pendingSize ?? readOctal(header, 124, 12);
-    if (size === null || size === undefined) {
-      builder.truncated = true;
-      break;
-    }
-    const dataStart = offset + BLOCK;
-    const paddedEnd = dataStart + Math.ceil(size / BLOCK) * BLOCK;
-    if (dataStart + size > buf.length) {
-      builder.truncated = true; // archive cut short
-      break;
-    }
-    const typeflag = String.fromCharCode(header[156] ?? 0);
-    const posix = header.subarray(257, 263).toString("latin1") === "ustar\u0000" && header.subarray(263, 265).toString("latin1") === "00";
-    const prefix = posix ? cstr(header, 345, 155) : "";
-    const named = cstr(header, 0, 100);
-    const rawPath = pendingPath ?? (prefix ? `${prefix}/${named}` : named);
-    pendingPath = undefined;
-    pendingSize = undefined;
-    offset = paddedEnd;
+  /* pass 1: walk headers as the archive decompresses. The whole stream is
+     still read after the tar ends so the decompression ceiling and gzip
+     integrity are enforced exactly as for the full archive. */
+  const walker = new TarWalker(lim);
+  for await (const chunk of decompressedChunks(input, lim, opts.signal)) walker.push(chunk);
+  walker.end();
+  if (opts.signal?.aborted) throw cancelled();
 
-    if (typeflag === "x" || typeflag === "X") {
-      const pax = parsePax(buf.subarray(dataStart, dataStart + size));
-      pendingPath = pax.path;
-      pendingSize = pax.size;
-      continue;
-    }
-    if (typeflag === "g") {
-      const c = parsePax(buf.subarray(dataStart, dataStart + size)).comment;
-      if (c !== undefined && /^[0-9a-f]{40}$/.test(c)) commit = c;
-      continue;
-    }
-    if (typeflag === "L") {
-      pendingPath = buf
-        .subarray(dataStart, dataStart + size)
-        .toString("utf8")
-        .replace(/\u0000+$/, "");
-      continue;
-    }
-    if (typeflag === "K") continue; // GNU long link target: only ever paired with a link entry
-
-    seen++;
-    if (seen > lim.maxEntries) {
-      builder.truncated = true;
-      builder.skip("limit_entries");
-      break;
-    }
-    const kind: RawEntry["kind"] =
-      typeflag === "0" || typeflag === "\u0000" ? "file" : typeflag === "5" ? "dir" : typeflag === "2" ? "symlink" : typeflag === "1" ? "hardlink" : "special";
-    entries.push({ path: rawPath, kind, dataStart, size });
-  }
+  const builder = new SnapshotBuilder(lim, opts.source ?? { kind: "tarball" }, opts.includeEvidence);
+  if (walker.truncated) builder.truncated = true;
+  if (walker.limitEntries) builder.skip("limit_entries");
+  const entries = walker.entries;
 
   /* strip prefix */
   const strip = decideStrip(
@@ -516,12 +684,14 @@ export function snapshotFromTarball(
     const parts = check.path.split("/");
     if (parts.length <= strip) continue; // the stripped directory's own files (none) or a bare top entry
     const rel = parts.slice(strip).join("/");
-    builder.add(rel, buf.subarray(e.dataStart, e.dataStart + e.size));
+    builder.add(rel, e.data ?? EMPTY, e.size);
   }
 
   const snapshot = builder.finish();
-  return commit !== undefined ? { ...snapshot, source: { ...snapshot.source, commit } } : snapshot;
+  return walker.commit !== undefined ? { ...snapshot, source: { ...snapshot.source, commit: walker.commit } } : snapshot;
 }
+
+const EMPTY = new Uint8Array(0);
 
 function decideStrip(entries: { path: string; kind: RawEntry["kind"] }[], mode: number | "auto"): number {
   if (typeof mode === "number") return Math.max(0, Math.floor(mode));

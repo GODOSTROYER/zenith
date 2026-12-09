@@ -6,6 +6,22 @@
 # the real digest (scripts/deploy/pin-digests.mjs, or kubectl set image) before applying. Never a tag.
 # Secrets/config come from the zenith-api-env Secret (api.env contents); nothing secret is in this file.
 # Apply ONLY after the platform-migrate Job has completed for this release (README.md, "Order").
+# API Deployment for scripts/ops/rolling-upgrade.mjs (PROD-OPS-03). The image below is a placeholder digest:
+# the runbook replaces it with the new digest (kubectl set image); apply this file with a real digest first.
+# Config comes from a Secret you create (api.env contents); nothing secret is in this file.
+#
+# Optional GitHub App (private repository access). Unset, the API boots and the UI reports the App as not configured.
+# To enable it, add to the zenith-api-env Secret (paths only, never secret values):
+#   ZENITH_GITHUB_APP_ID=<numeric App ID>            ZENITH_GITHUB_APP_CLIENT_ID=<OAuth client ID>
+#   ZENITH_GITHUB_APP_PRIVATE_KEY_FILE=/run/zenith-github/app/app-key.pem
+#   ZENITH_GITHUB_APP_CLIENT_SECRET_FILE=/run/zenith-github/app/client-secret
+#   ZENITH_GITHUB_APP_WEBHOOK_SECRET_FILE=/run/zenith-github/webhook/webhook-secret
+#   ZENITH_PLATFORM_ORIGIN=https://<public origin, no trailing slash>
+# and mount the key, client secret and webhook secret from a Secret named zenith-github-app. A Secret volume alone is
+# refused by the server: its files are root-owned symlinks, and the server requires regular files owned by uid 1001,
+# mode 0600, the webhook secret in a uid-1001 0700 directory. The private-copy init container that satisfies this is
+# in docs/platform/operations/GITHUB-APP-SETUP.md ("Kubernetes"); it is not inlined here because
+# scripts/deploy/pin-digests.mjs pins exactly one image per release manifest.
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: zenith-api, labels: {app.kubernetes.io/name: zenith, app.kubernetes.io/component: api}}

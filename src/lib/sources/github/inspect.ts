@@ -15,6 +15,7 @@
 import { createHash } from "node:crypto";
 import type { Sql } from "@/lib/controlplane/types";
 import { analyzeRepository, snapshotFromGithub, type BuildPlan, type Confidence } from "@/lib/analysis";
+import { summarizeForSource, type SourcePlan } from "@/lib/analysis/summary";
 import { githubApiHeaders, githubSnapshotFailure, withPublicGithubCredential } from "./public-api";
 import { withGithubRetry, isGithubRateLimited, githubRetryAfterMs, type GithubRetryOptions } from "./retry";
 import { createGithubImmutableSourceAccess, type GithubImmutableSourceDeps } from "./runtime";
@@ -61,6 +62,8 @@ export interface SourceInspection {
   buildSource?: { repo: string; ref: string; dockerfile: string; contextDir: string; contextDigest: string };
   /** Always "static_only": nothing from the repository was executed here. */
   execution: "static_only";
+  /** Browser-safe deploy plan (names only, never env values); see `@/lib/analysis/summary`. */
+  plan: SourcePlan;
 }
 
 /** The digest that binds a build context to one repository, commit, directory tree and Dockerfile blob. Shared by inspection and build admission. */
@@ -180,6 +183,8 @@ export function createGithubSourceInspector(deps: GithubImmutableSourceDeps & { 
         truncated: analysis.truncated, unknowns,
         ...(dockerfile ? { buildSource: { repo: `${identity.owner}/${identity.repo}`, ref: identity.commitSha, dockerfile, ...proof! } } : {}),
         execution: "static_only" as const,
+        // An absent or empty root is the whole repository (multi-app repos then ask for an app); "." is the root app.
+        plan: summarizeForSource(analysis, { root: input.root === undefined || input.root === "" ? undefined : root }),
       };
     });
   };

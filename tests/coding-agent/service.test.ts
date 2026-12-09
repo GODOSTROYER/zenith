@@ -98,6 +98,21 @@ describe("control: create, resume, cancel", () => {
     expect((await drive(() => w.worker(), row)).status).toBe("completed");
   });
 
+  it("with the production web wiring (no key check on the web side) a run is recorded and launched, and the keyless worker then stops it with model_not_configured", async () => {
+    const w = world();
+    expect(w.control.modelConfigured).toBeUndefined();
+    const row = await createRun(w.control, caller(), REQ);
+    expect(w.starts).toHaveLength(1);
+    const noKey: AgentWorkerDeps = { ...w.worker(), provider: () => { throw new ModelNotConfiguredError(); } };
+    expect(await executeRunStep(noKey, { workspaceId: "ws_1", runId: row.id })).toEqual({ status: "failed" });
+    const stored = (await w.store.get("ws_1", row.id))!;
+    expect(stored.status).toBe("failed");
+    expect(stored.stopReason).toEqual({ kind: "provider_error", detail: "model_not_configured" });
+    // once the worker has the key, the same run resumes and finishes
+    await resumeRun(w.control, caller(), row.id);
+    expect((await drive(() => w.worker(), row)).status).toBe("completed");
+  });
+
   it("an unreachable workflow engine leaves a recorded, failed, resumable run and a clear refusal", async () => {
     const w = world({ launchFails: true });
     await expect(createRun(w.control, caller(), REQ)).rejects.toMatchObject({ code: "unavailable" });

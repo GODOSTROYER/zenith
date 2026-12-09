@@ -9,6 +9,7 @@ import { actionRegistry, type ActionDef } from "@/lib/actions/core";
 
 import "./project";
 import "./project-manifest";
+import "./project-analysis";
 import "./placement";
 import "./system";
 import "./env";

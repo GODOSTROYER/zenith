@@ -1,0 +1,6 @@
+title: Octocat
+style: dark
+layout: sidebar
+plugins:
+  - jekyll-octicons
+  - jemoji

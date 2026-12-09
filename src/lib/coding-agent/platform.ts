@@ -3,6 +3,13 @@
  * platform control store, GitHub source resolution (pins a commit, downloads
  * nothing) and the Temporal launcher. The web process holds no model key and
  * does no agent work; the execution worker runs the steps.
+ *
+ * `modelConfigured` reads the non-secret worker capability lease
+ * (`modelWorkerAvailable`): `ANTHROPIC_API_KEY` lives on the execution worker
+ * only, and the web process never sees it. If a run still reaches a keyless
+ * worker, the worker's first step fails it fast with the stop reason
+ * `model_not_configured` (no repository read, resumable once the key is set),
+ * which the run page explains in plain words.
  */
 import { platformDb } from "@/lib/controlplane/db/open";
 import { modelWorkerAvailable } from "./lifecycle";

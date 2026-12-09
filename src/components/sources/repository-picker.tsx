@@ -99,13 +99,15 @@ export function githubUrl(value: string | undefined): string | undefined {
   } catch { return undefined; }
 }
 
-export function RepositoryPicker({ workspaceId, initialBindings, initialNextCursor, initialSource, disabled = false, onChange }: {
+export function RepositoryPicker({ workspaceId, initialBindings, initialNextCursor, initialSource, disabled = false, onChange, onInspection }: {
   workspaceId: string;
   initialBindings?: SourceBindingView[];
   initialNextCursor?: string | null;
   initialSource?: RepositoryDraft;
   disabled?: boolean;
   onChange: (selection: RepositorySelection | null) => void;
+  /** Every successful inspection (and `undefined` when it is invalidated), with a way to re-inspect one app root at the same commit. */
+  onInspection?: (inspection: SourceInspection | undefined, reinspect: (root: string) => void) => void;
 }) {
   const id = useId();
   const [bindings, setBindings] = useState<SourceBindingView[]>(initialBindings ?? []);
@@ -226,6 +228,7 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
     setError(undefined);
     setBusy(undefined);
     onChange(null);
+    onInspection?.(undefined, () => undefined);
   };
 
   const inspect = async (selectedRoot = root, pinnedCommit?: string) => {
@@ -247,6 +250,7 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
         throw new ApiError("Source changed", 409);
       }
       setInspection(out);
+      onInspection?.(out, nextRoot => void inspect(nextRoot === "" ? "." : nextRoot, out.commitSha));
       if (!pinnedCommit) setCandidates(out.candidates);
       setRoot(selectedRoot);
       // A whole-repository analysis remains useful even when no deployable root is detected.

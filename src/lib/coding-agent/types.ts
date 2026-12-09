@@ -38,6 +38,8 @@ export interface ModelRequest {
   /** Hard ceiling for this one call; already capped to the remaining output and spend budget. */
   maxTokens: number;
   signal?: AbortSignal;
+  /** Milliseconds of the run's wall-time budget left right now. A provider never waits (e.g. to retry) past it. */
+  timeLeftMs?: () => number;
 }
 
 export type ModelStop = "end_turn" | "tool_use" | "max_tokens" | "refusal" | "other";
@@ -136,6 +138,8 @@ export interface Checkpoint {
   injectionSignals: string[];
   artifact?: ProposalArtifact;
   finalText?: string;
+  /** Secrets masked in model-visible text so far (count and kinds only; values are never stored). Absent on checkpoints written before redaction existed. */
+  redactions?: { count: number; kinds: string[] };
 }
 
 export const emptyUsage = (): BudgetUsage => ({ inputTokens: 0, outputTokens: 0, toolCalls: 0, wallTimeMs: 0, spendMicroUsd: 0 });

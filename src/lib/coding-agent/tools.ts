@@ -3,6 +3,13 @@
  * budgets, network destinations, approval or execution. Every source result
  * is redacted and fenced; only structured, evidence-checked requirements can
  * influence the deterministic proposal compiler.
+ *
+ * Two redaction layers apply, in order: `redaction.ts` (line-preserving source
+ * rules, versioned as SOURCE_REDACTION_VERSION) and then `redact.ts` (known
+ * credential formats plus high-entropy secret-named values, counted by kind).
+ * Files are masked once per snapshot, every fenced text is masked BEFORE
+ * fencing (truncation cannot split a secret past the patterns), and the whole
+ * tool result is masked again in `runTool` as a backstop.
  */
 import { z } from "zod";
 import { analyzeRepository, type AppRequirements, type RepoSnapshot } from "@/lib/analysis";
@@ -12,7 +19,8 @@ import type { AgentSourceRef, ProposalArtifact, ToolSpec } from "./types";
 import { RefinementArgs, refineRequirements, requirementsForRoot } from "./refinements";
 import { buildProposalArtifact } from "./proposal";
 import { redactSourceText } from "./redaction";
-import { fence, scanInjection } from "./untrusted";
+import { redactSecrets, type RedactionTally } from "./redact";
+import { fence as fenceRaw, scanInjection } from "./untrusted";
 
 const MAX_LIST = 200;
 const MAX_HITS = 30;
@@ -48,6 +56,8 @@ export interface ToolState {
   artifact?: ProposalArtifact;
   readPaths?: Set<string>;
   injectionSignals: Set<string>;
+  /** Secrets masked so far in this run (count and kinds only, never values). */
+  redactions?: RedactionTally;
 }
 export interface ToolOutcome { text: string; isError?: boolean; unsafe?: "invalid_arguments" | "path_escape" }
 const invalid = (name: string, error: z.ZodError): ToolOutcome => ({
@@ -59,15 +69,41 @@ const requirements = (state: ToolState): AppRequirements =>
   state.requirements ??= requirementsForRoot(analyzeRepository(state.snapshot), state.source?.root);
 
 export function runTool(name: string, input: unknown, state: ToolState): ToolOutcome {
+  let out: ToolOutcome;
   try {
-    const result = runToolUnchecked(name, input, state);
-    return { ...result, text: redactSourceText(result.text) };
+    out = runToolUnchecked(name, input, state);
+    out = { ...out, text: redactSourceText(out.text) };
   } catch {
     return { text: "The tool could not process this repository input. Check that evidence refers to an existing snapshot line and application.", isError: true };
   }
+  // Backstop over the complete model-visible text (fence label, error echoes, any future tool). Idempotent on already-masked text.
+  const text = redactSecrets(out.text).text;
+  if (state.redactions) countMarkers(text, state.redactions);
+  return { ...out, text };
+}
+
+/** Repository text as the model may see it: every file masked once per snapshot, so reading and searching both see only masked text (a search cannot probe a secret character by character). */
+const MASKED = new WeakMap<RepoSnapshot, Map<string, string>>();
+function maskedFiles(snapshot: RepoSnapshot): Map<string, string> {
+  let files = MASKED.get(snapshot);
+  if (!files) {
+    files = new Map(snapshot.files.map((f) => [f.path, redactSecrets(redactSourceText(f.content)).text] as const));
+    MASKED.set(snapshot, files);
+  }
+  return files;
+}
+
+/** Tally = masked values in what the model actually received (markers in the final tool text). Values are never recorded. */
+function countMarkers(text: string, tally: RedactionTally): void {
+  for (const m of text.matchAll(/\[REDACTED:([a-z_]{1,40})\]/g)) {
+    tally.count += 1;
+    tally.kinds.add(m[1]);
+  }
 }
 function runToolUnchecked(name: string, input: unknown, state: ToolState): ToolOutcome {
-  const files = new Map(state.snapshot.files.map(f => [f.path, redactSourceText(f.content)] as const));
+  /** Mask secrets in the raw text BEFORE fencing (truncation must not split a secret past the patterns), then fence. */
+  const fence = (label: string, text: string, max?: number): string => fenceRaw(label, redactSecrets(text).text, max);
+  const files = maskedFiles(state.snapshot);
   const paths = [...files.keys()].sort();
   switch (name) {
     case "list_files": {

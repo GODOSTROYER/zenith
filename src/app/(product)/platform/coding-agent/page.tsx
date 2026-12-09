@@ -83,6 +83,9 @@ export default async function CodingAgentPage({ searchParams }: { searchParams?:
         <>
           <AutoRefresh workspaceId={result.context.workspaceId} runs={rows.filter(r => r.status === "running")} />
           <Card title="Analyze your code" subtitle="Repository access and project choices stay attached to the analysis.">
+            <p className="mb-3 text-[12px] text-ink-mute">
+              Model runs use the model key (ANTHROPIC_API_KEY) on the execution worker, never on this web app. If no model-enabled worker is available, the run is refused before it starts; if a worker loses its key mid-run, the run stops at its next step and says so. Set the key on the worker, restart it, then resume the run.
+            </p>
             <StartRun workspaceId={result.context.workspaceId} targets={targets} initialSource={initialSource} initialEnvironmentId={value("environmentId")} />
           </Card>
           <Card title="Recent runs" padded={false}>

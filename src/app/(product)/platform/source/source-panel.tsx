@@ -1,4 +1,10 @@
 "use client";
+/**
+ * Repository connections (PR #74) plus the analysis-ai deploy plan: connect, verify and stop repository access,
+ * inspect an exact commit, then review the proposed plan and apply it to a project. The browser only ever receives
+ * repository names, versions, detected build and deploy plans and env var NAMES: never a token, file contents or
+ * an env value.
+ */
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -11,7 +17,10 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { api, ApiError } from "@/lib/client/api";
 import { RepositoryPicker, githubUrl, sourceError, type RepositorySelection, type SourceBindingView } from "@/components/sources/repository-picker";
+import type { SourceInspection } from "@/lib/sources/github/inspect";
 import { browserMutation } from "../_lib/browser-api";
+import { ApplyPlan, type ProjectOption } from "./apply-plan";
+import { InspectionResult, type InspectionView } from "./inspection-view";
 
 export type { SourceBindingView } from "@/components/sources/repository-picker";
 
@@ -82,7 +91,7 @@ function GithubDiscovery({ workspaceId, session, disabled, onAuthorize }: { work
   </section>;
 }
 
-export function SourcePanel({ workspaceId, viewerRole, discoverySession }: { workspaceId: string; viewerRole: RoleName; discoverySession?: string }) {
+export function SourcePanel({ workspaceId, viewerRole, discoverySession, projects = [] }: { workspaceId: string; viewerRole: RoleName; discoverySession?: string; projects?: ProjectOption[] }) {
   const router = useRouter();
   const blocked = viewerRole !== "admin";
   const [bindings, setBindings] = useState<SourceBindingView[]>([]);
@@ -94,6 +103,8 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession }: { wor
   const [busy, setBusy] = useState<string>();
   const [confirmRevoke, setConfirmRevoke] = useState<string>();
   const [selection, setSelection] = useState<RepositorySelection | null>(null);
+  /** The latest inspection with its deploy plan (analysis-ai), and how to re-plan one app of a multi-app repository. */
+  const [inspected, setInspected] = useState<{ view: InspectionView; reinspect: (root: string) => void }>();
   const inFlight = useRef(false);
   const lifetime = useRef(0);
   const readRequest = useRef(0);
@@ -121,7 +132,7 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession }: { wor
     const controller = new AbortController();
     const epoch = ++lifetime.current;
     inFlight.current = false;
-    setBindings([]); setNextCursor(null); setAppState("loading"); setRepository(""); setSelection(null); setConfirmRevoke(undefined);
+    setBindings([]); setNextCursor(null); setAppState("loading"); setRepository(""); setSelection(null); setInspected(undefined); setConfirmRevoke(undefined);
     setBusy(undefined); setError(undefined); setNotice(undefined);
     void load(controller.signal);
     return () => { controller.abort(); lifetime.current = epoch + 1; };
@@ -201,9 +212,19 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession }: { wor
       {nextCursor && <Button variant="ghost" busy={busy === "more-connections"} disabled={!!busy} onClick={() => void run("more-connections", () => load(undefined, nextCursor))}>Load more connections</Button>}
     </Card>
     <Card title="Inspect and analyze a repository" subtitle="Select an exact source before Gimbal prepares a deployment proposal.">
-      <RepositoryPicker workspaceId={workspaceId} initialBindings={bindings} initialNextCursor={nextCursor} disabled={!!busy} onChange={setSelection} />
+      <RepositoryPicker workspaceId={workspaceId} initialBindings={bindings} initialNextCursor={nextCursor} disabled={!!busy} onChange={setSelection}
+        onInspection={(inspection: SourceInspection | undefined, reinspect) => setInspected(inspection ? { view: inspection, reinspect } : undefined)} />
       {continueHref && <Link className="mt-4 inline-flex min-h-9 items-center rounded-ctl bg-signal px-3 text-[13px] font-medium text-on-signal" href={continueHref}>Continue with Gimbal</Link>}
     </Card>
+    {inspected?.view.plan && <Card title="Deploy plan" subtitle="How Zenith would deploy this commit: services, datastores, variable names and a ready-to-apply plan. Nothing from the repository is run.">
+      <InspectionResult result={inspected.view} busy={!!busy} onPickApp={inspected.reinspect} />
+    </Card>}
+    {inspected?.view.plan?.proposal && <Card title="Apply to project" subtitle="Review the changes, then create a project or replace a project's working copy. Nothing is deployed until you deploy it.">
+      <ApplyPlan key={`${inspected.view.commitSha}:${inspected.view.plan.root ?? ""}`} manifest={inspected.view.plan.proposal.manifest}
+        source={{ owner: inspected.view.owner, repo: inspected.view.repo, commitSha: inspected.view.commitSha, root: inspected.view.plan.root ?? "" }}
+        projects={projects} viewerRole={viewerRole} />
+    </Card>}
+    {inspected?.view.plan?.needsAppChoice && <Card title="Apply to project"><p className="text-[13px] text-ink-mute">Pick an app in the deploy plan above to get a plan you can apply.</p></Card>}
     <div aria-live="polite">{error && <Callout tone="err">{error}</Callout>}{notice && <p role="status" className="text-[13px] text-ink-mute">{notice}</p>}</div>
   </div>;
 }

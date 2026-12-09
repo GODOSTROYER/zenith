@@ -75,7 +75,11 @@ export interface AgentControlDeps {
   resolveSource: SourceResolver;
   launcher: RunLauncher;
   newId?: () => string;
-  /** Whether a model is configured for runs. Absent means "assume yes" (tests). */
+  /**
+   * Up-front check that a model-enabled execution worker is available. Production wires it to the worker
+   * capability lease (`modelWorkerAvailable`, schema 65): the key itself lives only on the worker, which also
+   * fails a keyless run fast with `model_not_configured`. Absent means "assume yes" (tests).
+   */
   modelConfigured?: () => boolean | Promise<boolean>;
 }
 

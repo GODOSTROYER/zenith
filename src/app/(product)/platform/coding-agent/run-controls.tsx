@@ -12,8 +12,15 @@ import { RepositoryPicker, type RepositoryDraft, type RepositorySelection } from
 import { DEFAULT_LIMITS, HARD_CEILINGS } from "@/lib/coding-agent/budget";
 import type { BudgetLimits } from "@/lib/coding-agent/types";
 import { mutationError } from "../_lib/browser-api";
+import { runCallErrorText, type RunCallFailure } from "./labels";
 
 const BASE = "/api/platform/v1/coding-agent/runs";
+
+/** The run routes' finite refusal (code, `details.reason`, whether the message names MFA), for `runCallErrorText`. */
+function runFailure(failure: unknown): RunCallFailure | undefined {
+  if (!(failure instanceof ApiError)) return undefined;
+  return { status: failure.status, ...(failure.code ? { code: failure.code } : {}), ...(failure.reason ? { reason: failure.reason } : {}), mentionsMfa: /\bMFA\b/.test(failure.message) };
+}
 
 function useCall(workspaceId: string, runId?: string) {
   const inFlight = useRef(false);
@@ -43,9 +50,11 @@ function useCall(workspaceId: string, runId?: string) {
     catch (failure) {
       if (!current()) return undefined;
       const status = failure instanceof Error && "status" in failure ? failure.status : undefined;
-      setError(key === "start" && (status === undefined || (typeof status === "number" && status >= 500))
+      const specific = runFailure(failure);
+      const known = specific ? runCallErrorText(specific) : undefined;
+      setError(known ?? (key === "start" && (status === undefined || (typeof status === "number" && status >= 500))
         ? "The run could not be confirmed. Submit the same inputs again to safely check this request."
-        : mutationError(failure));
+        : mutationError(failure)));
       return undefined;
     }
     finally { if (current()) { inFlight.current = false; setBusy(undefined); } }

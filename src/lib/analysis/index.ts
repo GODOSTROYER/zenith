@@ -13,3 +13,4 @@ export { snapshotFromTarball, snapshotFromFiles, checkEntryPath, classifyPath } 
 export { snapshotFromGithub, type GithubSnapshotRequest } from "./github";
 export { analyzeRepository } from "./analyze";
 export { proposeArchitecture } from "./propose";
+export { listApps, isMultiAppRepository, scopeRequirements, type DetectedApp } from "./apps";

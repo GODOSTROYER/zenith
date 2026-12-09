@@ -50,7 +50,7 @@ export function mapAgentError(error: unknown): never {
   }
   if (error instanceof AgentServiceError) {
     if (error.code === "not_found") throw notFound();
-    if (error.code === "model_not_configured") throw new BrokerError("platform_store_unavailable", error.message, "Use static analysis, or ask an admin to configure a model-enabled execution worker.", { reason: "model_not_configured" });
+    if (error.code === "model_not_configured") throw new BrokerError("platform_store_unavailable", error.message, "Use static analysis, or set ANTHROPIC_API_KEY in the execution worker's environment and restart the worker so it advertises a model, then retry.", { reason: "model_not_configured" });
     throw new BrokerError(error.code === "unavailable" ? "platform_store_unavailable" : error.code, error.message);
   }
   if (error instanceof ControlStoreError) {

@@ -162,8 +162,9 @@ describe("bounded October catalog refresh", () => {
     expect(catalog.sources.slice(0, historical.sources.length)).toEqual(historical.sources);
     expect(catalog.entries).toHaveLength(historical.entries.length + 36);
     const touched = catalog.entries.slice(0, historical.entries.length).filter((entry, index) => JSON.stringify(entry) !== JSON.stringify(historical.entries[index]));
-    expect(touched).toHaveLength(8);
-    expect([...new Set(touched.map((entry) => entry.sku))].sort()).toEqual(["aws.acm.public_cert_month", "azure.public_ip.hour"]);
+    // + 4 GCP internet egress entries restated per GB from Google's per-GiB list price (audit 2026-12-09, finding 11).
+    expect(touched).toHaveLength(12);
+    expect([...new Set(touched.map((entry) => entry.sku))].sort()).toEqual(["aws.acm.public_cert_month", "azure.public_ip.hour", "gcp.network.internet_gb"]);
     expect(catalog.sources.filter((source) => source.retrievedAt === "2026-10-05")).toHaveLength(8);
   });
 

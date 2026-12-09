@@ -159,3 +159,41 @@ export function deriveEdges(components: readonly PlacementComponent[]): Placemen
   for (const c of compute) for (const d of data) edges.push({ from: c.address, to: d.address, relation: "connects_to" });
   return edges;
 }
+
+/**
+ * Edge infrastructure that has no location of its own: a firewall rule, a
+ * certificate, a DNS record or a load balancer sits wherever the thing it
+ * secures, resolves to or routes to sits.
+ */
+const ATTACHED_KINDS: ReadonlySet<string> = new Set(["firewall", "tls_certificate", "dns_record", "load_balancer"]);
+const ATTACHING_RELATIONS: ReadonlySet<string> = new Set(["secures", "resolves_to", "routes_to"]);
+
+/**
+ * Hold attached edge infrastructure beside the components it serves when every
+ * one of those is already held at one fixed site. Without this, a load
+ * balancer pinned beside region-pinned services keeps its firewall rules,
+ * certificate and DNS record movable, and every candidate in another region
+ * splits them away from the stack they belong to. Mutates `components`
+ * (adds `pin`); runs to a fixpoint, so the result does not depend on order.
+ * Returns the addresses it pinned, sorted.
+ */
+export function attachToFixedNeighbours(components: PlacementComponent[], edges: readonly PlacementEdge[]): string[] {
+  const byAddress = new Map(components.map((c) => [c.address, c]));
+  const attached: string[] = [];
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const c of [...components].sort((a, b) => (a.address < b.address ? -1 : a.address > b.address ? 1 : 0))) {
+      if (isFixed(c) || (c.ownership ?? "managed") !== "managed" || !ATTACHED_KINDS.has(c.kind)) continue;
+      const targets = edges.filter((e) => e.from === c.address && ATTACHING_RELATIONS.has(e.relation ?? "")).map((e) => byAddress.get(e.to));
+      if (targets.length === 0 || targets.some((t) => !t || !isFixed(t))) continue;
+      const sites = new Set(targets.map((t) => `${t!.pin!.provider}/${t!.pin!.region}`));
+      if (sites.size !== 1) continue;
+      const pin = targets[0]!.pin!;
+      if (c.pin?.provider !== undefined && c.pin.provider !== pin.provider) continue;
+      c.pin = { provider: pin.provider, region: pin.region! };
+      attached.push(c.address);
+      changed = true;
+    }
+  }
+  return attached.sort();
+}

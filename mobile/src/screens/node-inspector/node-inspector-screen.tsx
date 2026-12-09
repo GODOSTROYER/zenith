@@ -10,7 +10,6 @@ import { rev } from "@/lib/format";
 import { useBootstrap, useHealth, useProject } from "@/lib/queries";
 import { routes } from "@/lib/routes";
 import { findNode, pickEnvironment, sortEnvironments } from "@/lib/selection";
-import type { Ownership } from "@/lib/types";
 import { baselineOf, nodeChange, OWNERSHIP_LABEL, serviceHealthState } from "@/screens/system-map/graph-model";
 import { clearInspectedNode, setInspectedNode } from "@/screens/system-map/inspected-node";
 import { useTheme } from "@/theme";
@@ -61,7 +60,6 @@ export function NodeInspectorScreen({ projectId, nodeId, environmentId }: NodeIn
       body = <EmptyState icon={SearchX} title="This node is no longer in the manifest." body="It was removed from the working manifest, or the link is out of date." action={{ label: "Close", onPress: close }} />;
     } else {
       const kind: NodeKind = node.nodeType === "route" ? "route" : node.kind;
-      const ownership: Ownership = node.nodeType === "route" ? "managed" : node.ownership;
       const name = node.nodeType === "route" ? node.host : node.name;
       title = name;
       subtitle = nodeKindLabel(kind);
@@ -84,10 +82,13 @@ export function NodeInspectorScreen({ projectId, nodeId, environmentId }: NodeIn
                 {summary}
               </Text>
             </View>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: t.space.sm }}>
-              <Chip label={OWNERSHIP_LABEL[ownership]} outline={ownership !== "managed"} />
-              {change ? <Chip label={change.kind === "new" ? "Proposed, new" : "Proposed change"} tone="signal" /> : null}
-            </View>
+            {node.nodeType !== "route" || change ? (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: t.space.sm }}>
+                {/* A route has no owner of its own: it is part of the manifest Zenith applies. */}
+                {node.nodeType === "route" ? null : <Chip label={OWNERSHIP_LABEL[node.ownership]} outline={node.ownership !== "managed"} />}
+                {change ? <Chip label={change.kind === "new" ? "Proposed, new" : "Proposed change"} tone="signal" /> : null}
+              </View>
+            ) : null}
           </View>
 
           {/* A service says this in its Scale section, next to the controls that cause it. */}

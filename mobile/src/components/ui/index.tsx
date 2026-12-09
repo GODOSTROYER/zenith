@@ -41,6 +41,7 @@ export { SegmentedControl, type SegmentedControlProps } from "./segmented-contro
 export { Stepper, type StepperProps } from "./stepper";
 export { CopyField, type CopyFieldProps } from "./copy-field";
 
+export { Rise, type RiseProps } from "./rise";
 export { Skeleton, type SkeletonProps } from "./skeleton";
 export { SkeletonRows, type SkeletonRowsProps } from "./skeleton-rows";
 export { EmptyState, type EmptyStateProps } from "./empty-state";

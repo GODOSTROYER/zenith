@@ -3,16 +3,12 @@ import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import { ArrowUpRight, Copy } from "lucide-react-native";
 import { View } from "react-native";
-import Animated, { FadeIn, FadeInDown, ReduceMotion, useReducedMotion } from "react-native-reanimated";
 
 import { SkyBackdrop } from "@/components/brand";
 import { SimulatedChip } from "@/components/domain";
-import { Button, Text, useToast } from "@/components/ui";
+import { Button, Rise, Text, useToast } from "@/components/ui";
 import type { Deployment, Output } from "@/lib/types";
-import { ease, useTheme } from "@/theme";
-
-/** How far the panel rises as it arrives. */
-const RISE = 12;
+import { useTheme } from "@/theme";
 
 /** `web — https://web--staging.atlas.zenith.app` → `web`. */
 const outputName = (output: Output) => (output.label.includes(" — ") ? output.label.slice(0, output.label.indexOf(" — ")) : output.label);
@@ -39,7 +35,6 @@ export interface LivePanelProps {
 export function LivePanel({ deployment, envName, sandbox, arrived }: LivePanelProps) {
   const t = useTheme();
   const toast = useToast();
-  const reduced = useReducedMotion();
 
   const primary = deployment.outputs.find((output) => output.kind === "url");
   const simulated = !!primary?.simulated;
@@ -59,16 +54,8 @@ export function LivePanel({ deployment, envName, sandbox, arrived }: LivePanelPr
       .catch(() => toast.show({ title: "Could not open the address", body: "Copy it and open it in a browser.", tone: "warn" }));
   };
 
-  const entering = !arrived
-    ? undefined
-    : reduced
-      ? FadeIn.duration(t.duration.base).reduceMotion(ReduceMotion.Never)
-      : FadeInDown.duration(t.duration.base)
-          .easing(ease.out)
-          .withInitialValues({ opacity: 0, transform: [{ translateY: RISE }] });
-
   return (
-    <Animated.View entering={entering} style={{ gap: t.space.md }}>
+    <Rise play={arrived} distance={12} style={{ gap: t.space.md }}>
       {/* The bottom padding keeps the words above the horizon: the glow is the landing, not a backdrop for text. */}
       <SkyBackdrop variant="panel" style={{ paddingHorizontal: t.space.xl, paddingTop: t.space.xl, paddingBottom: t.space.huge, gap: t.space.lg }}>
         <View style={{ gap: t.space.xs }}>
@@ -114,6 +101,6 @@ export function LivePanel({ deployment, envName, sandbox, arrived }: LivePanelPr
           {openable ? <Button title="Open" iconRight={ArrowUpRight} onPress={open} style={{ flex: 1 }} /> : null}
         </View>
       ) : null}
-    </Animated.View>
+    </Rise>
   );
 }

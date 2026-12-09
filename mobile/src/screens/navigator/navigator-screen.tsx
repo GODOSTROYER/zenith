@@ -10,14 +10,13 @@ import { Stack, useRouter } from "expo-router";
 import { FolderPlus } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Keyboard, View } from "react-native";
-import Animated, { FadeInDown } from "react-native-reanimated";
 
 import { gimbalStateForRun, type GimbalPresentation } from "@/components/gimbal";
-import { Callout, EmptyState, ErrorNote, Screen, Section, Skeleton, SkeletonRows, usePullRefresh } from "@/components/ui";
+import { Callout, EmptyState, ErrorNote, Rise, Screen, Section, Skeleton, SkeletonRows, usePullRefresh } from "@/components/ui";
 import { timeAgo } from "@/lib/format";
 import { useBootstrap, useNavigatorRun, useNavigatorRuns, useStartNavigatorRun } from "@/lib/queries";
 import { routes } from "@/lib/routes";
-import { ease, useTheme } from "@/theme";
+import { useTheme } from "@/theme";
 
 import { AutonomyDial } from "./autonomy-dial";
 import { Composer } from "./composer";
@@ -102,10 +101,6 @@ export function NavigatorScreen({ projectId: requestedProjectId }: { projectId?:
     );
   };
 
-  const runEnter = FadeInDown.duration(t.duration.base)
-    .easing(ease.out)
-    .withInitialValues({ opacity: 0, transform: [{ translateY: t.space.sm }] });
-
   return (
     <>
       <Stack.Screen options={{ title: "Navigator" }} />
@@ -141,12 +136,12 @@ export function NavigatorScreen({ projectId: requestedProjectId }: { projectId?:
               </View>
 
               {activeRun ? (
-                <Animated.View key={activeRun.id} entering={runEnter} style={{ gap: t.space.md }}>
+                <Rise key={activeRun.id} style={{ gap: t.space.md }}>
                   <RunCard run={activeRun} access={access} />
                   {activeQuery.error && isLive(activeRun) ? (
                     <Callout tone="warn" title="Live updates are interrupted" body="The last recorded state is shown. Execution may still be continuing; pull down to read it again." />
                   ) : null}
-                </Animated.View>
+                </Rise>
               ) : null}
 
               <AutonomyDial level={boot.data.settings.autonomy} role={access.role} workspaceName={boot.data.workspace.name} syncing={boot.isFetching} />

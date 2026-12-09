@@ -5,7 +5,6 @@ import Animated, { FadeIn, ReduceMotion } from "react-native-reanimated";
 
 import { Button, EmptyState, ErrorNote, IconButton, Screen } from "@/components/ui";
 import type { ZenithError } from "@/lib/client/contract";
-import { haptic } from "@/lib/haptics";
 import { useAlerts, useBootstrap, useCost, useDeployments, useFindings, useHealth, useMetrics, useProject } from "@/lib/queries";
 import { routes } from "@/lib/routes";
 import { latestDeployment, pickEnvironment, sortEnvironments } from "@/lib/selection";
@@ -81,7 +80,6 @@ export function ProjectHomeScreen({ projectId, environmentId }: { projectId: str
 
   const onPickEnvironment = (nextId: string) => {
     if (nextId === envId) return;
-    haptic.select();
     setPickedId(nextId);
   };
 

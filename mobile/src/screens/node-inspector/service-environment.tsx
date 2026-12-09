@@ -24,11 +24,12 @@ export function ServiceEnvironment({ env }: { env: EnvVar[] }) {
             return (
               <View key={variable.key}>
                 {index > 0 ? <Divider inset={t.space.lg} /> : null}
-                <View accessible accessibilityLabel={`${variable.key}, ${spoken}`} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: t.space.lg, paddingHorizontal: t.space.lg, paddingVertical: t.space.md }}>
-                  <Text variant="mono" selectable numberOfLines={1} style={{ flexShrink: 1 }}>
+                {/* Stacked, not side by side: a key that is cut short is a key that cannot be recognised. */}
+                <View accessible accessibilityLabel={`${variable.key}, ${spoken}`} style={{ gap: t.space.hair, paddingHorizontal: t.space.lg, paddingVertical: t.space.md }}>
+                  <Text variant="mono" selectable>
                     {variable.key}
                   </Text>
-                  <Text variant="monoSmall" tone={variable.secretRef ? "mute" : "faint"} numberOfLines={1} style={{ flexShrink: 1 }}>
+                  <Text variant="monoSmall" tone={variable.secretRef ? "mute" : "faint"}>
                     {stated}
                   </Text>
                 </View>

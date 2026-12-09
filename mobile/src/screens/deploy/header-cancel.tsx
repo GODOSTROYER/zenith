@@ -13,7 +13,8 @@ export function HeaderCancel({ onPress }: { onPress: () => void }) {
       accessibilityHint="Closes the plan without deploying."
       onPress={onPress}
       hitSlop={t.space.md}
-      style={({ pressed }) => ({ minHeight: t.hit, minWidth: t.hit, justifyContent: "center", opacity: pressed ? 0.6 : 1 })}>
+      // The web header gives custom buttons no side margin of its own.
+      style={({ pressed }) => ({ minHeight: t.hit, minWidth: t.hit, justifyContent: "center", marginHorizontal: process.env.EXPO_OS === "web" ? t.space.lg : 0, opacity: pressed ? 0.6 : 1 })}>
       <Text variant="body">Cancel</Text>
     </Pressable>
   );

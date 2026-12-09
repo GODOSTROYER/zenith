@@ -99,7 +99,10 @@ export function ConnectScreen() {
       <Stack.Screen
         options={{
           title: "Connect a server",
-          headerRight: needsClose ? () => <Button title="Close" variant="ghost" size="sm" onPress={close} testID="connect-close" /> : undefined,
+          // The web header gives custom buttons no side margin of its own.
+          headerRight: needsClose
+            ? () => <Button title="Close" variant="ghost" size="sm" onPress={close} testID="connect-close" style={process.env.EXPO_OS === "web" ? { marginRight: t.space.sm } : undefined} />
+            : undefined,
         }}
       />
       {/* On iOS the sheet's status bar sits over the dimmed screen behind it; elsewhere it sits on the themed header. */}

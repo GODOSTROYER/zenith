@@ -8,7 +8,6 @@ import { EnvChip, SimulatedChip, TimeAgo } from "@/components/domain";
 import { Button, Chip, Icon, Input, Text, useToast } from "@/components/ui";
 import type { ZenithError } from "@/lib/client/contract";
 import { titleCase } from "@/lib/format";
-import { haptic } from "@/lib/haptics";
 import { useAcknowledgeAlert, useAlerts } from "@/lib/queries";
 import { routes } from "@/lib/routes";
 import type { AlertEvent, Environment } from "@/lib/types";
@@ -47,7 +46,6 @@ export function AlertRow({ event, projectName, environment, blockedReason }: Ale
   const fix = (acknowledge.error as ZenithError | null)?.fix;
 
   const submit = () => {
-    haptic.tap();
     acknowledge
       .mutateAsync({ eventId: event.id, note: note.trim() || undefined })
       .then(() => toast.show({ title: "Alert acknowledged", body: event.summary, tone: "ok" }))

@@ -6,7 +6,10 @@
  * the registry is a constant. Every handler validates its arguments with a
  * strict schema (unknown members are refused, which is what stops
  * `{"approved": true}` style smuggling), and reads only the in-memory snapshot
- * of one repository at one commit. Results come back as fenced untrusted text.
+ * of one repository at one commit. Results come back as fenced untrusted text,
+ * with secrets masked (`redact.ts`) BEFORE fencing (so truncation cannot split a
+ * secret past the patterns) and again over the whole result in `runTool`, so no
+ * tool, present or future, returns repository text to the model unredacted.
  *
  * The one write-like tool, `propose_manifest`, calls the deterministic
  * `proposeArchitecture` and keeps the result as a proposal artifact in the run
@@ -17,7 +20,8 @@ import { z } from "zod";
 import { analyzeRepository, proposeArchitecture, type AppRequirements, type RepoSnapshot } from "@/lib/analysis";
 import { digest } from "@/lib/controlplane/digest";
 import type { ProposalArtifact, ToolSpec } from "./types";
-import { fence, scanInjection } from "./untrusted";
+import { redactSecrets, type RedactionTally } from "./redact";
+import { fence as fenceRaw, scanInjection } from "./untrusted";
 
 const MAX_LIST = 200;
 const MAX_HITS = 30;
@@ -44,6 +48,8 @@ export interface ToolState {
   requirements?: AppRequirements;
   artifact?: ProposalArtifact;
   injectionSignals: Set<string>;
+  /** Secrets masked so far in this run (count and kinds only, never values). */
+  redactions?: RedactionTally;
 }
 
 export interface ToolOutcome {
@@ -66,16 +72,42 @@ const note = (state: ToolState, text: string): void => {
 const SAFE_PATH = /^[A-Za-z0-9._/@+~ -]{1,300}$/;
 
 export function runTool(name: string, input: unknown, state: ToolState): ToolOutcome {
+  let out: ToolOutcome;
   try {
-    return runToolUnchecked(name, input, state);
+    out = runToolUnchecked(name, input, state);
   } catch {
     // Analysis runs over hostile text; a failure is a tool error for the model, never a crash of the run, and never echoes the cause.
     return { text: "The tool could not process this repository input.", isError: true };
   }
+  // Backstop over the complete model-visible text (fence label, error echoes, any future tool). Idempotent on already-masked text.
+  const text = redactSecrets(out.text).text;
+  if (state.redactions) countMarkers(text, state.redactions);
+  return { ...out, text };
+}
+
+/** Repository text as the model may see it: every file masked once per snapshot, so reading and searching both see only masked text (a search cannot probe a secret character by character). */
+const MASKED = new WeakMap<RepoSnapshot, Map<string, string>>();
+function maskedFiles(snapshot: RepoSnapshot): Map<string, string> {
+  let files = MASKED.get(snapshot);
+  if (!files) {
+    files = new Map(snapshot.files.map((f) => [f.path, redactSecrets(f.content).text] as const));
+    MASKED.set(snapshot, files);
+  }
+  return files;
+}
+
+/** Tally = masked values in what the model actually received (markers in the final tool text). Values are never recorded. */
+function countMarkers(text: string, tally: RedactionTally): void {
+  for (const m of text.matchAll(/\[REDACTED:([a-z_]{1,40})\]/g)) {
+    tally.count += 1;
+    tally.kinds.add(m[1]);
+  }
 }
 
 function runToolUnchecked(name: string, input: unknown, state: ToolState): ToolOutcome {
-  const files = new Map(state.snapshot.files.map((f) => [f.path, f.content] as const));
+  /** Mask secrets in the raw text BEFORE fencing (truncation must not split a secret past the patterns), then fence. */
+  const fence = (label: string, text: string, max?: number): string => fenceRaw(label, redactSecrets(text).text, max);
+  const files = maskedFiles(state.snapshot);
   const paths = [...files.keys()].sort();
   switch (name) {
     case "list_files": {

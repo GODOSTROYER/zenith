@@ -62,6 +62,9 @@ export default async function CodingAgentPage() {
         <>
           <AutoRefresh active={rows.some((r) => r.status === "running")} />
           <Card title="Start a run">
+            <p className="mb-3 text-[12px] text-ink-mute">
+              The model key (ANTHROPIC_API_KEY) is set on the execution worker, not on this web app, so this page cannot tell whether it is present. If it is missing, the run stops at its first step and says so; set the key on the worker, restart it, then resume the run.
+            </p>
             <StartRun workspaceId={result.context.workspaceId} targets={targets} />
           </Card>
           <Card title="Recent runs" padded={false}>

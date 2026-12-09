@@ -149,6 +149,43 @@ export function createGithubApp(config: GithubAppConfig, deps: { fetchImpl?: typ
       finally { token = undefined; }
     }
   }
+  /**
+   * D6: the user token must prove the signing-in GitHub account can access this App
+   * installation. Admin on the repository plus an App-minted token show the repo is
+   * selected, but not that this user may delegate the installation to a workspace.
+   * `GET /user/installations` lists only installations the token's user can access.
+   */
+  async function userInstallation(token: string, installationId: number, signal?: AbortSignal): Promise<void> {
+    for (let page = 1; page <= 10; page++) {
+      const result = await request(`/user/installations?per_page=100&page=${page}`, token, undefined, signal);
+      if (!Array.isArray(result.installations) || result.installations.length > 100) throw new GithubSourceError("unavailable");
+      if (result.installations.some(raw => { const item = object(raw); return item.id === installationId && String(item.app_id) === config.appId; })) return;
+      if (result.installations.length < 100) break;
+    }
+    throw new GithubSourceError("refused", "Your GitHub account cannot access this GitHub App installation. Ask a GitHub account with access to the installation to connect the repository.");
+  }
+  /**
+   * Best-effort revocation of a proof-only user OAuth token
+   * (`DELETE /applications/{client_id}/token`, Basic client credentials). Bounded by the
+   * caller's signal plus a short deadline; every failure is swallowed and never logged,
+   * so it cannot change the outcome of the bind.
+   */
+  async function revokeUserToken(token: string, clientSecret: Buffer, signal?: AbortSignal): Promise<void> {
+    let authorization: string | undefined;
+    const deadline = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(5_000)]);
+    try {
+      if (deadline.aborted || !config.clientId) return;
+      authorization = `Basic ${Buffer.from(`${config.clientId}:${clientSecret.toString("utf8").trim()}`).toString("base64")}`;
+      const pending = (deps.fetchImpl ?? fetch)(`${API}/applications/${encodeURIComponent(config.clientId)}/token`, {
+        method: "DELETE", redirect: "error", signal: deadline,
+        headers: { Accept: "application/vnd.github+json", "User-Agent": "zenith-github-source", "X-GitHub-Api-Version": "2026-03-10", Authorization: authorization, "Content-Type": "application/json" },
+        body: JSON.stringify({ access_token: token }),
+      });
+      void pending.then(late => { void late.body?.cancel().catch(() => undefined); }, () => undefined);
+      await bounded(pending, deadline);
+    } catch { /* Revocation is best effort; the token expires at GitHub regardless. */ }
+    finally { authorization = undefined; }
+  }
   const app = {
     async installUrl(state: string, signal?: AbortSignal): Promise<string> {
       const result = await request("/app", await appJwt(config, now()), undefined, signal);
@@ -172,12 +209,16 @@ export function createGithubApp(config: GithubAppConfig, deps: { fetchImpl?: typ
         if (typeof item.full_name !== "string" || item.full_name.toLowerCase() !== `${repo.owner}/${repo.repo}`) throw new GithubSourceError("refused");
         if (!item.permissions || object(item.permissions).admin !== true) throw new GithubSourceError("refused", "A GitHub repository administrator must connect this repository to the workspace.");
         const repositoryId = numericId(item.id);
+        await userInstallation(token, input.installationId, signal);
         const jwt = await installation(repo, input.installationId, signal);
         // Name-based installation lookup alone cannot prove stable identity if
         // a repository is renamed/recreated between the two provider reads.
         await repositoryToken(repo, input.installationId, repositoryId, jwt, signal, true);
         return repositoryId;
-      } finally { bytes.fill(0); token = undefined; }
+      } finally {
+        try { if (token) await revokeUserToken(token, bytes, signal); }
+        finally { bytes.fill(0); token = undefined; }
+      }
     },
     async discoverUserRepositories(input: { code: string; verifier: string; callbackUrl: string; installationId: number }, signal?: AbortSignal): Promise<{ repositories: GithubDiscoveredRepository[]; truncated: boolean }> {
       numericId(input.installationId);
@@ -207,7 +248,10 @@ export function createGithubApp(config: GithubAppConfig, deps: { fetchImpl?: typ
           if (result.repositories.length < 100) return { repositories, truncated: false };
         }
         return { repositories, truncated: true };
-      } finally { bytes.fill(0); token = undefined; }
+      } finally {
+        try { if (token) await revokeUserToken(token, bytes, signal); }
+        finally { bytes.fill(0); token = undefined; }
+      }
     },
     async branches(binding: GithubSourceBinding, page = 1, signal?: AbortSignal): Promise<{ branches: { name: string; commitSha: string; protected: boolean }[]; nextCursor: string | null }> {
       if (!Number.isSafeInteger(page) || page < 1 || page > 1000) throw new GithubSourceError("invalid");

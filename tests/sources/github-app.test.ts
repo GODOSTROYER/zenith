@@ -4,6 +4,7 @@ import { verify } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { createGithubApp, githubAppConfig } from "@/lib/sources/github/app";
 import { api, binding, INSTALL_TOKEN, USER_TOKEN, json, keys, tokenResponse } from "./fixtures";
+import { BASIC, githubApi, REVOKE_URL, revokeCalls } from "./github-d6-fixtures";
 
 let material: Awaited<ReturnType<typeof keys>>;
 beforeAll(async () => { material = await keys(); });
@@ -51,7 +52,7 @@ describe("GitHub App credentials", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
   it("checks GitHub user access to the installation/repository before binding", async () => {
-    const fetchImpl = api();
+    const fetchImpl = githubApi();
     const result = await createGithubApp(material.config, { fetchImpl }).verifyUserRepository({ ...binding, code: "synthetic-code", verifier: "synthetic-pkce", callbackUrl: "https://zenith.test/api/platform/v1/github/callback" });
     expect(result).toBe(99);
     const exchange = JSON.parse(String(fetchImpl.mock.calls[0][1]?.body));
@@ -63,25 +64,35 @@ describe("GitHub App credentials", () => {
     expect(urls.every((url) => !url.includes(USER_TOKEN) && !url.includes(exchange.client_secret) && !url.includes("synthetic-code"))).toBe(true);
     expect(urls[1]).toBe("https://api.github.com/repos/acme/app");
     expect((fetchImpl.mock.calls[1][1]?.headers as Record<string, string>).Authorization).toBe(`Bearer ${USER_TOKEN}`);
-    expect(urls[2]).toBe("https://api.github.com/repos/acme/app/installation");
-    expect(JSON.parse(String(fetchImpl.mock.calls[3][1]?.body))).toEqual({ repository_ids: [99], permissions: { contents: "read" } });
-    expect(fetchImpl.mock.calls[4]).toEqual(["https://api.github.com/installation/token", expect.objectContaining({ method: "DELETE", headers: expect.objectContaining({ Authorization: `Bearer ${INSTALL_TOKEN}` }) })]);
+    // D6: the same user token must prove access to the App installation itself.
+    expect(urls[2]).toBe("https://api.github.com/user/installations?per_page=100&page=1");
+    expect((fetchImpl.mock.calls[2][1]?.headers as Record<string, string>).Authorization).toBe(`Bearer ${USER_TOKEN}`);
+    expect(urls[3]).toBe("https://api.github.com/repos/acme/app/installation");
+    expect(JSON.parse(String(fetchImpl.mock.calls[4][1]?.body))).toEqual({ repository_ids: [99], permissions: { contents: "read" } });
+    expect(fetchImpl.mock.calls[5]).toEqual(["https://api.github.com/installation/token", expect.objectContaining({ method: "DELETE", headers: expect.objectContaining({ Authorization: `Bearer ${INSTALL_TOKEN}` }) })]);
+    // The proof-only user OAuth token is revoked last with the App's client credentials.
+    expect(urls).toHaveLength(7);
+    expect(fetchImpl.mock.calls[6]).toEqual([REVOKE_URL, expect.objectContaining({ method: "DELETE", redirect: "error", headers: expect.objectContaining({ Authorization: BASIC, "Content-Type": "application/json" }) })]);
+    expect(JSON.parse(String(fetchImpl.mock.calls[6][1]?.body))).toEqual({ access_token: USER_TOKEN });
   });
   it("refuses a spoofed installation with a repository invisible to the GitHub user", async () => {
-    const fetchImpl = api(); fetchImpl.mockResolvedValueOnce(json({ access_token: USER_TOKEN, token_type: "bearer" })).mockResolvedValueOnce(json({ id: 100, full_name: "foreign/private", permissions: { admin: true } }));
+    const fetchImpl = githubApi(); fetchImpl.mockResolvedValueOnce(json({ access_token: USER_TOKEN, token_type: "bearer" })).mockResolvedValueOnce(json({ id: 100, full_name: "foreign/private", permissions: { admin: true } }));
     await expect(createGithubApp(material.config, { fetchImpl }).verifyUserRepository({ ...binding, code: "code", verifier: "proof", callbackUrl: "https://zenith.test/callback" })).rejects.toThrow("refused");
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    // Two provider reads, then only the user-token revocation.
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(String(fetchImpl.mock.calls[2][0])).toBe(REVOKE_URL);
   });
   it("does not let a repository reader delegate private code to a shared workspace", async () => {
-    const fetchImpl = api();
+    const fetchImpl = githubApi();
     fetchImpl.mockResolvedValueOnce(json({ access_token: USER_TOKEN, token_type: "bearer" }))
       .mockResolvedValueOnce(json({ id: 99, full_name: "acme/app", permissions: { pull: true, admin: false } }));
     await expect(createGithubApp(material.config, { fetchImpl }).verifyUserRepository({ ...binding, code: "code", verifier: "proof", callbackUrl: "https://zenith.test/callback" }))
       .rejects.toMatchObject({ code: "refused" });
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(String(fetchImpl.mock.calls[2][0])).toBe(REVOKE_URL);
   });
   it("discovers only user-and-installation repositories administrable by the initiating user", async () => {
-    const fetchImpl = api();
+    const fetchImpl = githubApi();
     fetchImpl.mockResolvedValueOnce(json({ access_token: USER_TOKEN, token_type: "bearer" }))
       .mockResolvedValueOnce(json({ id: 7, app_id: 42, suspended_at: null }))
       .mockResolvedValueOnce(json({ repositories: [
@@ -92,9 +103,11 @@ describe("GitHub App credentials", () => {
     expect(result).toEqual({ repositories: [{ owner: "acme", repo: "app", repositoryId: 99, private: true, defaultBranch: "develop" }], truncated: false });
     expect(JSON.stringify(result)).not.toContain(USER_TOKEN);
     expect(fetchImpl.mock.calls.every(([url]) => !String(url).includes(USER_TOKEN))).toBe(true);
+    expect(revokeCalls(fetchImpl)).toHaveLength(1);
+    expect(JSON.parse(String(revokeCalls(fetchImpl)[0][1]?.body))).toEqual({ access_token: USER_TOKEN });
   });
   it("keeps discovery bounded at 1000 but directly verifies repository 1001 without following provider Link URLs", async () => {
-    const fetchImpl = api(), delegate = fetchImpl.getMockImplementation()!;
+    const fetchImpl = githubApi(), delegate = fetchImpl.getMockImplementation()!;
     fetchImpl.mockImplementation(async (raw, init) => {
       const url = new URL(String(raw));
       if (url.pathname === "/user/installations/7/repositories") {
@@ -117,29 +130,31 @@ describe("GitHub App credentials", () => {
     const before = fetchImpl.mock.calls.length;
     expect(await app.verifyUserRepository(input)).toBe(1001);
     expect(fetchImpl.mock.calls.slice(before).map(([url]) => String(url))).toEqual([
-      "https://github.com/login/oauth/access_token", "https://api.github.com/repos/acme/app", "https://api.github.com/repos/acme/app/installation",
-      "https://api.github.com/app/installations/7/access_tokens", "https://api.github.com/installation/token",
+      "https://github.com/login/oauth/access_token", "https://api.github.com/repos/acme/app", "https://api.github.com/user/installations?per_page=100&page=1",
+      "https://api.github.com/repos/acme/app/installation", "https://api.github.com/app/installations/7/access_tokens", "https://api.github.com/installation/token", REVOKE_URL,
     ]);
     expect(fetchImpl.mock.calls.filter(([url]) => String(url).includes("/user/installations/"))).toHaveLength(10);
     expect(fetchImpl.mock.calls.every(([url]) => ["api.github.com", "github.com"].includes(new URL(String(url)).hostname))).toBe(true);
   });
   it("still requires the selected App installation after direct user administration is proven", async () => {
-    const fetchImpl = api(), delegate = fetchImpl.getMockImplementation()!;
+    const fetchImpl = githubApi(), delegate = fetchImpl.getMockImplementation()!;
     fetchImpl.mockImplementation(async (url, init) => String(url).endsWith("/installation")
       ? json({ id: 8, app_id: 42, suspended_at: null }) : delegate(url, init));
     await expect(createGithubApp(material.config, { fetchImpl }).verifyUserRepository({ ...binding, code: "code", verifier: "proof", callbackUrl: "https://zenith.test/callback" }))
       .rejects.toMatchObject({ code: "refused" });
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(fetchImpl.mock.calls.map(([url]) => String(url))).toEqual(["https://github.com/login/oauth/access_token", "https://api.github.com/repos/acme/app",
+      "https://api.github.com/user/installations?per_page=100&page=1", "https://api.github.com/repos/acme/app/installation", REVOKE_URL]);
   });
   it.each(["repository ID", "canonical name"])("refuses a changed %s between user authorization and the installation proof", async changed => {
-    const fetchImpl = api(), delegate = fetchImpl.getMockImplementation()!;
+    const fetchImpl = githubApi(), delegate = fetchImpl.getMockImplementation()!;
     fetchImpl.mockImplementation(async (url, init) => String(url).endsWith("/access_tokens")
       ? json({ ...tokenResponse(), repositories: [{ id: changed === "repository ID" ? 202 : 99, full_name: changed === "canonical name" ? "acme/renamed" : "acme/app" }] })
       : delegate(url, init));
     await expect(createGithubApp(material.config, { fetchImpl }).verifyUserRepository({ ...binding, code: "code", verifier: "proof", callbackUrl: "https://zenith.test/callback" }))
       .rejects.toMatchObject({ code: "refused" });
-    expect(JSON.parse(String(fetchImpl.mock.calls[3][1]?.body)).repository_ids).toEqual([99]);
-    expect(fetchImpl.mock.calls.at(-1)?.[1]?.method).toBe("DELETE");
+    expect(JSON.parse(String(fetchImpl.mock.calls[4][1]?.body)).repository_ids).toEqual([99]);
+    expect(fetchImpl.mock.calls.at(-2)).toEqual(["https://api.github.com/installation/token", expect.objectContaining({ method: "DELETE" })]);
+    expect(fetchImpl.mock.calls.at(-1)).toEqual([REVOKE_URL, expect.objectContaining({ method: "DELETE" })]);
   });
   it("lists branch metadata with an exact repository token and fixed pagination URLs", async () => {
     const fetchImpl = api(), delegate = fetchImpl.getMockImplementation()!;

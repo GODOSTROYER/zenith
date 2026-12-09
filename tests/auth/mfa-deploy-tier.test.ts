@@ -18,7 +18,6 @@ vi.mock("@/lib/capabilities/platform", () => ({ platformBroker: async () => ({ a
 vi.mock("@/lib/bridge/lifecycle", () => ({ deliverPlanApproval: mocks.signal }));
 vi.mock("@/lib/actions/core", async (original) => ({ ...await original<typeof import("@/lib/actions/core")>(), runAction: mocks.action }));
 
-const { route } = await import("@/lib/server/request");
 const { emptyManifest } = await import("@/lib/domain/types");
 const { resetDb } = await import("@/lib/db/store");
 const { defineAction } = await import("@/lib/actions/core");
@@ -28,8 +27,6 @@ const { POST: actionRoute } = await import("@/app/api/actions/[actionId]/route")
 const now = new Date().toISOString();
 const conn = (id: string, provider: CloudConnection["provider"]): CloudConnection => ({ id, workspaceId: "ws-a", provider, label: provider, region: "us-east-1", status: "healthy", grantedPermissions: [], createdAt: now });
 const env = (id: string, connectionId: string, klass: "staging" | "production", approvalRequired: boolean): Environment => ({ id, projectId: "p-a", name: id, class: klass, connectionId, region: "us-east-1", baseDomain: "a.test", policies: { approvalRequired, allowStatefulDeletion: false }, createdAt: now });
-const changed = vi.fn(async () => ({ changed: true }));
-const mutation = route(changed);
 const ctx = { params: Promise.resolve({ id: "op", actionId: "deploy.cancel" }) };
 const request = (path: string, body: unknown = {}, method = "POST", headers: Record<string, string> = {}) => new NextRequest(`https://zenith.test${path}`, {
   method, headers: { origin: "https://zenith.test", "content-type": "application/json", cookie: "zenith-workspace=ws-a", ...headers }, ...(method === "GET" ? {} : { body: JSON.stringify(body) }),
@@ -53,6 +50,8 @@ beforeEach(() => {
       env("e-aws-prod", "c-aws", "production", false), env("e-aws-approval", "c-aws", "staging", true), { ...env("e-foreign", "c-other", "staging", false), projectId: "p-b" }] });
   defineAction({ id: "deploy.cancel", category: "deploy", requiredRole: "editor", risk: "medium", mutates: true, title: "Cancel", input: z.object({}), plan: () => ({ summary: "", details: [], warnings: [], risk: "medium", costDeltaUsd: 0, requiresApproval: false }), execute: async () => ({ ok: true, summary: "cancelled" }) });
 });
+
+afterEach(() => { vi.unstubAllEnvs(); });
 
 /**
  * D2: step-up is required only for production-tier deploys (production class

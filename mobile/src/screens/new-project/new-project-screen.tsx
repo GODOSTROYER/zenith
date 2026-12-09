@@ -85,13 +85,30 @@ export function NewProjectScreen() {
   };
 
   const footerPad = Math.max(insets.bottom, t.space.lg);
+  /**
+   * An Android sheet is laid out at its tallest detent and slid down to the
+   * shorter one, so a footer in the content would sit below the fold. There
+   * the screen's native sheet footer carries the action (it tracks the detent
+   * and the keyboard itself) and the list is padded by its measured height.
+   */
+  const nativeFooter = process.env.EXPO_OS === "android";
+  const [footerHeight, setFooterHeight] = useState(0);
+
+  const footer = (
+    <View
+      onLayout={nativeFooter ? (event) => setFooterHeight(event.nativeEvent.layout.height) : undefined}
+      style={{ backgroundColor: t.c.overlay, borderTopWidth: 1, borderTopColor: t.c.rule, paddingHorizontal: t.space.gutter, paddingTop: t.space.md, paddingBottom: footerPad, gap: t.space.md }}>
+      <ErrorNote error={create.error} title="Could not create the project" />
+      <Button title="Create project" full loading={busy} disabled={!!blocked} disabledReason={blocked} onPress={submit} />
+    </View>
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: t.c.overlay }}>
-      <Stack.Screen options={{ title: "New project" }} />
+      <Stack.Screen options={{ title: "New project", unstable_sheetFooter: nativeFooter ? () => footer : undefined }} />
       <SheetHeader title="New project" subtitle="An editable manifest to start from. Nothing is deployed." onClose={close} />
 
-      <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingTop: t.space.sm, paddingBottom: t.space.xl, gap: t.space.xl }}>
+      <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingTop: t.space.sm, paddingBottom: t.space.xl + (nativeFooter ? footerHeight : 0), gap: t.space.xl }}>
         <View style={{ paddingHorizontal: t.space.gutter }}>
           <Field label="Project name" hint={NAME_RULE} error={problem}>
             <Input
@@ -174,12 +191,7 @@ export function NewProjectScreen() {
       </ScrollView>
 
       {/* Rides the keyboard's real frame; while it is open the home-indicator padding is given back. */}
-      <KeyboardStickyView offset={{ opened: footerPad - t.space.md }}>
-        <View style={{ backgroundColor: t.c.overlay, borderTopWidth: 1, borderTopColor: t.c.rule, paddingHorizontal: t.space.gutter, paddingTop: t.space.md, paddingBottom: footerPad, gap: t.space.md }}>
-          <ErrorNote error={create.error} title="Could not create the project" />
-          <Button title="Create project" full loading={busy} disabled={!!blocked} disabledReason={blocked} onPress={submit} />
-        </View>
-      </KeyboardStickyView>
+      {nativeFooter ? null : <KeyboardStickyView offset={{ opened: footerPad - t.space.md }}>{footer}</KeyboardStickyView>}
     </View>
   );
 }

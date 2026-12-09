@@ -35,9 +35,6 @@ export function budgetState(monthlyUsd: number, budgetUsd: number): BudgetState 
   };
 }
 
-/** Services run your code; everything else is what they use. The bar and its legend split on this. */
-export const lineTone = (line: CostLine): Extract<StatusTone, "info" | "neutral"> => (line.nodeType === "service" ? "info" : "neutral");
-
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** Axis label for a history month: "2026-07" → "Jul"; anything already worded is shortened to three letters. */

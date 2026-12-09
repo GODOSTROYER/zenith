@@ -201,7 +201,7 @@ export function useAudit(scope: AuditScope = {}) {
 
 export function useAlerts(projectId: string | undefined) {
   const client = useClient();
-  return useQuery({ queryKey: keys.alerts(projectId ?? ""), queryFn: () => client.alerts(projectId!), enabled: !!projectId });
+  return useQuery({ queryKey: keys.alerts(projectId ?? ""), queryFn: () => client.alerts(projectId!), enabled: !!projectId, refetchInterval: 20_000 });
 }
 
 export function useApprovals() {

@@ -9,13 +9,13 @@ export function PlanSkeleton() {
   return (
     <View accessibilityLabel="Working out the plan" style={{ gap: t.space.xl }}>
       <View style={{ gap: t.space.sm }}>
-        <Skeleton width="56%" height={22} />
+        <Skeleton width="56%" height={t.type.heading.lineHeight} />
         <Skeleton width="40%" />
       </View>
       <View style={{ gap: t.space.sm }}>
-        <Skeleton width="34%" height={12} />
-        <Skeleton width="46%" height={44} />
-        <Skeleton width="52%" height={22} />
+        <Skeleton width="34%" height={t.type.label.lineHeight} />
+        <Skeleton width="46%" height={t.type.figure.lineHeight} />
+        <Skeleton width="52%" height={t.type.heading.lineHeight} />
       </View>
       <SkeletonRows count={4} />
     </View>

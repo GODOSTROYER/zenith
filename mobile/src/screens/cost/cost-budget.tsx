@@ -33,8 +33,8 @@ export function CostBudget({ monthlyUsd, budgetUsd }: { monthlyUsd: number; budg
 
   return (
     <Section title="Budget" footnote="A budget is a planning limit on the estimate. Zenith checks plans against it before a deploy; it does not limit what your provider bills.">
-      <View accessible accessibilityLabel={`The estimate is ${position}, ${headroom}.`} style={{ gap: t.space.sm }}>
-        <Meter value={Math.min(monthlyUsd, max)} max={max} marker={budgetUsd} tone={tone} />
+      <View style={{ gap: t.space.sm }}>
+        <Meter value={Math.min(monthlyUsd, max)} max={max} marker={budgetUsd} tone={tone} accessibilityLabel="Monthly estimate against the budget" />
         <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: t.space.lg }}>
           <Text variant="secondary" tone={tone === "neutral" ? "ink" : tone} tabular style={{ flexShrink: 1 }}>
             {position}

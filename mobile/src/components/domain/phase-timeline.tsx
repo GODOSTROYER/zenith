@@ -39,11 +39,14 @@ const STEP_TITLE_TONE: Record<StepStatus, Tone> = { pending: "mute", running: "i
 
 /** Wall-clock for a finished phase: first step starting to last step ending. */
 function phaseSpan(steps: DeploymentStep[]): string | undefined {
-  const starts = steps.map((s) => s.startedAt).filter((v): v is string => !!v).sort();
-  const ends = steps.map((s) => s.endedAt).filter((v): v is string => !!v).sort();
-  const first = starts[0];
-  const last = ends[ends.length - 1];
-  return first && last ? duration(first, last) : undefined;
+  const times = (pick: (s: DeploymentStep) => string | undefined) =>
+    steps
+      .map((s) => (pick(s) ? new Date(pick(s) as string).getTime() : NaN))
+      .filter((ms) => Number.isFinite(ms));
+  const starts = times((s) => s.startedAt);
+  const ends = times((s) => s.endedAt);
+  if (starts.length === 0 || ends.length === 0) return undefined;
+  return duration(new Date(Math.min(...starts)).toISOString(), new Date(Math.max(...ends)).toISOString());
 }
 
 /** A clock that only runs while a step is running, so its duration counts up live. */
@@ -60,7 +63,7 @@ function useRunningClock(active: boolean): string {
 /** Finished steps show what they took; a running step counts up; nothing else claims a time. */
 function stepTime(step: DeploymentStep, now: string): string | undefined {
   if (!step.startedAt) return undefined;
-  if (step.status === "running") return duration(step.startedAt, now > step.startedAt ? now : step.startedAt);
+  if (step.status === "running") return duration(step.startedAt, now);
   if ((step.status === "done" || step.status === "failed") && step.endedAt) return duration(step.startedAt, step.endedAt);
   return undefined;
 }

@@ -6,6 +6,8 @@ import { Divider, Icon, Skeleton, Surface, Text } from "@/components/ui";
 import type { Approval, Environment } from "@/lib/types";
 import { useTheme } from "@/theme";
 
+import { approvalKindLabel } from "./approval-labels";
+
 export interface ApprovalRowProps {
   approval: Approval;
   /** undefined while the workspace is still loading */
@@ -13,8 +15,6 @@ export interface ApprovalRowProps {
   environment: Environment | undefined;
   onPress: () => void;
 }
-
-export const approvalKindLabel = (approval: Pick<Approval, "kind">) => (approval.kind === "navigator_step" ? "Navigator step" : "Deployment");
 
 /**
  * One thing waiting on a decision. It is proposed, not applied, so it carries

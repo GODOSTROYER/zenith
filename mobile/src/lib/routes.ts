@@ -23,7 +23,8 @@ export const routes = {
   /** modal: search projects, services, environments */
   search: () => h("/search"),
 
-  project: (projectId: string) => h(`/project/${projectId}`),
+  project: (projectId: string, environmentId?: string) =>
+    h(`/project/${projectId}${environmentId ? `?environmentId=${encodeURIComponent(environmentId)}` : ""}`),
   system: (projectId: string, environmentId?: string) => h(`/project/${projectId}/system${environmentId ? `?environmentId=${environmentId}` : ""}`),
   /** sheet: inspect one service / resource / route of the system */
   node: (projectId: string, nodeId: string, environmentId?: string) => h(`/project/${projectId}/node/${nodeId}${environmentId ? `?environmentId=${environmentId}` : ""}`),

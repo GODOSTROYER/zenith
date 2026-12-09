@@ -126,7 +126,7 @@ export function ProjectsScreen() {
             <Text variant="meta" tone="faint" tabular style={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.xl }}>
               {`${plural(projects.length, "project")} in ${boot.data.workspace.name}.`}
             </Text>
-          ) : null
+          ) : undefined
         }
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.c.inkMute} />}
       />

@@ -4,7 +4,6 @@ import Animated, { FadeIn } from "react-native-reanimated";
 
 import { EnvChip, NodeIcon, TimeAgo } from "@/components/domain";
 import { Button, Chip, Icon, Surface, Text } from "@/components/ui";
-import { timeAgo } from "@/lib/format";
 import type { ManifestNode } from "@/lib/selection";
 import type { Environment, ResourceKind, SecurityFinding, ServiceKind } from "@/lib/types";
 import { ease, useTheme } from "@/theme";
@@ -32,7 +31,8 @@ export interface FindingRowProps {
   onInspectTarget?: () => void;
 }
 
-const DECIDED_VERB: Record<SecurityFinding["status"], string> = { open: "resolved", fixed_pending_deploy: "fixed", resolved: "resolved", dismissed: "dismissed" };
+/** How the second timestamp reads once someone has acted on a finding. */
+const DECIDED_VERB: Record<Exclude<SecurityFinding["status"], "open">, string> = { fixed_pending_deploy: "Fixed", resolved: "Resolved", dismissed: "Dismissed" };
 
 /**
  * One finding as a disclosure: severity, what it is and what it targets when
@@ -44,6 +44,13 @@ export function FindingRow({ finding, expanded, onToggle, target, environment, r
   const t = useTheme();
   const pendingDeploy = finding.status === "fixed_pending_deploy";
   const open = finding.status === "open";
+
+  // Only the places that can act on a finding; nothing on this screen applies a fix.
+  const actions = [
+    pendingDeploy && onReviewPlan ? <Button key="plan" title="Review plan" variant="secondary" size="sm" onPress={onReviewPlan} /> : null,
+    open ? <Button key="navigator" title="Ask the Navigator" variant="secondary" size="sm" icon={Sparkles} onPress={onAskNavigator} /> : null,
+    onInspectTarget && target?.node ? <Button key="inspect" title={`Inspect ${target.node.nodeType}`} variant="ghost" size="sm" onPress={onInspectTarget} /> : null,
+  ].filter((action) => action !== null);
 
   return (
     <View>
@@ -58,7 +65,7 @@ export function FindingRow({ finding, expanded, onToggle, target, environment, r
           <Chip label={SEVERITY_LABEL[finding.severity]} tone={severityTone(finding.severity)} />
           {open ? null : <Chip label={STATUS_LABEL[finding.status]} tone={statusTone(finding.status)} outline />}
           <View style={{ flex: 1 }} />
-          <TimeAgo iso={finding.createdAt} />
+          <TimeAgo iso={finding.createdAt} prefix="found" />
         </View>
         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: t.space.md }}>
           <Text variant="bodyStrong" style={{ flex: 1 }}>
@@ -108,17 +115,9 @@ export function FindingRow({ finding, expanded, onToggle, target, environment, r
             </Text>
           ) : null}
 
-          <Text variant="meta" tone="faint" tabular>
-            {`Found ${timeAgo(finding.createdAt)}${finding.resolvedAt ? ` · ${DECIDED_VERB[finding.status]} ${timeAgo(finding.resolvedAt)}` : ""}`}
-          </Text>
+          {finding.status !== "open" && finding.resolvedAt ? <TimeAgo iso={finding.resolvedAt} prefix={DECIDED_VERB[finding.status]} /> : null}
 
-          {pendingDeploy || open || onInspectTarget ? (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: t.space.sm }}>
-              {pendingDeploy && onReviewPlan ? <Button title="Review plan" variant="secondary" size="sm" onPress={onReviewPlan} /> : null}
-              {open ? <Button title="Ask the Navigator" variant="secondary" size="sm" icon={Sparkles} onPress={onAskNavigator} /> : null}
-              {onInspectTarget && target?.node ? <Button title={`Inspect ${target.node.nodeType}`} variant="ghost" size="sm" onPress={onInspectTarget} /> : null}
-            </View>
-          ) : null}
+          {actions.length > 0 ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: t.space.sm }}>{actions}</View> : null}
         </Animated.View>
       ) : null}
     </View>

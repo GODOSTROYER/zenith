@@ -12,7 +12,7 @@
 import { ZenithError } from "../contract";
 import { asDeploymentEvent, asLogLine, isTerminalStatus, snapshotEvents, toLogLine, type WireLogLine } from "./adapters";
 import { frameJson, parseSseText, pumpSse, streamOf } from "./sse";
-import { errorFromBody, type Transport } from "./transport";
+import { errorFromBody, TIMED_OUT, type Transport } from "./transport";
 import type { Deployment, DeploymentEvent, LogLine } from "@/lib/types";
 
 const RECONNECT_MS = 1200;
@@ -22,7 +22,10 @@ const HELD_MS = 15_000;
 /** Statuses that mean the deployment can no longer be read — waiting longer changes nothing. */
 const GONE = [401, 403, 404, 410];
 
-type Connection = "done" | "gone" | "unstreamable" | "broken";
+/** A streaming server sends its headers at once; one that has not after this long is not streaming. */
+const STREAM_OPEN_MS = 8000;
+
+type Connection = "done" | "gone" | "unstreamable" | "stalled" | "broken";
 
 /**
  * Live events for one deployment, replayed from the start.
@@ -81,7 +84,7 @@ export function watchDeployment(http: Transport, deploymentId: string, onEvent: 
   /** One connection to the event stream: replay after the cursor, then tail until it ends. */
   const connect = async (): Promise<Connection> => {
     controller = new AbortController();
-    const res = await http.open(`${path}/events?after=${state.cursor}`, controller.signal);
+    const res = await http.open(`${path}/events?after=${state.cursor}`, controller.signal, STREAM_OPEN_MS);
     if (!res.ok) {
       controller.abort();
       return GONE.includes(res.status) ? "gone" : "broken";
@@ -159,12 +162,21 @@ export function watchDeployment(http: Transport, deploymentId: string, onEvent: 
       let outcome: Connection;
       try {
         outcome = await connect();
-      } catch {
-        outcome = "broken";
+      } catch (cause) {
+        outcome = cause instanceof ZenithError && cause.status === TIMED_OUT ? "stalled" : "broken";
       }
       if (!live()) return;
       if (outcome === "done" || outcome === "gone") return finish();
       if (outcome === "unstreamable") return poll();
+      if (outcome === "stalled") {
+        // No headers from the event route while the server answers everything
+        // else: a fetch (or a proxy) that holds the response until it is
+        // complete. Streaming will not work on this connection, so poll.
+        const current = await snapshot();
+        if (!live()) return;
+        if (current === "gone") return finish();
+        if (current) return poll();
+      }
 
       // A connection that held for a while and then dropped (an idle proxy, a
       // phone that slept) is not a failing server: reconnect promptly.

@@ -23,6 +23,9 @@ export type HttpResponse = Awaited<ReturnType<typeof expoFetch>>;
 /** The fix attached to every 401: the product API has no sign-in a phone can use. */
 export const SIGN_IN_FIX = "This server requires sign-in. Mobile sign-in is not available yet — use a local-mode server or the demo workspace.";
 
+/** `ZenithError.status` for a request this client gave up waiting on (0 means the network refused it outright). */
+export const TIMED_OUT = 408;
+
 const JSON_TIMEOUT_MS = 20_000;
 const CONNECT_TIMEOUT_MS = 15_000;
 const ETAG_CACHE_MAX = 32;
@@ -35,7 +38,8 @@ export function normalizeServerUrl(input: string): string {
   const trimmed = input.trim();
   if (!trimmed) return "";
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
-  return withScheme.replace(/\/+$/, "");
+  // Schemes are case-insensitive; keep one spelling so the stored session URL is stable.
+  return withScheme.replace(/^[a-z][a-z0-9+.-]*:\/\//i, (scheme) => scheme.toLowerCase()).replace(/\/+$/, "");
 }
 
 /** `host[:port]` of a normalised URL, for messages and `client.origin`. */
@@ -219,7 +223,7 @@ export class Transport {
 
   private unreachable(timedOut: boolean, timeoutMs: number): ZenithError {
     return timedOut
-      ? new ZenithError(`${this.host} did not answer within ${Math.round(timeoutMs / 1000)} seconds.`, 0, "Check that the server is still running and reachable from this device, then retry.")
+      ? new ZenithError(`${this.host} did not answer within ${Math.round(timeoutMs / 1000)} seconds.`, TIMED_OUT, "Check that the server is still running and reachable from this device, then retry.")
       : new ZenithError(`Could not reach ${this.host}.`, 0, "Check your connection and that the server is still running, then retry.");
   }
 }

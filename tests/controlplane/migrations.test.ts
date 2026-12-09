@@ -174,7 +174,12 @@ async function expectHistoricalContractRefusal(db: PlatformDbHandle, versions: n
     expect(error).toBeInstanceOf(ContractMigrationRefusedError);
     expect((error as ContractMigrationRefusedError).details?.versions).toEqual(versions);
     for (const version of versions) expect((error as Error).message).toContain(`migration ${version} (`);
-    expect((error as Error).message).toContain("no LIFE-10 approval is registered");
+    // Every historical contract migration is registered (legacy upgrade path, compat.ts); the refusal is
+    // the missing operator confirmation, and it names the complete list the run needs.
+    const required = (error as ContractMigrationRefusedError).details?.required as number[];
+    expect(required).toEqual(expect.arrayContaining(versions));
+    expect((error as Error).message).toContain(`ZENITH_ALLOW_CONTRACT_MIGRATIONS=${required.join(",")}`);
+    expect((error as Error).message).toContain("previous release is drained");
   } finally {
     if (enforcement === undefined) delete process.env.ZENITH_ENFORCE_EXPAND_ONLY;
     else process.env.ZENITH_ENFORCE_EXPAND_ONLY = enforcement;
@@ -318,7 +323,7 @@ describe.each(lanes)("migrator [$name]", (lane) => {
         values ($1,$2,$3,$4,'approve',$5::text::jsonb,$6,'editor','legacy',clock_timestamp() + interval '1 hour')`,
       [approvalId, workspaceId, op.id, op.proposalDigest, JSON.stringify(approver), approver.id]);
       await db.query("update platform.operations set status = 'approved' where workspace_id = $1 and id = $2", [workspaceId, op.id]);
-      // 61 (hold generations) drops the holds primary key: a contract migration with no LIFE-10 approval registered yet.
+      // 61 (hold generations) drops the holds primary key: a registered contract migration that still needs operator confirmation.
       await expectHistoricalContractRefusal(db, [4, 5, 11, 15, 28, 30, 49, 51, 57, 58, 61]);
       await historicalFixtureRange(db, 4, 30);
       expect((await migrateDrainedWave5(db)).applied).toEqual(PLATFORM_MIGRATIONS.filter(m => m.version > 30).map(m => m.version));
@@ -465,7 +470,7 @@ describe.each(lanes)("migrator [$name]", (lane) => {
       expect(missingLedger).toBeInstanceOf(PlatformSchemaError);
       expect((missingLedger as PlatformSchemaError).code).toBe("schema_behind");
       expect((missingLedger as Error).message).toContain("npx tsx scripts/platform/migrate.ts");
-      expect((missingLedger as Error).message).toContain("supabase/migrations/0014_platform_core.sql");
+      expect((missingLedger as Error).message).toContain(`supabase/migrations/${EMITTED_FILE}`);
 
       await migratePlatformDb(db);
       const second: PlatformMigration = { version: NEXT, name: "second", sql: "create table if not exists platform.zz_second (id int primary key);" };

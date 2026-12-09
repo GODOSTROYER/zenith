@@ -36,6 +36,7 @@ const SOURCE_SNAPSHOTS: Record<string, { branch: string; commit: string }> = {
     .map(name => [name, { branch: "ws/docs-sync-2", commit: "3c1fa66" }])),
   "DEPLOYING.md": { branch: "prod/compose", commit: "443bfeaf537dd5d5324d33c84fc544ede0baa632" },
   "MFA.md": { branch: "prod/compose", commit: "9594a9e" },
+  "UPGRADING-LEGACY-DATABASES.md": { branch: "fix/prod-infra", commit: "06b9c0f" },
   "RECOVERY.md": { branch: "prod/compose", commit: "443bfeaf537dd5d5324d33c84fc544ede0baa632" },
   "OBSERVATION-REPAIR.md": { branch: "codex/production-2026-10-02", commit: "8657abd" },
   "ECS-REPLICA-REPAIR.md": { branch: "ws/prod-ecs-replica-repair", commit: "b46fb8a" },

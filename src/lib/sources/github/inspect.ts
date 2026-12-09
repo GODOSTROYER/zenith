@@ -15,9 +15,11 @@
 import { createHash } from "node:crypto";
 import type { Sql } from "@/lib/controlplane/types";
 import { analyzeRepository, snapshotFromGithub, type BuildPlan, type Confidence } from "@/lib/analysis";
-import { createGithubImmutableSourceAccess } from "./runtime";
+import { githubApiHeaders, githubSnapshotFailure, withPublicGithubCredential } from "./public-api";
+import { withGithubRetry, isGithubRateLimited, githubRetryAfterMs, type GithubRetryOptions } from "./retry";
+import { createGithubImmutableSourceAccess, type GithubImmutableSourceDeps } from "./runtime";
 import { createGithubSourceStore } from "./store";
-import { GithubSourceError, repository } from "./types";
+import { GithubSourceError, githubFailure, repository } from "./types";
 
 export interface SourceInspectionRequest {
   workspaceId: string;
@@ -77,7 +79,7 @@ export function normalizeInspectionRoot(raw: string | undefined): string {
 }
 
 /** Walk the pinned commit tree one directory at a time. Returns the tree sha of the directory, or the blob mode for a file. */
-async function walkTree(location: { owner: string; repo: string }, commitSha: string, path: string, kind: "tree" | "blob", token: string | undefined, fetchImpl: typeof fetch, signal?: AbortSignal): Promise<string> {
+async function walkTree(location: { owner: string; repo: string }, commitSha: string, path: string, kind: "tree" | "blob", authorization: string | undefined, fetchImpl: typeof fetch, signal?: AbortSignal, retry?: GithubRetryOptions): Promise<string> {
   let sha = commitSha;
   const parts = path === "" ? [] : path.split("/");
   const refuse = (reason: string): never => { throw new GithubSourceError("refused", reason); };
@@ -90,10 +92,19 @@ async function walkTree(location: { owner: string; repo: string }, commitSha: st
   });
   for (let i = 0; i <= parts.length; i++) {
     if (deadline.aborted) throw new GithubSourceError("unavailable");
-    const pending = fetchImpl(`https://api.github.com/repos/${location.owner}/${location.repo}/git/trees/${sha}`, {
-      headers: { Accept: "application/vnd.github+json", "User-Agent": "zenith-source-inspect", "X-GitHub-Api-Version": "2026-03-10", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, redirect: "error", signal: deadline });
-    void pending.then(response => { if (deadline.aborted) void response.body?.cancel().catch(() => undefined); }, () => undefined);
-    const response = await bounded(pending), cap = 8 * 1024 * 1024;
+    const url = `https://api.github.com/repos/${location.owner}/${location.repo}/git/trees/${sha}`;
+    const response = await withGithubRetry(() => {
+      if (deadline.aborted) throw new GithubSourceError("unavailable");
+      const pending = fetchImpl(url, { headers: githubApiHeaders(url, "application/vnd.github+json", "zenith-source-inspect", authorization), redirect: "error", signal: deadline });
+      void pending.then(late => { if (deadline.aborted) void late.body?.cancel().catch(() => undefined); }, () => undefined);
+      return bounded(pending);
+    }, deadline, retry).catch(() => { throw new GithubSourceError("unavailable"); });
+    const cap = 8 * 1024 * 1024;
+    if (isGithubRateLimited(response)) {
+      void response.body?.cancel().catch(() => undefined);
+      const wait = githubRetryAfterMs(response, (retry?.now ?? Date.now)());
+      throw githubFailure("rate_limited", { retryAfterSeconds: wait === undefined ? undefined : wait / 1000 });
+    }
     if (!response.ok || Number(response.headers.get("content-length")) > cap || !response.body) {
       void response.body?.cancel().catch(() => undefined);
       return refuse("The repository tree at the pinned commit could not be read.");
@@ -123,7 +134,15 @@ async function walkTree(location: { owner: string; repo: string }, commitSha: st
   return sha;
 }
 
-export function createGithubSourceInspector(deps: { db: () => Promise<Sql>; fetchImpl?: typeof fetch; env?: Readonly<Record<string, string | undefined>> }) {
+/** Tree reads use the installation token for a bound repository, else the App client credential when configured. */
+function treeReader(deps: GithubImmutableSourceDeps, location: { owner: string; repo: string }, commitSha: string, token: string | undefined, signal: AbortSignal) {
+  const doFetch = deps.fetchImpl ?? fetch;
+  return (path: string, kind: "tree" | "blob") => token
+    ? walkTree(location, commitSha, path, kind, `Bearer ${token}`, doFetch, signal, deps.retry)
+    : withPublicGithubCredential(deps.env, authorization => walkTree(location, commitSha, path, kind, authorization, doFetch, signal, deps.retry));
+}
+
+export function createGithubSourceInspector(deps: GithubImmutableSourceDeps & { db: () => Promise<Sql> }) {
   const access = createGithubImmutableSourceAccess(deps);
   return async function inspect(input: SourceInspectionRequest): Promise<SourceInspection> {
     const location = repository(input.owner, input.repo);
@@ -132,7 +151,8 @@ export function createGithubSourceInspector(deps: { db: () => Promise<Sql>; fetc
     const signal = AbortSignal.any([...(input.signal ? [input.signal] : []), AbortSignal.timeout(60_000)]);
     return access({ ...location, workspaceId: input.workspaceId, environmentId: input.environmentId, ref: input.ref, signal, accessKind: input.accessKind }, async (identity, token) => {
       // The commit SHA, not the moving ref, is fetched: analysis describes exactly what a build would get.
-      const snapshot = await snapshotFromGithub({ owner: identity.owner, repo: identity.repo, ref: identity.commitSha, token, fetchImpl: deps.fetchImpl, timeoutMs: 45_000, signal });
+      const snapshot = await snapshotFromGithub({ owner: identity.owner, repo: identity.repo, ref: identity.commitSha, token, fetchImpl: deps.fetchImpl, timeoutMs: 45_000, signal, retry: deps.retry })
+        .catch(error => { throw githubSnapshotFailure(error, { repository: `${identity.owner}/${identity.repo}`, ref: input.ref }) ?? error; });
       const analysis = analyzeRepository(snapshot);
       const inside = (dir: string) => root === "" || dir === root || dir.startsWith(`${root}/`);
       const candidates: BuildCandidate[] = analysis.builds.filter(plan => inside(plan.value.root)).map(plan => ({
@@ -146,9 +166,9 @@ export function createGithubSourceInspector(deps: { db: () => Promise<Sql>; fetc
       const dockerfile = selected?.strategy === "dockerfile" ? selected.dockerfile : undefined;
       let proof: { contextDir: string; contextDigest: string } | undefined;
       if (dockerfile) {
-        const doFetch = deps.fetchImpl ?? fetch;
-        const contextTree = await walkTree(location, identity.commitSha, contextDir, "tree", token, doFetch, signal);
-        const dockerfileBlob = await walkTree(location, identity.commitSha, dockerfile, "blob", token, doFetch, signal);
+        const tree = treeReader(deps, location, identity.commitSha, token, signal);
+        const contextTree = await tree(contextDir, "tree");
+        const dockerfileBlob = await tree(dockerfile, "blob");
         proof = { contextDir, contextDigest: computeContextDigest({ repo: `${identity.owner}/${identity.repo}`, commit: identity.commitSha, contextDir, contextTree, dockerfile, dockerfileBlob }) };
       }
       const bindingState = identity.binding ? await createGithubSourceStore(await deps.db()).getState(input.workspaceId, { repositoryId: identity.repositoryId }) : undefined;
@@ -184,7 +204,7 @@ export interface ContextVerification {
  * directory and the Dockerfile exist as regular tree entries), never trusted from the manifest. Returns false
  * on any mismatch or read failure; it never throws a detail that could leak repository content.
  */
-export function createGithubContextVerifier(deps: { db: () => Promise<Sql>; fetchImpl?: typeof fetch; env?: Readonly<Record<string, string | undefined>> }) {
+export function createGithubContextVerifier(deps: GithubImmutableSourceDeps & { db: () => Promise<Sql> }) {
   const access = createGithubImmutableSourceAccess(deps);
   return async function verifyContext(input: ContextVerification): Promise<boolean> {
     try {
@@ -197,9 +217,9 @@ export function createGithubContextVerifier(deps: { db: () => Promise<Sql>; fetc
       const signal = AbortSignal.any([...(input.signal ? [input.signal] : []), AbortSignal.timeout(60_000)]);
       return await access({ ...location, workspaceId: input.workspaceId, environmentId: input.environmentId, ref: input.commitSha, signal }, async (identity, token) => {
         if (identity.commitSha !== input.commitSha) return false;
-        const doFetch = deps.fetchImpl ?? fetch;
-        const contextTree = await walkTree(location, identity.commitSha, root, "tree", token, doFetch, signal);
-        const dockerfileBlob = await walkTree(location, identity.commitSha, dockerfile, "blob", token, doFetch, signal);
+        const tree = treeReader(deps, location, identity.commitSha, token, signal);
+        const contextTree = await tree(root, "tree");
+        const dockerfileBlob = await tree(dockerfile, "blob");
         const derived = computeContextDigest({ repo: `${identity.owner}/${identity.repo}`, commit: identity.commitSha, contextDir: root, contextTree, dockerfile, dockerfileBlob });
         return derived === input.contextDigest;
       });

@@ -13,12 +13,27 @@
  * the compressed-size cap, so a hostile or huge repository cannot make this
  * function buffer more than the cap.
  *
+ * Transient answers (network errors, 5xx, 429 and rate-limit 403s) are retried at most three
+ * times in total, with jittered exponential backoff that honours `Retry-After` up to 10 s and
+ * stops at the caller's deadline. A failed download is an `AnalysisInputError` with code
+ * `fetch_failed`; when it is a `GithubDownloadError` it also carries the HTTP status and the
+ * rate-limit wait, never the response body.
+ *
  * Not verified against live GitHub in this repository's tests (they inject
  * `fetchImpl`): private-repository access through codeload with a bearer
  * token is GitHub's documented behaviour, but no request was made here.
  */
+import { githubRetryAfterMs, isGithubRateLimited, withGithubRetry, type GithubRetryOptions } from "@/lib/sources/github/retry";
 import { snapshotFromTarball } from "./snapshot";
 import { AnalysisInputError, DEFAULT_SNAPSHOT_LIMITS, type RepoSnapshot, type SnapshotLimits } from "./types";
+
+/** A non-OK GitHub download. `status` and `retryAfterMs` are safe to show; the body is never kept. */
+export class GithubDownloadError extends AnalysisInputError {
+  constructor(message: string, readonly status: number, readonly rateLimited: boolean, readonly retryAfterMs?: number) {
+    super("fetch_failed", message);
+    this.name = "GithubDownloadError";
+  }
+}
 
 export interface GithubSnapshotRequest {
   owner: string;
@@ -32,6 +47,8 @@ export interface GithubSnapshotRequest {
   signal?: AbortSignal;
   /** Retain bounded documentation/tests as untrusted evidence for an agent, never as deployable roots. */
   includeEvidence?: boolean;
+  /** Backoff controls (injectable sleep/clock for tests). */
+  retry?: GithubRetryOptions;
 }
 
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
@@ -99,10 +116,14 @@ export async function snapshotFromGithub(req: GithubSnapshotRequest): Promise<Re
     const target = new URL(url);
     const headers: Record<string, string> = { Accept: "application/x-gzip, application/gzip, */*", "User-Agent": "zenith-analysis" };
     if (req.token && target.hostname === "codeload.github.com") headers.Authorization = `Bearer ${req.token}`;
+    const hopUrl = url;
     try {
-      const pending = doFetch(url, { method: "GET", headers, redirect: "manual", signal });
-      void pending.then(response => { if (signal.aborted) void response.body?.cancel().catch(() => undefined); }, () => undefined);
-      res = await duringDownload(pending, signal);
+      res = await withGithubRetry(() => {
+        if (signal.aborted) throw new AnalysisInputError("fetch_failed", "The GitHub download could not be completed.");
+        const pending = doFetch(hopUrl, { method: "GET", headers, redirect: "manual", signal });
+        void pending.then(response => { if (signal.aborted) void response.body?.cancel().catch(() => undefined); }, () => undefined);
+        return duringDownload(pending, signal);
+      }, signal, req.retry);
     } catch {
       // Transport diagnostics and abort reasons can contain credentials.
       throw new AnalysisInputError("fetch_failed", "The GitHub download could not be completed.");
@@ -126,18 +147,23 @@ export async function snapshotFromGithub(req: GithubSnapshotRequest): Promise<Re
   if (!res || !res.ok) {
     void res?.body?.cancel().catch(() => undefined);
     const status = res?.status ?? 0;
-    throw new AnalysisInputError(
-      "fetch_failed",
+    const rateLimited = res ? isGithubRateLimited(res) : false;
+    throw new GithubDownloadError(
       status === 404
         ? "GitHub returned 404: the repository or ref does not exist, or it is private and the token cannot read it."
-        : `GitHub returned HTTP ${status}.`
+        : rateLimited ? `GitHub returned HTTP ${status}: rate limit reached.` : `GitHub returned HTTP ${status}.`,
+      status, rateLimited, res && rateLimited ? githubRetryAfterMs(res, (req.retry?.now ?? Date.now)()) : undefined,
     );
   }
 
   const bytes = await readCapped(res, limits.maxCompressedBytes, signal);
-  return snapshotFromTarball(bytes, limits, {
+  // A variable (not a literal) so the optional cancellation field is accepted whether or not
+  // this snapshot reader version declares it.
+  const options: NonNullable<Parameters<typeof snapshotFromTarball>[2]> & { signal?: AbortSignal } = {
     source: { kind: "github", ref: req.ref, repo: `https://github.com/${req.owner}/${req.repo}` },
     stripComponents: 1,
     includeEvidence: req.includeEvidence,
-  });
+    signal: signal,
+  };
+  return snapshotFromTarball(bytes, limits, options);
 }

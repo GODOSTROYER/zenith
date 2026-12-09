@@ -6,7 +6,8 @@
  */
 import type { Sql } from "@/lib/controlplane/types";
 import { snapshotFromGithub, type RepoSnapshot } from "@/lib/analysis";
-import { createGithubImmutableSourceAccess } from "@/lib/sources/github/runtime";
+import { createGithubImmutableSourceAccess, type GithubImmutableSourceDeps } from "@/lib/sources/github/runtime";
+import { githubSnapshotFailure } from "@/lib/sources/github/public-api";
 import { createGithubContextVerifier, normalizeInspectionRoot } from "@/lib/sources/github/inspect";
 import { createGithubSourceStore, type GithubBindingState } from "@/lib/sources/github/store";
 import { GithubSourceError, repository, type GithubImmutableSource } from "@/lib/sources/github/types";
@@ -23,7 +24,7 @@ function assertSameGrant(state: GithubBindingState | undefined, identity: Github
   if (!binding && pinned || binding && (!pinned || binding.appId !== pinned.appId || binding.installationId !== pinned.installationId || binding.repositoryId !== pinned.repositoryId || binding.version !== pinned.version)) throw new GithubSourceError("conflict");
 }
 
-export function createGithubSource(deps: { db: () => Promise<Sql>; fetchImpl?: typeof fetch; env?: Readonly<Record<string, string | undefined>> }): { read: SourceReader; resolve: SourceResolver; assertLocalAccess: (request: SourceRequest) => Promise<void> } {
+export function createGithubSource(deps: GithubImmutableSourceDeps & { db: () => Promise<Sql> }): { read: SourceReader; resolve: SourceResolver; assertLocalAccess: (request: SourceRequest) => Promise<void> } {
   const access = createGithubImmutableSourceAccess(deps);
   const verifyContext = createGithubContextVerifier(deps);
   const cache = new Map<string, { snapshot: RepoSnapshot; bytes: number; expiresAt: number }>();
@@ -78,7 +79,8 @@ export function createGithubSource(deps: { db: () => Promise<Sql>; fetchImpl?: t
       let entry = cache.get(key);
       if (!entry) {
         const full = await snapshotFromGithub({ owner: identity.owner, repo: identity.repo, ref: identity.commitSha, token,
-          fetchImpl: deps.fetchImpl, timeoutMs: 45_000, includeEvidence: true, signal: acquisitionSignal ?? request.signal });
+          fetchImpl: deps.fetchImpl, timeoutMs: 45_000, includeEvidence: true, signal: acquisitionSignal ?? request.signal, retry: deps.retry })
+          .catch(error => { throw githubSnapshotFailure(error, { repository: `${identity.owner}/${identity.repo}`, ref: request.ref }) ?? error; });
         // Analyze the complete retained workspace so shared-library dependencies remain visible.
         // requirementsForRoot selects the requested application's services after static analysis.
         const snapshot = redactedSnapshot(full);

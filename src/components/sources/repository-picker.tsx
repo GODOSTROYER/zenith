@@ -8,6 +8,7 @@ import { Callout } from "@/components/ui/callout";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { isGithubFailureMessage } from "@/lib/sources/github/types";
 
 /** Safe browser projection. Credentials and source file contents never enter this component. */
 export interface SourceBindingView {
@@ -74,6 +75,11 @@ export interface RepositoryDraft {
 
 export function sourceError(error: unknown): string {
   if (error instanceof ApiError) {
+    // Readable GitHub outcomes (not found, private, rate limited, too large) are composed by the
+    // server from validated coordinates only; show them as they are.
+    if ([403, 404, 413, 429, 503].includes(error.status) && isGithubFailureMessage(error.message)) return error.message;
+    if (error.status === 429) return "GitHub rate limit reached; try again in a few minutes.";
+    if (error.status === 413) return "The repository archive is larger than Zenith's size limit.";
     if (error.status === 401) return "Sign in again, then reload before retrying.";
     if (error.status === 403) return "Access was refused. Check your workspace role, GitHub repository access, and any required security verification, then retry.";
     if (error.status === 404) return "This repository or connection is unavailable in this workspace. Refresh connections or ask an admin to grant access.";

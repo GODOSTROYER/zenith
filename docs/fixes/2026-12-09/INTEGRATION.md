@@ -257,4 +257,4 @@ Land the work as **several PRs, in the merge order above**. The integration bran
 7. **`fix/modes-deploy-cost`**, with the tier merge (`e5552b9`) and the VM price fix (`1ced356`).
 8. **Integration items 7, 8, 9 and 10** (`e5552b9` part, `c217885`) can go in the PR where each first applies. Alternatively, land one final small "integration glue" PR.
 
-**The single-PR alternative:** merging `integration/prod-2026-12-09` as one PR is faster and is what was verified end to end. It is a very large review: 7 branches and about 200 files.
+**The single-PR alternative:** merging `integration/prod-2026-12-09` as one PR is faster and is what was verified end to end. It is a very large review: 7 branches and roughly 1,000 files (about 68k added lines, most of them screenshots, the price snapshot and fixtures).

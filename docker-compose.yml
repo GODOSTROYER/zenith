@@ -5,6 +5,15 @@
 #
 # `zenith` sits behind the `app` profile, so the bare `up` never starts it: the
 # common case is a host dev server talking to a containerised LocalStack.
+#
+# Auth (D1): the app container needs Supabase keys in `.env` at build time, or
+# the explicit demo opt-in. Without either it refuses to start and says why.
+#
+#   ZENITH_DEMO_MODE=1 docker compose --profile app up --build
+#
+# runs the keyless local demo: no sign-in, EVERY visitor who can reach the
+# port is an admin, a warning is logged and every page shows a banner. Never
+# for anything other people can reach.
 
 services:
   localstack:
@@ -48,7 +57,8 @@ services:
       # NEXT_PUBLIC_* must be baked in at build time (see Dockerfile). Compose
       # interpolates these from the shell or from `.env` ONLY — it does not read
       # `.env.local` for interpolation, so Supabase keys have to be in `.env`
-      # for the image build to pick them up. Unset builds local demo mode.
+      # for the image build to pick them up. Unset builds an image that refuses
+      # to start unless run with ZENITH_DEMO_MODE=1 (see the top of this file).
       args:
         NEXT_PUBLIC_SUPABASE_URL: "${NEXT_PUBLIC_SUPABASE_URL:-}"
         NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}"
@@ -70,6 +80,12 @@ services:
       ZENITH_LOCALSTACK_ENDPOINT: http://localstack:4566
       PORT: "3400"
       HOSTNAME: 0.0.0.0
+      # D1 demo opt-in, interpolated from the shell or `.env` and empty
+      # otherwise. Empty means "not asked", so a keyless build fails closed
+      # instead of silently serving an open admin. This explicit entry beats
+      # env_file, so a value only in `.env.local` is ignored: opt in on the
+      # command line (`ZENITH_DEMO_MODE=1 docker compose …`) where it is seen.
+      ZENITH_DEMO_MODE: "${ZENITH_DEMO_MODE:-}"
     ports:
       # Override the host side when 3400 is already taken:
       #   ZENITH_PORT=3500 docker compose --profile app up
@@ -87,7 +103,9 @@ services:
         - CMD
         - node
         - -e
-        - "fetch('http://127.0.0.1:3400/api/me').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        # 200 with auth configured or in demo mode; 503 when unconfigured (and a
+      # production container without either has already exited at boot).
+      - "fetch('http://127.0.0.1:3400/api/me').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
       interval: 15s
       timeout: 5s
       retries: 5

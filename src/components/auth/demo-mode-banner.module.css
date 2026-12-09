@@ -1,0 +1,14 @@
+/* A class, not a style attribute: the app's CSP may refuse inline styles. */
+.banner {
+  position: relative;
+  z-index: 2147483000;
+  padding: 6px 16px;
+  background: #b42318;
+  color: #fff;
+  font: 600 13px/1.4 system-ui, sans-serif;
+  text-align: center;
+}
+
+.fix {
+  font-weight: 400;
+}

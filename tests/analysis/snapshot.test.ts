@@ -69,7 +69,7 @@ describe("classifyPath", () => {
 });
 
 describe("snapshotFromTarball: what is kept and what is refused", () => {
-  it("reads a GitHub-style archive: strips the wrapper directory, keeps the commit from the pax header", () => {
+  it("reads a GitHub-style archive: strips the wrapper directory, keeps the commit from the pax header", async () => {
     const tar = writeTar([
       { path: "pax_global_header", type: "paxGlobal", bytes: paxRecord("comment", SHA) },
       { path: `acme-app-${SHA.slice(0, 7)}/`, type: "dir" },
@@ -77,28 +77,28 @@ describe("snapshotFromTarball: what is kept and what is refused", () => {
       file(`acme-app-${SHA.slice(0, 7)}/src/index.js`, "console.log(1)"),
       file(`acme-app-${SHA.slice(0, 7)}/README.md`, "# hi"),
     ]);
-    const snap = snapshotFromTarball(gzip(tar), {}, { source: { kind: "github", ref: "main", repo: "https://github.com/acme/app" } });
+    const snap = await snapshotFromTarball(gzip(tar), {}, { source: { kind: "github", ref: "main", repo: "https://github.com/acme/app" } });
     expect(paths(snap)).toEqual(["package.json", "src/index.js"]);
     expect(snap.source).toEqual({ kind: "github", ref: "main", repo: "https://github.com/acme/app", commit: SHA });
     expect(snap.truncated).toBe(false);
     expect(skipped(snap, "irrelevant")).toBe(1);
   });
 
-  it("accepts a plain (not gzipped) tar and defaults the source to a tarball", () => {
-    const snap = snapshotFromTarball(writeTar([file("package.json", "{}")]));
+  it("accepts a plain (not gzipped) tar and defaults the source to a tarball", async () => {
+    const snap = await snapshotFromTarball(writeTar([file("package.json", "{}")]));
     expect(paths(snap)).toEqual(["package.json"]);
     expect(snap.source).toEqual({ kind: "tarball" });
   });
 
-  it("strips a single wrapper directory but not a conventional source directory", () => {
-    expect(paths(snapshotFromTarball(writeTar([file("wrapper/package.json", "{}"), file("wrapper/src/a.js", "1")])))).toEqual(["package.json", "src/a.js"]);
-    expect(paths(snapshotFromTarball(writeTar([file("src/a.js", "1"), file("src/b.js", "2")])))).toEqual(["src/a.js", "src/b.js"]);
-    expect(paths(snapshotFromTarball(writeTar([file("package.json", "{}"), file("wrapper/x.js", "1")])))).toEqual(["package.json", "wrapper/x.js"]);
-    expect(paths(snapshotFromTarball(writeTar([file("a/b/package.json", "{}")]), {}, { stripComponents: 2 }))).toEqual(["package.json"]);
+  it("strips a single wrapper directory but not a conventional source directory", async () => {
+    expect(paths(await snapshotFromTarball(writeTar([file("wrapper/package.json", "{}"), file("wrapper/src/a.js", "1")])))).toEqual(["package.json", "src/a.js"]);
+    expect(paths(await snapshotFromTarball(writeTar([file("src/a.js", "1"), file("src/b.js", "2")])))).toEqual(["src/a.js", "src/b.js"]);
+    expect(paths(await snapshotFromTarball(writeTar([file("package.json", "{}"), file("wrapper/x.js", "1")])))).toEqual(["package.json", "wrapper/x.js"]);
+    expect(paths(await snapshotFromTarball(writeTar([file("a/b/package.json", "{}")]), {}, { stripComponents: 2 }))).toEqual(["package.json"]);
   });
 
-  it("refuses traversal, absolute and unsafe names and reports them without keeping them", () => {
-    const snap = snapshotFromTarball(
+  it("refuses traversal, absolute and unsafe names and reports them without keeping them", async () => {
+    const snap = await snapshotFromTarball(
       writeTar([
         file("../evil.js", "x"),
         file("a/../../evil2.js", "x"),
@@ -114,8 +114,8 @@ describe("snapshotFromTarball: what is kept and what is refused", () => {
     expect(skipped(snap, "bad_path")).toBe(2);
   });
 
-  it("skips symlinks, hard links and device entries instead of following them", () => {
-    const snap = snapshotFromTarball(
+  it("skips symlinks, hard links and device entries instead of following them", async () => {
+    const snap = await snapshotFromTarball(
       writeTar([
         { path: "link.js", type: "symlink", linkname: "/etc/passwd" },
         { path: "hard.js", type: "hardlink", linkname: "ok.js" },
@@ -131,8 +131,8 @@ describe("snapshotFromTarball: what is kept and what is refused", () => {
     expect(snap.truncated).toBe(false);
   });
 
-  it("skips oversize and binary files, and never copies their bytes", () => {
-    const snap = snapshotFromTarball(
+  it("skips oversize and binary files, and never copies their bytes", async () => {
+    const snap = await snapshotFromTarball(
       writeTar([file("src/huge.js", "a".repeat(10 * 1024 * 1024)), { path: "src/blob.js", bytes: Buffer.from([0x61, 0x00, 0x62]) }, file("src/ok.js", "1")])
     );
     expect(paths(snap)).toEqual(["src/ok.js"]);
@@ -141,14 +141,14 @@ describe("snapshotFromTarball: what is kept and what is refused", () => {
     expect(snap.skipped?.find((s) => s.reason === "oversize")?.examples).toEqual(["src/huge.js"]);
   });
 
-  it("keeps the first of a duplicated path", () => {
-    const snap = snapshotFromTarball(writeTar([file("package.json", '{"first":1}'), file("package.json", '{"second":1}')]));
+  it("keeps the first of a duplicated path", async () => {
+    const snap = await snapshotFromTarball(writeTar([file("package.json", '{"first":1}'), file("package.json", '{"second":1}')]));
     expect(snap.files).toEqual([{ path: "package.json", content: '{"first":1}' }]);
     expect(skipped(snap, "duplicate")).toBe(1);
   });
 
-  it("rewrites .env files to names only before they are kept", () => {
-    const snap = snapshotFromTarball(writeTar([file(".env", "API_SECRET=sk_live_CANARY123456789012345\nEMPTY=\n# comment with a=secret\nexport DB_URL='postgres://u:pw@h/db'\n"), file(".env.example", "FOO=bar\n")]));
+  it("rewrites .env files to names only before they are kept", async () => {
+    const snap = await snapshotFromTarball(writeTar([file(".env", "API_SECRET=sk_live_CANARY123456789012345\nEMPTY=\n# comment with a=secret\nexport DB_URL='postgres://u:pw@h/db'\n"), file(".env.example", "FOO=bar\n")]));
     const env = snap.files.find((f) => f.path === ".env")!.content;
     expect(env).not.toContain("CANARY");
     expect(env).not.toContain("postgres://");
@@ -157,85 +157,85 @@ describe("snapshotFromTarball: what is kept and what is refused", () => {
     expect(snap.files.find((f) => f.path === ".env.example")!.content).toBe("FOO=<set>\n");
   });
 
-  it("keeps lock files and migration SQL as content-free markers, whatever their size", () => {
-    const snap = snapshotFromTarball(writeTar([file("package-lock.json", "x".repeat(3 * 1024 * 1024)), file("db/migrations/001.sql", "DROP TABLE users;")]));
+  it("keeps lock files and migration SQL as content-free markers, whatever their size", async () => {
+    const snap = await snapshotFromTarball(writeTar([file("package-lock.json", "x".repeat(3 * 1024 * 1024)), file("db/migrations/001.sql", "DROP TABLE users;")]));
     expect(snap.files).toEqual([
       { path: "db/migrations/001.sql", content: "" },
       { path: "package-lock.json", content: "" },
     ]);
   });
 
-  it("does not depend on archive order", () => {
+  it("does not depend on archive order", async () => {
     const entries = [file("package.json", "{}"), file("src/a.js", "1"), file("Dockerfile", "FROM node"), file("README.md", "x")];
-    expect(snapshotFromTarball(writeTar(entries))).toEqual(snapshotFromTarball(writeTar([...entries].reverse())));
+    expect(await snapshotFromTarball(writeTar(entries))).toEqual(await snapshotFromTarball(writeTar([...entries].reverse())));
   });
 
-  it("honours pax path records and GNU long names for long paths", () => {
+  it("honours pax path records and GNU long names for long paths", async () => {
     const long = `${"deeply/".repeat(20)}nested/package.json`;
     const pax = writeTar([{ path: "PaxHeaders", type: "pax", bytes: paxRecord("path", long) }, file("short-name", "{}")]);
-    expect(paths(snapshotFromTarball(pax, {}, { stripComponents: 0 }))).toEqual([long]);
+    expect(paths(await snapshotFromTarball(pax, {}, { stripComponents: 0 }))).toEqual([long]);
     const gnu = writeTar([{ path: "././@LongLink", type: "gnuLongName", bytes: Buffer.from(`${long}\u0000`) }, file("short-name", "{}")]);
-    expect(paths(snapshotFromTarball(gnu, {}, { stripComponents: 0 }))).toEqual([long]);
+    expect(paths(await snapshotFromTarball(gnu, {}, { stripComponents: 0 }))).toEqual([long]);
   });
 });
 
 describe("snapshotFromTarball: bounds", () => {
-  it("rejects an empty upload and an archive over the compressed limit before reading it", () => {
-    expect(() => snapshotFromTarball(Buffer.alloc(0))).toThrowError(expect.objectContaining({ name: "AnalysisInputError", code: "empty_archive" }));
+  it("rejects an empty upload and an archive over the compressed limit before reading it", async () => {
+    await expect(snapshotFromTarball(Buffer.alloc(0))).rejects.toMatchObject({ name: "AnalysisInputError", code: "empty_archive" });
     const big = gzip(writeTar([file("package.json", "{}")]));
-    expect(() => snapshotFromTarball(big, { maxCompressedBytes: big.length - 1 })).toThrowError(expect.objectContaining({ code: "compressed_too_large" }));
-    expect(() => snapshotFromTarball(big, { maxCompressedBytes: big.length })).not.toThrow();
+    await expect(snapshotFromTarball(big, { maxCompressedBytes: big.length - 1 })).rejects.toMatchObject({ code: "compressed_too_large" });
+    await expect(snapshotFromTarball(big, { maxCompressedBytes: big.length })).resolves.toBeDefined();
   });
 
-  it("stops a decompression bomb at the uncompressed ceiling", () => {
+  it("stops a decompression bomb at the uncompressed ceiling", async () => {
     const bomb = zlib.gzipSync(Buffer.alloc(64 * 1024 * 1024, 0));
     expect(bomb.length).toBeLessThan(200 * 1024); // the point of a bomb
-    expect(() => snapshotFromTarball(bomb, { maxUncompressedBytes: 1024 * 1024 })).toThrowError(expect.objectContaining({ code: "uncompressed_too_large" }));
+    await expect(snapshotFromTarball(bomb, { maxUncompressedBytes: 1024 * 1024 })).rejects.toMatchObject({ code: "uncompressed_too_large" });
     const rawBig = writeTar([file("package.json", "{}")]);
-    expect(() => snapshotFromTarball(rawBig, { maxUncompressedBytes: 100 })).toThrowError(expect.objectContaining({ code: "uncompressed_too_large" }));
+    await expect(snapshotFromTarball(rawBig, { maxUncompressedBytes: 100 })).rejects.toMatchObject({ code: "uncompressed_too_large" });
   });
 
-  it("rejects a gzip magic number with garbage behind it", () => {
+  it("rejects a gzip magic number with garbage behind it", async () => {
     const garbage = Buffer.concat([Buffer.from([0x1f, 0x8b, 0x08, 0x00]), Buffer.alloc(64, 7)]);
-    expect(() => snapshotFromTarball(garbage)).toThrowError(expect.objectContaining({ code: "not_gzip" }));
+    await expect(snapshotFromTarball(garbage)).rejects.toMatchObject({ code: "not_gzip" });
   });
 
-  it("caps the number of entries examined and marks the snapshot truncated", () => {
+  it("caps the number of entries examined and marks the snapshot truncated", async () => {
     const entries = Array.from({ length: 50 }, (_, i) => file(`src/f${String(i).padStart(2, "0")}.js`, "1"));
-    const snap = snapshotFromTarball(writeTar(entries), { maxEntries: 10 });
+    const snap = await snapshotFromTarball(writeTar(entries), { maxEntries: 10 });
     expect(snap.files).toHaveLength(10);
     expect(snap.truncated).toBe(true);
     expect(skipped(snap, "limit_entries")).toBe(1);
   });
 
-  it("caps kept files and kept bytes and marks the snapshot truncated", () => {
+  it("caps kept files and kept bytes and marks the snapshot truncated", async () => {
     const entries = Array.from({ length: 20 }, (_, i) => file(`src/f${String(i).padStart(2, "0")}.js`, "x".repeat(100)));
-    const byCount = snapshotFromTarball(writeTar(entries), { maxKeptFiles: 5 });
+    const byCount = await snapshotFromTarball(writeTar(entries), { maxKeptFiles: 5 });
     expect(byCount.files).toHaveLength(5);
     expect(byCount.truncated).toBe(true);
     expect(skipped(byCount, "limit_kept_files")).toBe(15);
-    const byBytes = snapshotFromTarball(writeTar(entries), { maxKeptBytes: 450 });
+    const byBytes = await snapshotFromTarball(writeTar(entries), { maxKeptBytes: 450 });
     expect(byBytes.files).toHaveLength(4);
     expect(byBytes.truncated).toBe(true);
   });
 
-  it("stops at a corrupt header and reports the read as partial, keeping what came before", () => {
+  it("stops at a corrupt header and reports the read as partial, keeping what came before", async () => {
     const tar = writeTar([file("package.json", "{}"), { path: "src/bad.js", bytes: text("1"), corruptChecksum: true }, file("src/after.js", "1")]);
-    const snap = snapshotFromTarball(tar);
+    const snap = await snapshotFromTarball(tar);
     expect(paths(snap)).toEqual(["package.json"]);
     expect(snap.truncated).toBe(true);
   });
 
-  it("treats a truncated archive as partial, not as an error", () => {
+  it("treats a truncated archive as partial, not as an error", async () => {
     const tar = writeTar([file("package.json", "{}"), file("src/big.js", "y".repeat(4000))], { terminate: false });
     const cut = tar.subarray(0, tar.length - 2500);
-    const snap = snapshotFromTarball(cut);
+    const snap = await snapshotFromTarball(cut);
     expect(paths(snap)).toEqual(["package.json"]);
     expect(snap.truncated).toBe(true);
   });
 
-  it("limits path length and depth per entry, not for the whole archive", () => {
-    const snap = snapshotFromTarball(writeTar([file(`${"d/".repeat(30)}x.js`, "1"), { path: "b.js", prefix: "p".repeat(150), bytes: text("1") }, file("ok.js", "1")]), { maxPathLength: 100 });
+  it("limits path length and depth per entry, not for the whole archive", async () => {
+    const snap = await snapshotFromTarball(writeTar([file(`${"d/".repeat(30)}x.js`, "1"), { path: "b.js", prefix: "p".repeat(150), bytes: text("1") }, file("ok.js", "1")]), { maxPathLength: 100 });
     expect(paths(snap)).toEqual(["ok.js"]);
     expect(skipped(snap, "too_deep") + skipped(snap, "path_too_long")).toBe(2);
   });
@@ -397,8 +397,8 @@ describe("snapshotFromGithub", () => {
 });
 
 describe("files that usually hold secrets", () => {
-  it("are counted, never read or kept, and surface as a risk without naming values", () => {
-    const snap = snapshotFromTarball(
+  it("are counted, never read or kept, and surface as a risk without naming values", async () => {
+    const snap = await snapshotFromTarball(
       writeTar([
         file("id_rsa", "-----BEGIN OPENSSH PRIVATE KEY-----\nSECRETKEYMATERIAL\n"),
         file("deploy/prod.pem", "SECRETKEYMATERIAL"),

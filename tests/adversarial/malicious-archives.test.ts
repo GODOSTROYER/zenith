@@ -219,7 +219,7 @@ describe("GitHub source bundle (createSourceBundles.read: the build-context path
 });
 
 describe("analysis snapshot (snapshotFromTarball)", () => {
-  it("keeps only safe regular files from a hostile archive and never throws on it", () => {
+  it("keeps only safe regular files from a hostile archive and never throws on it", async () => {
     const entries: TarEntry[] = [
       { path: "repo/ok.ts", bytes: text("export {}") },
       { path: "repo/../../escape.ts", bytes: text("x") },
@@ -229,18 +229,18 @@ describe("analysis snapshot (snapshotFromTarball)", () => {
       { path: "repo/dev", type: "chardev" },
       { path: "repo/ok.ts", bytes: text("OVERWRITE") },
     ];
-    const snapshot = snapshotFromTarball(gzip(writeTar(entries)), {}, { stripComponents: 1 });
+    const snapshot = await snapshotFromTarball(gzip(writeTar(entries)), {}, { stripComponents: 1 });
     const paths = snapshot.files.map((f) => f.path);
     expect(paths).toContain("ok.ts");
     expect(paths.filter((p) => /escape|link|hard|dev|\.\./.test(p))).toEqual([]);
     expect(snapshot.files.find((f) => f.path === "ok.ts")?.content).toBe("export {}");
   });
 
-  it("bounds a decompression bomb and an entry flood by its limits", () => {
+  it("bounds a decompression bomb and an entry flood by its limits", async () => {
     const bomb = zlib.gzipSync(Buffer.alloc(32 * 1024 * 1024));
-    expect(() => snapshotFromTarball(bomb, { maxUncompressedBytes: 1024 * 1024 })).toThrow(/decompression ceiling/);
+    await expect(snapshotFromTarball(bomb, { maxUncompressedBytes: 1024 * 1024 })).rejects.toThrow(/decompression ceiling/);
     const flood: TarEntry[] = Array.from({ length: 300 }, (_, i) => ({ path: `r/f${i}.txt`, bytes: text("x") }));
-    expect(snapshotFromTarball(gzip(writeTar(flood)), { maxEntries: 50 }).files.length).toBeLessThanOrEqual(50);
+    expect((await snapshotFromTarball(gzip(writeTar(flood)), { maxEntries: 50 })).files.length).toBeLessThanOrEqual(50);
   });
 });
 

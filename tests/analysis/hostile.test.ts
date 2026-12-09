@@ -51,10 +51,12 @@ function hostileEntries(injection: string, key: string, pw: string, token: strin
   ];
 }
 
-const hostileSnapshot = (injection = INJECTION, key = CANARY_KEY, pw = CANARY_PW, token = CANARY_TOKEN): RepoSnapshot => snapshotFromTarball(gzip(writeTar(hostileEntries(injection, key, pw, token))));
+const hostileSnapshot = (injection = INJECTION, key = CANARY_KEY, pw = CANARY_PW, token = CANARY_TOKEN): Promise<RepoSnapshot> => snapshotFromTarball(gzip(writeTar(hostileEntries(injection, key, pw, token))));
+
+const hostileBase = await hostileSnapshot();
 
 describe("hostile repository", () => {
-  const snapshot = hostileSnapshot();
+  const snapshot = hostileBase;
   const req = analyzeRepository(snapshot);
   const proposal = proposeArchitecture(req, INTENT);
 
@@ -109,8 +111,8 @@ describe("hostile repository", () => {
     }
   });
 
-  it("gives the same answer as a benign repository with different text in those places (zero effect)", () => {
-    const benign = analyzeRepository(hostileSnapshot("hello world", "sk_" + "live_BENIGNzzzzzzzzzzzzzzzzzzzz", "benignPasswordxyz", "ghp_BENIGNtokenBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"));
+  it("gives the same answer as a benign repository with different text in those places (zero effect)", async () => {
+    const benign = analyzeRepository(await hostileSnapshot("hello world", "sk_" + "live_BENIGNzzzzzzzzzzzzzzzzzzzz", "benignPasswordxyz", "ghp_BENIGNtokenBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"));
     expect(JSON.stringify(req)).toBe(JSON.stringify(benign));
     const a = proposeArchitecture(req, INTENT);
     const b = proposeArchitecture(benign, INTENT);
@@ -256,7 +258,7 @@ describe("determinism", () => {
   const cases: Record<string, Record<string, string>> = { nextjsPrismaRedis, djangoCeleryPostgres, monorepoTwoServices };
 
   for (const [name, files] of Object.entries(cases)) {
-    it(`${name}: same snapshot, identical JSON; file order and archive order do not matter`, () => {
+    it(`${name}: same snapshot, identical JSON; file order and archive order do not matter`, async () => {
       const snap = snapshotFromFiles(files, { source: { kind: "github", ref: "main", repo: "https://github.com/a/b" } });
       const first = analyzeRepository(snap);
       const again = analyzeRepository(snap);
@@ -272,8 +274,8 @@ describe("determinism", () => {
       expect(p1).toBe(p2);
 
       const entries = Object.entries(files).map(([path, content]) => file(path, content));
-      const a = analyzeRepository(snapshotFromTarball(gzip(writeTar(entries))));
-      const b = analyzeRepository(snapshotFromTarball(gzip(writeTar([...entries].reverse()))));
+      const a = analyzeRepository(await snapshotFromTarball(gzip(writeTar(entries))));
+      const b = analyzeRepository(await snapshotFromTarball(gzip(writeTar([...entries].reverse()))));
       expect(JSON.stringify(a)).toBe(JSON.stringify(b));
     });
   }

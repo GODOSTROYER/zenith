@@ -37,7 +37,7 @@ export interface LayoutEdge {
   id: string;
   from: string;
   to: string;
-  /** text of the mid-edge label; only its length is used, to reserve room */
+  /** the capability word shown on the line; bindings into one node with the same word share a line */
   label?: string;
 }
 
@@ -242,7 +242,7 @@ function orderTracks(nets: Net[], near: number): Net[] {
 
   let order = sortedBy(nets, (net) => net.out);
   let score = total(order);
-  for (let round = 0; round < 8 && score > 0; round++) {
+  for (let pass = 0; pass < 8 && score > 0; pass++) {
     let improved = false;
     for (const net of nets) {
       const rest = order.filter((other) => other !== net);
@@ -286,12 +286,13 @@ export function layoutSystemMap(nodes: LayoutNode[], edges: LayoutEdge[], width:
     return 0;
   };
 
+  // Rows first, heights later: how tall a channel is depends on what is routed through it.
   const rows: Row[] = [];
-  const tiers: TierBand[] = [];
-  let y = m.top;
+  const counts = new Map<Tier, number>();
   for (const tier of TIERS) {
     const members = [...known.values()].filter((node) => node.tier === tier);
     if (members.length === 0) continue;
+    counts.set(tier, members.length);
     const spec = m.tile[tier];
     const inner = Math.max(spec.min, width - 2 * m.margin);
     const columns = clamp(Math.floor((inner + m.columnGap) / (spec.min + m.columnGap)), 1, spec.maxColumns);
@@ -300,18 +301,10 @@ export function layoutSystemMap(nodes: LayoutNode[], edges: LayoutEdge[], width:
     // Balanced rows: four tiles in a three-wide tier read better as 2·2 than 3·1.
     const perRow = Math.ceil(members.length / rowCount);
     const ranked = sortedBy(members, rank);
-
-    if (tiers.length > 0) y += m.tierGap;
-    tiers.push({ tier, count: members.length, y, height: m.captionHeight });
-    y += m.captionHeight + m.captionGap;
     for (let r = 0; r < rowCount; r++) {
-      const slice = ranked.slice(r * perRow, (r + 1) * perRow);
-      if (r > 0) y += m.rowGap;
-      rows.push({ tier, ids: slice.map((node) => node.id), y, height: spec.height, tileWidth });
-      y += spec.height;
+      rows.push({ tier, first: r === 0, ids: ranked.slice(r * perRow, (r + 1) * perRow).map((node) => node.id), y: 0, height: spec.height, tileWidth });
     }
   }
-  const height = y + m.bottom;
 
   /* --------------------------- order within a row ---------------------------- */
 
@@ -327,10 +320,8 @@ export function layoutSystemMap(nodes: LayoutNode[], edges: LayoutEdge[], width:
   const settle = (row: Row) => row.ids.forEach((id, slot) => cx.set(id, slotCentre(row, slot)));
   rows.forEach(settle);
 
-  const spot = (id: string): Point => {
-    const row = rows[rowOf.get(id)!];
-    return { x: cx.get(id)!, y: row.y + row.height / 2 };
-  };
+  // Only the order of the rows matters for counting crossings, not their final heights.
+  const spot = (id: string): Point => ({ x: cx.get(id)!, y: rowOf.get(id)! });
   const countCrossings = () => {
     let count = 0;
     for (let i = 0; i < links.length; i++) {
@@ -374,150 +365,298 @@ export function layoutSystemMap(nodes: LayoutNode[], edges: LayoutEdge[], width:
     settle(row);
   });
 
+  // Tiles know their column now; `y` is filled in once the channels are sized.
   const placed: PlacedNode[] = [];
   const byId: Record<string, PlacedNode> = {};
   rows.forEach((row, r) =>
     row.ids.forEach((id, slot) => {
-      const node: PlacedNode = { id, tier: row.tier, row: r, x: round(slotCentre(row, slot) - row.tileWidth / 2), y: row.y, width: row.tileWidth, height: row.height };
+      const node: PlacedNode = { id, tier: row.tier, row: r, x: round(slotCentre(row, slot) - row.tileWidth / 2), y: 0, width: row.tileWidth, height: row.height };
       placed.push(node);
       byId[id] = node;
     }),
   );
 
-  /* --------------------------------- routing --------------------------------- */
+  /* ----------------------------- wires and bundles --------------------------- */
 
-  /** The free channels of a row: both margins and every space between two tiles. */
+  const labelWidth = (text: string | undefined) => (text ? Math.ceil(text.length * m.label.char + 2 * m.label.pad) : 0);
+
+  const wires: Wire[] = [];
+  const dips: Dip[] = [];
+  const bundles = new Map<string, Wire[]>();
+  for (const edge of links) {
+    const a = byId[edge.from];
+    const b = byId[edge.to];
+    if (a.row === b.row) {
+      dips.push({ edge, a, b, depth: 0 });
+      continue;
+    }
+    const down = a.row < b.row;
+    const upper = down ? a : b;
+    const lower = down ? b : a;
+    // Same lower node, same capability, same direction: one line into the node, one label.
+    const bundle = edge.label ? `${lower.id}|${edge.label}|${down ? "down" : "up"}` : `#${edge.id}`;
+    const wire: Wire = { edge, upper, lower, down, bundle, xs: [] };
+    wires.push(wire);
+    bundles.set(bundle, [...(bundles.get(bundle) ?? []), wire]);
+  }
+
+  /** The free ways through a row: both margins and every space between two tiles. */
   const gapsOf = (r: number): Gap[] => {
     const tiles = rows[r].ids.map((id) => byId[id]);
-    const edgesOfGaps = [0, ...tiles.flatMap((tile) => [tile.x, tile.x + tile.width]), width];
+    const bounds = [0, ...tiles.flatMap((tile) => [tile.x, tile.x + tile.width]), width];
     const gaps: Gap[] = [];
-    for (let i = 0; i < edgesOfGaps.length; i += 2) {
-      if (edgesOfGaps[i + 1] - edgesOfGaps[i] >= 2 * m.clearance) gaps.push({ index: i / 2, from: edgesOfGaps[i], to: edgesOfGaps[i + 1] });
+    for (let i = 0; i < bounds.length; i += 2) {
+      if (bounds[i + 1] - bounds[i] >= 2 * m.clearance) gaps.push({ index: i / 2, from: bounds[i], to: bounds[i + 1] });
     }
     return gaps;
   };
 
-  const routed: Routed[] = links.map((edge, order) => {
-    const a = byId[edge.from];
-    const b = byId[edge.to];
-    const route: Routed = { edge, order, a, b, under: a.row === b.row, via: [], ax: centreX(a), bx: centreX(b) };
-    if (route.under) return route;
-    const step = a.row < b.row ? 1 : -1;
-    const startY = step > 0 ? a.y + a.height : a.y;
-    const endY = step > 0 ? b.y : b.y + b.height;
-    for (let r = a.row + step; r !== b.row; r += step) {
-      const row = rows[r];
-      const progress = (row.y + row.height / 2 - startY) / (endY - startY);
-      const ideal = centreX(a) + (centreX(b) - centreX(a)) * progress;
+  // A bundle passes each row in its way through one gap, the one nearest its
+  // straight line, and as near that line inside the gap as the tiles allow.
+  const passX = new Map<string, number>();
+  const passKey = (bundle: string, row: number) => `${bundle}@${row}`;
+  const lanes = new Map<string, { gap: Gap; users: { bundle: string; row: number; ideal: number }[] }>();
+  for (const [bundle, members] of bundles) {
+    const lower = members[0].lower;
+    for (let r = Math.min(...members.map((wire) => wire.upper.row)) + 1; r < lower.row; r++) {
+      const passing = members.filter((wire) => wire.upper.row < r);
+      const ideal = mean(passing.map((wire) => centreX(wire.upper) + ((centreX(lower) - centreX(wire.upper)) * (r - wire.upper.row)) / (lower.row - wire.upper.row)));
+      passX.set(passKey(bundle, r), ideal);
       const gaps = gapsOf(r);
       if (gaps.length === 0) continue;
+      const away = (gap: Gap) => Math.max(0, gap.from - ideal, ideal - gap.to);
       const mid = (gap: Gap) => (gap.from + gap.to) / 2;
-      // Nearest channel to the straight line; on a tie, the inner one.
+      // On a tie, the inner gap.
       const gap = gaps.reduce((chosen, candidate) => {
-        const d = Math.abs(mid(candidate) - ideal) - Math.abs(mid(chosen) - ideal);
+        const d = away(candidate) - away(chosen);
         if (Math.abs(d) > 1) return d < 0 ? candidate : chosen;
         return Math.abs(mid(candidate) - width / 2) < Math.abs(mid(chosen) - width / 2) ? candidate : chosen;
       });
-      route.via.push({ row: r, gap, x: mid(gap) });
-    }
-    return route;
-  });
-
-  // Lanes: edges sharing a channel run side by side instead of on top of each other.
-  const channels = new Map<string, { route: Routed; via: Via }[]>();
-  for (const route of routed) {
-    for (const via of route.via) {
-      const key = `${via.row}:${via.gap.index}`;
-      channels.set(key, [...(channels.get(key) ?? []), { route, via }]);
+      const key = `${r}:${gap.index}`;
+      const lane = lanes.get(key) ?? { gap, users: [] };
+      lane.users.push({ bundle, row: r, ideal });
+      lanes.set(key, lane);
     }
   }
-  for (const users of channels.values()) {
-    const ordered = sortedBy(users, (user) => centreX(user.route.a) + centreX(user.route.b));
-    const gap = ordered[0].via.gap;
-    const spacing = Math.min(m.lane, (gap.to - gap.from - 2 * m.clearance) / ordered.length);
-    ordered.forEach((user, lane) => {
-      user.via.x = (gap.from + gap.to) / 2 + (lane - (ordered.length - 1) / 2) * spacing;
-    });
-  }
-
-  // Ports: edges sharing a side of a tile fan out along it, ordered by where they are heading.
-  const sides = new Map<string, { route: Routed; end: "a" | "b"; toward: number }[]>();
-  const attach = (node: PlacedNode, side: "top" | "bottom", entry: { route: Routed; end: "a" | "b"; toward: number }) => {
-    const key = `${node.id}:${side}`;
-    sides.set(key, [...(sides.get(key) ?? []), entry]);
-  };
-  for (const route of routed) {
-    const { a, b, via } = route;
-    if (route.under) {
-      attach(a, "bottom", { route, end: "a", toward: centreX(b) });
-      attach(b, "bottom", { route, end: "b", toward: centreX(a) });
+  // Bundles sharing a gap run side by side in it, a lane apart, never against a tile.
+  for (const { gap, users } of lanes.values()) {
+    const ordered = sortedBy(users, (user) => user.ideal);
+    const inset = Math.min((gap.to - gap.from) / 2, m.port);
+    const low = gap.from + inset;
+    const high = gap.to - inset;
+    const xs = ordered.map((user) => clamp(user.ideal, low, high));
+    if ((ordered.length - 1) * m.lane <= high - low) {
+      for (let i = 1; i < xs.length; i++) xs[i] = Math.max(xs[i], xs[i - 1] + m.lane);
+      xs[xs.length - 1] = Math.min(xs[xs.length - 1], high);
+      for (let i = xs.length - 2; i >= 0; i--) xs[i] = Math.min(xs[i], xs[i + 1] - m.lane);
     } else {
-      const downward = a.row < b.row;
-      attach(a, downward ? "bottom" : "top", { route, end: "a", toward: via[0]?.x ?? centreX(b) });
-      attach(b, downward ? "top" : "bottom", { route, end: "b", toward: via[via.length - 1]?.x ?? centreX(a) });
+      const spacing = Math.min(m.lane, (gap.to - gap.from - 2 * m.clearance) / ordered.length);
+      xs.forEach((_, lane) => (xs[lane] = (gap.from + gap.to) / 2 + (lane - (ordered.length - 1) / 2) * spacing));
+    }
+    ordered.forEach((user, lane) => passX.set(passKey(user.bundle, user.row), xs[lane]));
+  }
+
+  /* ---------------------------------- ports ---------------------------------- */
+
+  // Lines sharing a side of a tile fan out along it, ordered by where they are heading.
+  const sides = new Map<string, Port[]>();
+  const attach = (node: PlacedNode, side: "top" | "bottom", key: string, toward: number, reserve = 0) => {
+    const id = `${node.id}:${side}`;
+    const ports = sides.get(id) ?? [];
+    sides.set(id, ports);
+    let port = ports.find((candidate) => candidate.key === key);
+    if (!port) {
+      port = { key, toward: [], labelWidth: reserve };
+      ports.push(port);
+    }
+    port.toward.push(toward);
+  };
+  for (const wire of wires) {
+    const { upper, lower, bundle } = wire;
+    const passes = lower.row - upper.row > 1;
+    attach(upper, "bottom", bundle, passes ? passX.get(passKey(bundle, upper.row + 1))! : centreX(lower));
+    attach(lower, "top", bundle, passes ? passX.get(passKey(bundle, lower.row - 1))! : centreX(upper), labelWidth(wire.edge.label));
+  }
+  for (const dip of dips) {
+    attach(dip.a, "bottom", `dip:${dip.edge.id}`, centreX(dip.b));
+    attach(dip.b, "bottom", `dip:${dip.edge.id}`, centreX(dip.a));
+  }
+
+  const portX = new Map<string, number>();
+  const portAt = (node: PlacedNode, side: "top" | "bottom", key: string) => portX.get(`${node.id}:${side}:${key}`)!;
+  /** The x a wire arrives from, just above its lower node. Needs the bottom ports. */
+  const arrival = (wire: Wire) => (wire.lower.row - wire.upper.row > 1 ? passX.get(passKey(wire.bundle, wire.lower.row - 1))! : portAt(wire.upper, "bottom", wire.bundle));
+
+  /**
+   * Once the lines know where they leave their tiles: a lane that is only a
+   * step away from the line feeding it moves under that line, so the line runs
+   * straight instead of making a small jog. Rows top to bottom, so it carries on down.
+   */
+  const straighten = () => {
+    const keys = sortedBy([...lanes.keys()], (key) => Number(key.slice(0, key.indexOf(":"))));
+    for (const key of keys) {
+      const { gap, users } = lanes.get(key)!;
+      for (const user of users) {
+        const current = passX.get(passKey(user.bundle, user.row))!;
+        const others = users.filter((other) => other !== user).map((other) => passX.get(passKey(other.bundle, other.row))!);
+        const feeds = bundles
+          .get(user.bundle)!
+          .filter((wire) => wire.upper.row < user.row)
+          .map((wire) => (wire.upper.row === user.row - 1 ? portAt(wire.upper, "bottom", wire.bundle) : passX.get(passKey(wire.bundle, user.row - 1))!));
+        const fits = (x: number) => Math.abs(x - current) <= m.port && x >= gap.from + m.clearance && x <= gap.to - m.clearance && others.every((other) => Math.abs(other - x) >= m.lane);
+        const target = sortedBy(feeds.filter(fits), (x) => Math.abs(x - current))[0];
+        if (target !== undefined) passX.set(passKey(user.bundle, user.row), target);
+      }
+    }
+  };
+
+  for (const side of ["bottom", "top"] as const) {
+    if (side === "top") straighten();
+    for (const [id, ports] of sides) {
+      if (!id.endsWith(`:${side}`)) continue;
+      const node = byId[id.slice(0, id.lastIndexOf(":"))];
+      const ordered = sortedBy(ports, (port) => mean(port.toward));
+      const first = ordered[0];
+      const lastPort = ordered[ordered.length - 1];
+
+      if (side === "top" && ordered.length === 1) {
+        // A lone port moves under a line that is already coming straight down, so that line stays straight.
+        const reach = node.width / 2 - m.port - first.labelWidth / 2;
+        const straight = sortedBy(
+          (bundles.get(first.key) ?? []).map(arrival).filter((x) => Math.abs(x - centreX(node)) <= reach),
+          (x) => Math.abs(x - centreX(node)),
+        );
+        portX.set(`${id}:${first.key}`, straight[0] ?? centreX(node));
+        continue;
+      }
+
+      // Neighbouring ports keep their labels apart; the whole fan stays on the tile.
+      const steps = ordered.slice(1).map((port, i) => Math.max(m.port, (ordered[i].labelWidth + port.labelWidth) / 2 + m.clearance));
+      const span = steps.reduce((sum, step) => sum + step, 0);
+      const room = Math.max(0, node.width - 2 * m.port - Math.max(first.labelWidth, lastPort.labelWidth));
+      const squeeze = span > room ? room / span : 1;
+      let x = centreX(node) - (span * squeeze) / 2;
+      ordered.forEach((port, i) => {
+        if (i > 0) x += steps[i - 1] * squeeze;
+        portX.set(`${id}:${port.key}`, x);
+      });
     }
   }
-  for (const [key, entries] of sides) {
-    const node = byId[key.slice(0, key.lastIndexOf(":"))];
-    const ordered = sortedBy(entries, (entry) => entry.toward);
-    const spacing = ordered.length > 1 ? Math.min(m.port, (node.width * 0.5) / (ordered.length - 1)) : 0;
-    ordered.forEach((entry, slot) => {
-      const x = centreX(node) + (slot - (ordered.length - 1) / 2) * spacing;
-      if (entry.end === "a") entry.route.ax = x;
-      else entry.route.bx = x;
-    });
+
+  for (const wire of wires) {
+    const { upper, lower, bundle } = wire;
+    wire.xs = [portAt(upper, "bottom", bundle)];
+    for (let r = upper.row + 1; r < lower.row; r++) wire.xs.push(passX.get(passKey(bundle, r))!);
+    wire.xs.push(portAt(lower, "top", bundle));
   }
+
+  /* --------------------------------- channels -------------------------------- */
+
+  // Channel `g` is the space between row `g` and row `g + 1`. A bundle that has
+  // to move sideways in it gets one horizontal track, shared by all its wires.
+  const tracks: Map<string, number>[] = [];
+  for (let g = 0; g < rows.length - 1; g++) {
+    const nets = new Map<string, Net>();
+    for (const wire of wires) {
+      if (wire.upper.row > g || wire.lower.row <= g) continue;
+      const enter = wire.xs[g - wire.upper.row];
+      const leave = wire.xs[g - wire.upper.row + 1];
+      const net = nets.get(wire.bundle) ?? { bundle: wire.bundle, ins: [], out: leave, from: leave, to: leave };
+      nets.set(wire.bundle, net);
+      if (Math.abs(enter - leave) > 0.5 && !net.ins.includes(enter)) {
+        net.ins.push(enter);
+        net.from = Math.min(net.from, enter);
+        net.to = Math.max(net.to, enter);
+      }
+    }
+    const moving = [...nets.values()].filter((net) => net.ins.length > 0);
+    tracks.push(new Map(orderTracks(moving, m.port / 2).map((net, index) => [net.bundle, index])));
+  }
+
+  // Same-row bindings dip under their row, the widest deepest, so their labels stack instead of colliding.
+  const dipsOf = rows.map((_, r) => sortedBy(dips.filter((dip) => dip.a.row === r), (dip) => Math.abs(centreX(dip.a) - centreX(dip.b))));
+  for (const group of dipsOf) group.forEach((dip, level) => (dip.depth = m.dip + level * (m.label.height + m.clearance)));
+  const dipZone = (r: number) => (dipsOf[r].length > 0 ? dipsOf[r][dipsOf[r].length - 1].depth + m.label.height / 2 + m.clearance : 0);
+
+  const labelled = [...bundles.values()].filter((members) => members[0].edge.label);
+  const labelsAbove = (r: number) => labelled.some((members) => members[0].lower.row === r);
+
+  /* ------------------------------ vertical placing --------------------------- */
+
+  // Between two rows, top to bottom: room for dips, the tracks, the labels of
+  // the row below, then that row's tier caption. Captions and labels each get a
+  // band nothing else is placed in; lines only ever cross them going straight down.
+  const tiers: TierBand[] = [];
+  const trackTop: number[] = [];
+  const labelTop: number[] = [];
+  let y = m.top;
+  rows.forEach((row, r) => {
+    const caption = row.first ? m.captionHeight + m.captionGap : 0;
+    if (r > 0) {
+      const g = r - 1;
+      const count = tracks[g].size;
+      const trackZone = count > 0 ? 2 * (m.radius + m.clearance) + (count - 1) * m.track : 0;
+      const labelZone = labelsAbove(r) ? m.clearance + m.label.height + (row.first ? 2 * m.clearance : m.stub) : 0;
+      const needed = dipZone(g) + trackZone + labelZone;
+      const slack = Math.max(0, (row.first ? m.tierGap : m.rowGap) - needed);
+      y += dipZone(g);
+      // Tracks sit in the middle of whatever room is left over.
+      trackTop[g] = y + slack / 2 + m.radius + m.clearance;
+      y += trackZone + slack;
+      labelTop[g] = y + m.clearance;
+      y += labelZone;
+    }
+    if (row.first) tiers.push({ tier: row.tier, count: counts.get(row.tier)!, y, height: m.captionHeight });
+    y += caption;
+    row.y = y;
+    for (const id of row.ids) byId[id].y = y;
+    y += row.height;
+  });
+  const height = y + (rows.length > 0 ? dipZone(rows.length - 1) : 0) + m.bottom;
 
   /* ----------------------------- paths and labels ---------------------------- */
 
-  const tileBoxes = placed.map((node) => inflate(node, 2));
-  const captionBoxes = tiers.map((band): Rect => ({ x: 0, y: band.y, width, height: band.height }));
-  const labelBoxes: Rect[] = [];
+  const placedById = new Map<string, PlacedEdge>();
+  const labels: PlacedLabel[] = [];
+  const labelBox = (centre: number, top: number, text: string): Rect => {
+    const boxWidth = labelWidth(text);
+    return { x: round(clamp(centre - boxWidth / 2, m.clearance, Math.max(m.clearance, width - boxWidth - m.clearance))), y: round(top), width: boxWidth, height: m.label.height };
+  };
 
-  const placedEdges: PlacedEdge[] = routed.map((route) => {
-    const { a, b, edge } = route;
-    const segments: Segment[] = [];
-    let end: Point;
-    if (route.under) {
-      const start = { x: route.ax, y: a.y + a.height };
-      end = { x: route.bx, y: b.y + b.height };
-      // Handles 4/3 of the dip below the row put the lowest point exactly `dip` under it.
-      const reach = (m.dip * 4) / 3;
-      segments.push({ p0: start, p1: { x: start.x, y: start.y + reach }, p2: { x: end.x, y: end.y + reach }, p3: end, straight: false });
-    } else {
-      const downward = a.row < b.row;
-      let cursor: Point = { x: route.ax, y: downward ? a.y + a.height : a.y };
-      end = { x: route.bx, y: downward ? b.y : b.y + b.height };
-      for (const via of route.via) {
-        const row = rows[via.row];
-        const above = { x: via.x, y: row.y - m.clearance };
-        const below = { x: via.x, y: row.y + row.height + m.clearance };
-        const enter = downward ? above : below;
-        const leave = downward ? below : above;
-        segments.push(bend(cursor, enter), run(enter, leave));
-        cursor = leave;
-      }
-      segments.push(bend(cursor, end));
+  for (const wire of wires) {
+    const { upper, lower, edge } = wire;
+    const points: Point[] = [{ x: wire.xs[0], y: upper.y + upper.height }];
+    for (let g = upper.row; g < lower.row; g++) {
+      const enter = wire.xs[g - upper.row];
+      const leave = wire.xs[g - upper.row + 1];
+      if (Math.abs(enter - leave) <= 0.5) continue;
+      const trackY = trackTop[g] + tracks[g].get(wire.bundle)! * m.track;
+      points.push({ x: enter, y: trackY }, { x: leave, y: trackY });
     }
+    points.push({ x: wire.xs[wire.xs.length - 1], y: lower.y });
+    if (!wire.down) points.reverse();
+    const end = points[points.length - 1];
+    placedById.set(edge.id, { id: edge.id, from: edge.from, to: edge.to, d: roundedPath(points, m.radius), end: { x: round(end.x), y: round(end.y) } });
+  }
+  for (const [bundle, members] of bundles) {
+    const { edge, lower } = members[0];
+    if (!edge.label) continue;
+    labels.push({ id: bundle, text: edge.label, edges: members.map((wire) => wire.edge.id), ...labelBox(portAt(lower, "top", bundle), labelTop[lower.row - 1], edge.label) });
+  }
 
-    const result: PlacedEdge = { id: edge.id, from: edge.from, to: edge.to, d: pathOf(segments), end: { x: round(end.x), y: round(end.y) } };
-    if (edge.label) {
-      const along = measure(segments);
-      const boxWidth = Math.ceil(edge.label.length * m.label.char + 2 * m.label.pad);
-      const boxAt = (fraction: number): Rect => {
-        const point = along(fraction);
-        return { x: round(clamp(point.x - boxWidth / 2, 2, Math.max(2, width - boxWidth - 2))), y: round(point.y - m.label.height / 2), width: boxWidth, height: m.label.height };
-      };
-      // Cheapest spot wins: a tile is the worst thing to cover, then another label, then a tier caption.
-      const taken = labelBoxes.map((box) => inflate(box, 2));
-      const hits = (box: Rect, obstacles: Rect[]) => obstacles.filter((obstacle) => overlaps(box, obstacle)).length;
-      const cost = (box: Rect) => 4 * hits(box, tileBoxes) + 2 * hits(box, taken) + hits(box, captionBoxes);
-      const box = LABEL_FRACTIONS.map(boxAt).reduce((chosen, candidate) => (cost(candidate) < cost(chosen) ? candidate : chosen));
-      labelBoxes.push(box);
-      result.label = box;
-    }
-    return result;
-  });
+  for (const dip of dips) {
+    const { a, b, edge } = dip;
+    const start = { x: portAt(a, "bottom", `dip:${edge.id}`), y: a.y + a.height };
+    const end = { x: portAt(b, "bottom", `dip:${edge.id}`), y: b.y + b.height };
+    // Handles 4/3 of the depth below the row put the lowest point exactly `depth` under it.
+    const reach = (dip.depth * 4) / 3;
+    const d = `M${xy(start)} C${xy({ x: start.x, y: start.y + reach })} ${xy({ x: end.x, y: end.y + reach })} ${xy(end)}`;
+    placedById.set(edge.id, { id: edge.id, from: edge.from, to: edge.to, d, end: { x: round(end.x), y: round(end.y) } });
+    if (edge.label) labels.push({ id: `#${edge.id}`, text: edge.label, edges: [edge.id], ...labelBox((start.x + end.x) / 2, start.y + dip.depth - m.label.height / 2, edge.label) });
+  }
 
-  return { width, height, nodes: placed, byId, tiers, edges: placedEdges };
+  // Bindings in the order they were given, whatever order they were routed in.
+  const placedEdges = links.map((edge) => placedById.get(edge.id)!);
+
+  return { width, height, nodes: placed, byId, tiers, edges: placedEdges, labels };
 }

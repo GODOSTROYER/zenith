@@ -44,8 +44,11 @@ export function mapMetrics(fontScale: number): MapMetrics {
       resource: { min: hit * 3, max: space.huge * 4, height: stacked, maxColumns: 4 },
     },
     port: space.md,
-    lane: space.xs,
+    lane: space.sm,
+    track: space.md,
+    radius: space.md,
     clearance: space.xs,
+    stub: space.sm,
     dip: space.gutter,
     label: { char: Math.ceil(type.monoSmall.fontSize * MONO_ADVANCE * scale), pad: space.sm - space.hair, height: scaled(type.monoSmall.lineHeight + space.hair) },
   };

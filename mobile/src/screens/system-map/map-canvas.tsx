@@ -20,7 +20,7 @@ export interface MapCanvasProps {
 
 /**
  * The drawn map at its natural size: tier captions on their rules, the
- * bindings, a capability label on each binding, and the tiles on top. Every
+ * bindings, one capability label per line into a node, and the tiles on top. Every
  * position comes from `layoutSystemMap`; nothing here decides where a thing goes.
  */
 export function MapCanvas({ model, layout, selectedId, onSelect }: MapCanvasProps) {
@@ -42,22 +42,22 @@ export function MapCanvas({ model, layout, selectedId, onSelect }: MapCanvasProp
         </View>
       ))}
 
-      {layout.edges.map((edge) => {
-        const binding = edgeById.get(edge.id);
-        if (!edge.label || !binding) return null;
-        const emphasised = edge.from === selectedId || edge.to === selectedId;
+      {layout.labels.map((label) => {
+        const bindings = label.edges.map((id) => edgeById.get(id)).filter((binding) => !!binding);
+        const emphasised = bindings.some((binding) => binding.from === selectedId || binding.to === selectedId);
+        const live = bindings.some((binding) => binding.live);
         return (
           <View
-            key={edge.id}
+            key={label.id}
             pointerEvents="none"
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
             style={{
               position: "absolute",
-              left: edge.label.x,
-              top: edge.label.y,
-              width: edge.label.width,
-              height: edge.label.height,
+              left: label.x,
+              top: label.y,
+              width: label.width,
+              height: label.height,
               alignItems: "center",
               justifyContent: "center",
               borderRadius: t.radius.chip,
@@ -65,8 +65,8 @@ export function MapCanvas({ model, layout, selectedId, onSelect }: MapCanvasProp
               backgroundColor: t.c.ground,
               opacity: selectedId && !emphasised ? 0.35 : 1,
             }}>
-            <Text variant="monoSmall" tone={binding.live ? "info" : emphasised ? "ink" : "mute"} numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE}>
-              {binding.label}
+            <Text variant="monoSmall" tone={live ? "info" : emphasised ? "ink" : "mute"} numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+              {label.text}
             </Text>
           </View>
         );

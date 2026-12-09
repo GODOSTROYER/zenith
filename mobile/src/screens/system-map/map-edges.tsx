@@ -39,7 +39,7 @@ export interface MapEdgesProps {
 }
 
 /**
- * The bindings, drawn under the tiles: one routed curve per binding with a dot
+ * The bindings, drawn under the tiles: one routed line per binding with a dot
  * where it meets its target. Nothing here moves unless a deployment is applying
  * to a binding's target, and then only that binding does.
  */
@@ -61,8 +61,10 @@ export function MapEdges({ layout, model, selectedId }: MapEdgesProps) {
 
   const live = new Set(model.edges.filter((edge) => edge.live).map((edge) => edge.id));
   const touches = (edge: { from: string; to: string }) => edge.from === selectedId || edge.to === selectedId;
-  // Emphasised edges are drawn last so they are never cut by a dimmed one.
-  const ordered = selectedId ? [...layout.edges.filter((edge) => !touches(edge)), ...layout.edges.filter(touches)] : layout.edges;
+  // Bindings into one node share a line. What matters most is drawn last, so a
+  // deploying or emphasised binding is never painted over by a quiet one.
+  const weight = (edge: { id: string; from: string; to: string }) => (selectedId && touches(edge) ? 2 : live.has(edge.id) ? 1 : 0);
+  const ordered = [0, 1, 2].flatMap((level) => layout.edges.filter((edge) => weight(edge) === level));
 
   return (
     <Svg width={layout.width} height={layout.height} style={StyleSheet.absoluteFill} pointerEvents="none">

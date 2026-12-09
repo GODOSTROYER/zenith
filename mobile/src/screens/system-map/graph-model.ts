@@ -55,7 +55,7 @@ export interface MapEdge {
   from: string;
   to: string;
   capability: BindingCapability;
-  /** the mid-edge label */
+  /** the capability word shown on the line */
   label: string;
   /** a deployment is working on this binding's target right now */
   live: boolean;

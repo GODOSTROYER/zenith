@@ -139,7 +139,7 @@ export function PlacementPlanner({ workspaceId, projects }: { workspaceId: strin
         </select></label>
         {targetEnv && <p className="flex flex-wrap items-center gap-2 text-[13px] text-ink-mute">
           {targetEnv.target ? <>Currently targets {cloudName(targetEnv.target.provider)} {targetEnv.target.region}.</> : <>No cloud chosen yet.</>}
-          {targetEnv.simulated && <>Deploys run as a simulated rehearsal until a real connection is set up, so figures below are what it would cost. <SimulatedChip /></>}
+          {targetEnv.simulated && <>{" "}Deploys run as a simulated rehearsal until a real connection is set up, so figures below are what it would cost. <SimulatedChip /></>}
         </p>}
         <ManagementModeChoice value={mode} onChange={setMode} />
       </>}

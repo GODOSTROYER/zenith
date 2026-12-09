@@ -16,9 +16,9 @@ const THEMES = { light: "Light", dark: "Dark", amoled: "AMOLED Dark" } as const;
 type Theme = keyof typeof THEMES;
 const GROUNDS = { light: "rgb(244, 243, 238)", dark: "rgb(34, 36, 31)", amoled: "rgb(0, 0, 0)" };
 const COLORS = {
-  light: { chrome: "rgb(238, 238, 230)", panel: "rgb(250, 249, 245)", ink: "rgb(32, 33, 31)", accent: "rgb(190, 62, 37)" },
-  dark: { chrome: "rgb(40, 43, 36)", panel: "rgb(44, 47, 40)", ink: "rgb(242, 241, 233)", accent: "rgb(255, 136, 108)" },
-  amoled: { chrome: "rgb(8, 9, 8)", panel: "rgb(17, 19, 15)", ink: "rgb(230, 230, 223)", accent: "rgb(255, 136, 108)" },
+  light: { chrome: "rgb(238, 238, 230)", panel: "rgb(250, 249, 245)", ink: "rgb(32, 33, 31)", mute: "rgb(96, 98, 89)", accent: "rgb(190, 62, 37)" },
+  dark: { chrome: "rgb(40, 43, 36)", panel: "rgb(44, 47, 40)", ink: "rgb(242, 241, 233)", mute: "rgb(180, 183, 171)", accent: "rgb(255, 136, 108)" },
+  amoled: { chrome: "rgb(8, 9, 8)", panel: "rgb(17, 19, 15)", ink: "rgb(230, 230, 223)", mute: "rgb(180, 183, 171)", accent: "rgb(255, 136, 108)" },
 };
 const VIEWPORTS = { desktop: { width: 1440, height: 1000 }, mobile: { width: 390, height: 844 } };
 const MISSING_ROUTE = "/__theme-verification-missing-page";
@@ -400,7 +400,7 @@ async function interactions(page: Page, theme: Theme, label: string, mobile: boo
     await liveSwitch(page, theme, log, async (next) => {
       assert.equal(await search.inputValue(), "theme gate missing line", "Log filtering must survive a theme change");
       assert.equal(await log.evaluate((el) => getComputedStyle(el.parentElement!).backgroundColor), COLORS[next].chrome);
-      assert.equal(await chart.locator("polyline").evaluate((el) => getComputedStyle(el).stroke), COLORS[next].accent);
+      assert.equal(await chart.locator("polyline").evaluate((el) => getComputedStyle(el).stroke), COLORS[next].mute); // a rate is not an alert: neutral, never the accent
     });
     await search.fill("");
     await page.getByRole("log").first().scrollIntoViewIfNeeded();

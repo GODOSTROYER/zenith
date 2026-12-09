@@ -16,8 +16,10 @@ import { spawnSync } from "node:child_process";
 import { decodeSecretKey, SECRET_KEY_FIX, SMTP_FIX } from "../src/lib/env";
 import { isSupabaseConfigured, SUPABASE_URL } from "../src/lib/supabase/env";
 import { nodeIsSupported, SUPPORTED_NODE_RANGE } from "../src/lib/node-runtime";
+import { githubAppCheck } from "./doctor-github";
 
-type Status = "ok" | "warn" | "fail";
+/** `info` is a fact about an optional feature that is deliberately off; it is never a problem. */
+type Status = "ok" | "info" | "warn" | "fail";
 
 interface Check {
   label: string;
@@ -27,7 +29,7 @@ interface Check {
   fix?: string;
 }
 
-const MARK: Record<Status, string> = { ok: "✓", warn: "!", fail: "✗" };
+const MARK: Record<Status, string> = { ok: "✓", info: "·", warn: "!", fail: "✗" };
 
 /** `.env.local` is loaded by the npm script's --env-file-if-exists flag. */
 const val = (key: string): string => (process.env[key] ?? "").trim();
@@ -288,6 +290,8 @@ async function main() {
   checks.push(docker(), await localstack(endpoint), supabase(), secretKey(), smtp(), dataDir(data));
   const oauth = await agentOAuth();
   if (oauth) checks.push(oauth);
+  // Metadata only: never reads the key, client secret or webhook secret bytes.
+  checks.push(githubAppCheck());
 
   const width = Math.max(...checks.map((c) => c.label.length));
   console.log("\nZenith doctor\n");

@@ -43,7 +43,8 @@ procedure is in [GITHUB-ANALYSIS.md](GITHUB-ANALYSIS.md). GitHub sign-in and Git
 repository access are configured separately; signing in does not grant source access.
 
 The operator registers the App in GitHub; Zenith cannot register it on the
-operator's behalf. Configure **Contents: read-only** (Metadata: read-only is
+operator's behalf. The click-by-click registration, file placement and
+verification steps are in [GITHUB-APP-SETUP.md](GITHUB-APP-SETUP.md). Configure **Contents: read-only** (Metadata: read-only is
 automatic), no additional repository or organization permissions. For revocation
 webhooks, configure the signed endpoint and private secret file described in
 [GITHUB-WEBHOOKS.md](GITHUB-WEBHOOKS.md); enable it only after its required

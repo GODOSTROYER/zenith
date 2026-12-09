@@ -57,7 +57,7 @@ export const POST = route({ workspaceRole: "admin" }, async (req) => {
     if (parts.length !== 2) throw new GithubSourceError("invalid");
     const repo = repository(parts[0], parts[1]);
     const config = githubAppConfig();
-    if (!config?.clientId || !/^[A-Za-z0-9._-]{1,100}$/.test(config.clientId) || !config.clientSecretFile) throw new GithubSourceError("unavailable");
+    if (!config?.clientId || !/^[A-Za-z0-9._-]{1,100}$/.test(config.clientId) || !config.clientSecretFile) throw new GithubSourceError("unavailable", "The GitHub App is not configured on this Zenith server.");
     callbackUrl(req);
     const intent = await currentAdminMutation(req, caller, true, current => current.begin(caller.workspaceId, caller.principal.id, repo, githubReturnTo(body.returnTo)));
     const installUrl = await createGithubApp(config).installUrl(intent.state, req.signal);

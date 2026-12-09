@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- standalone local E2E/evidence harness (CommonJS), not application code */
 // Screenshot driver for the improved Source page. Server must run with gh-fixture-double.cjs preloaded.
 // Browser-level: every request to a real GitHub host is aborted. Error-message shots for codes the
 // server does not emit yet (owned by fix/github-connect) fulfil the inspect call with a stubbed body

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- standalone local E2E/evidence harness (CommonJS), not application code */
 /**
  * Browser E2E for the decision-to-deploy journey on a local production build
  * (demo mode, sandbox, no real cloud, no money):

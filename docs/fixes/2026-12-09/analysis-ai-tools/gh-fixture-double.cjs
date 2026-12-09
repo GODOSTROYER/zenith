@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- standalone local E2E/evidence harness (CommonJS), not application code */
 // TEST DOUBLE (screenshots only; never load in production). Preload with
 //   NODE_OPTIONS="--require ./docs/fixes/2026-12-09/analysis-ai-tools/gh-fixture-double.cjs"
 //   GH_FIXTURES='{"owner/repo":"/abs/path/to/fixture/dir", ...}'

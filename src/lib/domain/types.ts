@@ -280,7 +280,9 @@ export interface Project {
   origin:
     | { type: "blank" }
     | { type: "blueprint"; blueprint: string }
-    | { type: "import"; source: "compose" | "dockerfile" | "git" | "terraform" };
+    | { type: "import"; source: "compose" | "dockerfile" | "git" | "terraform" }
+    /** Applied from the Source page's static analysis of a GitHub commit (names only, no values). */
+    | { type: "import"; source: "github-analysis"; repository: string; commitSha: string; root: string };
 }
 
 export interface Environment {

@@ -27,7 +27,7 @@ export function KeyValue({ label, value, mono, trailing, valueTone = "ink" }: Ke
       </Text>
       <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: t.space.sm }}>
         {value !== undefined && value !== "" ? (
-          <Text variant={mono ? "mono" : "secondary"} tone={valueTone} tabular selectable align="right" style={{ flexShrink: 1 }}>
+          <Text variant={mono ? "mono" : "secondary"} tone={valueTone} tabular selectable align="right" style={{ flexShrink: 1, minWidth: 0 }}>
             {value}
           </Text>
         ) : null}

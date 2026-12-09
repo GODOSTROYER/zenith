@@ -29,3 +29,17 @@ export function phaseLine(deployment: Deployment, simulated: boolean): string {
 export const settledCount = (steps: DeploymentStep[]) => steps.filter((step) => step.status === "done" || step.status === "skipped").length;
 /** Steps that finished and stayed applied. */
 export const appliedCount = (steps: DeploymentStep[]) => steps.filter((step) => step.status === "done").length;
+
+/** Log filter values that are not a step id. */
+export const LOG_LIVE = "live";
+export const LOG_ALL = "all";
+
+/**
+ * What the log view shows: the person's choice while it still makes sense,
+ * otherwise Live (the step doing work) while the deployment moves and All
+ * once it is a record.
+ */
+export function resolveLogFilter(choice: string | null, steps: DeploymentStep[], moving: boolean): string {
+  if (choice !== null && (choice === LOG_ALL || (choice === LOG_LIVE && moving) || steps.some((step) => step.id === choice))) return choice;
+  return moving ? LOG_LIVE : LOG_ALL;
+}

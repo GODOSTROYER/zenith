@@ -48,7 +48,7 @@ export function gimbalModeSettles(mode: number): boolean {
 }
 
 /** Long enough for the slowest spring below to land within a hundredth of a degree. */
-export const SETTLE_MS = 4000;
+export const SETTLE_MS = 4500;
 
 /** Applying and Blocked keep their composure: fewer blinks, never a double. */
 export function gimbalBlinkRestrained(mode: number): boolean {
@@ -92,10 +92,10 @@ const APPLY_SPIN = 72;
 const BREATH_PERIOD = 3.4;
 
 /* spring stiffness (rad/s), critically damped */
-const W_ROT = 2.6;
-const W_TRACK = 3;
-const W_TILT = 2.4;
-const W_SPIN = 2.6;
+const W_ROT = 2.2;
+const W_TRACK = 2.6;
+const W_TILT = 2.2;
+const W_SPIN = 2.2;
 const W_SEP = 3;
 const W_OPEN = 6;
 const W_BREATH = 4;

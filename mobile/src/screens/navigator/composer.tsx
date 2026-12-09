@@ -5,7 +5,7 @@ import { Button, Input, PressableScale, Text } from "@/components/ui";
 import { useTheme } from "@/theme";
 
 /** Real goals the planner understands; tapping one fills the composer. */
-export const SUGGESTED_GOALS = ["Scale the worker to 2 replicas", "Add a cache in front of the API", "Roll back production", "What changed this week?"] as const;
+const SUGGESTED_GOALS = ["Scale the worker to 2 replicas", "Add a cache in front of the API", "Roll back production", "What changed this week?"] as const;
 
 export interface ComposerProps {
   value: string;

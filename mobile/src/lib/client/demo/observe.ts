@@ -247,9 +247,10 @@ export function serviceLogs(env: Environment, serviceId: string, limit = 300): L
 /* ----------------------------------- cost --------------------------------- */
 
 /** Lines per node from the price table, the budget, and what the estimate was at each of the last six month ends. */
-export function environmentCost(env: Environment, project: Project): CostEstimate {
+export function environmentCost(env: Environment): CostEstimate {
   const s = db();
-  const manifest = deployedManifest(env) ?? project.workingManifest;
+  // An environment that runs nothing costs nothing; what it would cost is the plan's job to say.
+  const manifest = deployedManifest(env);
   const succeeded = deploymentsOf(env.id).filter((d) => d.status === "succeeded" && d.endedAt);
   const today = new Date();
   const history: CostEstimate["history"] = [];
@@ -260,5 +261,11 @@ export function environmentCost(env: Environment, project: Project): CostEstimat
     const then = running ? s.revisions.find((r) => r.id === running.revisionId)?.manifest : undefined;
     history.push({ month: new Date(monthStart).toISOString().slice(0, 7), usd: then ? monthlyCostUsd(then) : 0 });
   }
-  return { environmentId: env.id, monthlyUsd: monthlyCostUsd(manifest), budgetUsdMonthly: env.policies.budgetUsdMonthly, lines: costLines(manifest), history };
+  return {
+    environmentId: env.id,
+    monthlyUsd: manifest ? monthlyCostUsd(manifest) : 0,
+    budgetUsdMonthly: env.policies.budgetUsdMonthly,
+    lines: manifest ? costLines(manifest) : [],
+    history,
+  };
 }

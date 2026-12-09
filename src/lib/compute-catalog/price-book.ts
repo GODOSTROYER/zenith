@@ -4,7 +4,7 @@ import { z } from "zod";
 import { accountProjectionEnd, compareAccountRate, type AccountPricingContext, type AccountPriceBasis } from "./account-prices";
 import { BASE_PLATFORM, PlatformSchema, samePlatform, type VmPlatform } from "./platform";
 import { usesRegionalPrice } from "./normalize-aws";
-import { addDecimal, compareUsd, computePeriodUsd, divideTermUsd, multiplyDecimal, subtractDecimal } from "./money";
+import { addDecimal, compareUsd, computePeriodUsd, divideTermUsd, listPeriodUsd, multiplyDecimal, subtractDecimal } from "./money";
 import { readBoundedJson } from "./store";
 import type { ComputeOffer } from "./types";
 
@@ -172,7 +172,7 @@ export function scenarioQuote(offer: ComputeOffer, scenario: Scenario, index: Re
         }
       } else if (native && models.includes("on_demand")) {
         record(platform, "on_demand", native.nativeSku ?? offer.id, native.source.url, native.source.retrievedAt,
-          computePeriodUsd(native.hourlyUsd, hours, count), computePeriodUsd(native.hourlyUsd, 1, count), undefined, undefined, basis);
+          listPeriodUsd(native, hours, count), computePeriodUsd(native.hourlyUsd, 1, count), undefined, undefined, basis);
       }
     }
   } else if (models.includes("on_demand")) {
@@ -180,7 +180,7 @@ export function scenarioQuote(offer: ComputeOffer, scenario: Scenario, index: Re
       if (!platforms.some(p => samePlatform(p, platform))) return;
       currentNative.push(platform);
       record(platform, "on_demand", price.nativeSku ?? offer.id, price.source.url, price.source.retrievedAt,
-        computePeriodUsd(price.hourlyUsd, hours, count), computePeriodUsd(price.hourlyUsd, 1, count));
+        listPeriodUsd(price, hours, count), computePeriodUsd(price.hourlyUsd, 1, count));
     };
     if (currentBase && offer.price) addNative(BASE_PLATFORM, offer.price);
     for (const { platform, price } of offer.platformRates ?? []) {

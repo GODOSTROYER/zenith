@@ -78,3 +78,14 @@ export function divideTermUsd(total: string, months: number): string {
   const divisor = BigInt(months) * 10n ** BigInt(value.scale);
   return format({ coefficient: (value.coefficient * 10n ** 12n + divisor - 1n) / divisor, scale: 12 });
 }
+
+/**
+ * Public list cost for a period. Providers that publish a monthly price (e.g.
+ * DigitalOcean's 672-hour cap, Hetzner's monthly cap) bill hourly up to it.
+ */
+export function listPeriodUsd(price: { hourlyUsd: string; monthlyUsd?: string }, hours: number, instances: number): string {
+  const metered = computePeriodUsd(price.hourlyUsd, hours, instances);
+  if (price.monthlyUsd === undefined) return metered;
+  const cap = computePeriodUsd(price.monthlyUsd, 1, instances);
+  return compareUsd(cap, metered) < 0 ? cap : metered;
+}

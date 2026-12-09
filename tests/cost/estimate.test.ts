@@ -127,3 +127,14 @@ describe("diffManifests with an environment pricer", () => {
     expect(cs.cost).toBeUndefined();
   });
 });
+
+describe("staged placement pins", () => {
+  it("do not add extra sites when a whole environment is priced in one region", async () => {
+    const { upgradeManifest } = await import("@/lib/resources/upgrade");
+    const v2 = upgradeManifest(atlas, { provider: "auto" });
+    const pinned = { ...v2, placement: { ...v2.placement, provider: "aws", regions: ["eu-west-1"] },
+      nodePlacement: { web: { provider: "aws", region: "eu-west-1" }, db: { provider: "aws", region: "eu-west-1" } } } as typeof v2;
+    const plain = estimateManifestCost(atlas, aws("us-east-1")).totalUsd;
+    expect(estimateManifestCost(pinned, aws("us-east-1")).totalUsd).toBe(plain);
+  });
+});

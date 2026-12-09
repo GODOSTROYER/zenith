@@ -110,3 +110,27 @@ describe("rendering the comparison", () => {
     expect(isSignerUnavailable(new Error("Something else"))).toBe(false);
   });
 });
+
+describe("fix/cloud-catalog contract (additive fields)", () => {
+  const next: WireComputeResponse = {
+    ...ok,
+    catalog: { source: "public_price_snapshot", version: "snapshot-2026-12-08", snapshot: { capturedOn: "2026-12-08" } },
+    result: {
+      ...ok.result,
+      latency: { basis: "not_measured", measured: false, note: "Latency not measured: no probes are registered." },
+      chosen: candidate("digitalocean", "fra1", "18.00", { monthlyComparedUsd: "21.60", priceBasis: "DigitalOcean public pricing page", priceCapturedOn: "2026-12-07" }) as never,
+      alternatives: [candidate("fly", "ams", "15.00") as never],
+    },
+  };
+  it("shows the compared monthly price, its basis and capture date, the snapshot source and the latency note", () => {
+    const html = renderToStaticMarkup(<ComputeOutcomeView outcome={{ kind: "ok", data: next }} simulated={false} onUse={() => undefined} />);
+    expect(html).toContain("$21.60");
+    expect(html).not.toContain("$18.00");
+    expect(html).toContain("DigitalOcean public pricing page");
+    expect(html).toContain("Prices as of 2026-12-07");
+    expect(html).toContain("public price snapshot");
+    expect(html).toContain("Latency not measured: no probes are registered.");
+    expect(html).toContain("$15.00"); // older candidates without the new field still render compute-only
+    expect(evidenceDate(computeCandidates(next)[0])).toBe("2026-12-07");
+  });
+});

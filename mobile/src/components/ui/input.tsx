@@ -5,7 +5,7 @@ import { Pressable, TextInput, View, type StyleProp, type TextInputProps, type T
 
 import { useTheme } from "@/theme";
 
-import { FieldContext } from "./row-context";
+import { FieldContext } from "./contexts";
 
 /** The instance a `ref` on `Input` receives (focus, blur, clear). */
 export type InputHandle = ComponentRef<typeof TextInput>;

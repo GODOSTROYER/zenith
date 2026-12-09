@@ -38,7 +38,7 @@ export function Gimbal({ state, size = 96, still = false, paused = false, style 
   const geometry = gimbalGeometry(size);
   const { sim, blink, ack } = useGimbalMotion(state, still, paused);
 
-  const strength = !info.workflow ? 0.12 : state === "applying" ? 0.36 : 0.3;
+  const strength = !info.workflow ? 0.12 : state === "applying" ? 0.42 : 0.36;
 
   return (
     <View

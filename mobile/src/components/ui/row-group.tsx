@@ -4,7 +4,7 @@ import type { StyleProp, ViewStyle } from "react-native";
 import { useTheme } from "@/theme";
 
 import { Divider } from "./divider";
-import { RowGroupItemContext, type RowGroupItem } from "./row-context";
+import { RowGroupItemContext, type RowGroupItem } from "./contexts";
 import { Surface } from "./surface";
 
 /** Arrays, fragments (nested too) and conditionals collapse to the list of real rows. */

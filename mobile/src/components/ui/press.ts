@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Pressable } from "react-native";
 import Animated, { useReducedMotion, type CSSStyle } from "react-native-reanimated";
 
-import { duration, ease, PRESS_SCALE } from "@/theme";
 import { haptic } from "@/lib/haptics";
+import { duration, ease, PRESS_SCALE } from "@/theme";
 
 /** One animated node for button-like pressables: layout, visuals and the press transform live together. */
 export const AnimatedPressable = Animated.createAnimatedComponent(Pressable);

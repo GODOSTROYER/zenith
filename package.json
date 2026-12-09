@@ -131,7 +131,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "minimatch-v11": "npm:minimatch@11.0.3",
+    "minimatch-v11": "npm:minimatch@11.0.10",
     "@eslint/eslintrc": "3.3.7",
     "@gltf-transform/core": "^4.5.0",
     "@gltf-transform/extensions": "^4.5.0",
@@ -170,7 +170,8 @@
     "undici@8": "8.12.3",
     "fast-uri": "3.1.9",
     "e2b": {
-      "undici8": "npm:undici@8.12.3"
+      "undici8": "npm:undici@8.12.3",
+      "tar": "8.1.2"
     },
     "next": {
       "postcss": "8.5.23"
@@ -179,8 +180,8 @@
       "fast-glob": "npm:glob@14.0.6"
     },
     "glob@13": "14.0.6",
-    "cross-spawn@7": "7.1.0",
-    "minimatch@10": "11.0.3",
+    "cross-spawn@7": "7.1.2",
+    "minimatch@10": "11.0.10",
     "eslint": { "minimatch": "file:../../vendor/minimatch3-compat" },
     "eslint-plugin-react": { "minimatch": "file:../../vendor/minimatch3-compat" },
     "eslint-plugin-import": { "minimatch": "file:../../vendor/minimatch3-compat" },

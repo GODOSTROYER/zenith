@@ -10,10 +10,13 @@ import type { ActionPlan, ActionResult } from "@/lib/actions/core";
 export class ApiError extends Error {
   fix?: string;
   status: number;
-  constructor(message: string, status: number, fix?: string) {
+  /** The server's finite error code (`body.error.code`), when the route sends one. */
+  code?: string;
+  constructor(message: string, status: number, fix?: string, code?: string) {
     super(message);
     this.status = status;
     this.fix = fix;
+    if (code !== undefined) this.code = code;
   }
 }
 
@@ -25,11 +28,12 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     cache: "no-store",
   });
   const body = (await res.json().catch(() => ({}))) as T & {
-    error?: { message: string; fix?: string };
+    error?: { message: string; fix?: string; code?: unknown };
   };
   if (!res.ok || body?.error) {
     const e = body?.error;
-    throw new ApiError(e?.message ?? `Request failed (${res.status}).`, res.status, e?.fix);
+    const code = typeof e?.code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(e.code) ? e.code : undefined;
+    throw new ApiError(e?.message ?? `Request failed (${res.status}).`, res.status, e?.fix, code);
   }
   return body as T;
 }

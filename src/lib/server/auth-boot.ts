@@ -15,7 +15,7 @@
  * Deliberately imports nothing but the edge-safe env module, so the
  * instrumentation file stays cheap and cannot pull the store in at boot.
  */
-import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { demoModeFlag, isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
 
 export interface AuthBootInput {
   /** process.env.NODE_ENV */
@@ -32,19 +32,14 @@ export type AuthBootVerdict =
 
 const RULE = "=".repeat(78);
 
-/** The flag exactly as `isDemoMode()` reads it, with NODE_ENV taken from the input. */
-const demoOn = ({ nodeEnv, demoFlag }: AuthBootInput): boolean => {
-  const flag = demoFlag?.trim();
-  if (flag === "1") return true;
-  if (flag === "0") return false;
-  return nodeEnv === "test";
-};
+/** The flag exactly as `isDemoMode()` reads it (the one shared helper), with NODE_ENV taken from the input. */
+const demoOn = ({ nodeEnv, demoFlag }: AuthBootInput): boolean => isDemoMode({ ZENITH_DEMO_MODE: demoFlag, NODE_ENV: nodeEnv });
 
 export function authBootVerdict(input: AuthBootInput): AuthBootVerdict {
   const production = input.nodeEnv === "production";
   if (input.supabaseConfigured) {
     // Keys win: the demo flag cannot switch sign-in off on a configured server.
-    return input.demoFlag?.trim() === "1"
+    return demoModeFlag({ ZENITH_DEMO_MODE: input.demoFlag }) === "on"
       ? {
           kind: "ok",
           mode: "supabase",

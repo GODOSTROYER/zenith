@@ -10,6 +10,16 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"))
 const lock = JSON.parse(fs.readFileSync(path.join(root, "package-lock.json"), "utf8"));
 
 describe("approved dependency remediation", () => {
+  it("pins the patched process launcher and CSV parser used by CI and provider imports", () => {
+    expect(pkg.dependencies["csv-parse"]).toBe("7.0.3");
+    expect(pkg.overrides["cross-spawn@7"]).toBe("7.1.2");
+    for (const [name, version] of [["csv-parse", "7.0.3"], ["cross-spawn", "7.1.2"]]) {
+      const entries = Object.entries(lock.packages).filter(([path]) => path.endsWith("node_modules/" + name));
+      expect(entries.length).toBeGreaterThan(0);
+      for (const [, entry] of entries) expect(entry).toMatchObject({ version });
+    }
+  });
+
   it("preserves the supported runtime and pins both major migrations", () => {
     expect(pkg.engines.node).toBe(">=22.22.2 <23");
     expect(lock.packages[""].engines.node).toBe(pkg.engines.node);

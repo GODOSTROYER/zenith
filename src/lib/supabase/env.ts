@@ -20,16 +20,28 @@ export const isSupabaseConfigured = (): boolean =>
 
 /* ------------------------------- Auth mode -------------------------------- */
 
+type EnvLike = Readonly<Record<string, string | undefined>>;
+
 /**
- * Whether the operator explicitly asked for the auth-off demo.
+ * THE one reading of `ZENITH_DEMO_MODE` (integration item 4): the fail-closed
+ * boot and request path (`isDemoMode`, `authMode`), the ephemeral demo signing
+ * key (`src/lib/capabilities/demo-signing-key.ts`) and the compute snapshot
+ * fallback all go through here, so they can never disagree about the flag.
  *
- * Read from `process.env` on every call, never captured at module load: this
- * is a server-only variable (no `NEXT_PUBLIC_` prefix), so Next does not
- * inline it, and the edge middleware, server components and route handlers
- * all see the value the process was started with. It is edge-safe: no Node
- * API, just an env read.
- *
- * `"1"` turns demo on, `"0"` turns it off, anything else means "not asked".
+ * Exactly `"1"` → `on`, exactly `"0"` → `off`, anything else (including
+ * "true"/"yes") → `unset`: a fail-closed switch takes one spelling only.
+ * Edge-safe (no Node API) and read on every call, never captured at module
+ * load: it is a server-only variable, so Next does not inline it.
+ */
+export function demoModeFlag(env: EnvLike = process.env): "on" | "off" | "unset" {
+  const flag = env.ZENITH_DEMO_MODE?.trim();
+  if (flag === "1") return "on";
+  if (flag === "0") return "off";
+  return "unset";
+}
+
+/**
+ * Whether the auth-off demo is on.
  *
  * Under vitest (`NODE_ENV === "test"`) an unset flag counts as demo. Thousands
  * of existing route and store tests were written against the auth-off local
@@ -39,11 +51,21 @@ export const isSupabaseConfigured = (): boolean =>
  * that wants to prove the fail-closed path sets `ZENITH_DEMO_MODE=0`, which
  * wins over the test default (see tests/auth/demo-mode.test.ts).
  */
-export function isDemoMode(): boolean {
-  const flag = process.env.ZENITH_DEMO_MODE?.trim();
-  if (flag === "1") return true;
-  if (flag === "0") return false;
-  return process.env.NODE_ENV === "test";
+export function isDemoMode(env: EnvLike = process.env): boolean {
+  const flag = demoModeFlag(env);
+  if (flag === "on") return true;
+  if (flag === "off") return false;
+  return env.NODE_ENV === "test";
+}
+
+/**
+ * Whether ANY public Supabase variable is set (URL, publishable key or legacy
+ * anon key). Stricter than `isSupabaseConfigured` (which needs a usable pair):
+ * a half-configured deployment is still a deployment, so the ephemeral demo
+ * signing key refuses it.
+ */
+export function anySupabaseVariableSet(env: EnvLike = process.env): boolean {
+  return [env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, env.NEXT_PUBLIC_SUPABASE_ANON_KEY].some((v) => Boolean(v?.trim()));
 }
 
 export type AuthMode = "supabase" | "demo" | "unconfigured";

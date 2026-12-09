@@ -5,6 +5,7 @@
  * Prices and latency are estimates from the solver's static catalogs.
  */
 import { z } from "zod";
+import { verifiedComputeAccount } from "@/lib/compute-catalog/account-identity";
 import { db } from "@/lib/db/store";
 import { platformDb, repos } from "@/lib/controlplane/db";
 import { contentHash, type Environment } from "@/lib/domain/types";
@@ -13,7 +14,7 @@ import { BrokerError, notFound } from "@/lib/capabilities/errors";
 import { expandManifest, ManifestExpansionError } from "@/lib/resources/expand";
 import { parseManifest, type ManifestV2 } from "@/lib/resources/manifest-v2";
 import { upgradeManifest } from "@/lib/resources/upgrade";
-import { componentsFromGraph } from "./components";
+import { attachToFixedNeighbours, componentsFromGraph } from "./components";
 import { solvePlacement } from "./solver";
 import { explainPlacement } from "./explain";
 import { loadDefaultCatalog } from "./pricebook";
@@ -58,6 +59,9 @@ export const RecommendInput = RecommendOptions.extend({
 export type RecommendInput = z.infer<typeof RecommendInput>;
 
 export interface PlacementConnection {
+  connectionId?: string;
+  legacyConnectionId?: string;
+  accountId?: string;
   workspaceId: string;
   provider: string;
   verified: boolean;
@@ -84,7 +88,7 @@ export const placementReads: RecommendReads = {
   async connections(workspaceId) {
     try {
       const rows = await repos.connections.list(await platformDb(), workspaceId);
-      return rows.map((c) => ({ workspaceId: c.workspaceId, provider: c.config.provider, verified: c.status === "verified" && !c.revokedAt }));
+      return rows.map((c) => ({ workspaceId: c.workspaceId, provider: c.config.provider, connectionId: c.id, legacyConnectionId: c.legacyConnectionId, accountId: verifiedComputeAccount(c), verified: c.status === "verified" && !c.revokedAt }));
     } catch {
       throw new BrokerError("platform_store_unavailable", "Connection verification metadata could not be read.", "Restore the platform store, then retry placement.");
     }
@@ -131,6 +135,62 @@ function constraintsFor(m: ManifestV2, input: RecommendInput, env?: Environment)
   return constraints;
 }
 
+/** Kinds with no region of their own. A referenced zone is served globally by its DNS provider. */
+const GLOBAL_KINDS: ReadonlySet<string> = new Set(["dns_zone"]);
+/**
+ * Expansion needs a concrete provider and region before anything is placed.
+ * When neither the environment nor the manifest says where the app lives, this
+ * stand-in only shapes the graph: every managed node is moved by the solver,
+ * and nodes left at it are never pinned, priced, labelled or required as a
+ * connection. The region is deliberately not a real region.
+ */
+const PREVIEW_PROVIDER: ProviderKey = "aws";
+export const PREVIEW_REGION = "placement-preview";
+
+/** Where expansion puts nodes nothing else places: the environment, the manifest's placement, then the first region-pinned primary node. */
+export function expansionBaseline(m: ManifestV2, env?: Environment & { provider?: ProviderKey }): { provider: ProviderKey; region: string; preview: boolean } {
+  if (env?.provider) return { provider: env.provider, region: env.region, preview: false };
+  const p = m.placement;
+  if (p && p.provider !== "auto" && p.regions[0]) return { provider: p.provider, region: p.regions[0], preview: false };
+  const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  for (const n of [...[...m.services].sort(byId), ...[...m.resources].sort(byId)]) {
+    if (n.ownership !== "managed") continue;
+    const o = m.nodePlacement?.[n.id] ?? m.nodePlacement?.[n.name];
+    if (o?.region) return { provider: o.provider, region: o.region, preview: false };
+  }
+  return { provider: PREVIEW_PROVIDER, region: PREVIEW_REGION, preview: true };
+}
+
+/** Every provider/region a candidate id names (`single:aws:eu-west-1`, `multi:aws:a+b`, `mixed:app=aws/r,data=gcp/r`). */
+function sitesNamedBy(id: string): string[] {
+  const [shape, provider = "", regions = ""] = id.split(":");
+  if (shape === "single" || shape === "multi") return regions.split("+").map((r) => `${provider}/${r}`);
+  return id.slice(id.indexOf(":") + 1).split(",").map((group) => group.slice(group.indexOf("=") + 1));
+}
+
+/**
+ * When pinned components leave nothing to move, several candidate ids place
+ * everything identically. Keep one per placement, at the rank of the best,
+ * preferring the id whose named sites are where its components actually are,
+ * so an id never names a region the option does not use.
+ */
+export function mergeIdenticalCandidates<T extends PlacementCandidate>(list: readonly T[]): { kept: T[]; dropped: number } {
+  const groups = new Map<string, T[]>();
+  for (const c of list) {
+    const key = JSON.stringify(Object.entries(c.assignments).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, a]) => [k, a.provider, a.region, a.nativeType]));
+    groups.set(key, [...(groups.get(key) ?? []), c]);
+  }
+  const honest = (c: T) => {
+    const used = new Set(Object.values(c.assignments).map((a) => `${a.provider}/${a.region}`));
+    return sitesNamedBy(c.id).every((s) => used.has(s));
+  };
+  const kept = [...groups.values()].map((g) => g.find(honest) ?? g[0]!);
+  const order = new Map(list.map((c, i) => [c, i]));
+  const firstOf = new Map([...groups.values()].map((g) => [g.find(honest) ?? g[0]!, Math.min(...g.map((c) => order.get(c)!))]));
+  kept.sort((a, b) => firstOf.get(a)! - firstOf.get(b)!);
+  return { kept, dropped: list.length - kept.length };
+}
+
 /** Read-only recommendation. An injectable read seam keeps tests cloud-free. */
 export async function recommendPlacement(raw: RecommendInput, reads: RecommendReads = placementReads): Promise<PlacementRecommendation> {
   const parsedInput = RecommendInput.safeParse(raw);
@@ -144,36 +204,53 @@ export async function recommendPlacement(raw: RecommendInput, reads: RecommendRe
   if (!parsed.ok) throw invalid();
   const manifest = parsed.manifest.version === 2 ? parsed.manifest : upgradeManifest(parsed.manifest, { provider: "auto", policies: env?.policies });
   const connectedProviders = [...new Set((await reads.connections(input.workspaceId)).filter((c) => c.workspaceId === input.workspaceId && c.verified).map((c) => c.provider))].sort();
-  // Expansion needs a concrete baseline. This does not select or connect a cloud.
-  const baseline: ProviderKey = env?.provider ?? "aws";
+  const baseline = expansionBaseline(manifest, env ?? undefined);
   let graph: ResourceGraph;
   try {
-    graph = expandManifest(manifest, { id: env?.id ?? "placement-preview", name: env?.name ?? "placement", class: env?.class ?? "staging", provider: baseline,
-      region: env?.region ?? "ap-south-1", baseDomain: env?.baseDomain ?? "placement.invalid" });
+    graph = expandManifest(manifest, { id: env?.id ?? "placement-preview", name: env?.name ?? "placement", class: env?.class ?? "staging", provider: baseline.provider,
+      region: baseline.region, baseDomain: env?.baseDomain ?? "placement.invalid" });
   } catch (error) {
     if (error instanceof ManifestExpansionError) throw invalid();
     throw error;
   }
   const constraints = constraintsFor(manifest, input, env ?? undefined);
   const catalog = loadDefaultCatalog();
-  const { components, edges } = componentsFromGraph(graph);
+  // Nodes with no location of their own (a referenced DNS zone is global) and
+  // non-managed nodes whose only location is the preview stand-in are not
+  // placed: holding them at a site would pin every candidate there and add
+  // that provider to its label and required connections.
+  const unplaced = graph.nodes.filter((n) => (n.ownership !== "managed" && GLOBAL_KINDS.has(n.kind)) ||
+    (baseline.preview && n.region === PREVIEW_REGION && (n.ownership !== "managed" || n.kind === "provider_native"))).map((n) => n.address).sort();
+  const placedNodes = graph.nodes.filter((n) => !unplaced.includes(n.address));
+  const { components, edges } = componentsFromGraph({ nodes: placedNodes, edges: graph.edges.filter((e) => !unplaced.includes(e.from) && !unplaced.includes(e.to)) });
   // Explicit node placements are real pins, including those on managed nodes.
-  for (const node of graph.nodes) {
+  for (const node of placedNodes) {
     const component = components.find((c) => c.address === node.address)!;
     const key = node.origin.find((o) => manifest.nodePlacement?.[o]);
     const byName = manifest.nodePlacement?.[component.name ?? ""];
     const pin = key ? manifest.nodePlacement?.[key] : byName;
     if (pin) component.pin = { provider: pin.provider, ...(pin.region ? { region: pin.region } : {}) };
   }
+  // Load balancers, firewall rules, certificates and DNS records follow the
+  // pinned stack they serve rather than drifting to each candidate's region.
+  attachToFixedNeighbours(components, edges);
   const providers = [...new Set(catalog.entries.map((e) => e.provider))].sort();
-  const minimumAvailabilityZones = Math.max(manifest.placement?.zones ?? 1, ...graph.nodes.filter((n) => n.kind === "network" && n.ownership === "managed")
+  // A network at the preview stand-in carries that provider's zone minimums
+  // (e.g. AWS RDS), which do not bind other providers' candidates; the solver
+  // applies provider-neutral availability rules itself.
+  const minimumAvailabilityZones = Math.max(manifest.placement?.zones ?? 1, ...placedNodes.filter((n) => n.kind === "network" && n.ownership === "managed" && !(baseline.preview && n.region === PREVIEW_REGION))
     .map((n) => typeof n.spec.azCount === "number" ? n.spec.azCount : 1));
   const solve = (connectedOnly: boolean) => solvePlacement({ components, edges, catalog, constraints: {
     ...constraints, providerDenylist: [...new Set([...(constraints.providerDenylist ?? []), ...(connectedOnly ? providers.filter((p) => !connectedProviders.includes(p)) : [])])].sort(),
   }, options: { maxAlternatives: 256, minimumAvailabilityZones } });
   const connected = solve(true);
   const discovery = input.includeUnconnected ? solve(false) : undefined;
-  const candidates = (result: PlacementResult) => [ ...(result.chosen ? [result.chosen] : []), ...result.alternatives ];
+  let merged = 0;
+  const candidates = (result: PlacementResult) => {
+    const { kept, dropped } = mergeIdenticalCandidates([ ...(result.chosen ? [result.chosen] : []), ...result.alternatives ]);
+    merged += dropped;
+    return kept;
+  };
   const rejected = [...connected.rejected];
   const annotate = (c: PlacementCandidate): RecommendedCandidate => {
     const missingProviders = [...new Set(Object.values(c.assignments).map((a) => a.provider))].filter((p) => !connectedProviders.includes(p)).sort();
@@ -217,7 +294,9 @@ export async function recommendPlacement(raw: RecommendInput, reads: RecommendRe
     deterministicSeed: digest({ seed: connected.deterministicSeed, discovery: discovery?.deterministicSeed, connectedProviders, graph: graph.graphDigest, input }),
     assumptions: [...connected.assumptions, "Candidates require a stored verified workspace connection; simulated and legacy preview connections do not qualify.",
       "The working copy is planned. Applying edits only the manifest; environment connections and deployments require separate explicit actions.",
-      ...(discovery ? ["Unconnected discovery options are listed separately after connected placements; connect and verify them before applying."] : [])] };
+      ...(discovery ? ["Unconnected discovery options are listed separately after connected placements; connect and verify them before applying."] : []),
+      ...(unplaced.length ? [`Not placed: ${unplaced.join(", ")}. A DNS zone is global, and a referenced or provider-native resource without a declared region has no known location; none of them pins a candidate, adds a required connection, or is priced here. Add a nodePlacement region to place one.`] : []),
+      ...(merged ? [`${merged} candidate option(s) placed every component exactly like a listed option (pinned components leave nothing to move) and were merged into it.`] : [])] };
   return { workspaceId: input.workspaceId, projectId: input.projectId, ...(env ? { environmentId: env.id } : {}), manifestHash: contentHash(project.workingManifest),
     graphDigest: graph.graphDigest, constraints, connectedProviders, result, unconnectedCandidates,
     feasibility: assessFeasibility(result, constraints), disclosure: costDisclosure(),

@@ -1,0 +1,1208 @@
+{
+  "schemaVersion": 1,
+  "provider": "hetzner",
+  "capturedOn": "2026-12-09",
+  "retrievedAt": "2026-12-09T16:47:29Z",
+  "currency": "USD",
+  "sources": [
+    {
+      "id": "h1",
+      "url": "https://www.hetzner.com/_resources/app/data/app/live_data_prices.json",
+      "retrievedAt": "2026-12-09T16:47:29Z",
+      "sha256": "687823968e94ac59baec7692c6050f2e6ce53d42f811e99661ca15f2928fcbce",
+      "description": "Public price feed used by hetzner.com price widgets; per-product, per-datacenter hourly and monthly prices in both EUR and USD (excl. VAT). Snapshot uses the USD values."
+    },
+    {
+      "id": "h2",
+      "url": "https://www.hetzner.com/cloud/cost-optimized/",
+      "retrievedAt": "2026-12-09T16:47:43Z",
+      "sha256": "c95381e66643f1572c2debd00f57b7e6a923593148c0edec7fcfce5231c5a1d8",
+      "description": "Hetzner Cloud cost-optimized (CX x86, CAX Arm64) product page: specs, product-id mapping, locations and included traffic."
+    },
+    {
+      "id": "h3",
+      "url": "https://www.hetzner.com/cloud/regular-performance/",
+      "retrievedAt": "2026-12-09T16:47:44Z",
+      "sha256": "6472ddcb4115099c482e57b53c4cde1335e842cbb3b34b3bbe872dc85e5fa003",
+      "description": "Hetzner Cloud regular-performance (CPX) product page: specs, product-id mapping, locations and included traffic."
+    },
+    {
+      "id": "h4",
+      "url": "https://www.hetzner.com/cloud/general-purpose/",
+      "retrievedAt": "2026-12-09T16:47:45Z",
+      "sha256": "1d4625fb9b0bc3d335496c4dd492418de58bda9a54c9bfaac03fc29da6316aad",
+      "description": "Hetzner Cloud general-purpose dedicated vCPU (CCX) product page: specs, product-id mapping, locations and included traffic."
+    },
+    {
+      "id": "h5",
+      "url": "https://www.hetzner.com/_resources/app/data/bench/cloud_data.json",
+      "retrievedAt": "2026-12-09T16:47:27Z",
+      "sha256": "64ba9635713a93e8c8db6faf53bbb5af6ac8fd5ba869e311e6813e3491043a7c",
+      "description": "Dataset behind the hetzner.com cloud cost calculator (CPX/CCX, EUR+USD, traffic tiers); used for spot checks."
+    },
+    {
+      "id": "h6",
+      "url": "https://www.hetzner.com/cloud/",
+      "retrievedAt": "2026-12-09T16:46:08Z",
+      "sha256": "1f0d820e64501c52516367662c84160e202a8611767c14b56a08aa1bd3083f0d",
+      "description": "Hetzner Cloud overview page (prices are rendered client-side; references the price feed and calculator dataset)."
+    }
+  ],
+  "fx": null,
+  "egress": {
+    "includedGiBPerMonth": 18626.451492,
+    "overageUsdPerGiB": "0.001288490189",
+    "publishedUnit": "TB",
+    "publishedRate": "1.20",
+    "pooled": false,
+    "notes": "Default for EU locations: at least 20 TB included per server; additional traffic USD 1.20/TB (EUR 1.00) in EU and US. US locations include less (1-8 TB by plan, same overage); Singapore includes 0.5-6 TB by plan with overage USD 8.30/TB (EUR 7.40). Only outgoing traffic counts.",
+    "sourceId": "h1"
+  },
+  "regions": [
+    {
+      "id": "fsn1",
+      "name": "Falkenstein",
+      "country": "DE",
+      "continent": "europe",
+      "lat": 50.47,
+      "lon": 12.37
+    },
+    {
+      "id": "nbg1",
+      "name": "Nuremberg",
+      "country": "DE",
+      "continent": "europe",
+      "lat": 49.45,
+      "lon": 11.08
+    },
+    {
+      "id": "hel1",
+      "name": "Helsinki",
+      "country": "FI",
+      "continent": "europe",
+      "lat": 60.17,
+      "lon": 24.94
+    },
+    {
+      "id": "ash",
+      "name": "Ashburn, VA",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 39.04,
+      "lon": -77.49
+    },
+    {
+      "id": "hil",
+      "name": "Hillsboro, OR",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 45.52,
+      "lon": -122.99
+    },
+    {
+      "id": "sin",
+      "name": "Singapore",
+      "country": "SG",
+      "continent": "asia",
+      "lat": 1.35,
+      "lon": 103.82
+    }
+  ],
+  "offers": [
+    {
+      "instanceType": "cx23",
+      "vcpus": 2,
+      "memoryMiB": 4096,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 40,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in nbg1, hel1. Overage USD 1.20/TB in EU/US locations. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.010400",
+          "monthlyUsd": "6.49"
+        },
+        "hel1": {
+          "hourlyUsd": "0.010400",
+          "monthlyUsd": "6.49"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_132"
+    },
+    {
+      "instanceType": "cax11",
+      "vcpus": 2,
+      "memoryMiB": 4096,
+      "architecture": "arm64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 40,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in nbg1, hel1. Overage USD 1.20/TB in EU/US locations. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.011200",
+          "monthlyUsd": "6.99"
+        },
+        "hel1": {
+          "hourlyUsd": "0.011200",
+          "monthlyUsd": "6.99"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_111"
+    },
+    {
+      "instanceType": "cx33",
+      "vcpus": 4,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 80,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in nbg1, hel1. Overage USD 1.20/TB in EU/US locations. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.016000",
+          "monthlyUsd": "9.99"
+        },
+        "hel1": {
+          "hourlyUsd": "0.016000",
+          "monthlyUsd": "9.99"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_133"
+    },
+    {
+      "instanceType": "cax21",
+      "vcpus": 4,
+      "memoryMiB": 8192,
+      "architecture": "arm64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 80,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in nbg1, hel1. Overage USD 1.20/TB in EU/US locations. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.020000",
+          "monthlyUsd": "12.49"
+        },
+        "hel1": {
+          "hourlyUsd": "0.020000",
+          "monthlyUsd": "12.49"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_112"
+    },
+    {
+      "instanceType": "cx43",
+      "vcpus": 8,
+      "memoryMiB": 16384,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 160,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in nbg1, hel1. Overage USD 1.20/TB in EU/US locations. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.029600",
+          "monthlyUsd": "18.49"
+        },
+        "hel1": {
+          "hourlyUsd": "0.029600",
+          "monthlyUsd": "18.49"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_134"
+    },
+    {
+      "instanceType": "cax31",
+      "vcpus": 8,
+      "memoryMiB": 16384,
+      "architecture": "arm64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 160,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in nbg1, hel1. Overage USD 1.20/TB in EU/US locations. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.040000",
+          "monthlyUsd": "24.99"
+        },
+        "hel1": {
+          "hourlyUsd": "0.040000",
+          "monthlyUsd": "24.99"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_113"
+    },
+    {
+      "instanceType": "cx53",
+      "vcpus": 16,
+      "memoryMiB": 32768,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 320,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in nbg1, hel1. Overage USD 1.20/TB in EU/US locations. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.056100",
+          "monthlyUsd": "34.99"
+        },
+        "hel1": {
+          "hourlyUsd": "0.056100",
+          "monthlyUsd": "34.99"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_135"
+    },
+    {
+      "instanceType": "cax41",
+      "vcpus": 16,
+      "memoryMiB": 32768,
+      "architecture": "arm64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 320,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in nbg1, hel1. Overage USD 1.20/TB in EU/US locations. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.077700",
+          "monthlyUsd": "48.49"
+        },
+        "hel1": {
+          "hourlyUsd": "0.077700",
+          "monthlyUsd": "48.49"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_114"
+    },
+    {
+      "instanceType": "cpx02",
+      "vcpus": 1,
+      "memoryMiB": 1024,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 20,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in fsn1, nbg1, hel1; differs by location: sin 0.5 TB. Overage USD 1.20/TB in EU/US locations; USD 8.30/TB in sin. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "fsn1": {
+          "hourlyUsd": "0.012000",
+          "monthlyUsd": "7.49"
+        },
+        "nbg1": {
+          "hourlyUsd": "0.012000",
+          "monthlyUsd": "7.49"
+        },
+        "hel1": {
+          "hourlyUsd": "0.009600",
+          "monthlyUsd": "5.99"
+        },
+        "sin": {
+          "hourlyUsd": "0.014400",
+          "monthlyUsd": "8.99"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_140"
+    },
+    {
+      "instanceType": "cpx12",
+      "vcpus": 1,
+      "memoryMiB": 2048,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 40,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in fsn1, nbg1, hel1; differs by location: sin 0.5 TB. Overage USD 1.20/TB in EU/US locations; USD 8.30/TB in sin. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "fsn1": {
+          "hourlyUsd": "0.021600",
+          "monthlyUsd": "13.49"
+        },
+        "nbg1": {
+          "hourlyUsd": "0.021600",
+          "monthlyUsd": "13.49"
+        },
+        "hel1": {
+          "hourlyUsd": "0.017600",
+          "monthlyUsd": "10.99"
+        },
+        "sin": {
+          "hourlyUsd": "0.028800",
+          "monthlyUsd": "17.99"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_141"
+    },
+    {
+      "instanceType": "cpx22",
+      "vcpus": 2,
+      "memoryMiB": 4096,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 80,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in nbg1, hel1; differs by location: sin 1 TB. Overage USD 1.20/TB in EU/US locations; USD 8.30/TB in sin. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.036800",
+          "monthlyUsd": "22.99"
+        },
+        "hel1": {
+          "hourlyUsd": "0.031200",
+          "monthlyUsd": "19.49"
+        },
+        "sin": {
+          "hourlyUsd": "0.049700",
+          "monthlyUsd": "30.99"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_142"
+    },
+    {
+      "instanceType": "cpx32",
+      "vcpus": 4,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 160,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in nbg1, hel1; differs by location: sin 2 TB. Overage USD 1.20/TB in EU/US locations; USD 8.30/TB in sin. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.067300",
+          "monthlyUsd": "41.99"
+        },
+        "hel1": {
+          "hourlyUsd": "0.056900",
+          "monthlyUsd": "35.49"
+        },
+        "sin": {
+          "hourlyUsd": "0.092900",
+          "monthlyUsd": "57.99"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_143"
+    },
+    {
+      "instanceType": "cpx42",
+      "vcpus": 8,
+      "memoryMiB": 16384,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 320,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in nbg1, hel1; differs by location: sin 3 TB. Overage USD 1.20/TB in EU/US locations; USD 8.30/TB in sin. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.131400",
+          "monthlyUsd": "81.99"
+        },
+        "hel1": {
+          "hourlyUsd": "0.111400",
+          "monthlyUsd": "69.49"
+        },
+        "sin": {
+          "hourlyUsd": "0.176300",
+          "monthlyUsd": "109.99"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_144"
+    },
+    {
+      "instanceType": "cpx52",
+      "vcpus": 12,
+      "memoryMiB": 24576,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 480,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in nbg1, hel1; differs by location: sin 4 TB. Overage USD 1.20/TB in EU/US locations; USD 8.30/TB in sin. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.190700",
+          "monthlyUsd": "118.99"
+        },
+        "hel1": {
+          "hourlyUsd": "0.161800",
+          "monthlyUsd": "100.99"
+        },
+        "sin": {
+          "hourlyUsd": "0.254000",
+          "monthlyUsd": "158.49"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_145"
+    },
+    {
+      "instanceType": "cpx62",
+      "vcpus": 16,
+      "memoryMiB": 32768,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 640,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in nbg1, hel1; differs by location: sin 5 TB. Overage USD 1.20/TB in EU/US locations; USD 8.30/TB in sin. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.245200",
+          "monthlyUsd": "152.99"
+        },
+        "hel1": {
+          "hourlyUsd": "0.208300",
+          "monthlyUsd": "129.99"
+        },
+        "sin": {
+          "hourlyUsd": "0.325300",
+          "monthlyUsd": "202.99"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_146"
+    },
+    {
+      "instanceType": "cpx11",
+      "vcpus": 2,
+      "memoryMiB": 2048,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 40,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 931.3225746,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 1 TB/month in ash, hil. Overage USD 1.20/TB in EU/US locations. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "ash": {
+          "hourlyUsd": "0.032800",
+          "monthlyUsd": "20.49"
+        },
+        "hil": {
+          "hourlyUsd": "0.032800",
+          "monthlyUsd": "20.49"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_121"
+    },
+    {
+      "instanceType": "cpx21",
+      "vcpus": 3,
+      "memoryMiB": 4096,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 80,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 1862.6451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 2 TB/month in ash, hil. Overage USD 1.20/TB in EU/US locations. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "ash": {
+          "hourlyUsd": "0.060100",
+          "monthlyUsd": "37.49"
+        },
+        "hil": {
+          "hourlyUsd": "0.060100",
+          "monthlyUsd": "37.49"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_123"
+    },
+    {
+      "instanceType": "cpx31",
+      "vcpus": 4,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 160,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 2793.9677238,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 3 TB/month in ash, hil. Overage USD 1.20/TB in EU/US locations. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "ash": {
+          "hourlyUsd": "0.117800",
+          "monthlyUsd": "73.49"
+        },
+        "hil": {
+          "hourlyUsd": "0.117800",
+          "monthlyUsd": "73.49"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_125"
+    },
+    {
+      "instanceType": "cpx41",
+      "vcpus": 8,
+      "memoryMiB": 16384,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 240,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 3725.2902984,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 4 TB/month in ash, hil. Overage USD 1.20/TB in EU/US locations. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "ash": {
+          "hourlyUsd": "0.226700",
+          "monthlyUsd": "141.49"
+        },
+        "hil": {
+          "hourlyUsd": "0.226700",
+          "monthlyUsd": "141.49"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_127"
+    },
+    {
+      "instanceType": "cpx51",
+      "vcpus": 16,
+      "memoryMiB": 32768,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 360,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 4656.612873,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 5 TB/month in ash, hil. Overage USD 1.20/TB in EU/US locations. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "ash": {
+          "hourlyUsd": "0.447900",
+          "monthlyUsd": "279.49"
+        },
+        "hil": {
+          "hourlyUsd": "0.447900",
+          "monthlyUsd": "279.49"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_129"
+    },
+    {
+      "instanceType": "ccx13",
+      "vcpus": 2,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 80,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in nbg1, hel1; differs by location: ash 1 TB, hil 1 TB, sin 1 TB. Overage USD 1.20/TB in EU/US locations; USD 8.30/TB in sin. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.080900",
+          "monthlyUsd": "50.49"
+        },
+        "hel1": {
+          "hourlyUsd": "0.068100",
+          "monthlyUsd": "42.49"
+        },
+        "ash": {
+          "hourlyUsd": "0.081700",
+          "monthlyUsd": "50.99"
+        },
+        "hil": {
+          "hourlyUsd": "0.081700",
+          "monthlyUsd": "50.99"
+        },
+        "sin": {
+          "hourlyUsd": "0.101700",
+          "monthlyUsd": "63.49"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_147"
+    },
+    {
+      "instanceType": "ccx23",
+      "vcpus": 4,
+      "memoryMiB": 16384,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 160,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 18626.451492,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 20 TB/month in nbg1, hel1; differs by location: ash 2 TB, hil 2 TB, sin 2 TB. Overage USD 1.20/TB in EU/US locations; USD 8.30/TB in sin. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.162600",
+          "monthlyUsd": "101.49"
+        },
+        "hel1": {
+          "hourlyUsd": "0.137800",
+          "monthlyUsd": "85.99"
+        },
+        "ash": {
+          "hourlyUsd": "0.165000",
+          "monthlyUsd": "102.99"
+        },
+        "hil": {
+          "hourlyUsd": "0.165000",
+          "monthlyUsd": "102.99"
+        },
+        "sin": {
+          "hourlyUsd": "0.205100",
+          "monthlyUsd": "127.99"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_148"
+    },
+    {
+      "instanceType": "ccx33",
+      "vcpus": 8,
+      "memoryMiB": 32768,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 240,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 27939.677238,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 30 TB/month in nbg1, hel1; differs by location: ash 3 TB, hil 3 TB, sin 3 TB. Overage USD 1.20/TB in EU/US locations; USD 8.30/TB in sin. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.261200",
+          "monthlyUsd": "162.99"
+        },
+        "hel1": {
+          "hourlyUsd": "0.221900",
+          "monthlyUsd": "138.49"
+        },
+        "ash": {
+          "hourlyUsd": "0.266000",
+          "monthlyUsd": "165.99"
+        },
+        "hil": {
+          "hourlyUsd": "0.266000",
+          "monthlyUsd": "165.99"
+        },
+        "sin": {
+          "hourlyUsd": "0.330100",
+          "monthlyUsd": "205.99"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_149"
+    },
+    {
+      "instanceType": "ccx43",
+      "vcpus": 16,
+      "memoryMiB": 65536,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 360,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 37252.902984,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 40 TB/month in nbg1, hel1; differs by location: ash 4 TB, hil 4 TB, sin 4 TB. Overage USD 1.20/TB in EU/US locations; USD 8.30/TB in sin. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "0.521600",
+          "monthlyUsd": "325.49"
+        },
+        "hel1": {
+          "hourlyUsd": "0.443100",
+          "monthlyUsd": "276.49"
+        },
+        "ash": {
+          "hourlyUsd": "0.528000",
+          "monthlyUsd": "329.49"
+        },
+        "hil": {
+          "hourlyUsd": "0.528000",
+          "monthlyUsd": "329.49"
+        },
+        "sin": {
+          "hourlyUsd": "0.644200",
+          "monthlyUsd": "401.99"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_150"
+    },
+    {
+      "instanceType": "ccx53",
+      "vcpus": 32,
+      "memoryMiB": 131072,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 600,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 46566.12873,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 50 TB/month in nbg1, hel1; differs by location: ash 6 TB, hil 6 TB, sin 6 TB. Overage USD 1.20/TB in EU/US locations; USD 8.30/TB in sin. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "1.008800",
+          "monthlyUsd": "629.49"
+        },
+        "hel1": {
+          "hourlyUsd": "0.857400",
+          "monthlyUsd": "534.99"
+        },
+        "ash": {
+          "hourlyUsd": "1.018400",
+          "monthlyUsd": "635.49"
+        },
+        "hil": {
+          "hourlyUsd": "1.018400",
+          "monthlyUsd": "635.49"
+        },
+        "sin": {
+          "hourlyUsd": "1.233200",
+          "monthlyUsd": "769.49"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_151"
+    },
+    {
+      "instanceType": "ccx63",
+      "vcpus": 48,
+      "memoryMiB": 196608,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 960,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 55879.354476,
+        "overageUsdPerGiB": "0.001288490189",
+        "publishedUnit": "TB",
+        "publishedRate": "1.20",
+        "pooled": false,
+        "notes": "Included traffic 60 TB/month in nbg1, hel1; differs by location: ash 8 TB, hil 8 TB. Overage USD 1.20/TB in EU/US locations. Per-server allowance (pooling not stated on fetched pages).",
+        "sourceId": "h1"
+      },
+      "prices": {
+        "nbg1": {
+          "hourlyUsd": "1.613800",
+          "monthlyUsd": "1006.99"
+        },
+        "hel1": {
+          "hourlyUsd": "1.371000",
+          "monthlyUsd": "855.49"
+        },
+        "ash": {
+          "hourlyUsd": "1.625800",
+          "monthlyUsd": "1014.49"
+        },
+        "hil": {
+          "hourlyUsd": "1.625800",
+          "monthlyUsd": "1014.49"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "h1",
+      "nativeSku": "CLOUD_152"
+    }
+  ],
+  "spotChecks": [
+    {
+      "item": "Hetzner CPX22 nbg1 monthly USD",
+      "snapshotValue": "22.99",
+      "officialValue": "22.99",
+      "url": "https://www.hetzner.com/_resources/app/data/bench/cloud_data.json",
+      "checkedAt": "2026-12-09T16:49:42Z",
+      "verdict": "MATCH",
+      "notes": "Re-fetched Hetzner cost-calculator dataset (cloud_data.json), independent of live_data_prices.json."
+    },
+    {
+      "item": "Hetzner CCX13 hel1 hourly USD",
+      "snapshotValue": "0.068100",
+      "officialValue": "0.068100",
+      "url": "https://www.hetzner.com/_resources/app/data/bench/cloud_data.json",
+      "checkedAt": "2026-12-09T16:49:42Z",
+      "verdict": "MATCH",
+      "notes": "Re-fetched Hetzner cost-calculator dataset (cloud_data.json), independent of live_data_prices.json."
+    },
+    {
+      "item": "Hetzner CPX31 ash monthly USD",
+      "snapshotValue": "73.49",
+      "officialValue": "73.49",
+      "url": "https://www.hetzner.com/_resources/app/data/bench/cloud_data.json",
+      "checkedAt": "2026-12-09T16:49:42Z",
+      "verdict": "MATCH",
+      "notes": "Re-fetched Hetzner cost-calculator dataset (cloud_data.json), independent of live_data_prices.json."
+    },
+    {
+      "item": "Hetzner CCX33 sin monthly USD",
+      "snapshotValue": "205.99",
+      "officialValue": "205.99",
+      "url": "https://www.hetzner.com/_resources/app/data/bench/cloud_data.json",
+      "checkedAt": "2026-12-09T16:49:42Z",
+      "verdict": "MATCH",
+      "notes": "Re-fetched Hetzner cost-calculator dataset (cloud_data.json), independent of live_data_prices.json."
+    },
+    {
+      "item": "Hetzner CPX02 hel1 hourly USD",
+      "snapshotValue": "0.009600",
+      "officialValue": "0.009600",
+      "url": "https://www.hetzner.com/_resources/app/data/bench/cloud_data.json",
+      "checkedAt": "2026-12-09T16:49:42Z",
+      "verdict": "MATCH",
+      "notes": "Re-fetched Hetzner cost-calculator dataset (cloud_data.json), independent of live_data_prices.json."
+    },
+    {
+      "item": "Hetzner CX23 nbg1 monthly EUR incl. primary IPv4 (rendered page) vs live JSON EUR + IPv4 EUR 0.50",
+      "snapshotValue": "5.99",
+      "officialValue": "5.99",
+      "url": "https://www.hetzner.com/cloud/cost-optimized/",
+      "checkedAt": "2026-12-09T16:49:45Z",
+      "verdict": "MATCH",
+      "notes": "Server-rendered page shows EUR only. Live JSON EUR 5.49 + primary IPv4 EUR 0.50 compared to rendered 'from' price. Confirms the CLOUD_132 -> CX23 mapping; the snapshot stores the USD column of the same JSON record."
+    },
+    {
+      "item": "Hetzner SIN traffic overage USD per TB",
+      "snapshotValue": "8.30",
+      "officialValue": "8.49",
+      "url": "https://www.hetzner.com/_resources/app/data/bench/cloud_data.json",
+      "checkedAt": "2026-12-09T16:49:42Z",
+      "verdict": "MISMATCH",
+      "notes": "live_data_prices.json (CLOUD_66, SIN) says USD 8.30/TB; the calculator dataset says USD 8.49/TB. EUR 7.40/TB on the product pages agrees with the live JSON EUR value. Snapshot keeps the live JSON value."
+    },
+    {
+      "item": "Hetzner EU traffic overage USD per TB",
+      "snapshotValue": "1.20",
+      "officialValue": "1.20",
+      "url": "https://www.hetzner.com/_resources/app/data/bench/cloud_data.json",
+      "checkedAt": "2026-12-09T16:49:42Z",
+      "verdict": "MATCH",
+      "notes": "Calculator dataset traffic tier price."
+    }
+  ],
+  "notes": [
+    "Hetzner publishes USD prices directly (price feed h1 carries USD alongside EUR), so no FX conversion was applied; fx is null.",
+    "Prices exclude VAT. Servers are billed hourly with a monthly price cap (monthlyUsd).",
+    "Prices are for the server only. A primary IPv4 costs an extra USD 0.60/month (USD 0.0010/hour; EUR 0.50, product CLOUD_21); hetzner.com product tables show prices including IPv4, the snapshot excludes it (IPv6-only servers are possible).",
+    "Product-id to plan mapping (nativeSku) and vCPU/RAM/disk specs come from the product pages h2-h4 (product-key attribute next to each plan row). Hourly/monthly values are copied exactly as they appear in the feed (6-decimal hourly).",
+    "Regions per offer = intersection of locations with a price in the feed and locations shown in the plan's location boxes on the product page at fetch time.",
+    "Included traffic differs by location (EU 20-60 TB, US 1-8 TB, SIN 0.5-6 TB). The per-offer egress object reflects the EU allowance (or US for US-only CPX11-CPX51) and its notes list the other locations' allowance; overage is USD 1.20/TB in EU/US and USD 8.30/TB in SIN. The CLOUD_66 product in the feed is interpreted as the per-TB traffic price because its EUR values (1.00 / 7.40) match the product pages' traffic text (which mis-labels it 'per hour').",
+    "TB is treated as decimal TB (10^12 bytes) when converting to GiB (1 TB = 931.3225746 GiB); Hetzner does not state the definition on the fetched pages.",
+    "Memory: Hetzner publishes RAM in GB, which is GiB in practice; memoryMiB = GB x 1024.",
+    "cpx02-cpx62 are the current EU/SIN regular-performance plans; cpx11-cpx51 are sold only in ash/hil. All cost-optimized rows (CX/CAX) were flagged 'not available' on the product page at fetch time (likely temporarily out of stock); prices are still published.",
+    "CLOUD_137/138/139 appear in the feed but are not linked from any fetched product page; they were not included.",
+    "cx23: live price JSON also lists fsn1 but the product page location boxes did not show it at fetch time; omitted.",
+    "cax11: live price JSON also lists fsn1 but the product page location boxes did not show it at fetch time; omitted.",
+    "cx33: live price JSON also lists fsn1 but the product page location boxes did not show it at fetch time; omitted.",
+    "cax21: live price JSON also lists fsn1 but the product page location boxes did not show it at fetch time; omitted.",
+    "cx43: live price JSON also lists fsn1 but the product page location boxes did not show it at fetch time; omitted.",
+    "cax31: live price JSON also lists fsn1 but the product page location boxes did not show it at fetch time; omitted.",
+    "cx53: live price JSON also lists fsn1 but the product page location boxes did not show it at fetch time; omitted.",
+    "cax41: live price JSON also lists fsn1 but the product page location boxes did not show it at fetch time; omitted.",
+    "cpx02: live price JSON also lists ash, hil but the product page location boxes did not show it at fetch time; omitted.",
+    "cpx12: live price JSON also lists ash, hil but the product page location boxes did not show it at fetch time; omitted.",
+    "cpx22: live price JSON also lists ash, fsn1, hil but the product page location boxes did not show it at fetch time; omitted.",
+    "cpx32: live price JSON also lists ash, fsn1, hil but the product page location boxes did not show it at fetch time; omitted.",
+    "cpx42: live price JSON also lists ash, fsn1, hil but the product page location boxes did not show it at fetch time; omitted.",
+    "cpx52: live price JSON also lists ash, fsn1, hil but the product page location boxes did not show it at fetch time; omitted.",
+    "cpx62: live price JSON also lists ash, fsn1, hil but the product page location boxes did not show it at fetch time; omitted.",
+    "ccx13: live price JSON also lists fsn1 but the product page location boxes did not show it at fetch time; omitted.",
+    "ccx23: live price JSON also lists fsn1 but the product page location boxes did not show it at fetch time; omitted.",
+    "ccx33: live price JSON also lists fsn1 but the product page location boxes did not show it at fetch time; omitted.",
+    "ccx43: live price JSON also lists fsn1 but the product page location boxes did not show it at fetch time; omitted.",
+    "ccx53: live price JSON also lists fsn1 but the product page location boxes did not show it at fetch time; omitted.",
+    "ccx63: live price JSON also lists fsn1, sin but the product page location boxes did not show it at fetch time; omitted."
+  ]
+}

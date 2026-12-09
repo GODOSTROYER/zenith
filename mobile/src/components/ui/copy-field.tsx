@@ -10,6 +10,9 @@ import { IconButton } from "./icon-button";
 import { Text } from "./text";
 import { useToast } from "./toast";
 
+// Addresses and ids have no spaces; native wraps them anywhere, the browser needs telling.
+const WEB_BREAK = process.env.EXPO_OS === "web" ? ({ wordBreak: "break-all" } as object) : undefined;
+
 export interface CopyFieldProps {
   label?: string;
   value: string;
@@ -74,7 +77,7 @@ export function CopyField({ label, value, mono = true, trailing, numberOfLines }
           borderWidth: 1,
           borderColor: t.c.rule,
         }}>
-        <Text variant={mono ? "mono" : "body"} selectable numberOfLines={numberOfLines} style={{ flex: 1 }}>
+        <Text variant={mono ? "mono" : "body"} selectable numberOfLines={numberOfLines} style={[{ flex: 1, minWidth: 0 }, WEB_BREAK]}>
           {value}
         </Text>
         {/* The glyph confirms in place as well: a toast can be hidden, the button cannot. */}

@@ -1,6 +1,6 @@
 import { Stack, useRouter } from "expo-router";
 import { Info, Maximize2, Minimize2, Waypoints } from "lucide-react-native";
-import { useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { Pressable, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -8,7 +8,7 @@ import { SimulatedChip } from "@/components/domain";
 import { Button, EmptyState, ErrorNote, FilterChips, IconButton, Screen, Text } from "@/components/ui";
 import { plural, rev } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
-import { useBootstrap, useHealth, useProject } from "@/lib/queries";
+import { isTerminal, useBootstrap, useDeployment, useHealth, useProject } from "@/lib/queries";
 import { routes } from "@/lib/routes";
 import { latestDeployment, pickEnvironment, sortEnvironments } from "@/lib/selection";
 import { useTheme } from "@/theme";
@@ -47,6 +47,10 @@ export function SystemMapScreen({ projectId, environmentId }: SystemMapScreenPro
   const environments = sortEnvironments(project.data?.environments ?? []);
   const environment = pickEnvironment(environments, environmentId);
   const health = useHealth(environment?.id);
+  // The shell payload is polled slowly, so a deployment in flight is followed step by step.
+  const latest = environment ? latestDeployment(boot.data, environment.id) : undefined;
+  const followed = useDeployment(latest && !isTerminal(latest.status) ? latest.id : undefined);
+  const deployment = followed.data ?? latest;
   const selectedId = useInspectedNode(projectId);
   const [legendOpen, setLegendOpen] = useState(false);
   const [view, setView] = useState<MapView>("actual");
@@ -57,6 +61,17 @@ export function SystemMapScreen({ projectId, environmentId }: SystemMapScreenPro
     setBox((current) => (current && current.width === width && current.height === height ? current : { width, height }));
   };
 
+  // When the followed deployment settles, what is deployed has changed: read it again.
+  const settled = !!followed.data && isTerminal(followed.data.status);
+  const resync = useEffectEvent(() => {
+    void project.refetch();
+    void health.refetch();
+    void boot.refetch();
+  });
+  useEffect(() => {
+    if (settled) resync();
+  }, [settled]);
+
   let body: ReactNode;
 
   if (project.data) {
@@ -64,7 +79,6 @@ export function SystemMapScreen({ projectId, environmentId }: SystemMapScreenPro
     const deployedRevision = revisions.find((revision) => revision.id === environment?.deployedRevisionId);
     const baseline = baselineOf(environment, revisions);
 
-    const deployment = environment ? latestDeployment(boot.data, environment.id) : undefined;
     const applying = deployment?.status === "applying" || deployment?.status === "verifying";
     const runningTargets = applying ? deployment.steps.filter((step) => step.status === "running").map((step) => step.targetId) : [];
 

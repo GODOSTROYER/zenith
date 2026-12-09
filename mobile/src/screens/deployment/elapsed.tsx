@@ -19,7 +19,7 @@ export function Elapsed({ startIso, endIso }: { startIso: string | undefined; en
   }, [ticking]);
 
   // `now` is passed explicitly so the label is a function of state, not of the clock at render.
-  const label = startIso ? duration(startIso, endIso ?? new Date(Math.max(now, new Date(startIso).getTime())).toISOString()) : "—";
+  const label = startIso ? duration(startIso, endIso ?? new Date(now).toISOString()) : "—";
   return (
     <Text variant="mono" tabular>
       {label}

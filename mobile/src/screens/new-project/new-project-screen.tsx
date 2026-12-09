@@ -35,6 +35,8 @@ export function NewProjectScreen() {
   // The field has been left at least once: from then on "too short" is worth saying.
   const [nameSettled, setNameSettled] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
+  // Measured height of the native sheet footer (Android only; see below).
+  const [footerHeight, setFooterHeight] = useState(0);
 
   const busy = create.isPending;
   // Until the user picks, the first blueprint is the starting point; with none on offer, blank is.
@@ -92,7 +94,6 @@ export function NewProjectScreen() {
    * and the keyboard itself) and the list is padded by its measured height.
    */
   const nativeFooter = process.env.EXPO_OS === "android";
-  const [footerHeight, setFooterHeight] = useState(0);
 
   const footer = (
     <View

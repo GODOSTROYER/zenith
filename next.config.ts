@@ -66,6 +66,22 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: {
     "**": [".data/**", ".data-smoke/**", ".data-shots/**"],
   },
+
+  // Baseline headers for every response. Without them the product pages could
+  // be framed by any origin (clickjacking on approve/deploy buttons). The
+  // values are exactly the hosted gateway's (src/lib/hosted/gateway/guard.ts),
+  // so a rewritten hosted-app response carries the same values either way.
+  // CSP and HSTS are deliberately not set here: they need a per-deployment
+  // decision (inline scripts, TLS-only domains) — see docs/audit.
+  async headers() {
+    return [{ source: "/:path*", headers: BASELINE_SECURITY_HEADERS }];
+  },
 };
+
+export const BASELINE_SECURITY_HEADERS = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+];
 
 export default nextConfig;

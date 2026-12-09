@@ -337,7 +337,7 @@ describe("snapshotFromGithub", () => {
 
   it("refuses redirects to other hosts, to plain http, and redirect loops", async () => {
     const to = (location: string) => vi.fn(async () => new Response(null, { status: 302, headers: { location } })) as unknown as typeof fetch;
-    for (const location of ["https://evil.example/x", "http://codeload.github.com/x", "https://github.com.evil.example/x", "https://evilgithubusercontent.com/x"]) {
+    for (const location of ["https://evil.example/x", "http://codeload.github.com/x", "https://github.com.evil.example/x", "https://evilgithubusercontent.com/x", "https://user:pw@codeload.github.com/x", "https://codeload.github.com:8443/x"]) {
       await expect(snapshotFromGithub({ owner: "acme", repo: "app", ref: "main", token: TOKEN, fetchImpl: to(location) }), location).rejects.toMatchObject({ code: "redirect_refused" });
     }
     const loop = vi.fn(async () => new Response(null, { status: 302, headers: { location: "https://codeload.github.com/acme/app/tar.gz/main" } }));

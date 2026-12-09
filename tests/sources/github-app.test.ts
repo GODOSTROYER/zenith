@@ -56,6 +56,9 @@ describe("GitHub App credentials", () => {
     expect(result).toBe(99);
     const exchange = JSON.parse(String(fetchImpl.mock.calls[0][1]?.body));
     expect(exchange.code_verifier === "synthetic-pkce" && exchange.redirect_uri === "https://zenith.test/api/platform/v1/github/callback").toBe(true);
+    // GitHub's OAuth endpoint returns JSON only for Accept: application/json (form-encoded otherwise).
+    expect((fetchImpl.mock.calls[0][1]?.headers as Record<string, string>).Accept).toBe("application/json");
+    expect((fetchImpl.mock.calls[1][1]?.headers as Record<string, string>).Accept).toBe("application/vnd.github+json");
     const urls = fetchImpl.mock.calls.map(([url]) => String(url));
     expect(urls.every((url) => !url.includes(USER_TOKEN) && !url.includes(exchange.client_secret) && !url.includes("synthetic-code"))).toBe(true);
     expect(urls[1]).toBe("https://api.github.com/user/installations/7/repositories?per_page=100&page=1");

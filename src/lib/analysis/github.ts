@@ -101,7 +101,7 @@ export async function snapshotFromGithub(req: GithubSnapshotRequest): Promise<Re
       } catch {
         throw new AnalysisInputError("redirect_refused", "GitHub redirected to an unreadable location.");
       }
-      if (next.protocol !== "https:" || !isGithubHost(next.hostname)) throw new AnalysisInputError("redirect_refused", "GitHub redirected to a host that is not GitHub-owned; not following it.");
+      if (next.protocol !== "https:" || !isGithubHost(next.hostname) || next.username || next.password || next.port) throw new AnalysisInputError("redirect_refused", "GitHub redirected to a host that is not GitHub-owned; not following it.");
       url = next.toString();
       continue;
     }

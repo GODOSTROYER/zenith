@@ -114,7 +114,7 @@ export function hardwareMatcher(requirement: Requirements) {
     }
     if (requirement.gpuDevice) checkGpuDevices(offer, requirement.gpuDevice, gpuModels, reject);
     if (!alternatives) return;
-    const branch = alternatives[offer.provider];
+    const branch = offer.provider === "aws" || offer.provider === "gcp" || offer.provider === "azure" ? alternatives[offer.provider] : undefined;
     if (!branch) {
       reject("provider_hardware_not_allowed", "provider_hardware_not_allowed: no native capability alternative for " + offer.provider + ".");
       return;

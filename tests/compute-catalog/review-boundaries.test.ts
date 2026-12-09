@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fetchComputeArchive } from "@/lib/compute-catalog/archive";
 import { parseComputeCatalog, parseRawComputeSnapshots, saveComputeCatalog } from "@/lib/compute-catalog/store";
-import type { ComputeCatalog, ComputeProvider, ComputeSnapshotKind, SourceEvidence } from "@/lib/compute-catalog/types";
+import type { ComputeCatalog, LiveComputeProvider as ComputeProvider, ComputeSnapshotKind, SourceEvidence } from "@/lib/compute-catalog/types";
 import { runComputeCatalogCli } from "../../scripts/cost/compute-catalog";
 import { COMPUTE_SCOPE_SUBSCRIPTION, writeComputeScopeFixture } from "./scope-fixture";
 

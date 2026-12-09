@@ -1,0 +1,1725 @@
+{
+  "schemaVersion": 1,
+  "provider": "digitalocean",
+  "capturedOn": "2026-12-09",
+  "retrievedAt": "2026-12-09T16:46:07Z",
+  "currency": "USD",
+  "sources": [
+    {
+      "id": "s1",
+      "url": "https://www.digitalocean.com/pricing/droplets",
+      "retrievedAt": "2026-12-09T16:46:07Z",
+      "sha256": "b6cebc310d8afaabd051322b153b6db8de26cca15a9c09b3acd7126de64ac959",
+      "description": "DigitalOcean CPU Droplet pricing page (HTML); plan specs, transfer quota, hourly and monthly prices read from the size catalog embedded in the page and matching its rendered tables."
+    },
+    {
+      "id": "s2",
+      "url": "https://docs.digitalocean.com/platform/billing/bandwidth/",
+      "retrievedAt": "2026-12-09T16:46:34Z",
+      "sha256": "10f49576f674cc0638d2fa50f18c1846213a74f24a013151faf17856434f0a51",
+      "description": "DigitalOcean bandwidth billing docs: $0.01/GiB droplet overage, team-level pooled transfer, per-second accrual up to 2,419,200 s."
+    },
+    {
+      "id": "s3",
+      "url": "https://docs.digitalocean.com/products/droplets/details/pricing/",
+      "retrievedAt": "2026-12-09T16:46:34Z",
+      "sha256": "5e7e7307c43a090956ff17b930085acfb1b5dd089e738edabfe68cd46e5a6e34",
+      "description": "DigitalOcean Droplet pricing docs: per-second billing, 60 s / $0.01 minimum, 672 h monthly cap for bundled plans."
+    },
+    {
+      "id": "s4",
+      "url": "https://docs.digitalocean.com/facts/v1/availability.json",
+      "retrievedAt": "2026-12-09T16:46:45Z",
+      "sha256": "fd9c96adf986ab3e25b9bf057ff09ccefdd62086641ba1633c72938f7a01ab9c",
+      "description": "Machine-readable regional availability of Droplet plan families per datacenter (curated by DO docs team)."
+    },
+    {
+      "id": "s5",
+      "url": "https://docs.digitalocean.com/platform/regional-availability/",
+      "retrievedAt": "2026-12-09T16:46:10Z",
+      "sha256": "5bdba1f13bbb83f863549bfae892b471aa130cad2ed3069a7d7feb4bf3324eaa",
+      "description": "DigitalOcean Regional Availability docs page (datacenter slugs and product availability table)."
+    },
+    {
+      "id": "s6",
+      "url": "https://www.digitalocean.com/pricing/calculator",
+      "retrievedAt": "2026-12-09T16:49:41Z",
+      "sha256": "62924eb4ba44b0307fe218ec841f134b4c11e6a57e789cfaf3dd3bb0505ebd95",
+      "description": "DigitalOcean pricing calculator page, re-fetched independently for spot checks."
+    }
+  ],
+  "fx": null,
+  "egress": {
+    "includedGiBPerMonth": null,
+    "overageUsdPerGiB": "0.01",
+    "publishedUnit": "GiB",
+    "publishedRate": "0.01",
+    "pooled": true,
+    "notes": "Droplet outbound transfer beyond the team's pooled allowance is $0.01/GiB; inbound free; no regional variation. Per-plan included transfer is on each offer.",
+    "sourceId": "s2"
+  },
+  "regions": [
+    {
+      "id": "nyc1",
+      "name": "New York 1",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 40.71,
+      "lon": -74.01
+    },
+    {
+      "id": "nyc2",
+      "name": "New York 2",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 40.71,
+      "lon": -74.01
+    },
+    {
+      "id": "nyc3",
+      "name": "New York 3",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 40.71,
+      "lon": -74.01
+    },
+    {
+      "id": "ams3",
+      "name": "Amsterdam 3",
+      "country": "NL",
+      "continent": "europe",
+      "lat": 52.37,
+      "lon": 4.9
+    },
+    {
+      "id": "sfo2",
+      "name": "San Francisco 2",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 37.77,
+      "lon": -122.42
+    },
+    {
+      "id": "sfo3",
+      "name": "San Francisco 3",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 37.77,
+      "lon": -122.42
+    },
+    {
+      "id": "sgp1",
+      "name": "Singapore 1",
+      "country": "SG",
+      "continent": "asia",
+      "lat": 1.35,
+      "lon": 103.82
+    },
+    {
+      "id": "lon1",
+      "name": "London 1",
+      "country": "GB",
+      "continent": "europe",
+      "lat": 51.51,
+      "lon": -0.13
+    },
+    {
+      "id": "fra1",
+      "name": "Frankfurt 1",
+      "country": "DE",
+      "continent": "europe",
+      "lat": 50.11,
+      "lon": 8.68
+    },
+    {
+      "id": "tor1",
+      "name": "Toronto 1",
+      "country": "CA",
+      "continent": "north_america",
+      "lat": 43.65,
+      "lon": -79.38
+    },
+    {
+      "id": "blr1",
+      "name": "Bangalore 1",
+      "country": "IN",
+      "continent": "asia",
+      "lat": 12.97,
+      "lon": 77.59
+    },
+    {
+      "id": "syd1",
+      "name": "Sydney 1",
+      "country": "AU",
+      "continent": "oceania",
+      "lat": -33.87,
+      "lon": 151.21
+    },
+    {
+      "id": "atl1",
+      "name": "Atlanta 1",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 33.75,
+      "lon": -84.39
+    },
+    {
+      "id": "ric1",
+      "name": "Richmond 1",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 37.54,
+      "lon": -77.44
+    },
+    {
+      "id": "mkc1",
+      "name": "Kansas City 1",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 39.1,
+      "lon": -94.58
+    }
+  ],
+  "offers": [
+    {
+      "instanceType": "s-1vcpu-512mb-10gb",
+      "vcpus": 1,
+      "memoryMiB": 512,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 10,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 500,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "500 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.00595",
+          "monthlyUsd": "4.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.00595",
+          "monthlyUsd": "4.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.00595",
+          "monthlyUsd": "4.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.00595",
+          "monthlyUsd": "4.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.00595",
+          "monthlyUsd": "4.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.00595",
+          "monthlyUsd": "4.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.00595",
+          "monthlyUsd": "4.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.00595",
+          "monthlyUsd": "4.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.00595",
+          "monthlyUsd": "4.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.00595",
+          "monthlyUsd": "4.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.00595",
+          "monthlyUsd": "4.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.00595",
+          "monthlyUsd": "4.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "Basic (Regular)"
+    },
+    {
+      "instanceType": "s-1vcpu-1gb",
+      "vcpus": 1,
+      "memoryMiB": 1024,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 25,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 1000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "1,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.00893",
+          "monthlyUsd": "6.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.00893",
+          "monthlyUsd": "6.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.00893",
+          "monthlyUsd": "6.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.00893",
+          "monthlyUsd": "6.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.00893",
+          "monthlyUsd": "6.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.00893",
+          "monthlyUsd": "6.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.00893",
+          "monthlyUsd": "6.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.00893",
+          "monthlyUsd": "6.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.00893",
+          "monthlyUsd": "6.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.00893",
+          "monthlyUsd": "6.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.00893",
+          "monthlyUsd": "6.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.00893",
+          "monthlyUsd": "6.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "Basic (Regular)"
+    },
+    {
+      "instanceType": "s-1vcpu-2gb",
+      "vcpus": 1,
+      "memoryMiB": 2048,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 50,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 2000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "2,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.01786",
+          "monthlyUsd": "12.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.01786",
+          "monthlyUsd": "12.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.01786",
+          "monthlyUsd": "12.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.01786",
+          "monthlyUsd": "12.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.01786",
+          "monthlyUsd": "12.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.01786",
+          "monthlyUsd": "12.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.01786",
+          "monthlyUsd": "12.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.01786",
+          "monthlyUsd": "12.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.01786",
+          "monthlyUsd": "12.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.01786",
+          "monthlyUsd": "12.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.01786",
+          "monthlyUsd": "12.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.01786",
+          "monthlyUsd": "12.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "Basic (Regular)"
+    },
+    {
+      "instanceType": "s-2vcpu-2gb",
+      "vcpus": 2,
+      "memoryMiB": 2048,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 60,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 3000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "3,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.02679",
+          "monthlyUsd": "18.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.02679",
+          "monthlyUsd": "18.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.02679",
+          "monthlyUsd": "18.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.02679",
+          "monthlyUsd": "18.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.02679",
+          "monthlyUsd": "18.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.02679",
+          "monthlyUsd": "18.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.02679",
+          "monthlyUsd": "18.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.02679",
+          "monthlyUsd": "18.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.02679",
+          "monthlyUsd": "18.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.02679",
+          "monthlyUsd": "18.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.02679",
+          "monthlyUsd": "18.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.02679",
+          "monthlyUsd": "18.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "Basic (Regular)"
+    },
+    {
+      "instanceType": "s-2vcpu-4gb",
+      "vcpus": 2,
+      "memoryMiB": 4096,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 80,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 4000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "4,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.03571",
+          "monthlyUsd": "24.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.03571",
+          "monthlyUsd": "24.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.03571",
+          "monthlyUsd": "24.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.03571",
+          "monthlyUsd": "24.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.03571",
+          "monthlyUsd": "24.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.03571",
+          "monthlyUsd": "24.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.03571",
+          "monthlyUsd": "24.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.03571",
+          "monthlyUsd": "24.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.03571",
+          "monthlyUsd": "24.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.03571",
+          "monthlyUsd": "24.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.03571",
+          "monthlyUsd": "24.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.03571",
+          "monthlyUsd": "24.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "Basic (Regular)"
+    },
+    {
+      "instanceType": "s-4vcpu-8gb",
+      "vcpus": 4,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 160,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 5000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "5,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.07143",
+          "monthlyUsd": "48.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.07143",
+          "monthlyUsd": "48.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.07143",
+          "monthlyUsd": "48.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.07143",
+          "monthlyUsd": "48.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.07143",
+          "monthlyUsd": "48.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.07143",
+          "monthlyUsd": "48.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.07143",
+          "monthlyUsd": "48.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.07143",
+          "monthlyUsd": "48.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.07143",
+          "monthlyUsd": "48.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.07143",
+          "monthlyUsd": "48.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.07143",
+          "monthlyUsd": "48.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.07143",
+          "monthlyUsd": "48.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "Basic (Regular)"
+    },
+    {
+      "instanceType": "s-8vcpu-16gb",
+      "vcpus": 8,
+      "memoryMiB": 16384,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 320,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 6000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "6,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.14286",
+          "monthlyUsd": "96.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.14286",
+          "monthlyUsd": "96.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.14286",
+          "monthlyUsd": "96.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.14286",
+          "monthlyUsd": "96.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.14286",
+          "monthlyUsd": "96.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.14286",
+          "monthlyUsd": "96.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.14286",
+          "monthlyUsd": "96.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.14286",
+          "monthlyUsd": "96.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.14286",
+          "monthlyUsd": "96.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.14286",
+          "monthlyUsd": "96.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.14286",
+          "monthlyUsd": "96.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.14286",
+          "monthlyUsd": "96.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "Basic (Regular)"
+    },
+    {
+      "instanceType": "s-1vcpu-1gb-intel",
+      "vcpus": 1,
+      "memoryMiB": 1024,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 25,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 1000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "1,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "atl1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "ric1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "mkc1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "Basic (Premium Intel)"
+    },
+    {
+      "instanceType": "s-2vcpu-4gb-intel",
+      "vcpus": 2,
+      "memoryMiB": 4096,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 80,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 4000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "4,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "atl1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "ric1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "mkc1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "Basic (Premium Intel)"
+    },
+    {
+      "instanceType": "s-4vcpu-8gb-intel",
+      "vcpus": 4,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 160,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 5000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "5,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "atl1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "ric1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "mkc1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "Basic (Premium Intel)"
+    },
+    {
+      "instanceType": "s-1vcpu-1gb-amd",
+      "vcpus": 1,
+      "memoryMiB": 1024,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 25,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 1000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "1,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        },
+        "atl1": {
+          "hourlyUsd": "0.01042",
+          "monthlyUsd": "7.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "Basic (Premium AMD)"
+    },
+    {
+      "instanceType": "s-2vcpu-4gb-amd",
+      "vcpus": 2,
+      "memoryMiB": 4096,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 80,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 4000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "4,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        },
+        "atl1": {
+          "hourlyUsd": "0.04167",
+          "monthlyUsd": "28.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "Basic (Premium AMD)"
+    },
+    {
+      "instanceType": "s-4vcpu-8gb-amd",
+      "vcpus": 4,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 160,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 5000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "5,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        },
+        "atl1": {
+          "hourlyUsd": "0.08333",
+          "monthlyUsd": "56.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "Basic (Premium AMD)"
+    },
+    {
+      "instanceType": "g-2vcpu-8gb",
+      "vcpus": 2,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 25,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 4000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "4,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.09375",
+          "monthlyUsd": "63.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.09375",
+          "monthlyUsd": "63.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.09375",
+          "monthlyUsd": "63.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.09375",
+          "monthlyUsd": "63.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.09375",
+          "monthlyUsd": "63.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.09375",
+          "monthlyUsd": "63.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.09375",
+          "monthlyUsd": "63.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.09375",
+          "monthlyUsd": "63.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.09375",
+          "monthlyUsd": "63.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.09375",
+          "monthlyUsd": "63.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.09375",
+          "monthlyUsd": "63.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.09375",
+          "monthlyUsd": "63.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "General Purpose (Regular)"
+    },
+    {
+      "instanceType": "g-4vcpu-16gb",
+      "vcpus": 4,
+      "memoryMiB": 16384,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 50,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 5000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "5,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.1875",
+          "monthlyUsd": "126.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.1875",
+          "monthlyUsd": "126.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.1875",
+          "monthlyUsd": "126.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.1875",
+          "monthlyUsd": "126.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.1875",
+          "monthlyUsd": "126.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.1875",
+          "monthlyUsd": "126.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.1875",
+          "monthlyUsd": "126.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.1875",
+          "monthlyUsd": "126.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.1875",
+          "monthlyUsd": "126.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.1875",
+          "monthlyUsd": "126.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.1875",
+          "monthlyUsd": "126.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.1875",
+          "monthlyUsd": "126.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "General Purpose (Regular)"
+    },
+    {
+      "instanceType": "g-2vcpu-8gb-intel",
+      "vcpus": 2,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 30,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 4000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "4,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.1131",
+          "monthlyUsd": "76.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.1131",
+          "monthlyUsd": "76.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.1131",
+          "monthlyUsd": "76.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.1131",
+          "monthlyUsd": "76.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.1131",
+          "monthlyUsd": "76.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.1131",
+          "monthlyUsd": "76.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.1131",
+          "monthlyUsd": "76.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.1131",
+          "monthlyUsd": "76.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.1131",
+          "monthlyUsd": "76.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.1131",
+          "monthlyUsd": "76.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.1131",
+          "monthlyUsd": "76.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.1131",
+          "monthlyUsd": "76.00"
+        },
+        "atl1": {
+          "hourlyUsd": "0.1131",
+          "monthlyUsd": "76.00"
+        },
+        "ric1": {
+          "hourlyUsd": "0.1131",
+          "monthlyUsd": "76.00"
+        },
+        "mkc1": {
+          "hourlyUsd": "0.1131",
+          "monthlyUsd": "76.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "General Purpose (Premium Intel)"
+    },
+    {
+      "instanceType": "c-2",
+      "vcpus": 2,
+      "memoryMiB": 4096,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 25,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 4000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "4,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.0625",
+          "monthlyUsd": "42.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.0625",
+          "monthlyUsd": "42.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.0625",
+          "monthlyUsd": "42.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.0625",
+          "monthlyUsd": "42.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.0625",
+          "monthlyUsd": "42.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.0625",
+          "monthlyUsd": "42.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.0625",
+          "monthlyUsd": "42.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.0625",
+          "monthlyUsd": "42.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.0625",
+          "monthlyUsd": "42.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.0625",
+          "monthlyUsd": "42.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.0625",
+          "monthlyUsd": "42.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.0625",
+          "monthlyUsd": "42.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "CPU-Optimized (Regular)"
+    },
+    {
+      "instanceType": "c-4",
+      "vcpus": 4,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 50,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 5000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "5,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.125",
+          "monthlyUsd": "84.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.125",
+          "monthlyUsd": "84.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.125",
+          "monthlyUsd": "84.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.125",
+          "monthlyUsd": "84.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.125",
+          "monthlyUsd": "84.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.125",
+          "monthlyUsd": "84.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.125",
+          "monthlyUsd": "84.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.125",
+          "monthlyUsd": "84.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.125",
+          "monthlyUsd": "84.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.125",
+          "monthlyUsd": "84.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.125",
+          "monthlyUsd": "84.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.125",
+          "monthlyUsd": "84.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "CPU-Optimized (Regular)"
+    },
+    {
+      "instanceType": "c-4-intel",
+      "vcpus": 4,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": {
+        "includedGiB": 50,
+        "type": "local_ssd"
+      },
+      "egress": {
+        "includedGiBPerMonth": 5000,
+        "overageUsdPerGiB": "0.01",
+        "publishedUnit": "GiB",
+        "publishedRate": "0.01",
+        "pooled": true,
+        "notes": "5,000 GiB/month outbound transfer included with this plan (pooled at team level, accrued per second up to 672 h); overage $0.01/GiB.",
+        "sourceId": "s1"
+      },
+      "prices": {
+        "nyc1": {
+          "hourlyUsd": "0.1622",
+          "monthlyUsd": "109.00"
+        },
+        "nyc2": {
+          "hourlyUsd": "0.1622",
+          "monthlyUsd": "109.00"
+        },
+        "nyc3": {
+          "hourlyUsd": "0.1622",
+          "monthlyUsd": "109.00"
+        },
+        "ams3": {
+          "hourlyUsd": "0.1622",
+          "monthlyUsd": "109.00"
+        },
+        "sfo2": {
+          "hourlyUsd": "0.1622",
+          "monthlyUsd": "109.00"
+        },
+        "sfo3": {
+          "hourlyUsd": "0.1622",
+          "monthlyUsd": "109.00"
+        },
+        "sgp1": {
+          "hourlyUsd": "0.1622",
+          "monthlyUsd": "109.00"
+        },
+        "lon1": {
+          "hourlyUsd": "0.1622",
+          "monthlyUsd": "109.00"
+        },
+        "fra1": {
+          "hourlyUsd": "0.1622",
+          "monthlyUsd": "109.00"
+        },
+        "tor1": {
+          "hourlyUsd": "0.1622",
+          "monthlyUsd": "109.00"
+        },
+        "blr1": {
+          "hourlyUsd": "0.1622",
+          "monthlyUsd": "109.00"
+        },
+        "syd1": {
+          "hourlyUsd": "0.1622",
+          "monthlyUsd": "109.00"
+        },
+        "atl1": {
+          "hourlyUsd": "0.1622",
+          "monthlyUsd": "109.00"
+        },
+        "ric1": {
+          "hourlyUsd": "0.1622",
+          "monthlyUsd": "109.00"
+        },
+        "mkc1": {
+          "hourlyUsd": "0.1622",
+          "monthlyUsd": "109.00"
+        }
+      },
+      "priceBasis": "published_monthly_cap",
+      "sourceId": "s1",
+      "nativeSku": "CPU-Optimized (Premium Intel)"
+    }
+  ],
+  "spotChecks": [
+    {
+      "item": "DigitalOcean s-1vcpu-1gb hourly",
+      "snapshotValue": "0.00893",
+      "officialValue": "0.00893",
+      "url": "https://www.digitalocean.com/pricing/calculator",
+      "checkedAt": "2026-12-09T16:49:41Z",
+      "verdict": "MATCH",
+      "notes": "Independent re-fetch of the DO pricing calculator page (separate URL from the droplet pricing page); value read from its embedded size catalog."
+    },
+    {
+      "item": "DigitalOcean c-2 monthly",
+      "snapshotValue": "42.00",
+      "officialValue": "42",
+      "url": "https://www.digitalocean.com/pricing/calculator",
+      "checkedAt": "2026-12-09T16:49:41Z",
+      "verdict": "MATCH",
+      "notes": "Independent re-fetch of the DO pricing calculator page (separate URL from the droplet pricing page); value read from its embedded size catalog."
+    },
+    {
+      "item": "DigitalOcean g-2vcpu-8gb hourly",
+      "snapshotValue": "0.09375",
+      "officialValue": "0.09375",
+      "url": "https://www.digitalocean.com/pricing/calculator",
+      "checkedAt": "2026-12-09T16:49:41Z",
+      "verdict": "MATCH",
+      "notes": "Independent re-fetch of the DO pricing calculator page (separate URL from the droplet pricing page); value read from its embedded size catalog."
+    },
+    {
+      "item": "DigitalOcean s-4vcpu-8gb-amd monthly",
+      "snapshotValue": "56.00",
+      "officialValue": "56",
+      "url": "https://www.digitalocean.com/pricing/calculator",
+      "checkedAt": "2026-12-09T16:49:41Z",
+      "verdict": "MATCH",
+      "notes": "Independent re-fetch of the DO pricing calculator page (separate URL from the droplet pricing page); value read from its embedded size catalog."
+    },
+    {
+      "item": "DigitalOcean s-2vcpu-4gb-intel hourly",
+      "snapshotValue": "0.04167",
+      "officialValue": "0.04167",
+      "url": "https://www.digitalocean.com/pricing/calculator",
+      "checkedAt": "2026-12-09T16:49:41Z",
+      "verdict": "MATCH",
+      "notes": "Independent re-fetch of the DO pricing calculator page (separate URL from the droplet pricing page); value read from its embedded size catalog."
+    },
+    {
+      "item": "DigitalOcean s-2vcpu-4gb monthly (rendered HTML table)",
+      "snapshotValue": "24.00",
+      "officialValue": "24.00",
+      "url": "https://www.digitalocean.com/pricing/droplets",
+      "checkedAt": "2026-12-09T16:49:41Z",
+      "verdict": "MATCH",
+      "notes": "Re-fetched page; compared against the human-readable rendered table row (hourly shown as $0.03571), not the embedded JSON used for the snapshot."
+    },
+    {
+      "item": "DigitalOcean droplet transfer overage per GiB",
+      "snapshotValue": "0.01",
+      "officialValue": "0.01",
+      "url": "https://docs.digitalocean.com/products/droplets/details/pricing/",
+      "checkedAt": "2026-12-09T16:46:34Z",
+      "verdict": "MATCH",
+      "notes": "Droplet pricing docs page (separate from the bandwidth billing page used as the egress source)."
+    }
+  ],
+  "notes": [
+    "Prices exclude taxes. Same price in all regions (DO publishes a single global price list).",
+    "Bundled Droplets are billed per second (60 s / $0.01 minimum) and capped at 672 hours (28 days) per month: monthlyUsd is that cap, hourlyUsd is the published hourly rate.",
+    "Region lists per offer come from docs availability.json (s4, 'curated' provenance): Regular-CPU Basic/GP/CPU-Optimized plans are excluded from atl1, ric1 and mkc1 (premium-only); Premium AMD excluded from sfo2, ric1, mkc1; Premium Intel offered in all 15 listed datacenters. mem1 offers only v5 configurations and is omitted. Real-time capacity is not reflected.",
+    "Memory: DO publishes RAM in GiB; memoryMiB = GiB x 1024 (512 MiB plan = 512).",
+    "Public IPv4 is included at no extra cost for bundled plans. v5 (s5-/g5-) per-resource configurations exist but are not included in this snapshot.",
+    "Transfer allowance accrues per second and is pooled across all Droplets at team level; publishedUnit is GiB as stated by DO, so no GB->GiB conversion was applied.",
+    "Hourly values are copied exactly as in the page's size catalog (e.g. 0.0119 rather than the 5-decimal display form)."
+  ]
+}

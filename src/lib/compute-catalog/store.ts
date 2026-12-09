@@ -16,18 +16,25 @@ const TimestampSchema = z.string().datetime({ offset: true });
 const SnapshotKindSchema = z.enum([
   "aws_ec2_prices", "aws_instance_types", "aws_instance_offerings",
   "gcp_machine_types", "gcp_skus", "azure_resource_skus", "azure_retail_prices",
+  "aws_price_snapshot", "gcp_price_snapshot", "azure_price_snapshot",
+  "digitalocean_price_snapshot", "hetzner_price_snapshot", "fly_price_snapshot",
 ]);
-const ProviderSchema = z.enum(["aws", "gcp", "azure"]);
+const ProviderSchema = z.enum(["aws", "gcp", "azure", "digitalocean", "hetzner", "fly"]);
 const IdentifierSchema = z.string().min(1).max(256).refine((s) => !/[\u0000-\u001f\u007f]/.test(s), "Control characters are not allowed.");
 const WarningSchema = z.string().min(1).max(2000);
-const PRICE_SOURCE_KIND: Record<ComputeProvider, ComputeSnapshotKind> = {
-  aws: "aws_ec2_prices", gcp: "gcp_skus", azure: "azure_retail_prices",
+/** Native price feeds first; a dated public snapshot is the only alternative. */
+const PRICE_SOURCE_KINDS: Record<ComputeProvider, readonly ComputeSnapshotKind[]> = {
+  aws: ["aws_ec2_prices", "aws_price_snapshot"], gcp: ["gcp_skus", "gcp_price_snapshot"], azure: ["azure_retail_prices", "azure_price_snapshot"],
+  digitalocean: ["digitalocean_price_snapshot"], hetzner: ["hetzner_price_snapshot"], fly: ["fly_price_snapshot"],
 };
 const SPEC_SOURCE_KINDS: Record<ComputeProvider, readonly ComputeSnapshotKind[]> = {
-  aws: ["aws_instance_types", "aws_ec2_prices"],
-  gcp: ["gcp_machine_types"],
-  azure: ["azure_resource_skus"],
+  aws: ["aws_instance_types", "aws_ec2_prices", "aws_price_snapshot"],
+  gcp: ["gcp_machine_types", "gcp_price_snapshot"],
+  azure: ["azure_resource_skus", "azure_price_snapshot"],
+  digitalocean: ["digitalocean_price_snapshot"], hetzner: ["hetzner_price_snapshot"], fly: ["fly_price_snapshot"],
 };
+/** Snapshot evidence is a price list, never native inventory: it must not mix with native kinds on one offer. */
+export const isSnapshotSource = (kind: ComputeSnapshotKind): boolean => kind.endsWith("_price_snapshot");
 
 function safeSourceUrl(value: string): boolean {
   try {
@@ -44,8 +51,10 @@ const SourceSchema = z.object({
   sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 }).strict();
 
+const UsdSchema = z.string().regex(/^(?:0|[1-9]\d{0,8})(?:\.\d{1,12})?$/, "Price must be a nonnegative decimal USD string with at most 12 decimal places.");
 const PriceSchema = z.object({
-  hourlyUsd: z.string().regex(/^(?:0|[1-9]\d{0,8})(?:\.\d{1,12})?$/, "Price must be a nonnegative decimal USD string with at most 12 decimal places."),
+  hourlyUsd: UsdSchema,
+  monthlyUsd: UsdSchema.optional(),
   source: SourceSchema,
   nativeSku: IdentifierSchema.optional(),
   effectiveAt: TimestampSchema.optional(),
@@ -84,6 +93,14 @@ const OfferSchema = z.object({
   specSource: SourceSchema,
   offeringSource: SourceSchema.optional(),
   offeringState: z.enum(["offered", "catalog_only"]),
+  disk: z.object({ includedGiB: z.number().finite().nonnegative().max(1_000_000), type: z.enum(["local_ssd", "network_ssd", "none"]) }).strict().optional(),
+  egress: z.object({
+    includedGiBPerMonth: z.number().finite().nonnegative().max(1e12).nullable(),
+    overageUsdPerGiB: UsdSchema,
+    publishedRate: UsdSchema,
+    publishedUnit: z.enum(["GB", "GiB", "TB", "TiB"]),
+    pooled: z.boolean(),
+  }).strict().optional(),
   warnings: z.array(WarningSchema).max(200),
 }).strict();
 
@@ -99,7 +116,7 @@ const CatalogSchema = z.object({
     pricedOfferCount: z.number().int().nonnegative(),
     scope: z.literal("imported_snapshots"),
     warnings: z.array(WarningSchema).max(500),
-  }).strict()).min(1).max(3),
+  }).strict()).min(1).max(ProviderSchema.options.length),
   offers: z.array(OfferSchema).max(100_000),
   warnings: z.array(WarningSchema).max(1000),
 }).strict();
@@ -157,7 +174,7 @@ function validateCatalog(input: unknown, schema: typeof CatalogSchema): ComputeC
     for (const { platform, price } of offer.platformRates ?? []) {
       const key = JSON.stringify([platform.operatingSystem, platform.tenancy]);
       if (platforms.has(key) || samePlatform(platform, BASE_PLATFORM)) issues.push(`Duplicate platform rate for ${offer.id}.`);
-      if (price.source.kind !== PRICE_SOURCE_KIND[offer.provider] || !sourceKeys.has(sourceKey(price.source))) issues.push(`Unlisted or mismatched platform price evidence for ${offer.id}.`);
+      if (!PRICE_SOURCE_KINDS[offer.provider].includes(price.source.kind) || !sourceKeys.has(sourceKey(price.source))) issues.push(`Unlisted or mismatched platform price evidence for ${offer.id}.`);
       if (price.effectiveAt && Date.parse(price.effectiveAt) > generatedAt) issues.push(`Offer ${offer.id} has a future effective platform price.`);
       platforms.add(key);
     }
@@ -176,9 +193,12 @@ function validateCatalog(input: unknown, schema: typeof CatalogSchema): ComputeC
       if (!sourceKeys.has(sourceKey(source))) issues.push(`Offer ${offer.id} references a source absent from the catalog.`);
       if (!source.kind.startsWith(`${offer.provider}_`)) issues.push(`Offer ${offer.id} references a different provider's source.`);
     }
-    if (offer.hardware && offer.provider === "aws" && offer.specSource.kind !== "aws_instance_types") issues.push(`Offer ${offer.id} requires native instance type evidence for detailed hardware.`);
+    // A price-list snapshot may state only the GPU count the price page lists.
+    if (offer.hardware && isSnapshotSource(offer.specSource.kind) && Object.keys(offer.hardware).some(k => k !== "gpus")) issues.push(`Offer ${offer.id} snapshot evidence can only state a GPU count.`);
+    else if (offer.hardware && offer.provider === "aws" && offer.specSource.kind !== "aws_instance_types" && !isSnapshotSource(offer.specSource.kind)) issues.push(`Offer ${offer.id} requires native instance type evidence for detailed hardware.`);
     if (!SPEC_SOURCE_KINDS[offer.provider].includes(offer.specSource.kind)) issues.push(`Offer ${offer.id} hardware requires a supported ${offer.provider} specification source.`);
-    if (offer.price && offer.price.source.kind !== PRICE_SOURCE_KIND[offer.provider]) issues.push(`Offer ${offer.id} price requires a ${PRICE_SOURCE_KIND[offer.provider]} source.`);
+    if (offer.price && !PRICE_SOURCE_KINDS[offer.provider].includes(offer.price.source.kind)) issues.push(`Offer ${offer.id} price requires a ${PRICE_SOURCE_KINDS[offer.provider].join(" or ")} source.`);
+    if (offer.price && isSnapshotSource(offer.price.source.kind) !== isSnapshotSource(offer.specSource.kind)) issues.push(`Offer ${offer.id} mixes snapshot and native evidence.`);
     if (offer.price?.effectiveAt && Date.parse(offer.price.effectiveAt) > generatedAt) issues.push(`Offer ${offer.id} has a future effective price.`);
   }
   for (const coverage of catalog.coverage) {

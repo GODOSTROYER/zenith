@@ -3,12 +3,13 @@ import { createHash } from "node:crypto";
 import {
   EC2Client, DescribeInstanceTypesCommand, DescribeInstanceTypeOfferingsCommand,
 } from "@aws-sdk/client-ec2";
-import type { ComputeProvider, ComputeSnapshotKind, RawComputeSnapshot } from "./types";
+import type { ComputeSnapshotKind, LiveComputeProvider, RawComputeSnapshot } from "./types";
 import { guardAwsAttempt, verifiedAwsCredentials, type AwsIdentityResolver } from "./aws-identity";
 import { GCP_CUSTOM_MACHINE_TARGET, gcpMachineResource } from "./gcp-machine";
 import { GcpCustomWorkloadsSchema, MAX_GCP_CUSTOM_TARGETS, planGcpCustomTargets, recordGcpCustomSeries, selectGcpCustomLookups, type GcpCustomAvailability, type GcpCustomWorkload } from "./gcp-custom-shapes";
 import { gcpMachineRows } from "./normalize-gcp";
 import { hasCredentialQuery } from "./source-url";
+import { AwsPriceProjector, JsonStreamError, type AwsPriceStreamLimits } from "./json-stream";
 import { assertComputeScopeRegions, isAwsInventoryRegion, requireComputeCollectionScope, resolveComputeCollectionRegions } from "./scope";
 
 const AWS_PRICE_HOST = "pricing.us-east-1.amazonaws.com";
@@ -17,12 +18,22 @@ const GCP_BILLING_HOST = "cloudbilling.googleapis.com";
 const AZURE_ARM_HOST = "management.azure.com";
 const AZURE_PRICE_HOST = "prices.azure.com";
 const COMPUTE_SERVICE = "6F81-5844-456A";
-const MAX_RESPONSE_BYTES = 450 * 1024 * 1024;
+/** Buffered documents (indexes, paginated inventory/price pages) must stay well below V8's string limit. */
+const MAX_RESPONSE_BYTES = 128 * 1024 * 1024;
+/** Single-document AWS EC2 price files are streamed; this is a separate transfer bound, not a heap bound. */
+const MAX_STREAMED_RESPONSE_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_PAGES = 2000;
 const REQUEST_TIMEOUT_MS = 60_000;
+/** No response headers or body bytes for this long aborts the request. */
+const IDLE_TIMEOUT_MS = 60_000;
+/** Overall ceiling for one request including its whole body (a ~485 MB file at >= ~0.5 MB/s). */
+const TOTAL_TIMEOUT_MS = 15 * 60_000;
+const MAX_ATTEMPTS = 4;
+/** Throttling and transient gateway/server failures; other statuses fail the run immediately. */
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
 export interface ComputeCollectionRequest {
-  provider: ComputeProvider;
+  provider: LiveComputeProvider;
   /** Requested output regions. GCP/Azure inventory APIs still return global inputs. */
   regions?: string[];
   /** AWS SDK credential chain is used only when this is explicitly enabled. */
@@ -50,6 +61,10 @@ export interface ComputeCollectionDeps {
   awsIdentity?: AwsIdentityResolver;
   /** Injectable AWS SDK seam for offline pagination and failure tests. */
   awsInventoryPage?: (region: string, kind: "types" | "offerings", token?: string) => Promise<unknown>;
+  /** Test seam: inactivity and overall request timeouts in milliseconds. */
+  timeouts?: { idleMs?: number; totalMs?: number };
+  /** Test seam: AWS price-file stream bounds. */
+  awsPriceStreamLimits?: Partial<AwsPriceStreamLimits>;
 }
 
 type AuthorizedDeps = ComputeCollectionDeps & { checkScope: () => void };
@@ -88,55 +103,149 @@ function checkedUrl(value: string, host: string, prefix: string): URL {
   return url;
 }
 
-async function responseBytes(response: Response): Promise<Buffer> {
+/**
+ * One in-flight provider request. The idle timer covers the wait for headers and every gap between
+ * body chunks; the overall timer bounds the whole transfer. Both abort the fetch and the body reader,
+ * so a provider (or a test double) that ignores the abort signal still cannot stall collection.
+ */
+class RequestDeadline {
+  readonly controller = new AbortController();
+  private idle?: ReturnType<typeof setTimeout>;
+  private readonly total: ReturnType<typeof setTimeout>;
+  private rejectExpired?: (error: Error) => void;
+  /** Settles only with a timeout error; raced against every network wait. */
+  readonly expired: Promise<never>;
+  private error?: ComputeCollectionError;
+
+  constructor(private readonly host: string, private readonly idleMs: number, totalMs: number) {
+    this.expired = new Promise<never>((_, reject) => { this.rejectExpired = reject; });
+    this.expired.catch(() => undefined);
+    this.total = setTimeout(() => this.expire(`${host} did not complete within the collection time limit.`), totalMs);
+    this.total.unref?.();
+    this.touch();
+  }
+
+  private expire(message: string): void {
+    this.error ??= new ComputeCollectionError(message);
+    this.controller.abort(this.error);
+    this.rejectExpired?.(this.error);
+  }
+
+  touch(): void {
+    if (this.error) return;
+    if (this.idle) clearTimeout(this.idle);
+    this.idle = setTimeout(() => this.expire(`${this.host} stopped sending data for ${Math.round(this.idleMs / 1000)} s; the previous catalog has not been replaced.`), this.idleMs);
+    this.idle.unref?.();
+  }
+
+  get timedOut(): ComputeCollectionError | undefined { return this.error; }
+
+  race<T>(promise: Promise<T>): Promise<T> { return Promise.race([promise, this.expired]); }
+
+  clear(): void {
+    if (this.idle) clearTimeout(this.idle);
+    clearTimeout(this.total);
+  }
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/** Opens a provider response with bounded retries for throttling and transient 5xx answers. */
+async function openProviderResponse(url: URL, deps: AuthorizedDeps, token?: string): Promise<{ response: Response; deadline: RequestDeadline }> {
+  const idleMs = deps.timeouts?.idleMs ?? IDLE_TIMEOUT_MS;
+  const totalMs = deps.timeouts?.totalMs ?? TOTAL_TIMEOUT_MS;
+  for (let attempt = 0; ; attempt++) {
+    deps.checkScope();
+    const deadline = new RequestDeadline(url.hostname, idleMs, totalMs);
+    let response: Response;
+    try {
+      response = await deadline.race(deps.fetch(url.toString(), {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        redirect: "error", signal: deadline.controller.signal,
+      }));
+    } catch {
+      deadline.clear();
+      throw new ComputeCollectionError(`${url.hostname} could not be reached within the collection timeout.`);
+    }
+    if (response.ok) return { response, deadline };
+    deadline.clear();
+    await response.body?.cancel().catch(() => undefined);
+    if (!RETRYABLE_STATUS.has(response.status) || attempt === MAX_ATTEMPTS - 1) throw new ComputeHttpError(response.status, url.hostname);
+    const after = Number(response.headers.get("retry-after"));
+    const delay = Math.min(Number.isFinite(after) && after > 0 ? after * 1000 : 1000 * 2 ** attempt, 30_000);
+    await (deps.sleep ?? defaultSleep)(delay);
+  }
+}
+
+/** Reads the body chunk by chunk under the idle/overall deadline and a byte bound. */
+async function consumeBody(response: Response, deadline: RequestDeadline, host: string, maxBytes: number, onChunk: (chunk: Uint8Array) => void): Promise<number> {
   const length = Number(response.headers.get("content-length"));
-  if (Number.isFinite(length) && length > MAX_RESPONSE_BYTES) throw new ComputeCollectionError("Provider response exceeds the bounded snapshot size.");
-  if (!response.body) throw new ComputeCollectionError("Provider returned an empty response body.");
+  if ((Number.isFinite(length) && length > maxBytes) || !response.body) {
+    deadline.clear();
+    await response.body?.cancel().catch(() => undefined);
+    throw new ComputeCollectionError(response.body ? "Provider response exceeds the bounded snapshot size." : "Provider returned an empty response body.");
+  }
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
   let total = 0;
+  let finished = false;
   try {
     for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_RESPONSE_BYTES) {
-        await reader.cancel();
-        throw new ComputeCollectionError("Provider response exceeds the bounded snapshot size.");
+      let result: ReadableStreamReadResult<Uint8Array>;
+      try { result = await deadline.race(reader.read()); }
+      catch (error) {
+        if (deadline.timedOut) throw deadline.timedOut;
+        if (error instanceof ComputeCollectionError) throw error;
+        throw new ComputeCollectionError(`${host} closed the response before it completed.`);
       }
-      chunks.push(value);
+      if (result.done) break;
+      deadline.touch();
+      total += result.value.byteLength;
+      if (total > maxBytes) throw new ComputeCollectionError("Provider response exceeds the bounded snapshot size.");
+      onChunk(result.value);
     }
-  } finally { reader.releaseLock(); }
-  return Buffer.concat(chunks, total);
+    finished = true;
+  } finally {
+    deadline.clear();
+    // A stalled source may never settle its cancellation; do not let cleanup become the new stall.
+    if (!finished) await Promise.race([reader.cancel().catch(() => undefined), new Promise<void>((done) => setTimeout(done, 1000).unref?.())]);
+    try { reader.releaseLock(); } catch { /* a pending read keeps the lock on older runtimes */ }
+  }
+  return total;
 }
 
 export async function readProviderJson(url: URL, deps: AuthorizedDeps, token?: string) {
-  let response: Response | undefined;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    deps.checkScope();
-    try {
-      response = await deps.fetch(url.toString(), {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-        redirect: "error", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-    } catch { throw new ComputeCollectionError(`${url.hostname} could not be reached within the collection timeout.`); }
-    if (response.status !== 429 && response.status !== 503) break;
-    if (attempt === 3) break;
-    const after = Number(response.headers.get("retry-after"));
-    const delay = Math.min(Number.isFinite(after) && after > 0 ? after * 1000 : 1000 * 2 ** attempt, 30_000);
-    await response.body?.cancel();
-    await (deps.sleep ?? ((ms) => new Promise<void>((done) => setTimeout(done, ms))))(delay);
-  }
-  if (!response?.ok) {
-    await response?.body?.cancel();
-    throw new ComputeHttpError(response?.status ?? 0, url.hostname);
-  }
-  const bytes = await responseBytes(response);
+  const { response, deadline } = await openProviderResponse(url, deps, token);
+  const chunks: Uint8Array[] = [];
+  const total = await consumeBody(response, deadline, url.hostname, MAX_RESPONSE_BYTES, (chunk) => chunks.push(chunk));
+  const bytes = Buffer.concat(chunks, total);
   let data: unknown;
   try { data = JSON.parse(bytes.toString("utf8")); }
   catch { throw new ComputeCollectionError(`${url.hostname} did not return valid JSON.`); }
   record(data);
   return { url: url.toString(), retrievedAt: deps.now(), sha256: createHash("sha256").update(bytes).digest("hex"), data };
+}
+
+/**
+ * Streams a single-document AWS EC2 price file without ever holding the body or its text.
+ * `sha256` covers the exact native bytes received; `data` is the projection the normalizer reads
+ * (see AwsPriceProjector), so memory stays bounded regardless of the published file size.
+ */
+export async function readAwsPriceFile(url: URL, deps: AuthorizedDeps) {
+  const { response, deadline } = await openProviderResponse(url, deps);
+  const hash = createHash("sha256");
+  const projector = new AwsPriceProjector({ maxTotalBytes: MAX_STREAMED_RESPONSE_BYTES, ...deps.awsPriceStreamLimits });
+  let data: Record<string, unknown>;
+  try {
+    await consumeBody(response, deadline, url.hostname, MAX_STREAMED_RESPONSE_BYTES, (chunk) => {
+      hash.update(chunk);
+      projector.write(chunk);
+    });
+    data = projector.finish();
+  } catch (error) {
+    if (error instanceof JsonStreamError) throw new ComputeCollectionError(`${url.hostname} did not return a valid bounded EC2 price file: ${error.message}`);
+    throw error;
+  }
+  return { url: url.toString(), retrievedAt: deps.now(), sha256: hash.digest("hex"), data };
 }
 
 async function fetchSnapshot(url: URL, kind: ComputeSnapshotKind, deps: AuthorizedDeps, region?: string, token?: string): Promise<RawComputeSnapshot> {
@@ -160,7 +269,7 @@ async function* collectAws(request: ComputeCollectionRequest, deps: AuthorizedDe
     const entry = record(regions[region]);
     if (typeof entry.currentVersionUrl !== "string") throw new ComputeCollectionError(`AWS has no public EC2 price file for ${region}.`);
     const url = checkedUrl(new URL(entry.currentVersionUrl, indexUrl).toString(), AWS_PRICE_HOST, "/offers/v1.0/aws/AmazonEC2/");
-    yield await fetchSnapshot(url, "aws_ec2_prices", deps, region);
+    yield { kind: "aws_ec2_prices", region, ...await readAwsPriceFile(url, deps) };
     // The price index can contain Local/Wavelength Zone locations. They are not
     // EC2 region endpoints and must remain separate price-only evidence.
     if (!request.awsInventory || !isAwsInventoryRegion(region)) continue;

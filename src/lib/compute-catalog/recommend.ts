@@ -5,10 +5,13 @@ import { BASE_PLATFORM, type VmPlatform } from "./platform";
 import { legacyOfferingSources, matchesOfferingRegion } from "./offering-evidence";
 import { ScenarioSchema, indexBook, scenarioQuote, type PriceBook, type ScenarioQuote } from "./price-book";
 import { z } from "zod";
-import { compareUsd, computePeriodUsd, decimalFromNumber, usdForScore } from "./money";
-import type { ComputeCatalog, ComputeCatalogCoverage, ComputeOffer, ComputeProvider } from "./types";
+import { addDecimal as addUsd, compareUsd, computePeriodUsd, decimalFromNumber, usdForScore } from "./money";
+import { COMPUTE_PROVIDERS, type ComputeCatalog, type ComputeCatalogCoverage, type ComputeOffer, type ComputeProvider } from "./types";
 
-const ProviderSchema = z.enum(["aws", "gcp", "azure"]);
+const ProviderSchema = z.enum(["aws", "gcp", "azure", "digitalocean", "hetzner", "fly"]);
+const isSnapshotKind = (kind: string) => kind.endsWith("_price_snapshot");
+/** Snapshot offers carry only dated public price-list evidence (snapshot/build.ts). */
+export const isSnapshotOffer = (offer: ComputeOffer): boolean => isSnapshotKind(offer.specSource.kind);
 const CpuArchitecture = z.enum(["x86_64", "arm64"]);
 const IdentifierSchema = z.string().min(1).max(256).refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "Control characters are not allowed.");
 const TimestampSchema = z.string().datetime({ offset: true });
@@ -24,7 +27,7 @@ export const ComputeRecommendationInputSchema = z.object({
   minimumMemoryMiB: z.number().int().positive().max(10_000_000_000).optional(),
   hardware: HardwareRequirementsSchema.optional(),
   // An explicit empty list denies every offer. Omission means unrestricted.
-  allowedProviders: z.array(ProviderSchema).max(3).optional(),
+  allowedProviders: z.array(ProviderSchema).max(ProviderSchema.options.length).optional(),
   allowedRegions: z.array(z.object({ provider: ProviderSchema, region: IdentifierSchema }).strict()).max(1000).optional(),
   allowedZones: z.array(z.object({ provider: ProviderSchema, region: IdentifierSchema, zone: IdentifierSchema }).strict()).max(1000).optional(),
   allowedArchitectures: z.array(CpuArchitecture).min(1).max(2).optional(),
@@ -32,7 +35,8 @@ export const ComputeRecommendationInputSchema = z.object({
   hoursPerMonth: z.number().finite().min(1 / 3600).max(744).default(730),
   instanceCount: z.number().int().min(1).max(10_000).default(1),
   budgetUsdMonthly: z.number().finite().positive().max(1_000_000_000_000).optional(),
-  costWeight: z.number().finite().min(0).max(1).default(1),
+  // Omitted: 1 - latencyWeight, so a caller may set only the latency weight.
+  costWeight: z.number().finite().min(0).max(1).optional(),
   latencyWeight: z.number().finite().min(0).max(1).default(0),
   // Fixed references keep scores stable when unrelated catalog entries appear.
   costReferenceUsd: z.number().finite().min(0.01).max(1_000_000_000_000).default(150),
@@ -43,8 +47,11 @@ export const ComputeRecommendationInputSchema = z.object({
   maxPriceAgeHours: z.number().finite().positive().max(720).default(24),
   maxLatencyAgeMinutes: z.number().finite().positive().max(1440).default(60),
   limit: z.number().int().min(1).max(100).default(10),
+  /** Expected internet egress per instance-month in GiB. When set, first-tier egress is added to the compared cost. */
+  egressGiBPerMonth: z.number().finite().min(0).max(1e9).optional(),
 }).strict().transform(value => ({
   ...value,
+  costWeight: value.costWeight ?? 1 - value.latencyWeight,
   allowedArchitectures: value.allowedArchitectures ?? (value.hardware ? [...CpuArchitecture.options] : ["x86_64" as const]),
   requireSustainedCpu: value.requireSustainedCpu ?? !value.hardware,
 }));
@@ -103,6 +110,26 @@ export interface ComputeRecommendationContext {
   latencyObservations?: readonly ComputeLatencyObservation[];
   /** Additional policy is enforced before scoring; callers cannot relax it through preferences. */
   policyRejections?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Number of registered latency probe endpoints for the scope. With an explicit zero, a
+   * latency preference cannot be measured: instead of rejecting every offer,
+   * the comparison falls back to `estimateLatencyMs` (flagged as estimated) or
+   * to cost only (flagged as not measured).
+   */
+  registeredProbeCount?: number;
+  /** Approximate audience→region RTT p95 for the unmeasured fallback; undefined when geography is unknown. */
+  estimateLatencyMs?: (offer: ComputeOffer, audienceId: string) => number | undefined;
+}
+
+export type ComputeLatencyBasis = "measured" | "estimated_distance" | "not_measured";
+export interface ComputeLatencyStatus {
+  /** Only "measured" comes from probe evidence. */
+  basis: ComputeLatencyBasis;
+  measured: boolean;
+  probesRegistered: number | null;
+  /** Whether a requested latency limit screened offers (estimates are applied but flagged). */
+  limitEnforced: boolean;
+  note: string;
 }
 
 export type ComputeValidation = "account_eligibility" | "quota" | "capacity" | "image_compatibility" | "application_performance" | "regional_offering";
@@ -112,7 +139,7 @@ export type ComputeRejectionCode =
   | "policy" | "provider_not_allowed" | "region_not_allowed" | "insufficient_vcpus" | "insufficient_memory"
   | "architecture_not_allowed" | "sustained_cpu_required" | "unsupported_offer" | "invalid_spec_evidence"
   | "incomplete_pricing_scenario" | "missing_price" | "invalid_price" | "invalid_price_evidence" | "stale_price" | "future_price"
-  | "budget_exceeded" | "latency_missing" | "latency_stale" | "latency_invalid" | "latency_target_exceeded";
+  | "budget_exceeded" | "latency_missing" | "latency_stale" | "latency_invalid" | "latency_target_exceeded" | "missing_egress_price";
 
 export interface ComputeCandidate {
   configuration: VmPlatform;
@@ -136,6 +163,13 @@ export interface ComputeCandidate {
   validationRequired: ComputeValidation[];
   discoveryOnly: true;
   costScope: "compute_only" | "modeled_usage";
+  /** Where the price came from: a live native catalog or the dated public snapshot. */
+  priceBasis: "live_catalog" | "public_price_snapshot";
+  /** Capture date of a snapshot price (YYYY-MM-DD). */
+  priceCapturedOn?: string;
+  latencyBasis: ComputeLatencyBasis;
+  /** First-tier internet egress for `egressGiBPerMonth`, when requested; included in monthlyComparedUsd. */
+  monthlyEgressUsd?: string;
   warnings: string[];
 }
 
@@ -165,6 +199,7 @@ export interface ComputeRecommendationResult {
   consideredCount: number;
   eligibleCount: number;
   coverage: ComputeCatalogCoverage[];
+  latency: ComputeLatencyStatus;
   exclusions: string[];
   warnings: string[];
 }
@@ -272,7 +307,16 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
   const latencyIndex = indexLatency(context.latencyObservations ?? []);
   const latencyCache = new Map<string, LatencyResult>();
   const legacyOfferings = request.selectionMode === "discovery" ? undefined : legacyOfferingSources(catalog.sources);
-  const needsLatency = request.latencyWeight > 0 || request.maxRttP95Ms !== undefined;
+  const wantsLatency = request.latencyWeight > 0 || request.maxRttP95Ms !== undefined;
+  // Zero registered probes (or no observations at all) cannot measure anything:
+  // fall back explicitly rather than rejecting every offer as latency_missing.
+  // Only an explicit zero triggers the fallback; library callers that omit the
+  // count keep the strict latency_missing behaviour.
+  const unmeasurable = wantsLatency && context.registeredProbeCount === 0;
+  const estimates = unmeasurable && context.estimateLatencyMs ? context.estimateLatencyMs : undefined;
+  const latencyBasis: ComputeLatencyBasis = !unmeasurable ? "measured" : estimates ? "estimated_distance" : "not_measured";
+  let estimatedAny = false;
+  const needsLatency = wantsLatency && !unmeasurable;
   const projectionEnd = accountProjectionEnd(now, request.hoursPerMonth);
   const priceBook = context.accountPricing ? accountSupplements(context.accountPricing, now, request.maxPriceAgeHours, projectionEnd) : context.priceBook;
   const pricing = request.pricing ?? (context.accountPricing || priceBook?.options.some(row => row.model === "on_demand") ? ScenarioSchema.parse({}) : undefined);
@@ -281,9 +325,7 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
   // Keep only the requested top k while still counting and scoring every eligible offer.
   const eligible: ComputeCandidate[] = [];
   let eligibleCount = 0;
-  const providers: ComputeRecommendationResult["providers"] = {
-    aws: { considered: 0, eligible: 0, best: null }, azure: { considered: 0, eligible: 0, best: null }, gcp: { considered: 0, eligible: 0, best: null },
-  };
+  const providers = Object.fromEntries(COMPUTE_PROVIDERS.map(p => [p, { considered: 0, eligible: 0, best: null }])) as ComputeRecommendationResult["providers"];
   const matchHardware = request.hardware && hardwareMatcher(request.hardware);
   const allowedZones = request.allowedZones && new Set(request.allowedZones.map(z => JSON.stringify([z.provider, z.region, z.zone])));
   const allowedRegions = request.allowedRegions && new Set(request.allowedRegions.map(r => JSON.stringify([r.provider, r.region])));
@@ -339,10 +381,13 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     if (offer.operatingSystem !== "linux" || offer.tenancy !== "shared" || offer.purchaseModel !== "on_demand") {
       reject("unsupported_offer", "unsupported_offer: this comparison supports Linux, shared-tenancy, on-demand VM offers only.");
     }
+    const snapshot = isSnapshotOffer(offer);
     const specAt = timestamp(offer.specSource.retrievedAt);
     if (specAt === null || specAt > now) reject("invalid_spec_evidence", "invalid_spec_evidence: hardware evidence has an invalid or future retrieval time.");
-    else if (request.selectionMode !== "discovery" && now - specAt > request.maxInventoryAgeHours * 3_600_000) reject("stale_inventory", "stale_inventory: hardware evidence exceeds the allowed inventory age.");
-    if (request.selectionMode !== "discovery" && offer.provider === "aws" && offer.offeringState === "offered") {
+    // A dated snapshot is labelled with its capture date instead of aging out:
+    // it is the explicit no-credentials fallback, never a live observation.
+    else if (!snapshot && request.selectionMode !== "discovery" && now - specAt > request.maxInventoryAgeHours * 3_600_000) reject("stale_inventory", "stale_inventory: hardware evidence exceeds the allowed inventory age.");
+    if (!snapshot && request.selectionMode !== "discovery" && offer.provider === "aws" && offer.offeringState === "offered") {
       const proof = offer.offeringSource ?? legacyOfferings?.get(offer.region);
       const observed = proof && timestamp(proof.retrievedAt);
       if (!proof || !matchesOfferingRegion(proof, offer.region) || observed == null || observed > now) {
@@ -372,7 +417,7 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
       const effectiveAt = offer.price.effectiveAt === undefined ? undefined : timestamp(offer.price.effectiveAt);
       if (retrievedAt === null || retrievedAt > now || effectiveAt === null) {
         rejectBase("invalid_price_evidence", "invalid_price_evidence: price evidence has an invalid or future retrieval time, or an invalid effective time.");
-      } else if (now - retrievedAt > request.maxPriceAgeHours * 3_600_000) {
+      } else if (!snapshot && now - retrievedAt > request.maxPriceAgeHours * 3_600_000) {
         rejectBase("stale_price", `stale_price: price evidence is older than the ${request.maxPriceAgeHours}-hour freshness limit.`);
       }
       if (effectiveAt !== undefined && effectiveAt !== null && effectiveAt > now) {
@@ -381,6 +426,11 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
       try {
         hourlyComputeUsd = computePeriodUsd(offer.price.hourlyUsd, 1, request.instanceCount);
         monthlyComputeUsd = computePeriodUsd(offer.price.hourlyUsd, request.hoursPerMonth, request.instanceCount);
+        // Providers that publish a monthly price cap hourly billing at it.
+        if (offer.price.monthlyUsd !== undefined) {
+          const cap = computePeriodUsd(offer.price.monthlyUsd, 1, request.instanceCount);
+          if (compareUsd(cap, monthlyComputeUsd) < 0) monthlyComputeUsd = cap;
+        }
         usdForScore(monthlyComputeUsd);
 
       } catch {
@@ -389,6 +439,16 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     }
     let quote: ScenarioQuote | null = null;
     let monthlyComparedUsd = monthlyComputeUsd;
+    let monthlyEgressUsd: string | undefined;
+    if (request.egressGiBPerMonth !== undefined && !pricing) {
+      if (!offer.egress) reject("missing_egress_price", "missing_egress_price: this offer has no modeled internet egress rate; unknown egress is not zero.");
+      else if (monthlyComparedUsd !== null) {
+        const allowance = offer.egress.includedGiBPerMonth ?? 0;
+        const billable = Math.max(0, request.egressGiBPerMonth - allowance) * request.instanceCount;
+        monthlyEgressUsd = computePeriodUsd(offer.egress.overageUsdPerGiB, Number(billable.toFixed(6)), 1);
+        monthlyComparedUsd = addUsd(monthlyComparedUsd, monthlyEgressUsd);
+      }
+    }
     if (pricing && priceIndex) {
       quote = scenarioQuote(offer, pricing, priceIndex, request.hoursPerMonth, request.instanceCount, baseValid, context.accountPricing, projectionEnd);
       if (!quote) reject("incomplete_pricing_scenario", context.accountPricing
@@ -413,6 +473,16 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
       latencyCache.set(regionKey, latency);
     }
     if (needsLatency) for (const failure of latency.failures) reject(failure.code, failure.reason);
+    let latencyValueMs = latency.valueMs;
+    if (estimates) {
+      latencyValueMs = estimatedLatency(offer, request, estimates);
+      if (latencyValueMs !== null) estimatedAny = true;
+      // A hard limit is a constraint, not a preference: without any estimate it stays unverified and fails closed.
+      else if (request.maxRttP95Ms !== undefined) reject("latency_missing", "latency_missing: latency is not measured (no probes registered) and the audience geography is unknown, so the latency limit cannot be checked.");
+      if (latencyValueMs !== null && request.maxRttP95Ms !== undefined && latencyValueMs > request.maxRttP95Ms) {
+        reject("latency_target_exceeded", `latency_target_exceeded: estimated (not measured) audience p95 ${Math.round(latencyValueMs)} ms exceeds ${request.maxRttP95Ms} ms.`);
+      }
+    }
 
     if (hasRejection || monthlyComputeUsd === null || monthlyComparedUsd === null) {
       rejectedCount++;
@@ -421,7 +491,7 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     }
 
     const costScore = request.costWeight * usdForScore(monthlyComparedUsd) / request.costReferenceUsd;
-    const latencyScore = request.latencyWeight * (latency.valueMs ?? 0) / request.latencyReferenceMs;
+    const latencyScore = request.latencyWeight * (latencyValueMs ?? 0) / request.latencyReferenceMs;
     eligibleCount++;
     provider.eligible++;
     const score = costScore + latencyScore;
@@ -429,6 +499,7 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     const improvesOverall = eligible.length < request.limit || compareRank(score, monthlyComparedUsd, offer.id, eligible[eligible.length - 1]!) < 0;
     if (!improvesProvider && !improvesOverall) continue;
     const requiresConnection = !connected.has(offer.provider);
+    const offerLatencyBasis: ComputeLatencyBasis = estimates && latencyValueMs === null ? "not_measured" : latencyBasis;
     const validationRequired = [...BASE_VALIDATIONS];
     const warnings = [
       ...offer.warnings,
@@ -440,7 +511,9 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     }
     if (requiresConnection) warnings.push("No verified workspace connection is available for this provider.");
     if (!needsLatency) for (const failure of latency.failures) warnings.push(failure.reason);
-    if (latency.valueMs === null) warnings.push("Measured audience RTT p95 is unavailable; no latency benefit or application SLO is claimed.");
+    if (offerLatencyBasis === "estimated_distance") warnings.push("Latency not measured: no probe endpoints are registered. The latency score uses a distance-based estimate, not a measurement.");
+    else if (offerLatencyBasis === "not_measured") warnings.push("Latency not measured: no probe endpoints are registered and the audience geography is unknown, so the ranking is cost-only.");
+    else if (latency.valueMs === null) warnings.push("Measured audience RTT p95 is unavailable; no latency benefit or application SLO is claimed.");
     else if (request.latencyMetric === "tcp_connect_p95_ms") warnings.push("Latency is the audience-weighted mean of TCP connection p95s to authenticated regional probe endpoints. Zone-specific and application latency remain unmeasured.");
     else warnings.push("The latency score uses a weighted mean of measured audience RTT p95s, not a global percentile or application response time.");
     if (offer.cpuMode !== "sustained") warnings.push("CPU mode is not sustained capacity; burst/shared limits or unknown behavior can affect performance.");
@@ -455,8 +528,8 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
       monthlyComputeUsd,
       monthlyComparedUsd,
       ...(quote ? { pricing: quote } : {}),
-      weightedRttP95Ms: request.latencyMetric === "tcp_connect_p95_ms" ? null : latency.valueMs,
-      weightedLatencyP95Ms: latency.valueMs,
+      weightedRttP95Ms: latencyBasis !== "measured" || request.latencyMetric === "tcp_connect_p95_ms" ? null : latency.valueMs,
+      weightedLatencyP95Ms: latencyBasis === "measured" ? latency.valueMs : latencyValueMs,
       latencyMetric: request.latencyMetric ?? "rtt_p95_ms",
       latencyObservations: latency.observations,
       score,
@@ -465,6 +538,10 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
       validationRequired,
       discoveryOnly: true,
       costScope,
+      priceBasis: snapshot ? "public_price_snapshot" : "live_catalog",
+      ...(snapshot && offer.price ? { priceCapturedOn: offer.price.source.retrievedAt.slice(0, 10) } : {}),
+      latencyBasis: offerLatencyBasis,
+      ...(monthlyEgressUsd !== undefined ? { monthlyEgressUsd } : {}),
       warnings: [...new Set(warnings)].sort(lexicalCompare),
     };
     if (improvesProvider) provider.best = candidate;
@@ -492,13 +569,45 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
     consideredCount: catalog.offers.length,
     eligibleCount,
     coverage: catalog.coverage,
+    latency: latencyStatus(wantsLatency, latencyBasis === "estimated_distance" && !estimatedAny ? "not_measured" : latencyBasis, context.registeredProbeCount),
     exclusions: pricing ? ["Charges outside the explicit monthly usage and selected VM terms, including unmodeled taxes, fees, and deployment-specific billing adjustments."] : [...EXCLUSIONS],
     warnings: [...new Set([
       ...catalog.warnings,
       "Coverage is limited to the imported provider snapshots; no claim of all-region or all-service completeness is made.",
       pricing ? "Pricing uses timestamped evidence from the catalog and scoped rate book. Spot can change and monthly commitment amortization differs from cash due." : "Prices are timestamped public catalog rates, not live account quotes or invoices.",
       "A compute estimate below a budget does not establish that the complete deployment fits that budget.",
+      ...(catalog.offers.some(isSnapshotOffer) ? ["Some or all prices come from a dated public list-price snapshot, not a live catalog; check each candidate's priceBasis and priceCapturedOn."] : []),
+      ...(request.egressGiBPerMonth !== undefined && !pricing ? ["Egress uses each provider's first-tier internet rate after its included allowance; volume tiers and inter-region transfer are not modeled."] : []),
       "Equal vCPU and memory specifications do not establish equivalent application performance.",
     ])].sort(lexicalCompare),
   };
+}
+
+/** Weighted mean of approximate audience p95s; null when any audience has no geography. */
+function estimatedLatency(offer: ComputeOffer, request: ComputeRecommendationRequest, estimate: NonNullable<ComputeRecommendationContext["estimateLatencyMs"]>): number | null {
+  if (request.audience.length === 0) return null;
+  const largestWeight = Math.max(...request.audience.map(group => group.weight));
+  let total = 0;
+  let weighted = 0;
+  for (const group of [...request.audience].sort((a, b) => lexicalCompare(a.id, b.id))) {
+    const value = estimate(offer, group.id);
+    if (value === undefined || !Number.isFinite(value)) return null;
+    const weight = group.weight / largestWeight;
+    total += weight;
+    weighted += value * weight;
+  }
+  return weighted / total;
+}
+
+function latencyStatus(wanted: boolean, basis: ComputeLatencyBasis, probes: number | undefined): ComputeLatencyStatus {
+  const probesRegistered = probes ?? null;
+  if (basis === "measured") {
+    return { basis, measured: wanted, probesRegistered, limitEnforced: wanted,
+      note: wanted ? "Latency uses fresh probe measurements." : "No latency preference was requested; latency was not scored." };
+  }
+  return basis === "estimated_distance"
+    ? { basis, measured: false, probesRegistered, limitEnforced: true,
+      note: "Latency not measured: no probe endpoints are registered for this scope. Scores and any latency limit use approximate distance-based estimates. Register probe hosts (docs/compute-catalog/latency-probes.md) for measured latency." }
+    : { basis, measured: false, probesRegistered, limitEnforced: true,
+      note: "Latency not measured: no probe endpoints are registered and the audience geography is unknown. The ranking is cost-only; a latency limit cannot be checked and rejects every offer. Register probe hosts (docs/compute-catalog/latency-probes.md)." };
 }

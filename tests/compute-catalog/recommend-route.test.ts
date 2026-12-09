@@ -4,7 +4,7 @@ import { awsOffering } from "./offering-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { NextRequest as RequestType } from "next/server";
-import type { ComputeCatalog, ComputeOffer, ComputeProvider, SourceEvidence } from "@/lib/compute-catalog/types";
+import type { ComputeCatalog, ComputeOffer, LiveComputeProvider as ComputeProvider, SourceEvidence } from "@/lib/compute-catalog/types";
 import { probeEndpointSha256, publishProbeRegistration } from "@/lib/compute-catalog/probe-registration";
 import { publishProbeSnapshot, type ProbeSnapshot } from "@/lib/compute-catalog/latency";
 import { tempDataDir } from "../_support/data-dir";
@@ -48,7 +48,7 @@ function offer(id: string, provider: ComputeProvider, region: string, hourlyUsd:
     price: { hourlyUsd, source: evidence(provider, true) }, specSource: evidence(provider), ...(provider === "aws" ? { offeringSource: awsOffering(region, RETRIEVED_AT) } : {}), offeringState: "offered", warnings: [] };
 }
 function catalog(offers: ComputeOffer[]): ComputeCatalog {
-  const providers = [...new Set(offers.map((entry) => entry.provider))];
+  const providers = [...new Set(offers.map((entry) => entry.provider as ComputeProvider))];
   return { schemaVersion: 1, version: "synthetic-route-fixture", generatedAt: NOW,
     sources: [...providers.flatMap((provider) => [evidence(provider), evidence(provider, true)]), ...offers.flatMap(o => o.offeringSource ?? [])], offers,
     coverage: providers.map((provider) => ({ provider, regions: [...new Set(offers.filter((entry) => entry.provider === provider).map((entry) => entry.region))],
@@ -83,6 +83,8 @@ beforeEach(() => {
     offer("azure-india", "azure", "centralindia", "0.11"),
   ]));
   vi.spyOn(placementReads, "connections").mockResolvedValue([{ workspaceId: "ws-a", provider: "aws", verified: true }]);
+  // These suites pin live-catalog semantics; the snapshot fallback/merge has its own describe block below.
+  vi.stubEnv("ZENITH_COMPUTE_SNAPSHOT_FALLBACK", "0");
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
@@ -192,7 +194,8 @@ describe("compute recommendation REST discovery", () => {
   it.each([
     [new catalogStore.ComputeCatalogUnavailableError(), "compute_catalog_unavailable"],
     [new catalogStore.ComputeCatalogValidationError(["sensitive/path/private-value"]), "compute_catalog_invalid"],
-  ])("returns a redacted actionable 503 when the catalog cannot be used", async (error, reason) => {
+  ])("returns a redacted actionable 503 when the catalog cannot be used and the snapshot fallback is disabled", async (error, reason) => {
+    vi.stubEnv("ZENITH_COMPUTE_SNAPSHOT_FALLBACK", "0");
     vi.mocked(catalogStore.loadComputeCatalog).mockRejectedValueOnce(error);
     const response = await request();
     expect(response.status).toBe(503);
@@ -463,4 +466,71 @@ it("prices a production request only from the active verified account and labels
     expect(changed).toMatchObject({hourlyComputeUsd:"1",pricing:{accountPricing:{basis:"public_fallback",reason:"account_terms_unpublished"}}});
     expect((await request("env-a",{...baseRequest,accountTargets:{aws:old}})).status).toBe(400);
   } finally { vi.unstubAllEnvs(); await rm(dir,{recursive:true,force:true}); }
+});
+
+describe("fresh-install defaults (2026-12-09 audit fixes)", () => {
+  beforeEach(() => {
+    vi.stubEnv("ZENITH_COMPUTE_SNAPSHOT_FALLBACK", "");
+    // After the snapshot capture date; live fixtures are re-stamped to stay fresh.
+    vi.setSystemTime(new Date("2026-12-20T12:00:00.000Z"));
+    const live = catalog([offer("aws-india", "aws", "ap-south-1", "0.10"), offer("aws-us", "aws", "us-east-1", "0.09")]);
+    vi.mocked(catalogStore.loadComputeCatalog).mockResolvedValue(JSON.parse(JSON.stringify(live).replaceAll(RETRIEVED_AT, "2026-12-20T11:30:00.000Z").replaceAll(NOW, "2026-12-20T12:00:00.000Z")));
+  });
+  it.each([
+    [new catalogStore.ComputeCatalogUnavailableError(), "missing"],
+    [new catalogStore.ComputeCatalogValidationError(["sensitive/path/private-value"]), "invalid"],
+  ])("answers from the labelled public price snapshot when no live catalog is usable", async (error, liveCatalog) => {
+    vi.mocked(catalogStore.loadComputeCatalog).mockRejectedValueOnce(error);
+    const response = await request();
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.catalog).toMatchObject({ source: "public_price_snapshot", liveCatalog, snapshot: { kind: "public_price_snapshot", capturedOn: "2026-12-09" } });
+    expect(body.catalog.snapshot.providers).toEqual(["aws", "azure", "digitalocean", "fly", "gcp", "hetzner"]);
+    expect(body.result.chosen).toMatchObject({ priceBasis: "public_price_snapshot", priceCapturedOn: "2026-12-09" });
+    expect(JSON.stringify(body)).not.toContain("private-value");
+  });
+
+  it("adds snapshot-only providers beside a live catalog without replacing live providers", async () => {
+    const body = await (await request("env-a", { ...baseRequest, limit: 100 })).json();
+    expect(body.catalog).toMatchObject({ source: "live_catalog_with_snapshot_providers", liveCatalog: "loaded" });
+    // The live fixture covers AWS only, so every other provider comes from the snapshot.
+    expect(body.catalog.snapshot.appliesTo).toEqual(["azure", "digitalocean", "fly", "gcp", "hetzner"]);
+    const ids: string[] = [body.result.chosen, ...body.result.alternatives].map((c: { offer: { id: string } }) => c.offer.id);
+    expect(ids).toContain("aws-us");
+    expect(ids.some(id => id.startsWith("aws:"))).toBe(false);
+    expect(body.result.providers.hetzner.considered).toBeGreaterThan(0);
+  });
+
+  it("serves a valid live catalog alone when it cannot be merged with the snapshot", async () => {
+    // Sources newer than generatedAt pass the route's trusted loader mock but fail a merged re-validation.
+    const live = catalog([offer("aws-us", "aws", "us-east-1", "0.09")]);
+    vi.mocked(catalogStore.loadComputeCatalog).mockResolvedValue(JSON.parse(JSON.stringify(live).replaceAll(RETRIEVED_AT, "2026-12-20T11:30:00.000Z")));
+    const body = await (await request()).json();
+    expect(body.catalog).toMatchObject({ source: "live_catalog", liveCatalog: "loaded" });
+    expect(body.result.chosen.offer.id).toBe("aws-us");
+  });
+
+  it("returns 200 for an empty body, deriving hardware from the working manifest or a default", async () => {
+    vi.mocked(catalogStore.loadComputeCatalog).mockRejectedValue(new catalogStore.ComputeCatalogUnavailableError());
+    const empty = await request("env-a", {});
+    expect(empty.status).toBe(200);
+    expect((await empty.json()).requirements).toMatchObject({ source: "default", minimumVcpus: 1, minimumMemoryMiB: 1024 });
+    db().projects[0].workingManifest = ManifestV2.parse({ version: 2, services: [
+      { id: "svc-web", name: "web", kind: "web", source: { type: "image", image: "nginx:1" }, size: "performance", replicas: 2 },
+    ] });
+    const derived = await (await request("env-a", {})).json();
+    expect(derived.requirements).toMatchObject({ source: "manifest", minimumVcpus: 4, minimumMemoryMiB: 8704 });
+    expect(derived.result.request).toMatchObject({ minimumVcpus: 4, minimumMemoryMiB: 8704 });
+    expect(derived.result.chosen.offer.vcpus).toBeGreaterThanOrEqual(4);
+    const explicit = await (await request("env-a", { minimumVcpus: 2 })).json();
+    expect(explicit.requirements.source).toBe("request");
+    expect(explicit.result.request.minimumMemoryMiB).toBeUndefined();
+  });
+
+  it("falls back to estimated latency, flagged, when latency is weighted and no probes are registered", async () => {
+    const body = await (await request("env-a", { ...baseRequest, latencyWeight: 0.5, audience: [{ id: "india", weight: 1 }] })).json();
+    expect(body.result.chosen).not.toBeNull();
+    expect(body.result.latency).toMatchObject({ basis: "estimated_distance", measured: false, probesRegistered: 0 });
+    expect(body.result.chosen).toMatchObject({ latencyBasis: "estimated_distance" });
+  });
 });

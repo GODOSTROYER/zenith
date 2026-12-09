@@ -11,11 +11,15 @@ import { resolveComputeAccounts } from "@/lib/compute-catalog/account-identity";
 import { readProductionAccountPricing } from "@/lib/compute-catalog/account-prices";
 import { readPriceBook } from "@/lib/compute-catalog/price-book";
 import { readAudienceObservations } from "@/lib/compute-catalog/latency";
+import { latencyEstimator } from "@/lib/compute-catalog/latency-estimate";
+import { readProbeRegistration } from "@/lib/compute-catalog/probe-registration";
+import { snapshotResidencyTags, withSnapshot, type ResolvedCatalog } from "@/lib/compute-catalog/snapshot";
+import { deriveRequirementsFromManifest, type DerivedRequirements } from "@/lib/compute-catalog/workload";
 import { ComputeRecommendationInputSchema, ComputeRecommendationRequestSchema, recommendCompute } from "@/lib/compute-catalog/recommend";
 import { ComputeCatalogUnavailableError, ComputeCatalogValidationError, computeCatalogPath, loadComputeCatalog } from "@/lib/compute-catalog/store";
-import type { ComputeCatalog, ComputeProvider } from "@/lib/compute-catalog/types";
+import { COMPUTE_PROVIDERS, type ComputeCatalog, type ComputeProvider } from "@/lib/compute-catalog/types";
 import { db } from "@/lib/db/store";
-import { regionInfo, regionSatisfiesResidency } from "@/lib/placement/latency";
+import { normalizeResidencyToken, regionInfo, regionSatisfiesResidency } from "@/lib/placement/latency";
 import { placementReads } from "@/lib/placement/recommend";
 import { parseManifest } from "@/lib/resources/manifest-v2";
 import { parseWith, platformRoute, readJson } from "../../../_lib/http";
@@ -25,14 +29,36 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const isComputeProvider = (provider: string): provider is ComputeProvider =>
-  provider === "aws" || provider === "gcp" || provider === "azure";
+  (COMPUTE_PROVIDERS as readonly string[]).includes(provider);
 
-async function trustedCatalog(targets: Partial<Record<ComputeProvider, string>>): Promise<ComputeCatalog> {
+/**
+ * Without a usable live catalog, the bundled dated public price snapshot is
+ * used and labelled (`catalog.source`). Production evidence mode stays fail
+ * closed unless the operator opts in with ZENITH_COMPUTE_SNAPSHOT_FALLBACK=1
+ * (or runs the explicit demo, ZENITH_DEMO_MODE=1). ZENITH_COMPUTE_SNAPSHOT_FALLBACK=0
+ * disables the fallback everywhere.
+ */
+function snapshotFallbackEnabled(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
+  const flag = env.ZENITH_COMPUTE_SNAPSHOT_FALLBACK;
+  if (flag === "0") return false;
+  if (flag === "1") return true;
+  return !productionComputeEvidenceRequired(env) || env.ZENITH_DEMO_MODE === "1" || env.ZENITH_DEMO_MODE === "true";
+}
+type LiveCatalogState = "loaded" | "missing" | "invalid";
+
+async function trustedCatalog(targets: Partial<Record<ComputeProvider, string>>): Promise<ResolvedCatalog & { liveCatalog: LiveCatalogState }> {
   try {
-    if (productionComputeEvidenceRequired()) return await loadAdmittedCatalog(computeCatalogPath(), process.env.ZENITH_COMPUTE_RECONCILIATION_DIR, targets, Date.now());
-    return await loadComputeCatalog();
+    const live: ComputeCatalog = productionComputeEvidenceRequired()
+      ? await loadAdmittedCatalog(computeCatalogPath(), process.env.ZENITH_COMPUTE_RECONCILIATION_DIR, targets, Date.now())
+      : await loadComputeCatalog();
+    const liveOnly = { catalog: live, source: "live_catalog" as const, snapshotProviders: [], regions: [] };
+    if (!snapshotFallbackEnabled()) return { ...liveOnly, liveCatalog: "loaded" };
+    // A merge problem must never demote a valid live catalog: serve it alone.
+    try { return { ...withSnapshot(live), liveCatalog: "loaded" }; }
+    catch { return { ...liveOnly, liveCatalog: "loaded" }; }
   } catch (error) {
     if (error instanceof ComputeCatalogUnavailableError || error instanceof ComputeCatalogValidationError) {
+      if (snapshotFallbackEnabled()) return { ...withSnapshot(undefined), liveCatalog: error instanceof ComputeCatalogUnavailableError ? "missing" : "invalid" };
       throw new BrokerError(
         "platform_store_unavailable",
         "A validated compute catalog is not available.",
@@ -65,6 +91,11 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
   const parsed = parseManifest(project.workingManifest);
   if (!parsed.ok) throw new BrokerError("invalid_request", "The working manifest is invalid.", "Fix the working manifest before requesting compute recommendations.");
   const manifest = parsed.manifest.version === 2 ? parsed.manifest : undefined;
+  // Hardware comes from the request when given; otherwise from the working
+  // manifest the repo analysis produced; otherwise a 1 vCPU / 1 GiB default.
+  const requirements: DerivedRequirements = input.hardware || input.minimumVcpus !== undefined || input.minimumMemoryMiB !== undefined
+    ? { minimumVcpus: input.minimumVcpus ?? null, minimumMemoryMiB: input.minimumMemoryMiB ?? null, source: "request", basis: ["Hardware requirements were supplied in the request."] }
+    : deriveRequirementsFromManifest(parsed.manifest);
   const placement = manifest?.placement;
   // A request may tighten these limits, but cannot relax the current project or
   // environment policy. This remains a compute-only estimate, not a total bill.
@@ -85,13 +116,16 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
   }
   const boundedInput = parseWith(ComputeRecommendationRequestSchema, {
     ...input, budgetUsdMonthly, maxRttP95Ms, audience, latencyMetric: input.latencyMetric ?? "tcp_connect_p95_ms",
+    ...(requirements.source === "request" ? {} : { minimumVcpus: requirements.minimumVcpus, minimumMemoryMiB: requirements.minimumMemoryMiB }),
   });
   const requiresVerifiedEvidence = productionComputeEvidenceRequired();
   const offlineCatalog = requiresVerifiedEvidence ? undefined : await trustedCatalog({});
   const workspaceConnections = await placementReads.connections(caller.workspaceId);
   const environmentConnection = data.connections.find(c => c.workspaceId === caller.workspaceId && c.id === env.connectionId) ?? { id: env.connectionId };
   const accountTargets = resolveComputeAccounts(caller.workspaceId, environmentConnection, workspaceConnections);
-  const catalog = offlineCatalog ?? await trustedCatalog(accountTargets);
+  const resolved = offlineCatalog ?? await trustedCatalog(accountTargets);
+  const catalog = resolved.catalog;
+  const snapshotRegions = new Map(resolved.regions.map(r => [`${r.provider}:${r.id}`, r]));
   const policyRejections: Record<string, string[]> = Object.create(null);
   for (const offer of catalog.offers) {
     const reasons: string[] = [];
@@ -105,8 +139,13 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
       // Only geography is reused here. Approximate latency from the old planner
       // is not evidence for this endpoint's measured latency requirements.
       const geography = regionInfo(offer.provider, offer.region);
-      if (!geography) reasons.push("residency: the offer's geography is unverified for the manifest's residency requirement");
-      else if (!regionSatisfiesResidency(geography, placement.residency)) reasons.push("residency: the offer does not satisfy the manifest's residency requirement");
+      const snapshotRegion = snapshotRegions.get(`${offer.provider}:${offer.region}`);
+      if (geography) {
+        if (!regionSatisfiesResidency(geography, placement.residency)) reasons.push("residency: the offer does not satisfy the manifest's residency requirement");
+      } else if (snapshotRegion) {
+        const tags = new Set(snapshotResidencyTags(snapshotRegion));
+        if (!placement.residency.some(token => tags.has(normalizeResidencyToken(token)))) reasons.push("residency: the offer does not satisfy the manifest's residency requirement");
+      } else reasons.push("residency: the offer's geography is unverified for the manifest's residency requirement");
     }
     if (reasons.length) policyRejections[offer.id] = reasons;
   }
@@ -114,9 +153,13 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
     .filter((connection) => connection.workspaceId === caller.workspaceId && connection.verified)
     .map((connection) => connection.provider).filter(isComputeProvider))].sort();
   let latencyObservations;
+  let registeredProbeCount = 0;
   try {
     latencyObservations = (await Promise.all(boundedInput.audience.map(({ id: audienceId }) =>
       readAudienceObservations({ workspaceId: caller.workspaceId, environmentId: env.id, audienceId })))).flat();
+    const registrations = await Promise.all(boundedInput.audience.map(({ id: audienceId }) =>
+      readProbeRegistration({ workspaceId: caller.workspaceId, environmentId: env.id, audienceId })));
+    registeredProbeCount = registrations.reduce((n, r) => n + (r?.targets.length ?? 0), 0);
   } catch {
     throw new BrokerError("platform_store_unavailable", "Regional latency evidence could not be validated.",
       "Ask an operator to check the scoped compute:latency output and retry.", { reason: "compute_latency_invalid" });
@@ -132,6 +175,7 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
   }
   const result = recommendCompute(catalog, boundedInput, {
     now: new Date().toISOString(), connectedProviders, policyRejections, latencyObservations, priceBook, accountPricing,
+    registeredProbeCount, estimateLatencyMs: latencyEstimator(new Map([...snapshotRegions].map(([k, r]) => [k, { lat: r.lat, lon: r.lon }]))),
   });
   const discovery = result.customShapeDiscovery;
   if (discovery && boundedInput.customShapes === "queue") {
@@ -149,6 +193,14 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
     workspaceId: caller.workspaceId,
     projectId: project.id,
     environmentId: env.id,
+    catalog: {
+      source: resolved.source,
+      version: catalog.version,
+      generatedAt: catalog.generatedAt,
+      liveCatalog: resolved.liveCatalog,
+      ...(resolved.snapshot ? { snapshot: { ...resolved.snapshot, appliesTo: resolved.snapshotProviders } } : {}),
+    },
+    requirements,
     policy: {
       ...(budgetUsdMonthly !== undefined ? { budgetUsdMonthly } : {}),
       ...(placement?.provider && placement.provider !== "auto" ? { provider: placement.provider } : {}),
@@ -162,3 +214,4 @@ export const POST = platformRoute<{ id: string }>(async (req, { id }) => {
     result,
   } };
 });
+

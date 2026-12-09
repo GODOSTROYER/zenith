@@ -147,7 +147,7 @@ export function scenarioQuote(offer: ComputeOffer, scenario: Scenario, index: Re
     charges.push({ ...(accounts && tariff.accountEvidence ? { accountEvidence: tariff.accountEvidence } : {}), ...usage, billedQuantity, billingUnit: tariff.billing?.unit ?? usage.unit, monthlyUsd: total, source: tariff.source, retrievedAt: tariff.retrievedAt });
   }
   const platforms = scenario.platforms ?? [BASE_PLATFORM];
-  const models = scenario.providerModels?.[offer.provider] ?? scenario.models;
+  const models = (offer.provider === "aws" || offer.provider === "gcp" || offer.provider === "azure" ? scenario.providerModels?.[offer.provider] : undefined) ?? scenario.models;
   const quotes: ScenarioQuote[] = [];
   const currentNative: VmPlatform[] = [];
   function record(platform: VmPlatform, model: ScenarioQuote["model"], id: string, source: string, retrievedAt: string, monthly: string, hourly: string | null, term?: ScenarioQuote["term"], components?: ScenarioQuote["components"], accountPricing?: AccountPriceBasis) {

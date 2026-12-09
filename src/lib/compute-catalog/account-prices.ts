@@ -92,7 +92,9 @@ export async function readProductionAccountPricing(workspaceId: string, environm
     } catch (err) { return { reason: (err as NodeJS.ErrnoException).code === "ENOENT" ? "account_terms_unpublished" : "account_terms_invalid" }; }
   }
   const [aws, gcp, azure] = await Promise.all([read("aws"), read("gcp"), read("azure")]);
-  return { aws, gcp, azure };
+  // Snapshot-only providers have no account-term pipeline: always public list rates.
+  const none = { reason: "no_verified_target_account" } as const;
+  return { aws, gcp, azure, digitalocean: none, hetzner: none, fly: none };
 }
 
 interface ComparedAccountRate {

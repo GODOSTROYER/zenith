@@ -3,7 +3,10 @@
  * A catalog is evidence of an offer, never a promise of account eligibility,
  * available capacity, or application performance. Money stays decimal text.
  */
-export type ComputeProvider = "aws" | "gcp" | "azure";
+export type ComputeProvider = "aws" | "gcp" | "azure" | "digitalocean" | "hetzner" | "fly";
+/** Providers whose native inventory/price APIs the live collector can refresh. */
+export type LiveComputeProvider = "aws" | "gcp" | "azure";
+export const COMPUTE_PROVIDERS = ["aws", "azure", "digitalocean", "fly", "gcp", "hetzner"] as const satisfies readonly ComputeProvider[];
 export type ComputeArchitecture = "x86_64" | "arm64" | "unknown";
 export type ComputeCpuMode = "sustained" | "burstable" | "shared" | "unknown";
 
@@ -14,7 +17,14 @@ export type ComputeSnapshotKind =
   | "gcp_machine_types"
   | "gcp_skus"
   | "azure_resource_skus"
-  | "azure_retail_prices";
+  | "azure_retail_prices"
+  /** Dated, checked-in public list-price snapshots (see snapshot/README.md). */
+  | "aws_price_snapshot"
+  | "gcp_price_snapshot"
+  | "azure_price_snapshot"
+  | "digitalocean_price_snapshot"
+  | "hetzner_price_snapshot"
+  | "fly_price_snapshot";
 
 export interface SourceEvidence {
   kind: ComputeSnapshotKind;
@@ -75,6 +85,8 @@ export interface ComputeOffer {
     source: SourceEvidence;
     nativeSku?: string;
     effectiveAt?: string;
+    /** Published monthly price or monthly billing cap, when the provider publishes one. */
+    monthlyUsd?: string;
   } | null;
   /** Additional provider list rates for this hardware, including the named image license. */
   platformRates?: Array<{ platform: import("./platform").VmPlatform; price: NonNullable<ComputeOffer["price"]> }>;
@@ -83,7 +95,28 @@ export interface ComputeOffer {
   offeringSource?: SourceEvidence;
   /** A pricing record alone does not establish a regional hardware offering. */
   offeringState: "offered" | "catalog_only";
+  /** Included boot/local disk, when the plan bundles one. Absent means not modeled. */
+  disk?: ComputeDisk;
+  /** Internet egress terms for this offer. Absent means not modeled. */
+  egress?: ComputeEgress;
   warnings: string[];
+}
+
+export interface ComputeDisk {
+  includedGiB: number;
+  type: "local_ssd" | "network_ssd" | "none";
+}
+
+export interface ComputeEgress {
+  /** Free internet egress per month in GiB (null: none included). */
+  includedGiBPerMonth: number | null;
+  /** First-tier overage, normalized to USD per GiB (2^30 bytes). */
+  overageUsdPerGiB: string;
+  /** The rate as published and its unit, kept for traceability. */
+  publishedRate: string;
+  publishedUnit: "GB" | "GiB" | "TB" | "TiB";
+  /** Whether the allowance is pooled across the account's machines. */
+  pooled: boolean;
 }
 
 export interface ComputeCatalogCoverage {

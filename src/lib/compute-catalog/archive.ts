@@ -71,7 +71,7 @@ export async function fetchComputeArchive(request: ComputeCollectionRequest, dep
       const bytes = Buffer.from(`${JSON.stringify({ schemaVersion: 1, snapshots: [snapshot] })}\n`);
       if (bytes.length > MAX_RAW_COMPUTE_SNAPSHOT_BYTES) throw new Error("Raw snapshot exceeds the archive size bound.");
       await writePrivateFile(join(staging, file), bytes);
-      files.push({ file, sha256: hash(bytes), kind: snapshot.kind, ...(snapshot.region ? { region: snapshot.region } : {}) });
+      files.push({ file, sha256: hash(bytes), kind: snapshot.kind as z.input<typeof ManifestSchema>["files"][number]["kind"], ...(snapshot.region ? { region: snapshot.region } : {}) });
     }
     const effective = request.provider === "aws" && request.awsInventory && !request.regions
       ? { ...collection.request, regions: [...new Set(files.map(file => file.region!))].sort() } : collection.request;

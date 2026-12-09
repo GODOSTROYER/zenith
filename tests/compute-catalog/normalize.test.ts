@@ -9,7 +9,7 @@ const EFFECTIVE = "2026-11-01T00:00:00.000Z";
 const OPTIONS = { version: "fixture-native-v1", generatedAt: "2026-11-26T00:00:00.000Z" };
 
 function snapshot(kind: ComputeSnapshotKind, data: unknown, region?: string, url?: string): RawComputeSnapshot {
-  const urls: Record<ComputeSnapshotKind, string> = {
+  const urls: Partial<Record<ComputeSnapshotKind, string>> = {
     aws_ec2_prices: "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/20261101/us-west-2/index.json",
     aws_instance_types: "https://ec2.us-west-2.amazonaws.com/?Action=DescribeInstanceTypes",
     aws_instance_offerings: "https://ec2.us-west-2.amazonaws.com/?Action=DescribeInstanceTypeOfferings",
@@ -18,7 +18,7 @@ function snapshot(kind: ComputeSnapshotKind, data: unknown, region?: string, url
     azure_resource_skus: "https://management.azure.com/subscriptions/fixture/providers/Microsoft.Compute/skus?api-version=2021-07-01",
     azure_retail_prices: "https://prices.azure.com/api/retail/prices?currencyCode=USD",
   };
-  return { kind, url: url ?? urls[kind], retrievedAt: RETRIEVED, ...(region ? { region } : {}), data };
+  return { kind, url: url ?? urls[kind]!, retrievedAt: RETRIEVED, ...(region ? { region } : {}), data };
 }
 
 function awsProduct(sku: string, overrides: Record<string, unknown> = {}) {

@@ -116,7 +116,9 @@ export function awsHardware(item: ObjectValue): ComputeHardware | undefined {
     : sizeGB === undefined ? undefined : integer(sizeGB * 1_000_000_000);
   return compact({
     physicalCores: integer(cpu.DefaultCores) || undefined,
-    ...awsGpu(gp), localStorageBytes,
+    // DescribeInstanceTypes omits GpuInfo exactly when a type has no GPU. Only a
+    // genuine type record (VCpuInfo present) turns that omission into zero.
+    ...(item.GpuInfo === undefined && item.VCpuInfo !== undefined ? { gpus: 0 } : awsGpu(gp)), localStorageBytes,
     networkBaselineGbps: baselineGbps(network),
     maxNetworkInterfaces: integer(network.MaximumNetworkInterfaces),
     native: nativeFacts({
@@ -152,7 +154,9 @@ export function gcpHardware(machine: ObjectValue): ComputeHardware | undefined {
   const maxPersistentDisks = integer(machine.maximumPersistentDisks);
   const accel = Array.isArray(machine.accelerators) && machine.accelerators.length === 1 ? object(machine.accelerators[0]) : {};
   return compact({
-    ...gcpGpu(machine.accelerators),
+    // machineTypes lists bundled accelerators only for accelerator-optimized
+    // types; a genuine record (guestCpus present) without them has none.
+    ...(machine.accelerators === undefined && machine.guestCpus !== undefined ? { gpus: 0 } : gcpGpu(machine.accelerators)),
     // Compute Engine's attached Persistent Disk limit includes the boot disk.
     maxDataDisks: maxPersistentDisks === undefined ? undefined : Math.max(0, maxPersistentDisks - 1),
     native: nativeFacts({
@@ -172,7 +176,8 @@ export function azureHardware(caps: ObjectValue): ComputeHardware | undefined {
   const localStorageBytes = scsi !== undefined && nvme !== undefined ? combined : undefined;
   const localStorageAtLeastBytes = localStorageBytes === undefined && combined ? combined : undefined;
   return compact({
-    gpus: number(caps.GPUs), localStorageBytes, localStorageAtLeastBytes, maxDataDisks: integer(caps.MaxDataDiskCount),
+    // Resource SKUs report a GPUs capability only for GPU sizes.
+    gpus: caps.GPUs === undefined && caps.vCPUs !== undefined ? 0 : number(caps.GPUs), localStorageBytes, localStorageAtLeastBytes, maxDataDisks: integer(caps.MaxDataDiskCount),
     maxNetworkInterfaces: integer(caps.MaxNetworkInterfaces),
     native: nativeFacts(caps),
   });

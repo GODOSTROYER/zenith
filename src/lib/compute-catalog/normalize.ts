@@ -4,7 +4,7 @@ import { normalizeAzureSnapshots } from "./normalize-azure";
 import { normalizeGcpSnapshots } from "./normalize-gcp";
 import { object, rows, source, text, uniqueOffers } from "./normalize-common";
 import { parseComputeCatalog, parseRawComputeSnapshots } from "./store";
-import type { ComputeCatalog, ComputeProvider, NormalizeComputeOptions, RawComputeSnapshot } from "./types";
+import type { ComputeCatalog, NormalizeComputeOptions, RawComputeSnapshot } from "./types";
 
 function canonicalUrl(value: string): string {
   const url = new URL(value);
@@ -89,7 +89,7 @@ export function normalizeComputeSnapshots(input: readonly RawComputeSnapshot[], 
   const offers = uniqueOffers(Object.values(normalized).flatMap(p => p.offers));
   const providers = (["aws", "gcp", "azure"] as const).filter(provider => snapshots.some(s => s.kind.startsWith(`${provider}_`)));
   const sources = [...new Map(snapshots.map(s => { const evidence = source(s); return [JSON.stringify(evidence), evidence]; })).values()];
-  const coverage = providers.map((provider: ComputeProvider) => {
+  const coverage = providers.map((provider) => {
     const providerOffers = offers.filter(offer => offer.provider === provider);
     const regions = [...new Set([
       ...providerOffers.map(offer => offer.region),

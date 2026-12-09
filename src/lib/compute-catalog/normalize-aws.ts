@@ -39,12 +39,25 @@ export function usesRegionalPrice(locationType: string, location: string, region
 // EC2 usage operation identifies the license. Require both native fields so
 // SQL, HA and bring-your-own-license products cannot price another platform.
 // https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/billing-info-fields.html
-function billingOs(os: unknown, operation: unknown): VmPlatform["operatingSystem"] | undefined {
+export function billingOs(os: unknown, operation: unknown): VmPlatform["operatingSystem"] | undefined {
   if (os === "Linux" && operation === "RunInstances") return "linux";
   if (os === "Windows" && operation === "RunInstances:0002") return "windows";
   if (os === "RHEL" && operation === "RunInstances:0010") return "rhel";
   if (os === "SUSE" && operation === "RunInstances:000g") return "suse";
   if ((os === "Linux" || os === "Ubuntu Pro") && operation === "RunInstances:0g00") return "ubuntu_pro";
+}
+
+/** Product attributes this normalizer (and import coverage) reads; the streaming collector keeps only these. */
+export const AWS_PRICE_PRODUCT_ATTRIBUTES = [
+  "tenancy", "preInstalledSw", "capacitystatus", "operatingSystem", "operation", "instanceType", "regionCode",
+  "vcpu", "memory", "physicalProcessor", "location", "locationType", "usagetype", "licenseModel",
+] as const;
+
+/** Shared On-Demand compute product filter. Shared with the streaming price-file collector so they cannot drift. */
+export function isAwsComputePriceProduct(product: unknown): boolean {
+  const value = object(product);
+  const attrs = object(value.attributes);
+  return value.productFamily === "Compute Instance" && attrs.tenancy === "Shared" && attrs.preInstalledSw === "NA" && attrs.capacitystatus === "Used";
 }
 
 /** Joins public EC2 price products with regional DescribeInstanceTypes/Offerings exports. */
@@ -121,7 +134,7 @@ export function normalizeAwsSnapshots(snapshots: readonly RawComputeSnapshot[], 
     for (const [productKey, value] of Object.entries(object(data.products))) {
       const product = object(value);
       const attrs = object(product.attributes);
-      if (product.productFamily !== "Compute Instance" || attrs.tenancy !== "Shared" || attrs.preInstalledSw !== "NA" || attrs.capacitystatus !== "Used") continue;
+      if (!isAwsComputePriceProduct(product)) continue;
       const operatingSystem = billingOs(attrs.operatingSystem, attrs.operation);
       if (!operatingSystem) { unsupportedPrices++; continue; }
       const instanceType = text(attrs.instanceType);

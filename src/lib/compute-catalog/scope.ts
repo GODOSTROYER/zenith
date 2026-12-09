@@ -1,6 +1,6 @@
 import { requireScope, ScopeError, type Scope } from "../../../scripts/release/scope";
 import type { ComputeCollectionRequest } from "./collect";
-import type { ComputeProvider } from "./types";
+import type { LiveComputeProvider } from "./types";
 
 export const COMPUTE_CATALOG_HARNESS = "compute-catalog";
 
@@ -9,7 +9,7 @@ export function isAwsInventoryRegion(region: string): boolean {
   return /^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(region);
 }
 
-export function assertComputeScopeRegions(scope: Scope, provider: ComputeProvider, regions: readonly string[]): void {
+export function assertComputeScopeRegions(scope: Scope, provider: LiveComputeProvider, regions: readonly string[]): void {
   const approved = scope.manifest.sandboxes[provider].regions;
   if (regions.some(region => !approved.includes(region))) {
     throw new ScopeError("sandbox_unconfirmed", `Compute catalog ${provider} regions must match the approved sandbox regions.`);

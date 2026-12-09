@@ -48,6 +48,23 @@ async function secretFile(file: string): Promise<Buffer> {
   finally { await handle?.close().catch(() => undefined); }
 }
 
+/**
+ * Run `fn` with an HTTP Basic credential built from the App's OAuth client ID and
+ * client secret. GitHub accepts it for public-data REST reads (raising the anonymous
+ * rate limit) and requires it for `DELETE /applications/{client_id}/token`.
+ * Returns `undefined` from the credential argument when the client ID or secret is not
+ * configured; the secret bytes are zeroed after `fn` settles.
+ */
+export async function withGithubClientCredentials<T>(config: GithubAppConfig | undefined, fn: (authorization: string | undefined) => Promise<T>): Promise<T> {
+  if (!config?.clientId || !/^[A-Za-z0-9._-]{1,100}$/.test(config.clientId) || !config.clientSecretFile) return fn(undefined);
+  const bytes = await secretFile(config.clientSecretFile);
+  let authorization: string | undefined;
+  try {
+    authorization = `Basic ${Buffer.from(`${config.clientId}:${bytes.toString("utf8").trim()}`).toString("base64")}`;
+    return await fn(authorization);
+  } finally { bytes.fill(0); authorization = undefined; }
+}
+
 async function appJwt(config: GithubAppConfig, nowMs: number): Promise<string> {
   const bytes = await secretFile(config.privateKeyFile);
   try {

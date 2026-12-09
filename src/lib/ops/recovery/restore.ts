@@ -55,6 +55,8 @@ export interface RestoreOptions {
   artifactDir?: string;
   temporal?: { address?: string; tls?: TemporalCliTls; namespace: string; terminate: boolean };
   reportFile: string;
+  /** age identity for an encrypted dump (database.dump.age); default ZENITH_BACKUP_AGE_IDENTITY_FILE */
+  ageIdentityFile?: string;
 }
 
 export interface RestoreDeps {
@@ -206,6 +208,11 @@ export async function runRestore(deps: RestoreDeps, options: RestoreOptions): Pr
   const missing = manifest.keys.filter((k) => !have.has(`${k.purpose}|${k.keyId}`));
   if (missing.length > 0) return refuse("keys", `This host lacks ${missing.length} key id(s) the backup needs: ${missing.slice(0, 8).map((k) => `${k.purpose}:${k.keyId} (${k.role})`).join(", ")}. Restore the keys from your secret manager first; sealed data is unreadable without them.`);
   step("keys", "ok", `All ${manifest.keys.length} key id(s) the backup needs are configured on this host.`);
+  // An encrypted dump needs the offline age identity; checked before the target is touched.
+  const encryptedDump = byId.get("platform")!.files[0]?.path.endsWith(".age") === true;
+  const ageIdentity = options.ageIdentityFile ?? (deps.env ?? process.env).ZENITH_BACKUP_AGE_IDENTITY_FILE?.trim();
+  if (encryptedDump && !ageIdentity) return refuse("keys", "The database dump is encrypted (database.dump.age). Bring the age identity from its offline custody and name it with ZENITH_BACKUP_AGE_IDENTITY_FILE.");
+  if (encryptedDump && !path.isAbsolute(ageIdentity!)) return refuse("keys", "ZENITH_BACKUP_AGE_IDENTITY_FILE must be an absolute path.");
 
   // 4. empty target
   const conn = pgArgs(options.targetUrl);
@@ -225,7 +232,8 @@ export async function runRestore(deps: RestoreDeps, options: RestoreOptions): Pr
     } else {
       step("empty", "ok", `The target holds none of: ${stores.join(", ")}.`);
       // 5. restore
-      const dump = platform.files[0], dumpFile = path.join(options.backupDir, dump.path);
+      const dump = platform.files[0];
+      let dumpFile = path.join(options.backupDir, dump.path);
       // The dump is restored from its own list, minus what a new database cannot take: CREATE SCHEMA for schemas it
       // already has (always public), and default privileges of roles the restoring user is not a member of (on a hosted
       // database, the provider's own admin role). Grants on the restored objects themselves are kept.
@@ -233,6 +241,13 @@ export async function runRestore(deps: RestoreDeps, options: RestoreOptions): Pr
       const foreign = new Set((await target.query<{ n: string }>("select rolname as n from pg_roles where not pg_has_role(current_user, oid, 'MEMBER')")).map((r) => r.n));
       const listDir = await mkdtemp(path.join(os.tmpdir(), "zenith-restore-"));
       try {
+        if (encryptedDump) {
+          // pg_restore reads the archive twice (list, then restore), so the plaintext lives in this private (0700)
+          // scratch directory for the length of the restore and is removed with it.
+          const plain = path.join(listDir, "database.dump");
+          await mustRun(deps.run, "age", deps.tools.age ?? "age", ["--decrypt", "--identity", ageIdentity!, "--output", plain, dumpFile]);
+          dumpFile = plain;
+        }
         const toc = (await mustRun(deps.run, "pg_restore", deps.tools.pgRestore, ["--list", dumpFile])).stdout.split("\n");
         const kept = toc.filter((line) => !existing.has(/^\d+; \d+ \d+ SCHEMA - (\S+) /.exec(line)?.[1] ?? "")
           && !foreign.has(/^\d+; \d+ \d+ DEFAULT ACL .* (\S+)$/.exec(line.trimEnd())?.[1] ?? ""));

@@ -1,0 +1,55 @@
+# Encrypted platform-database backup every 10 minutes (deploy/backup; docs/hosted/BACKUP-RESTORE.md).
+# Placeholder digest, like the other manifests here: build deploy/backup, push it, and substitute the real digest
+# before applying. The cluster holds only the age PUBLIC recipient; the private identity stays offline.
+#
+# Secrets (create them before applying):
+#   zenith-backup-env   ZENITH_PLATFORM_DB_URL  direct (session, not transaction-pooled) postgres:// URL
+#                       ZENITH_BACKUP_AGE_RECIPIENTS  age1... public key(s), comma/space separated
+#                       ZENITH_BACKUP_S3_URI (+ AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_REGION, optional
+#                       ZENITH_BACKUP_S3_ENDPOINT) only with an image built with INSTALL_AWS_CLI=true
+# The PVC keeps the local copies the retention policy prunes; offsite copies are the bucket's lifecycle rules' job.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: zenith-backups, labels: {app.kubernetes.io/name: zenith, app.kubernetes.io/component: backup}}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 20Gi}}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: zenith-platform-backup, labels: {app.kubernetes.io/name: zenith, app.kubernetes.io/component: backup}}
+spec:
+  schedule: "*/10 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 840
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata: {labels: {app.kubernetes.io/name: zenith, app.kubernetes.io/component: backup}}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+          containers:
+            - name: backup
+              image: ghcr.io/godostroyer/zenith-backup@sha256:0000000000000000000000000000000000000000000000000000000000000000
+              args: [once]
+              envFrom: [{secretRef: {name: zenith-backup-env}}]
+              env:
+                - {name: ZENITH_BACKUP_DIR, value: /backups}
+                - {name: ZENITH_BACKUP_RETENTION_DAYS, value: "14"}
+                - {name: ZENITH_BACKUP_KEEP_MIN, value: "3"}
+              resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 512Mi}}
+              securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+              volumeMounts:
+                - {name: backups, mountPath: /backups}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - {name: backups, persistentVolumeClaim: {claimName: zenith-backups}}
+            - {name: tmp, emptyDir: {sizeLimit: 64Mi}}

@@ -1,4 +1,6 @@
-# Execution worker Deployment for scripts/ops/rolling-upgrade.mjs (PROD-OPS-03). Placeholder digest, see zenith-api.yaml.
+# Execution worker Deployment for scripts/ops/rolling-upgrade.mjs (PROD-OPS-03). Zero-digest placeholder of the image CI
+# publishes as ghcr.io/godostroyer/zenith-execution-worker (worker-image.yml step summary; linux/arm64 only); see README.md.
+# Horizontally safe: plan custody, leases and schedules live in platform Postgres and Temporal, not on the pod.
 # With worker versioning, set ZENITH_WORKER_VERSIONING and ZENITH_WORKER_BUILD_ID in the zenith-worker-env Secret
 # to match the runbook flags before rolling. terminationGracePeriodSeconds matches the 600 s activity drain
 # (ZENITH_WORKER_SHUTDOWN_GRACE_MS) plus margin, the same 11 minutes as the compose topology.
@@ -17,10 +19,21 @@ spec:
       terminationGracePeriodSeconds: 660
       containers:
         - name: execution-worker
-          image: registry.invalid/zenith/worker@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          image: ghcr.io/godostroyer/zenith-execution-worker@sha256:0000000000000000000000000000000000000000000000000000000000000000
           envFrom: [{secretRef: {name: zenith-worker-env}}]
+          # `env` wins over `envFrom`. The worker refuses anything but a Postgres platform store; HOME keeps OpenTofu's
+          # per-user state on the writable volume under the read-only root.
+          env:
+            - {name: ZENITH_PLATFORM_DB, value: postgres}
+            - {name: ZENITH_DATA, value: /var/lib/zenith}
+            - {name: HOME, value: /var/lib/zenith}
+            - {name: ZENITH_WORKER_PLAN_DIR, value: /var/lib/zenith/plans}
+            - {name: ZENITH_WORKER_HEALTH_PORT, value: "9464"}
           ports: [{containerPort: 9464, name: health}]
-          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: "2", memory: 3Gi}
           # The health listener is deliberately loopback-only. Kubelet's HTTP
           # probe targets the Pod IP, so run the same check inside the container.
           readinessProbe:
@@ -35,6 +48,17 @@ spec:
             exec: *workerHealthExec
             periodSeconds: 5
             failureThreshold: 24
+          # Liveness is the listener's own /healthz (process alive), never Temporal/DB reachability: a dependency
+          # outage takes the pod out of readiness but must not restart a worker that is draining activities.
+          livenessProbe:
+            exec:
+              command:
+                - node
+                - -e
+                - "const p=(process.env.ZENITH_WORKER_HEALTH_PORT||'9464').trim(); if(!/^[0-9]+$/.test(p)||Number(p)<1||Number(p)>65535)process.exit(1); fetch('http://127.0.0.1:'+p+'/healthz',{signal:AbortSignal.timeout(800),redirect:'error'}).then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1));"
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 4
           volumeMounts: [{name: data, mountPath: /var/lib/zenith}, {name: tmp, mountPath: /tmp}]
       volumes: [{name: data, emptyDir: {}}, {name: tmp, emptyDir: {sizeLimit: 1Gi}}]
 ---

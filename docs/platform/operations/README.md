@@ -53,6 +53,7 @@ and limits in [DEPLOYING.md](DEPLOYING.md#status-what-actually-runs-on-this-bran
 | [CONTROL-PLANE-FAIRNESS.md](CONTROL-PLANE-FAIRNESS.md) | Whoever protects the control plane under load | Per-tenant rate and concurrency limits, bounded queues with 429/503 and Retry-After, weighted-fair worker scheduling, maintenance mode and drain, the data-plane guarantee, dashboards and alert runbooks |
 | [KEY-CUSTODY.md](KEY-CUSTODY.md) | Deployment operators | Purpose-separated keys, rotation and historical verification limits |
 | [ROLLING-UPGRADES.md](ROLLING-UPGRADES.md) | Deployment operators | Compatibility admission, replay recording and rollback limits |
+| [UPGRADING-LEGACY-DATABASES.md](UPGRADING-LEGACY-DATABASES.md) | Deployment operators | Upgrading platform databases several releases behind, the migration advisory lock, and the v61 duplicate-hold pre-flight |
 | [SENSITIVE-DATA.md](SENSITIVE-DATA.md) | Deployment operators | Sensitive persistence protection and undecided retention |
 | [RESTORE-RUNBOOK.md](RESTORE-RUNBOOK.md) | Whoever restores the control store | Clean-host backup/restore, recovery epochs, held work, measured RPO/RTO and required PostgreSQL/Temporal rehearsal |
 | [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) | Whoever produces or admits a release | Lockfile custody, bundled-parent evidence, SBOM, provenance, offline signatures and unverified release gates |

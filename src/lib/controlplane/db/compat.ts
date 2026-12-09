@@ -64,6 +64,17 @@ export interface ContractMigrationApproval {
 }
 
 /**
+ * Approval reference for the historical contract migrations (4, 5, 11, 15, 28, 30) that every
+ * database at schema 30 or later already has. They were shipped before this gate existed, so a
+ * platform database seeded below 30 could not be upgraded at all (no registry entry, no override).
+ * Registering them keeps the two keys: the operator must still drain the old release and name
+ * each version in the confirmation variable. Verified by checking the gate against every baseline
+ * 1..current (tests/controlplane/db/migrations-prod-infra/legacy-upgrade.test.ts). See
+ * docs/platform/operations/UPGRADING-LEGACY-DATABASES.md.
+ */
+export const LEGACY_UPGRADE_APPROVAL_REF = "prod-infra-2026-12-09-legacy-upgrade-path";
+
+/**
  * Reviewed registry of approved contract migrations. Adding an entry needs the
  * LIFE-10 approval reference; it does not by itself allow the migration to run.
  */
@@ -92,6 +103,36 @@ export const CONTRACT_MIGRATION_APPROVALS: readonly ContractMigrationApproval[] 
   sqlSha256: "78d3690342ffc5f35e73f67566ccfc48087095cfec2acf191468e560a99bb16a",
   approvalRef: "user-2026-10-08-w5-assembly-isolation-family-widen",
   rationale: "Assembly explicitly assigns the isolation_apply effect-family widening. Previous effect families remain valid; drain previous writers before the drop/recreate DDL.",
+}, {
+  version: 4,
+  sqlSha256: "1e5d84e018bd35c3638bbd23bab8e5b0e7d9b6c3173a430259480508aca6f311",
+  approvalRef: LEGACY_UPGRADE_APPROVAL_REF,
+  rationale: "Historical migration every current database already has; registered only so a legacy database below it can be upgraded. approval_rounds: drops the (operation, approver) approvals unique constraint in favour of a per-round index; N-1 upserts keyed on the old constraint break. Drain the old release and name the version in ZENITH_ALLOW_CONTRACT_MIGRATIONS.",
+}, {
+  version: 5,
+  sqlSha256: "e8349e5ddf50a5396304850bd84bbffe81be1f4b0b7189677c1c1ad36ad4a387",
+  approvalRef: LEGACY_UPGRADE_APPROVAL_REF,
+  rationale: "Historical migration every current database already has; registered only so a legacy database below it can be upgraded. read_jobs: drops NOT NULL on runner_jobs.operation_id and adds read-job CHECKs in an anonymous block; N-1 readers assume operation_id is always set. Drain the old release and name the version in ZENITH_ALLOW_CONTRACT_MIGRATIONS.",
+}, {
+  version: 11,
+  sqlSha256: "f6c9d90f69447e430ad9ef2b8368b137b26cadcd05776d689959c99da9e0430b",
+  approvalRef: LEGACY_UPGRADE_APPROVAL_REF,
+  rationale: "Historical migration every current database already has; registered only so a legacy database below it can be upgraded. agent_effect_receipts: drops and recreates assignment-immutability triggers on runner_jobs and machine_requests and runs a privilege block. Drain the old release and name the version in ZENITH_ALLOW_CONTRACT_MIGRATIONS.",
+}, {
+  version: 15,
+  sqlSha256: "1630821507e71c2ec68d0918bd82b0333aabb4f4211654927cc07d7eb4a6c123",
+  approvalRef: LEGACY_UPGRADE_APPROVAL_REF,
+  rationale: "Historical migration every current database already has; registered only so a legacy database below it can be upgraded. cleanup_writer_barriers: drops/recreates triggers, installs cleanup-writer triggers on existing writer tables and revokes then re-grants service_role privileges. Drain the old release and name the version in ZENITH_ALLOW_CONTRACT_MIGRATIONS.",
+}, {
+  version: 28,
+  sqlSha256: "53fc08fb199fb67385b19a5bc251ca178c55026f50cb2c4a3db21ce44a5880b8",
+  approvalRef: LEGACY_UPGRADE_APPROVAL_REF,
+  rationale: "Historical migration every current database already has; registered only so a legacy database below it can be upgraded. incident_stability_hardening: enables row level security and revokes then re-grants privileges on four existing incident tables. Drain the old release and name the version in ZENITH_ALLOW_CONTRACT_MIGRATIONS.",
+}, {
+  version: 30,
+  sqlSha256: "56ac37869bc4d4d64e03d0fff6eb063293961c9d56a3d3a6c2537aa27edaa178",
+  approvalRef: LEGACY_UPGRADE_APPROVAL_REF,
+  rationale: "Historical migration every current database already has; registered only so a legacy database below it can be upgraded. durable_intent_authority: drops and recreates the operation_authority_sync trigger on platform.operations and runs a privilege block. Drain the old release and name the version in ZENITH_ALLOW_CONTRACT_MIGRATIONS.",
 }, {
   version: 61,
   sqlSha256: "2b53e22219cf351ba8d2bbeb3e7de031e113526e91f3bf68629f13c373c9ba25",
@@ -235,6 +276,28 @@ export function parseAllowedContractVersions(raw: string | undefined): Set<numbe
   return out;
 }
 
+/** A pending migration's gate status: contract/unclassified past the baseline. */
+export function isGatedContract(migration: PlatformMigration, baseline?: number): boolean {
+  const a = assessPlatformMigration(migration, baseline);
+  return !a.baseline && (a.class === "contract" || a.class === "unclassified");
+}
+
+/**
+ * The exact operator confirmation list a run of `pending` needs: every gated migration that has a
+ * registry entry (valid or not — an invalid one is refused anyway and reported separately), sorted.
+ * The value to set is `ZENITH_ALLOW_CONTRACT_MIGRATIONS=<list.join(",")>`.
+ */
+export function requiredContractConfirmations(
+  pending: readonly PlatformMigration[],
+  opts: { baseline?: number; approvals?: readonly ContractMigrationApproval[] } = {}
+): number[] {
+  const approvals = opts.approvals ?? CONTRACT_MIGRATION_APPROVALS;
+  return pending
+    .filter((m) => isGatedContract(m, opts.baseline) && approvals.some((x) => x.version === m.version))
+    .map((m) => m.version)
+    .sort((a, b) => a - b);
+}
+
 /**
  * Called by `migratePlatformDb` with the migrations it is about to apply. Throws, before
  * anything is applied, when a pending migration breaks the N-1 contract without both the
@@ -254,12 +317,16 @@ export function assertPendingMigrationsCompatible(
     })
     .map((m) => m.version);
   if (bad.length === 0 && unconfirmed.length === 0) return;
+  const required = requiredContractConfirmations(pending, { baseline: opts.baseline, approvals });
   const parts = [
     ...bad.map((b) => `migration ${b.version} ("${b.name}") is ${b.class}: ${b.reason === "not_registered" ? "no LIFE-10 approval is registered for it" : "its SQL changed after approval"} (${b.findings.join("; ") || "no detail"})`),
-    ...unconfirmed.map((v) => `migration ${v} ("${pending.find(m => m.version === v)!.name}") is an approved contract migration; confirm the previous release is drained by setting ZENITH_ALLOW_CONTRACT_MIGRATIONS=${v}`),
+    ...unconfirmed.map((v) => `migration ${v} ("${pending.find(m => m.version === v)!.name}") is an approved contract migration; confirm the previous release is drained by naming it in ZENITH_ALLOW_CONTRACT_MIGRATIONS`),
   ];
+  const fix = bad.length > 0
+    ? "A migration without a valid registered approval cannot be admitted by any operator setting."
+    : `To apply, stop every writer of the previous release (drain), take a backup, then re-run with ZENITH_ALLOW_CONTRACT_MIGRATIONS=${required.join(",")} (the complete list this run needs; see docs/platform/operations/UPGRADING-LEGACY-DATABASES.md).`;
   throw new ContractMigrationRefusedError(
-    `Refusing to apply: ${parts.join(". ")}. Within a release a migration must be expand-only so the previous release keeps working and rollback stays possible. Nothing was applied.`,
-    { versions: [...bad.map((b) => b.version), ...unconfirmed] }
+    `Refusing to apply: ${parts.join(". ")}. Within a release a migration must be expand-only so the previous release keeps working and rollback stays possible. ${fix} Nothing was applied.`,
+    { versions: [...bad.map((b) => b.version), ...unconfirmed], required }
   );
 }

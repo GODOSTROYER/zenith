@@ -93,6 +93,12 @@ see them). The classifier is conservative text analysis, not a SQL parser; `crea
 function` is treated as expand, so a function whose behaviour N-1 code depends on must be
 versioned by name.
 
+A database several releases behind (below schema 30), concurrent migration runs, and legacy
+rows that block migration 61 are covered in
+[UPGRADING-LEGACY-DATABASES.md](UPGRADING-LEGACY-DATABASES.md): drain, back up, `--dry-run`
+(prints the exact `ZENITH_ALLOW_CONTRACT_MIGRATIONS` list), apply over a direct connection, verify
+with `--status`.
+
 ## Runner and machine protocol
 
 `RUNNER_PROTOCOL_WINDOW` and `MACHINE_PROTOCOL_WINDOW` in `src/lib/runners/types.ts` are the

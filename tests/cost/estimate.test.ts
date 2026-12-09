@@ -138,3 +138,15 @@ describe("staged placement pins", () => {
     expect(estimateManifestCost(pinned, aws("us-east-1")).totalUsd).toBe(plain);
   });
 });
+
+describe("kinds the catalog does not price", () => {
+  it("carry a managed email sender on the labelled flat table instead of $0", () => {
+    const withMail: Manifest = { ...atlas, resources: [...atlas.resources, resource({ id: "mail", kind: "email", name: "mail" })] };
+    const e = estimateManifestCost(withMail, aws("us-east-1"));
+    expect(e.perNode.mail).toBe(monthlyCostUsd({ ...withMail, services: [], routes: [], resources: [withMail.resources[2]] }));
+    expect(e.perNode.mail).toBeGreaterThan(0);
+    expect(e.flatNodes).toContain("mail");
+    expect(e.label).toMatch(/flat-rate table/);
+    expect(e.totalUsd).toBeCloseTo(estimateManifestCost(atlas, aws("us-east-1")).totalUsd + e.perNode.mail, 2);
+  });
+});

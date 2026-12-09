@@ -9,7 +9,7 @@ import { platformDb } from "@/lib/controlplane/db/open";
 import { route } from "@/lib/server/request";
 import { createGithubApp, githubAppConfig } from "@/lib/sources/github/app";
 import { createGithubSourceStore, digest, type GithubBindingState } from "@/lib/sources/github/store";
-import { GithubSourceError, numericId, repository } from "@/lib/sources/github/types";
+import { GithubSourceError, identifier, numericId, repository } from "@/lib/sources/github/types";
 import { browserCaller, callbackUrl, cookieOptions, currentAdminMutation, safeFailure, GITHUB_CALLBACK_PATH, GITHUB_INSTALL_COOKIE } from "../_lib/admin";
 
 export const dynamic = "force-dynamic";
@@ -23,10 +23,18 @@ const HEADERS = {
   // The form's 303 navigation must be able to continue to the fixed GitHub origin.
   "content-security-policy": "default-src 'none'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'",
 };
-function form(current: GithubBindingState | undefined): string {
-  const status = current ? `<p>Repository: ${current.binding.owner}/${current.binding.repo}. Source access ${current.revoked ? "revoked" : "connected"}.</p>` : "<p>No repository connected.</p>";
-  const revoke = current && !current.revoked ? `<form method="post" action="${PATH}"><input type="hidden" name="action" value="revoke"><input type="hidden" name="version" value="${current.binding.version}"><p>Revoke new source access in this workspace. Existing deployments keep running; an existing fetch may finish. The GitHub App installation remains in GitHub.</p><button type="submit">Revoke source access</button></form>` : "";
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect GitHub source</title><main><h1>Connect GitHub source</h1>${status}<p>Install the Zenith GitHub App, then authorize access to the repository. Only selected repositories are granted. A GitHub repository administrator must approve sharing code with this workspace.</p><form method="post" action="${PATH}"><label>Repository (owner/name) <input name="repository" required maxlength="140" autocomplete="off"></label><button type="submit">Install and bind repository</button></form>${revoke}</main></html>`;
+const html = (value: string | number): string => String(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const REVOKE_NOTE = "<p>Revoke new source access in this workspace. Existing deployments keep running; an existing fetch may finish. The GitHub App installation remains in GitHub.</p>";
+/** One revoke form per active binding; each pins its bindingId and CAS version. */
+function revokeForm(current: GithubBindingState): string {
+  const name = `${current.binding.owner}/${current.binding.repo}`;
+  return `<form method="post" action="${PATH}"><input type="hidden" name="action" value="revoke"><input type="hidden" name="bindingId" value="${html(current.bindingId)}"><input type="hidden" name="version" value="${html(current.binding.version)}"><button type="submit">Revoke source access for ${html(name)}</button></form>`;
+}
+function form(page: { bindings: GithubBindingState[]; nextCursor: string | null }): string {
+  const rows = page.bindings.map(current => `<li>Repository: ${html(current.binding.owner)}/${html(current.binding.repo)}. Source access ${current.revoked ? "revoked" : "connected"}.${current.revoked ? "" : revokeForm(current)}</li>`);
+  const status = rows.length ? `<ul>${rows.join("")}</ul>${page.nextCursor ? '<p>More repositories are connected. Manage them from <a href="/platform/source">the source page</a>.</p>' : ""}` : "<p>No repository connected.</p>";
+  const revoke = page.bindings.some(current => !current.revoked) ? REVOKE_NOTE : "";
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect GitHub source</title><main><h1>Connect GitHub source</h1>${status}${revoke}<p>Install the Zenith GitHub App, then authorize access to the repository. Only selected repositories are granted. A GitHub repository administrator must approve sharing code with this workspace.</p><form method="post" action="${PATH}"><label>Repository (owner/name) <input name="repository" required maxlength="140" autocomplete="off"></label><button type="submit">Install and bind repository</button></form></main></html>`;
 }
 const success = `<!doctype html><html lang="en"><meta charset="utf-8"><title>GitHub source connected</title><main><h1>GitHub source connected</h1><p>The workspace source binding was saved.</p><a href="/platform">Return to Zenith</a></main></html>`;
 const revoked = `<!doctype html><html lang="en"><meta charset="utf-8"><title>GitHub source revoked</title><main><h1>GitHub source revoked</h1><p>New source access is blocked. Existing deployments keep running.</p><a href="${PATH}">Connect a repository</a></main></html>`;
@@ -43,9 +51,8 @@ export const GET = route({ workspaceRole: "admin" }, async (req) => {
     const state = parameter(req, "state");
     if (state === undefined) {
       if (req.nextUrl.searchParams.size) throw new GithubSourceError("invalid");
-      const page = await createGithubSourceStore(await platformDb()).listStatesPage(caller.workspaceId, { limit: 2 });
-      const current = page.bindings.length === 1 && !page.nextCursor ? page.bindings[0] : undefined;
-      return new NextResponse(form(current), { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8" } });
+      const page = await createGithubSourceStore(await platformDb()).listStatesPage(caller.workspaceId, { limit: 100 });
+      return new NextResponse(form(page), { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8" } });
     }
     const config = githubAppConfig();
     if (!config?.clientId || !/^[A-Za-z0-9._-]{1,100}$/.test(config.clientId) || !config.clientSecretFile) throw new GithubSourceError("unavailable");
@@ -100,9 +107,16 @@ export const POST = route({ workspaceRole: "admin" }, async (req) => {
     } finally { void reader.cancel().catch(() => undefined); reader.releaseLock(); }
     const fields = new URLSearchParams(Buffer.concat(chunks, size).toString("utf8"));
     if (fields.has("action")) {
-      if ([...fields.keys()].some((key) => !["action", "version"].includes(key)) || fields.getAll("action").length !== 1 || fields.get("action") !== "revoke" || fields.getAll("version").length !== 1 || !/^[1-9]\d{0,9}$/.test(fields.get("version") ?? "")) throw new GithubSourceError("invalid");
+      if ([...fields.keys()].some((key) => !["action", "version", "bindingId"].includes(key)) || fields.getAll("action").length !== 1 || fields.get("action") !== "revoke" || fields.getAll("version").length !== 1 || !/^[1-9]\d{0,9}$/.test(fields.get("version") ?? "")
+        || fields.getAll("bindingId").length > 1) throw new GithubSourceError("invalid");
+      const bindingId = fields.has("bindingId") ? identifier(fields.get("bindingId") ?? "") : undefined;
       callbackUrl(req);
-      await currentAdminMutation(req, caller, true, current => current.revoke({ workspaceId: caller.workspaceId, actorId: caller.principal.id, expectedVersion: numericId(Number(fields.get("version"))) }));
+      await currentAdminMutation(req, caller, true, async current => {
+        // With several repositories the legacy form must name the binding it revokes.
+        if (bindingId === undefined && (await current.listStatesPage(caller.workspaceId, { limit: 2 })).bindings.length > 1)
+          throw new GithubSourceError("invalid", "This workspace has several repository connections. Choose which repository connection to revoke.");
+        await current.revoke({ workspaceId: caller.workspaceId, actorId: caller.principal.id, expectedVersion: numericId(Number(fields.get("version"))), ...(bindingId ? { bindingId } : {}) });
+      });
       const out = new NextResponse(revoked, { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8" } });
       out.cookies.set(COOKIE, "", { ...cookieOptions(req), maxAge: 0 });
       return out;

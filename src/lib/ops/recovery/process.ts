@@ -62,7 +62,7 @@ export function pgArgs(url: string, parent: Readonly<Record<string, string | und
 }
 
 /** Where pg_dump / pg_restore / temporal are found: an absolute override first, then PATH. */
-export interface Tools { pgDump: string; pgRestore: string; temporal: string }
+export interface Tools { pgDump: string; pgRestore: string; temporal: string; /** age, for encrypted dumps (default "age" on PATH) */ age?: string }
 export function toolsFromEnv(env: Readonly<Record<string, string | undefined>> = process.env): Tools {
   const pick = (names: string[], fallback: string): string => {
     for (const n of names) {
@@ -78,6 +78,7 @@ export function toolsFromEnv(env: Readonly<Record<string, string | undefined>> =
     pgDump: pick(["ZENITH_PG_DUMP_BIN", "ZENITH_TEST_PG_DUMP_BIN"], "pg_dump"),
     pgRestore: pick(["ZENITH_PG_RESTORE_BIN", "ZENITH_TEST_PG_RESTORE_BIN"], "pg_restore"),
     temporal: pick(["ZENITH_TEMPORAL_BIN", "ZENITH_TEST_TEMPORAL_BIN"], "temporal"),
+    age: pick(["ZENITH_AGE_BIN"], "age"),
   };
 }
 

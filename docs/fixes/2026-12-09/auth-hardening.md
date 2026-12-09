@@ -56,6 +56,11 @@ Screenshots are in `shots/auth-hardening/`. They are real and unedited.
   - `scripts/doctor.ts` and `scripts/setup.ts` report and suggest the flag.
   - No other script, workflow or e2e config starts a keyless server.
 
+- **Live (keyless production build, separate worktree):**
+  - `next start` with no keys and no flag → `REFUSING TO START … ZENITH_DEMO_MODE is not 1`, exit 1 (`shots/…/d1-refuse-to-start.log`).
+  - The Docker entrypoint `node .next/standalone/server.js` also exits 1.
+  - With `ZENITH_DEMO_MODE=1`, the server logs `WARNING: ZENITH IS RUNNING IN DEMO MODE UNDER NODE_ENV=production…` and the red banner shows on `/` and `/overview` (`d1-demo-banner-landing.png`, `d1-demo-banner-overview.png`).
+
 ### Item 2: session security (audit C2, H4)
 
 **Cookies.** `src/lib/supabase/cookies.ts`.
@@ -145,7 +150,8 @@ Screenshots are in `shots/auth-hardening/`. They are real and unedited.
 
 - `src/lib/agent-access/control-switch.ts:35` `requireAgentControlForBearer()`.
   - Called in `src/app/api/platform/v1/_lib/principal.ts:94`, before the credential authority is opened.
-  - Called in `src/lib/auth/mfa-routes.ts:80`, so privileged routes do not grant a machine exception while the switch is off.
+  - Called in `src/lib/auth/mfa-routes.ts:80`, so privileged routes do not grant a machine exception while the switch is off. There it applies only to `Bearer za_…`, so workspace API keys (`zk_`, from `fix/api-keys`) are not governed by `ZENITH_AGENT_CONTROL`. This is tested in `tests/auth/mfa-routes.test.ts` ("applies the agent kill switch (D4) to za_ bearers only").
+  - `principal.ts` puts the check after `assertBearerSurface`, so it also sits after the `zk_` branch that `fix/api-keys` adds before it.
   - The refusal is 401 `unauthenticated` and names `ZENITH_AGENT_CONTROL`.
 - Listing and revoking credentials stay available to signed-in people.
 - `docs/AGENT-LINK.md` §4 now describes the kill switch accurately, surface by surface.
@@ -329,7 +335,10 @@ The driver scripts are the audit's (`docs/audit/2026-12-09/scripts/auth-accounts
   - `alice-13-approve-d4-key.png`.
 - **D2:** `carol-14-sandbox-deploy-without-mfa.png`.
 - **CSP:** `csp-*.png`, 12 pages, 0 violations.
-- **D1:** `d1-*` (see §1 D1 live result).
+- **D1:**
+  - `d1-refuse-to-start.log`;
+  - `d1-demo-banner-landing.png`;
+  - `d1-demo-banner-overview.png`.
 
 ## 5. Still open
 

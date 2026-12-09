@@ -1,0 +1,33 @@
+/* Follow-up: attach a connected repository to project atlas on PR74 (/p/atlas/repository). usage: node project-attach.cjs <base> */
+const { chromium } = require("playwright");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const BASE = process.argv[2]; const S = "/tmp/claude-0/s/500616193422/scratchpad/e2e";
+const SHOTS = "/home/user/zenith/docs/audit/2026-12-09/shots/github-connect";
+(async () => {
+  const browser = await chromium.launch({ proxy: { server: "http://127.0.0.1:9", bypass: "localhost,127.0.0.1" } });
+  const ctx = await browser.newContext({ deviceScaleFactor: 2, viewport: { width: 1280, height: 1700 } });
+  await ctx.addCookies([{ name: "sb-localhost-auth-token", value: execFileSync("node", [`${S}/fake-gotrue.cjs`, "--mint", "admin"]).toString(), domain: "localhost", path: "/", sameSite: "Lax" }]);
+  const page = await ctx.newPage(); const out = [];
+  await page.goto(`${BASE}/p/atlas/repository`, { waitUntil: "networkidle" }); await page.waitForTimeout(1500);
+  const sel = page.locator("select[data-select-native]").filter({ has: page.locator("option[value=public]") }).first();
+  const options = await sel.locator("option").allTextContents();
+  out.push({ step: "picker options", options });
+  const val = await sel.locator("option", { hasText: "e2e-org/private-app" }).first().getAttribute("value");
+  await sel.selectOption(val);
+  const iw = page.waitForResponse(r => r.url().includes("/github/inspect"), { timeout: 60000 });
+  await page.getByRole("button", { name: "Inspect repository" }).click();
+  const ir = await iw; await page.waitForTimeout(1000);
+  out.push({ step: "inspect in project picker", status: ir.status() });
+  const pw = page.waitForResponse(r => r.url().includes("/github/project-source") && r.request().method() === "POST", { timeout: 20000 }).catch(() => null);
+  await page.getByRole("button", { name: /Attach to project|Update project source/ }).click();
+  const pr = await pw; await page.waitForTimeout(1500);
+  out.push({ step: "attach private-app to atlas", status: pr?.status(), body: pr ? (await pr.text()).slice(0, 300) : null });
+  await page.screenshot({ path: `${SHOTS}/pr74-54-project-attached.png`, fullPage: true });
+  await page.reload({ waitUntil: "networkidle" }); await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${SHOTS}/pr74-55-project-attached-reload.png`, fullPage: true });
+  const g = await ctx.request.get(`${BASE}/api/platform/v1/github/binding`, { headers: { "x-zenith-workspace": "ws-kepler" } });
+  out.push({ step: "bindings after attach", body: (await g.text()).slice(0, 600) });
+  console.log(JSON.stringify(out, null, 1)); fs.writeFileSync(`${S}/results-pr74-project.json`, JSON.stringify(out, null, 2));
+  await browser.close();
+})().catch(e => { console.error(e); process.exit(1); });

@@ -113,7 +113,7 @@
       "status": "target",
       "kind": "recovery_seconds",
       "maxSeconds": 900,
-      "sli": "Seconds between the last data recovered by a restore rehearsal and the moment of the simulated failure, for explicitly covered data."
+      "sli": "Seconds between the last data recovered by a restore rehearsal and the moment of the simulated failure, for explicitly covered data: the platform Postgres store, dumped every 600 s by the encrypted job in deploy/backup (docs/hosted/BACKUP-RESTORE.md). Worst case is that interval plus dump and offsite-upload time, within 900 s while those stay under 300 s, and only with off-host upload enabled; a same-host copy does not count. The hosted SQLite authority and /data file store are not covered."
     },
     {
       "id": "rto",

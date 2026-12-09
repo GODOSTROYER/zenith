@@ -255,6 +255,28 @@ describe("clean-host restore", () => {
     expect(other.steps.at(-1)).toMatchObject({ id: "empty", status: "refused" });
     expect(await currentRecoveryEpoch(restored!)).toBe(3);
   }, 120_000);
+
+  it("an age-encrypted dump (production default) restores the same way with the offline identity", async (ctx) => {
+    skipOrFail(ctx);
+    const keygen = await run("age-keygen", ["--version"]).then(() => true, () => false);
+    if (!keygen) { if (REQUIRED) throw new Error("age is required for the encrypted rehearsal"); ctx.skip("age / age-keygen are not installed"); }
+    const identity = path.join(work, "age-identity.txt");
+    await run("age-keygen", ["-o", identity]);
+    const recipient = (await run("age-keygen", ["-y", identity])).stdout.trim();
+    const encDir = path.join(work, "backup-encrypted");
+    await expect(captureBackup({ db: source!.db, run: execRunner, tools }, backupOptions({ outDir: path.join(work, "backup-plain-prod"), production: true }))).rejects.toMatchObject({ code: "refused" });
+    const m = await captureBackup({ db: source!.db, run: execRunner, tools }, backupOptions({ outDir: encDir, production: true, encryption: { recipients: [recipient] } }));
+    expect(m.components[0]?.files.map((f) => f.path)).toEqual(["database.dump.age"]);
+    expect((await readFile(path.join(encDir, "database.dump.age"))).includes(Buffer.from("PGDMP"))).toBe(false);
+    const empty = await openEmptyScratchDatabase();
+    try {
+      const refused = await runRestore(restoreDeps({ env: {} }), restoreOptions(empty.url, { backupDir: encDir }));
+      expect(refused.steps.at(-1)).toMatchObject({ id: "keys", status: "refused" });
+      const report = await runRestore(restoreDeps({ env: {} }), restoreOptions(empty.url, { backupDir: encDir, ageIdentityFile: identity }));
+      expect(report.steps.map((s) => `${s.id}:${s.status}`)).toEqual(expect.arrayContaining(["restore:ok", "facts:ok", "epoch:ok"]));
+      expect(report.ok).toBe(true);
+    } finally { await empty.close(); }
+  }, 240_000);
 });
 
 describe("temporal", () => {

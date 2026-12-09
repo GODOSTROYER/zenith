@@ -9,6 +9,10 @@
  * Nothing secret is written: no connection string, no key material (key facts are purpose, id and role), no vault
  * value. Sealed columns stay sealed in the dump and are readable again only with the same keys (the restore checks
  * the target host has them before it restores anything).
+ *
+ * The dump itself is encrypted to `age` public recipients when `options.encryption` is set (`database.dump.age`,
+ * streamed: pg_dump | age, no plaintext on disk). In production (NODE_ENV=production) an unencrypted dump is refused
+ * unless `allowUnencrypted` is set explicitly; see `encryption.ts`.
  */
 import { copyFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -19,6 +23,7 @@ import {
   type BackupManifest, type ComponentId, type FactValue, type KeyRequirement, type ManifestComponent, type ManifestFile,
 } from "./manifest";
 import { RecoveryToolError, mustRun, pgArgs, scrub, temporalConnectionArgs, type CommandRunner, type TemporalCliTls, type Tools } from "./process";
+import { encryptedDump, execPipe, resolveEncryption, type BackupEncryption, type PipeRunner } from "./encryption";
 
 /** Tables whose row counts are recorded and re-checked by the restore. Only tables that exist are counted. */
 export const COUNTED_TABLES = [
@@ -46,6 +51,12 @@ export interface BackupOptions {
   artifacts?: { dir: string; includeFiles: boolean };
   temporal?: { address?: string; tls?: TemporalCliTls; namespace: string; dbFile?: string; required: boolean };
   keys: readonly KeyRequirement[];
+  /** encrypt the dump to these age recipients (see encryptionPolicyFromEnv) */
+  encryption?: BackupEncryption;
+  /** defaults to NODE_ENV === "production": an unencrypted dump is then refused unless allowUnencrypted */
+  production?: boolean;
+  /** explicit operator override for an unencrypted dump in production; recorded in the manifest */
+  allowUnencrypted?: boolean;
 }
 
 export interface BackupDeps {
@@ -54,6 +65,8 @@ export interface BackupDeps {
   tools: Tools;
   now?: () => Date;
   newId?: () => string;
+  /** runs pg_dump | age for an encrypted dump (default: execPipe) */
+  pipe?: PipeRunner;
 }
 
 const q = (s: string): string => `"${s.replace(/"/g, '""')}"`;
@@ -87,6 +100,8 @@ const PRODUCT_FILES = ["state.json", "events.jsonl", "audit.jsonl", "secrets.jso
 export async function captureBackup(deps: BackupDeps, options: BackupOptions): Promise<BackupManifest> {
   const now = deps.now ?? (() => new Date());
   const startedAt = now();
+  // Decided before anything is written: production never gets a plaintext dump by default.
+  const encryption = resolveEncryption({ encryption: options.encryption, production: options.production ?? process.env.NODE_ENV === "production", allowUnencrypted: options.allowUnencrypted });
   await emptyDir(options.outDir);
   const conn = pgArgs(options.platformUrl);
   if (deps.db.kind !== "postgres") throw new RecoveryToolError("refused", "A backup needs the real PostgreSQL platform database; an embedded PGlite store is dumped by copying its stopped data directory, which this command does not attempt.");
@@ -97,7 +112,7 @@ export async function captureBackup(deps: BackupDeps, options: BackupOptions): P
   for (const s of schemas) if (!SCHEMA.test(s)) throw new RecoveryToolError("invalid_input", "Unexpected schema name.");
   if (options.hosted.kind === "postgres" && !present.has("hosted")) throw new RecoveryToolError("refused", "The hosted store is configured as postgres but the database has no hosted schema.");
 
-  const dumpFile = "database.dump";
+  const dumpFile = encryption ? "database.dump.age" : "database.dump";
   const facts: Record<string, FactValue> = {};
   let platformFacts!: BackupManifest["platform"];
 
@@ -116,16 +131,21 @@ export async function captureBackup(deps: BackupDeps, options: BackupOptions): P
     platformFacts = {
       schemaVersion, recoveryEpoch: Number(epochRow[0]?.e ?? 0), serverVersion: version, snapshotAt: new Date(snapshot.at as string).toISOString(),
     };
-    await mustRun(deps.run, "pg_dump", deps.tools.pgDump, [
-      ...conn.args, "--format=custom", "--no-owner", `--snapshot=${snapshot.id}`, "--file", path.join(options.outDir, dumpFile),
-      ...schemas.flatMap((s) => ["--schema", s]),
-    ], { env: conn.env });
+    const dumpArgs = [...conn.args, "--format=custom", "--no-owner", `--snapshot=${snapshot.id}`, ...schemas.flatMap((s) => ["--schema", s])];
+    if (encryption) await encryptedDump(deps.pipe ?? execPipe, { file: deps.tools.pgDump, args: dumpArgs, env: conn.env }, deps.tools.age ?? "age", encryption, path.join(options.outDir, dumpFile));
+    else await mustRun(deps.run, "pg_dump", deps.tools.pgDump, [...dumpArgs, "--file", path.join(options.outDir, dumpFile)], { env: conn.env });
   });
 
   const components: ManifestComponent[] = [];
   const dump = await describeFile(options.outDir, dumpFile);
-  const dbFacts = { ...facts, schemas: schemas.join(","), "schemaVersion": platformFacts.schemaVersion, recoveryEpoch: platformFacts.recoveryEpoch };
-  components.push({ id: "platform", title: "Platform control store (operations, approvals, grants, leases, intents, effects, plan artifacts, source snapshots, key records)", status: "captured", method: "pg_dump", note: "", files: [dump], facts: dbFacts });
+  const dbFacts = {
+    ...facts, schemas: schemas.join(","), "schemaVersion": platformFacts.schemaVersion, recoveryEpoch: platformFacts.recoveryEpoch,
+    encryption: encryption ? "age" : "none", ...(encryption ? { ageRecipients: encryption.recipients.length + (encryption.recipientsFile ? 1 : 0) } : {}),
+  };
+  const dumpNote = encryption
+    ? "database.dump.age is encrypted to age public recipient(s); the restore needs the matching identity (ZENITH_BACKUP_AGE_IDENTITY_FILE)."
+    : options.allowUnencrypted ? "UNENCRYPTED: written under the explicit ZENITH_BACKUP_ALLOW_UNENCRYPTED override; keep this directory as secret as the database." : "";
+  components.push({ id: "platform", title: "Platform control store (operations, approvals, grants, leases, intents, effects, plan artifacts, source snapshots, key records)", status: "captured", method: "pg_dump", note: dumpNote, files: [dump], facts: dbFacts });
 
   const covered = (id: ComponentId, title: string, by: ComponentId, note: string, f: Record<string, FactValue> = {}): void => {
     components.push({ id, title, status: "covered", method: "none", note, coveredBy: by, files: [], facts: f });

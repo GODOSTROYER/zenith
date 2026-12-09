@@ -20,6 +20,8 @@ const outputName = (output: Output) => (output.label.includes(" — ") ? output.
 export interface LivePanelProps {
   deployment: Deployment;
   envName: string;
+  /** the sandbox provider ran this deployment */
+  sandbox: boolean;
   /** the deployment went live while this screen was open: play the one entrance */
   arrived: boolean;
 }
@@ -34,7 +36,7 @@ export interface LivePanelProps {
  * ease-out) only when the status changed in front of the person; reduced
  * motion keeps the fade and drops the rise. No loop, no confetti.
  */
-export function LivePanel({ deployment, envName, arrived }: LivePanelProps) {
+export function LivePanel({ deployment, envName, sandbox, arrived }: LivePanelProps) {
   const t = useTheme();
   const toast = useToast();
   const reduced = useReducedMotion();
@@ -74,7 +76,7 @@ export function LivePanel({ deployment, envName, arrived }: LivePanelProps) {
             Live.
           </Text>
           <Text variant="secondary" tone="onSkyMute">
-            {`${deployment.changeSummary} on ${envName}.`}
+            {`${deployment.changeSummary} on ${envName}${sandbox ? ", simulated by the sandbox provider" : ""}.`}
           </Text>
         </View>
         {primary ? (
@@ -93,13 +95,6 @@ export function LivePanel({ deployment, envName, arrived }: LivePanelProps) {
         )}
       </SkyBackdrop>
 
-      {primary ? (
-        <View style={{ flexDirection: "row", gap: t.space.sm }}>
-          <Button title="Copy" icon={Copy} variant="secondary" onPress={copy} style={{ flex: 1 }} />
-          {openable ? <Button title="Open" iconRight={ArrowUpRight} onPress={open} style={{ flex: 1 }} /> : null}
-        </View>
-      ) : null}
-
       {simulated ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.sm }}>
           <SimulatedChip />
@@ -111,6 +106,13 @@ export function LivePanel({ deployment, envName, arrived }: LivePanelProps) {
         <Text variant="secondary" tone="mute">
           This address has no web scheme, so it cannot be opened from here. Copy it instead.
         </Text>
+      ) : null}
+
+      {primary ? (
+        <View style={{ flexDirection: "row", gap: t.space.sm }}>
+          <Button title="Copy" icon={Copy} variant="secondary" onPress={copy} style={{ flex: 1 }} />
+          {openable ? <Button title="Open" iconRight={ArrowUpRight} onPress={open} style={{ flex: 1 }} /> : null}
+        </View>
       ) : null}
     </Animated.View>
   );

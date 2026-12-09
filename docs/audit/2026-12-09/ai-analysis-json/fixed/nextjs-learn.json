@@ -1,0 +1,2318 @@
+{
+  "repo": "vercel/next-learn",
+  "commit": "bb2558441a6673ab76c89914c25018bffa27a2ba",
+  "intake": "github-live",
+  "ms": 647,
+  "requirements": {
+    "schemaVersion": 1,
+    "source": {
+      "kind": "github",
+      "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba",
+      "repo": "https://github.com/vercel/next-learn",
+      "commit": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+    },
+    "truncated": false,
+    "fileCount": 170,
+    "runtimes": [
+      {
+        "value": {
+          "language": "node",
+          "root": "",
+          "version": ">=18.17.0"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "package.json",
+            "line": 25,
+            "rule": "package.json:engines.node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "basics/api-routes-starter",
+          "version": ">=18"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/api-routes-starter/.nvmrc",
+            "line": 1,
+            "rule": "file:.nvmrc"
+          },
+          {
+            "path": "basics/api-routes-starter/package.json",
+            "line": 18,
+            "rule": "package.json:engines.node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "basics/assets-metadata-css-starter",
+          "version": ">=18"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/assets-metadata-css-starter/.nvmrc",
+            "line": 1,
+            "rule": "file:.nvmrc"
+          },
+          {
+            "path": "basics/assets-metadata-css-starter/package.json",
+            "line": 14,
+            "rule": "package.json:engines.node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "basics/basics-final",
+          "version": ">=18"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/basics-final/.nvmrc",
+            "line": 1,
+            "rule": "file:.nvmrc"
+          },
+          {
+            "path": "basics/basics-final/package.json",
+            "line": 18,
+            "rule": "package.json:engines.node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "basics/data-fetching-starter",
+          "version": ">=18"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/data-fetching-starter/.nvmrc",
+            "line": 1,
+            "rule": "file:.nvmrc"
+          },
+          {
+            "path": "basics/data-fetching-starter/package.json",
+            "line": 14,
+            "rule": "package.json:engines.node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "basics/demo",
+          "version": ">=18"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/demo/.nvmrc",
+            "line": 1,
+            "rule": "file:.nvmrc"
+          },
+          {
+            "path": "basics/demo/package.json",
+            "line": 18,
+            "rule": "package.json:engines.node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "basics/dynamic-routes-starter",
+          "version": ">=18"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/dynamic-routes-starter/.nvmrc",
+            "line": 1,
+            "rule": "file:.nvmrc"
+          },
+          {
+            "path": "basics/dynamic-routes-starter/package.json",
+            "line": 15,
+            "rule": "package.json:engines.node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "basics/dynamic-routes-step-1",
+          "version": ">=18"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/dynamic-routes-step-1/.nvmrc",
+            "line": 1,
+            "rule": "file:.nvmrc"
+          },
+          {
+            "path": "basics/dynamic-routes-step-1/package.json",
+            "line": 15,
+            "rule": "package.json:engines.node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "basics/learn-starter",
+          "version": ">=18"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/learn-starter/.nvmrc",
+            "line": 1,
+            "rule": "file:.nvmrc"
+          },
+          {
+            "path": "basics/learn-starter/package.json",
+            "line": 14,
+            "rule": "package.json:engines.node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "basics/navigate-between-pages-starter",
+          "version": ">=18"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/navigate-between-pages-starter/.nvmrc",
+            "line": 1,
+            "rule": "file:.nvmrc"
+          },
+          {
+            "path": "basics/navigate-between-pages-starter/package.json",
+            "line": 14,
+            "rule": "package.json:engines.node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "basics/typescript-final",
+          "version": ">=18"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/typescript-final/.nvmrc",
+            "line": 1,
+            "rule": "file:.nvmrc"
+          },
+          {
+            "path": "basics/typescript-final/package.json",
+            "line": 23,
+            "rule": "package.json:engines.node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "dashboard/final-example"
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "dashboard/final-example/package.json",
+            "rule": "file:package.json"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "dashboard/starter-example"
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "dashboard/starter-example/package.json",
+            "rule": "file:package.json"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "seo",
+          "version": ">=18"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "seo/package.json",
+            "line": 18,
+            "rule": "package.json:engines.node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "seo/demo",
+          "version": ">=18"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "seo/demo/package.json",
+            "line": 18,
+            "rule": "package.json:engines.node"
+          }
+        ]
+      }
+    ],
+    "frameworks": [
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "package.json",
+            "line": 12,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "basics/api-routes-starter",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/api-routes-starter/package.json",
+            "line": 11,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "basics/assets-metadata-css-starter",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/assets-metadata-css-starter/package.json",
+            "line": 9,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "basics/basics-final",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/basics-final/package.json",
+            "line": 11,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "basics/data-fetching-starter",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/data-fetching-starter/package.json",
+            "line": 9,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "basics/demo",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/demo/package.json",
+            "line": 11,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "basics/dynamic-routes-starter",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/dynamic-routes-starter/package.json",
+            "line": 10,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "basics/dynamic-routes-step-1",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/dynamic-routes-step-1/package.json",
+            "line": 10,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "basics/learn-starter",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/learn-starter/package.json",
+            "line": 9,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "basics/navigate-between-pages-starter",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/navigate-between-pages-starter/package.json",
+            "line": 9,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "basics/typescript-final",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/typescript-final/package.json",
+            "line": 11,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "dashboard/final-example",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "dashboard/final-example/package.json",
+            "line": 14,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "dashboard/starter-example",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "dashboard/starter-example/package.json",
+            "line": 14,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "seo",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "seo/package.json",
+            "line": 11,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "seo/demo",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "seo/demo/package.json",
+            "line": 11,
+            "rule": "dep:npm:next"
+          }
+        ]
+      }
+    ],
+    "services": [
+      {
+        "value": {
+          "name": "web",
+          "root": "",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "package.json",
+                "line": 12,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "package.json",
+            "line": 12,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "api-routes-starter",
+          "root": "basics/api-routes-starter",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "basics/api-routes-starter/package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "basics/api-routes-starter/package.json",
+                "line": 11,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/api-routes-starter/package.json",
+            "line": 11,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "assets-metadata-css-starter",
+          "root": "basics/assets-metadata-css-starter",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "basics/assets-metadata-css-starter/package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "basics/assets-metadata-css-starter/package.json",
+                "line": 9,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/assets-metadata-css-starter/package.json",
+            "line": 9,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "basics-final",
+          "root": "basics/basics-final",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "basics/basics-final/package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "basics/basics-final/package.json",
+                "line": 11,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/basics-final/package.json",
+            "line": 11,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "data-fetching-starter",
+          "root": "basics/data-fetching-starter",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "basics/data-fetching-starter/package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "basics/data-fetching-starter/package.json",
+                "line": 9,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/data-fetching-starter/package.json",
+            "line": 9,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "demo",
+          "root": "basics/demo",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "basics/demo/package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "basics/demo/package.json",
+                "line": 11,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/demo/package.json",
+            "line": 11,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "dynamic-routes-starter",
+          "root": "basics/dynamic-routes-starter",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "basics/dynamic-routes-starter/package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "basics/dynamic-routes-starter/package.json",
+                "line": 10,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/dynamic-routes-starter/package.json",
+            "line": 10,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "dynamic-routes-step-1",
+          "root": "basics/dynamic-routes-step-1",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "basics/dynamic-routes-step-1/package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "basics/dynamic-routes-step-1/package.json",
+                "line": 10,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/dynamic-routes-step-1/package.json",
+            "line": 10,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "learn-starter",
+          "root": "basics/learn-starter",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "basics/learn-starter/package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "basics/learn-starter/package.json",
+                "line": 9,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/learn-starter/package.json",
+            "line": 9,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "navigate-between-pages-starter",
+          "root": "basics/navigate-between-pages-starter",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "basics/navigate-between-pages-starter/package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "basics/navigate-between-pages-starter/package.json",
+                "line": 9,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/navigate-between-pages-starter/package.json",
+            "line": 9,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "typescript-final",
+          "root": "basics/typescript-final",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "basics/typescript-final/package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "basics/typescript-final/package.json",
+                "line": 11,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "basics/typescript-final/package.json",
+            "line": 11,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "final-example",
+          "root": "dashboard/final-example",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "dashboard/final-example/package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "dashboard/final-example/package.json",
+                "line": 14,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "dashboard/final-example/package.json",
+            "line": 14,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "starter-example",
+          "root": "dashboard/starter-example",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "dashboard/starter-example/package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "dashboard/starter-example/package.json",
+                "line": 14,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "dashboard/starter-example/package.json",
+            "line": 14,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "seo",
+          "root": "seo",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "seo/package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "seo/package.json",
+                "line": 11,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "seo/package.json",
+            "line": 11,
+            "rule": "dep:npm:next"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "demo-2",
+          "root": "seo/demo",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "seo/demo/package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "seo/demo/package.json",
+                "line": 11,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "seo/demo/package.json",
+            "line": 11,
+            "rule": "dep:npm:next"
+          }
+        ]
+      }
+    ],
+    "builds": [
+      {
+        "value": {
+          "root": "",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "pnpm install --frozen-lockfile",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "basics/api-routes-starter",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "npm install",
+          "buildCommand": "npm run build",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "basics/api-routes-starter/package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "basics/assets-metadata-css-starter",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "npm install",
+          "buildCommand": "npm run build",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "basics/assets-metadata-css-starter/package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "basics/basics-final",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "npm install",
+          "buildCommand": "npm run build",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "basics/basics-final/package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "basics/data-fetching-starter",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "npm install",
+          "buildCommand": "npm run build",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "basics/data-fetching-starter/package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "basics/demo",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "npm install",
+          "buildCommand": "npm run build",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "basics/demo/package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "basics/dynamic-routes-starter",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "npm install",
+          "buildCommand": "npm run build",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "basics/dynamic-routes-starter/package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "basics/dynamic-routes-step-1",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "npm install",
+          "buildCommand": "npm run build",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "basics/dynamic-routes-step-1/package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "basics/learn-starter",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "pnpm install --frozen-lockfile",
+          "buildCommand": "pnpm run build",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "basics/learn-starter/package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "basics/navigate-between-pages-starter",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "npm install",
+          "buildCommand": "npm run build",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "basics/navigate-between-pages-starter/package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "basics/typescript-final",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "npm install",
+          "buildCommand": "npm run build",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "basics/typescript-final/package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "dashboard/final-example",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "pnpm install --frozen-lockfile",
+          "buildCommand": "pnpm run build",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "dashboard/final-example/package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "dashboard/starter-example",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "pnpm install --frozen-lockfile",
+          "buildCommand": "pnpm run build",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "dashboard/starter-example/package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "seo",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "pnpm install --frozen-lockfile",
+          "buildCommand": "pnpm run build",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "seo/package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "seo/demo",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "pnpm install --frozen-lockfile",
+          "buildCommand": "pnpm run build",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "seo/demo/package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      }
+    ],
+    "datastores": [
+      {
+        "value": {
+          "kind": "postgres",
+          "supportedInV1": true,
+          "root": "dashboard/final-example"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "dashboard/final-example/package.json",
+            "line": 17,
+            "rule": "dep:npm:postgres"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "postgres",
+          "supportedInV1": true,
+          "root": "dashboard/starter-example"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "dashboard/starter-example/package.json",
+            "line": 17,
+            "rule": "dep:npm:postgres"
+          }
+        ]
+      }
+    ],
+    "migrations": [],
+    "healthEndpoints": [],
+    "envVars": [
+      {
+        "value": {
+          "name": "AUTH_SECRET",
+          "classification": "secret",
+          "roots": [
+            "dashboard/final-example",
+            "dashboard/starter-example"
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "dashboard/final-example/.env.example",
+            "line": 12,
+            "rule": "env-example"
+          },
+          {
+            "path": "dashboard/starter-example/.env.example",
+            "line": 12,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "AUTH_URL",
+          "classification": "secret",
+          "roots": [
+            "dashboard/final-example",
+            "dashboard/starter-example"
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "dashboard/final-example/.env.example",
+            "line": 13,
+            "rule": "env-example"
+          },
+          {
+            "path": "dashboard/starter-example/.env.example",
+            "line": 13,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "POSTGRES_DATABASE",
+          "classification": "config",
+          "roots": [
+            "dashboard/final-example",
+            "dashboard/starter-example"
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "dashboard/final-example/.env.example",
+            "line": 9,
+            "rule": "env-example"
+          },
+          {
+            "path": "dashboard/starter-example/.env.example",
+            "line": 9,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "POSTGRES_HOST",
+          "classification": "config",
+          "roots": [
+            "dashboard/final-example",
+            "dashboard/starter-example"
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "dashboard/final-example/.env.example",
+            "line": 7,
+            "rule": "env-example"
+          },
+          {
+            "path": "dashboard/starter-example/.env.example",
+            "line": 7,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "POSTGRES_PASSWORD",
+          "classification": "secret",
+          "roots": [
+            "dashboard/final-example",
+            "dashboard/starter-example"
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "dashboard/final-example/.env.example",
+            "line": 8,
+            "rule": "env-example"
+          },
+          {
+            "path": "dashboard/starter-example/.env.example",
+            "line": 8,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "POSTGRES_PRISMA_URL",
+          "classification": "secret",
+          "roots": [
+            "dashboard/final-example",
+            "dashboard/starter-example"
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "dashboard/final-example/.env.example",
+            "line": 4,
+            "rule": "env-example"
+          },
+          {
+            "path": "dashboard/starter-example/.env.example",
+            "line": 4,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "POSTGRES_URL",
+          "classification": "secret",
+          "roots": [
+            "dashboard/final-example",
+            "dashboard/starter-example"
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "dashboard/final-example/app/lib/actions.ts",
+            "line": 10,
+            "rule": "env-read"
+          },
+          {
+            "path": "dashboard/final-example/app/lib/data.ts",
+            "line": 12,
+            "rule": "env-read"
+          },
+          {
+            "path": "dashboard/final-example/app/query/route.ts",
+            "line": 3,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "POSTGRES_URL_NON_POOLING",
+          "classification": "config",
+          "roots": [
+            "dashboard/final-example",
+            "dashboard/starter-example"
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "dashboard/final-example/.env.example",
+            "line": 5,
+            "rule": "env-example"
+          },
+          {
+            "path": "dashboard/starter-example/.env.example",
+            "line": 5,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "POSTGRES_USER",
+          "classification": "config",
+          "roots": [
+            "dashboard/final-example",
+            "dashboard/starter-example"
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "dashboard/final-example/.env.example",
+            "line": 6,
+            "rule": "env-example"
+          },
+          {
+            "path": "dashboard/starter-example/.env.example",
+            "line": 6,
+            "rule": "env-example"
+          }
+        ]
+      }
+    ],
+    "infrastructure": [],
+    "monorepo": {
+      "value": {
+        "tool": "pnpm workspaces",
+        "packages": [
+          {
+            "name": "api-routes-starter",
+            "root": "basics/api-routes-starter"
+          },
+          {
+            "name": "assets-metadata-css-starter",
+            "root": "basics/assets-metadata-css-starter"
+          },
+          {
+            "name": "basics-final",
+            "root": "basics/basics-final"
+          },
+          {
+            "name": "data-fetching-starter",
+            "root": "basics/data-fetching-starter"
+          },
+          {
+            "name": "demo",
+            "root": "basics/demo"
+          },
+          {
+            "name": "dynamic-routes-starter",
+            "root": "basics/dynamic-routes-starter"
+          },
+          {
+            "name": "dynamic-routes-step-1",
+            "root": "basics/dynamic-routes-step-1"
+          },
+          {
+            "name": "learn-starter",
+            "root": "basics/learn-starter"
+          },
+          {
+            "name": "navigate-between-pages-starter",
+            "root": "basics/navigate-between-pages-starter"
+          },
+          {
+            "name": "typescript-final",
+            "root": "basics/typescript-final"
+          },
+          {
+            "name": "final-example",
+            "root": "dashboard/final-example"
+          },
+          {
+            "name": "starter-example",
+            "root": "dashboard/starter-example"
+          },
+          {
+            "name": "seo",
+            "root": "seo"
+          },
+          {
+            "name": "demo",
+            "root": "seo/demo"
+          }
+        ]
+      },
+      "confidence": "high",
+      "evidence": [
+        {
+          "path": "basics/api-routes-starter/package.json",
+          "rule": "workspace-package"
+        },
+        {
+          "path": "basics/assets-metadata-css-starter/package.json",
+          "rule": "workspace-package"
+        },
+        {
+          "path": "basics/basics-final/package.json",
+          "rule": "workspace-package"
+        },
+        {
+          "path": "basics/data-fetching-starter/package.json",
+          "rule": "workspace-package"
+        },
+        {
+          "path": "pnpm-workspace.yaml",
+          "rule": "file:pnpm-workspace.yaml"
+        }
+      ]
+    },
+    "findings": [],
+    "unknowns": [
+      "The node version is not pinned at dashboard/final-example.",
+      "The node version is not pinned at dashboard/starter-example."
+    ],
+    "risks": [
+      "No Dockerfile at basics/api-routes-starter: the build recipe is inferred, not verified by a build.",
+      "No Dockerfile at basics/assets-metadata-css-starter: the build recipe is inferred, not verified by a build.",
+      "No Dockerfile at basics/basics-final: the build recipe is inferred, not verified by a build.",
+      "No Dockerfile at basics/data-fetching-starter: the build recipe is inferred, not verified by a build.",
+      "No Dockerfile at basics/demo: the build recipe is inferred, not verified by a build.",
+      "No Dockerfile at basics/dynamic-routes-starter: the build recipe is inferred, not verified by a build.",
+      "No Dockerfile at basics/dynamic-routes-step-1: the build recipe is inferred, not verified by a build.",
+      "No Dockerfile at basics/learn-starter: the build recipe is inferred, not verified by a build.",
+      "No Dockerfile at basics/navigate-between-pages-starter: the build recipe is inferred, not verified by a build.",
+      "No Dockerfile at basics/typescript-final: the build recipe is inferred, not verified by a build.",
+      "No Dockerfile at dashboard/final-example: the build recipe is inferred, not verified by a build.",
+      "No Dockerfile at dashboard/starter-example: the build recipe is inferred, not verified by a build.",
+      "No Dockerfile at seo/demo: the build recipe is inferred, not verified by a build.",
+      "No Dockerfile at seo: the build recipe is inferred, not verified by a build.",
+      "No Dockerfile at the repository root: the build recipe is inferred, not verified by a build.",
+      "No health endpoint found for api-routes-starter (basics/api-routes-starter): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for assets-metadata-css-starter (basics/assets-metadata-css-starter): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for basics-final (basics/basics-final): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for data-fetching-starter (basics/data-fetching-starter): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for demo (basics/demo): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for demo-2 (seo/demo): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for dynamic-routes-starter (basics/dynamic-routes-starter): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for dynamic-routes-step-1 (basics/dynamic-routes-step-1): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for final-example (dashboard/final-example): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for learn-starter (basics/learn-starter): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for navigate-between-pages-starter (basics/navigate-between-pages-starter): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for seo (seo): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for starter-example (dashboard/starter-example): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for typescript-final (basics/typescript-final): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for web (.): add /healthz or configure one so deployments can be verified.",
+      "The archive contains 7 file(s) that commonly hold secrets (private keys, Terraform state or variables, .npmrc). They were not read. Check they are not committed on purpose."
+    ]
+  },
+  "proposal": {
+    "manifest": {
+      "version": 1,
+      "services": [
+        {
+          "id": "svc-web",
+          "name": "web",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/next-learn",
+            "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-api-routes-starter",
+          "name": "api-routes-starter",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/next-learn",
+            "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-assets-metadata-css-starter",
+          "name": "assets-metadata-css-starter",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/next-learn",
+            "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-basics-final",
+          "name": "basics-final",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/next-learn",
+            "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-data-fetching-starter",
+          "name": "data-fetching-starter",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/next-learn",
+            "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-demo",
+          "name": "demo",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/next-learn",
+            "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-dynamic-routes-starter",
+          "name": "dynamic-routes-starter",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/next-learn",
+            "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-dynamic-routes-step-1",
+          "name": "dynamic-routes-step-1",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/next-learn",
+            "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-learn-starter",
+          "name": "learn-starter",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/next-learn",
+            "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-navigate-between-pages-starter",
+          "name": "navigate-between-pages-starter",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/next-learn",
+            "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-typescript-final",
+          "name": "typescript-final",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/next-learn",
+            "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-final-example",
+          "name": "final-example",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/next-learn",
+            "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [
+            {
+              "key": "AUTH_SECRET",
+              "secretRef": "vault:AUTH_SECRET"
+            },
+            {
+              "key": "AUTH_URL",
+              "secretRef": "vault:AUTH_URL"
+            },
+            {
+              "key": "POSTGRES_PASSWORD",
+              "secretRef": "vault:POSTGRES_PASSWORD"
+            },
+            {
+              "key": "POSTGRES_PRISMA_URL",
+              "secretRef": "vault:POSTGRES_PRISMA_URL"
+            },
+            {
+              "key": "POSTGRES_URL",
+              "secretRef": "vault:POSTGRES_URL"
+            }
+          ],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-starter-example",
+          "name": "starter-example",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/next-learn",
+            "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [
+            {
+              "key": "AUTH_SECRET",
+              "secretRef": "vault:AUTH_SECRET"
+            },
+            {
+              "key": "AUTH_URL",
+              "secretRef": "vault:AUTH_URL"
+            },
+            {
+              "key": "POSTGRES_PASSWORD",
+              "secretRef": "vault:POSTGRES_PASSWORD"
+            },
+            {
+              "key": "POSTGRES_PRISMA_URL",
+              "secretRef": "vault:POSTGRES_PRISMA_URL"
+            },
+            {
+              "key": "POSTGRES_URL",
+              "secretRef": "vault:POSTGRES_URL"
+            }
+          ],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-seo",
+          "name": "seo",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/next-learn",
+            "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-demo-2",
+          "name": "demo-2",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/next-learn",
+            "ref": "bb2558441a6673ab76c89914c25018bffa27a2ba"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [],
+          "ownership": "managed"
+        }
+      ],
+      "resources": [
+        {
+          "id": "res-db",
+          "name": "db",
+          "kind": "postgres",
+          "config": {},
+          "size": "nano",
+          "ownership": "managed"
+        }
+      ],
+      "routes": [
+        {
+          "id": "rt-web",
+          "host": "web.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-api-routes-starter",
+          "host": "api-routes-starter.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-assets-metadata-css-starter",
+          "host": "assets-metadata-css-starter.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-basics-final",
+          "host": "basics-final.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-data-fetching-starter",
+          "host": "data-fetching-starter.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-demo",
+          "host": "demo.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-dynamic-routes-starter",
+          "host": "dynamic-routes-starter.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-dynamic-routes-step-1",
+          "host": "dynamic-routes-step-1.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-learn-starter",
+          "host": "learn-starter.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-navigate-between-pages-starter",
+          "host": "navigate-between-pages-starter.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-typescript-final",
+          "host": "typescript-final.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-final-example",
+          "host": "final-example.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-starter-example",
+          "host": "starter-example.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-seo",
+          "host": "seo.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-demo-2",
+          "host": "demo-2.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        }
+      ],
+      "bindings": [
+        {
+          "id": "bind-final-example-db-sql",
+          "from": "svc-final-example",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "final-example reads and writes relational data in db (sql); inferred from dashboard/final-example/package.json:17."
+        },
+        {
+          "id": "bind-starter-example-db-sql",
+          "from": "svc-starter-example",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "starter-example reads and writes relational data in db (sql); inferred from dashboard/starter-example/package.json:17."
+        },
+        {
+          "id": "bind-web-web-http",
+          "from": "rt-web",
+          "to": "svc-web",
+          "capability": "http",
+          "note": "Public traffic to web.example.invalid/ is routed to web."
+        },
+        {
+          "id": "bind-api-routes-starter-api-routes-starter-http",
+          "from": "rt-api-routes-starter",
+          "to": "svc-api-routes-starter",
+          "capability": "http",
+          "note": "Public traffic to api-routes-starter.example.invalid/ is routed to api-routes-starter."
+        },
+        {
+          "id": "bind-assets-metadata-css-starter-assets-metadata-css-starter-http",
+          "from": "rt-assets-metadata-css-starter",
+          "to": "svc-assets-metadata-css-starter",
+          "capability": "http",
+          "note": "Public traffic to assets-metadata-css-starter.example.invalid/ is routed to assets-metadata-css-starter."
+        },
+        {
+          "id": "bind-basics-final-basics-final-http",
+          "from": "rt-basics-final",
+          "to": "svc-basics-final",
+          "capability": "http",
+          "note": "Public traffic to basics-final.example.invalid/ is routed to basics-final."
+        },
+        {
+          "id": "bind-data-fetching-starter-data-fetching-starter-http",
+          "from": "rt-data-fetching-starter",
+          "to": "svc-data-fetching-starter",
+          "capability": "http",
+          "note": "Public traffic to data-fetching-starter.example.invalid/ is routed to data-fetching-starter."
+        },
+        {
+          "id": "bind-demo-demo-http",
+          "from": "rt-demo",
+          "to": "svc-demo",
+          "capability": "http",
+          "note": "Public traffic to demo.example.invalid/ is routed to demo."
+        },
+        {
+          "id": "bind-dynamic-routes-starter-dynamic-routes-starter-http",
+          "from": "rt-dynamic-routes-starter",
+          "to": "svc-dynamic-routes-starter",
+          "capability": "http",
+          "note": "Public traffic to dynamic-routes-starter.example.invalid/ is routed to dynamic-routes-starter."
+        },
+        {
+          "id": "bind-dynamic-routes-step-1-dynamic-routes-step-1-http",
+          "from": "rt-dynamic-routes-step-1",
+          "to": "svc-dynamic-routes-step-1",
+          "capability": "http",
+          "note": "Public traffic to dynamic-routes-step-1.example.invalid/ is routed to dynamic-routes-step-1."
+        },
+        {
+          "id": "bind-learn-starter-learn-starter-http",
+          "from": "rt-learn-starter",
+          "to": "svc-learn-starter",
+          "capability": "http",
+          "note": "Public traffic to learn-starter.example.invalid/ is routed to learn-starter."
+        },
+        {
+          "id": "bind-navigate-between-pages-starter-navigate-between-pages-starter-http",
+          "from": "rt-navigate-between-pages-starter",
+          "to": "svc-navigate-between-pages-starter",
+          "capability": "http",
+          "note": "Public traffic to navigate-between-pages-starter.example.invalid/ is routed to navigate-between-pages-starter."
+        },
+        {
+          "id": "bind-typescript-final-typescript-final-http",
+          "from": "rt-typescript-final",
+          "to": "svc-typescript-final",
+          "capability": "http",
+          "note": "Public traffic to typescript-final.example.invalid/ is routed to typescript-final."
+        },
+        {
+          "id": "bind-final-example-final-example-http",
+          "from": "rt-final-example",
+          "to": "svc-final-example",
+          "capability": "http",
+          "note": "Public traffic to final-example.example.invalid/ is routed to final-example."
+        },
+        {
+          "id": "bind-starter-example-starter-example-http",
+          "from": "rt-starter-example",
+          "to": "svc-starter-example",
+          "capability": "http",
+          "note": "Public traffic to starter-example.example.invalid/ is routed to starter-example."
+        },
+        {
+          "id": "bind-seo-seo-http",
+          "from": "rt-seo",
+          "to": "svc-seo",
+          "capability": "http",
+          "note": "Public traffic to seo.example.invalid/ is routed to seo."
+        },
+        {
+          "id": "bind-demo-2-demo-2-http",
+          "from": "rt-demo-2",
+          "to": "svc-demo-2",
+          "capability": "http",
+          "note": "Public traffic to demo-2.example.invalid/ is routed to demo-2."
+        }
+      ]
+    },
+    "explanations": [
+      "Service web (web): evidence package.json:12; size nano for sandbox, 1 replica.",
+      "web listens on 3000 (low confidence, from package.json:12).",
+      "web start command is recorded in the requirements (from package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service api-routes-starter (web): evidence basics/api-routes-starter/package.json:11; size nano for sandbox, 1 replica.",
+      "api-routes-starter listens on 3000 (low confidence, from basics/api-routes-starter/package.json:11).",
+      "api-routes-starter start command is recorded in the requirements (from basics/api-routes-starter/package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service assets-metadata-css-starter (web): evidence basics/assets-metadata-css-starter/package.json:9; size nano for sandbox, 1 replica.",
+      "assets-metadata-css-starter listens on 3000 (low confidence, from basics/assets-metadata-css-starter/package.json:9).",
+      "assets-metadata-css-starter start command is recorded in the requirements (from basics/assets-metadata-css-starter/package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service basics-final (web): evidence basics/basics-final/package.json:11; size nano for sandbox, 1 replica.",
+      "basics-final listens on 3000 (low confidence, from basics/basics-final/package.json:11).",
+      "basics-final start command is recorded in the requirements (from basics/basics-final/package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service data-fetching-starter (web): evidence basics/data-fetching-starter/package.json:9; size nano for sandbox, 1 replica.",
+      "data-fetching-starter listens on 3000 (low confidence, from basics/data-fetching-starter/package.json:9).",
+      "data-fetching-starter start command is recorded in the requirements (from basics/data-fetching-starter/package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service demo (web): evidence basics/demo/package.json:11; size nano for sandbox, 1 replica.",
+      "demo listens on 3000 (low confidence, from basics/demo/package.json:11).",
+      "demo start command is recorded in the requirements (from basics/demo/package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service dynamic-routes-starter (web): evidence basics/dynamic-routes-starter/package.json:10; size nano for sandbox, 1 replica.",
+      "dynamic-routes-starter listens on 3000 (low confidence, from basics/dynamic-routes-starter/package.json:10).",
+      "dynamic-routes-starter start command is recorded in the requirements (from basics/dynamic-routes-starter/package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service dynamic-routes-step-1 (web): evidence basics/dynamic-routes-step-1/package.json:10; size nano for sandbox, 1 replica.",
+      "dynamic-routes-step-1 listens on 3000 (low confidence, from basics/dynamic-routes-step-1/package.json:10).",
+      "dynamic-routes-step-1 start command is recorded in the requirements (from basics/dynamic-routes-step-1/package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service learn-starter (web): evidence basics/learn-starter/package.json:9; size nano for sandbox, 1 replica.",
+      "learn-starter listens on 3000 (low confidence, from basics/learn-starter/package.json:9).",
+      "learn-starter start command is recorded in the requirements (from basics/learn-starter/package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service navigate-between-pages-starter (web): evidence basics/navigate-between-pages-starter/package.json:9; size nano for sandbox, 1 replica.",
+      "navigate-between-pages-starter listens on 3000 (low confidence, from basics/navigate-between-pages-starter/package.json:9).",
+      "navigate-between-pages-starter start command is recorded in the requirements (from basics/navigate-between-pages-starter/package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service typescript-final (web): evidence basics/typescript-final/package.json:11; size nano for sandbox, 1 replica.",
+      "typescript-final listens on 3000 (low confidence, from basics/typescript-final/package.json:11).",
+      "typescript-final start command is recorded in the requirements (from basics/typescript-final/package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service final-example (web): evidence dashboard/final-example/package.json:14; size nano for sandbox, 1 replica.",
+      "final-example listens on 3000 (low confidence, from dashboard/final-example/package.json:14).",
+      "final-example start command is recorded in the requirements (from dashboard/final-example/package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service starter-example (web): evidence dashboard/starter-example/package.json:14; size nano for sandbox, 1 replica.",
+      "starter-example listens on 3000 (low confidence, from dashboard/starter-example/package.json:14).",
+      "starter-example start command is recorded in the requirements (from dashboard/starter-example/package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service seo (web): evidence seo/package.json:11; size nano for sandbox, 1 replica.",
+      "seo listens on 3000 (low confidence, from seo/package.json:11).",
+      "seo start command is recorded in the requirements (from seo/package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service demo-2 (web): evidence seo/demo/package.json:11; size nano for sandbox, 1 replica.",
+      "demo-2 listens on 3000 (low confidence, from seo/demo/package.json:11).",
+      "demo-2 start command is recorded in the requirements (from seo/demo/package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Managed postgres resource db: needed because of dashboard/final-example/package.json:17 (high confidence).",
+      "final-example: 5 secret-named variable(s) became vault references (no values); 0 config variable(s) carry a default that is visible in code.",
+      "starter-example: 5 secret-named variable(s) became vault references (no values); 0 config variable(s) carry a default that is visible in code."
+    ],
+    "placementHints": {},
+    "confidence": "low",
+    "unresolved": [
+      "No health endpoint was found for web: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for api-routes-starter: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for assets-metadata-css-starter: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for basics-final: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for data-fetching-starter: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for demo: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for dynamic-routes-starter: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for dynamic-routes-step-1: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for learn-starter: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for navigate-between-pages-starter: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for typescript-final: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for final-example: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for starter-example: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for seo: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for demo-2: add one (for example /healthz) or accept an unverified deploy.",
+      "web (the repository root) has no Dockerfile; the build would use the inferred node recipe (pnpm install --frozen-lockfile). Confirm it or add a Dockerfile.",
+      "api-routes-starter (basics/api-routes-starter) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.",
+      "assets-metadata-css-starter (basics/assets-metadata-css-starter) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.",
+      "basics-final (basics/basics-final) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.",
+      "data-fetching-starter (basics/data-fetching-starter) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.",
+      "demo (basics/demo) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.",
+      "dynamic-routes-starter (basics/dynamic-routes-starter) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.",
+      "dynamic-routes-step-1 (basics/dynamic-routes-step-1) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.",
+      "learn-starter (basics/learn-starter) has no Dockerfile; the build would use the inferred node recipe (pnpm install --frozen-lockfile; pnpm run build). Confirm it or add a Dockerfile.",
+      "navigate-between-pages-starter (basics/navigate-between-pages-starter) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.",
+      "typescript-final (basics/typescript-final) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.",
+      "final-example (dashboard/final-example) has no Dockerfile; the build would use the inferred node recipe (pnpm install --frozen-lockfile; pnpm run build). Confirm it or add a Dockerfile.",
+      "starter-example (dashboard/starter-example) has no Dockerfile; the build would use the inferred node recipe (pnpm install --frozen-lockfile; pnpm run build). Confirm it or add a Dockerfile.",
+      "seo (seo) has no Dockerfile; the build would use the inferred node recipe (pnpm install --frozen-lockfile; pnpm run build). Confirm it or add a Dockerfile.",
+      "demo-2 (seo/demo) has no Dockerfile; the build would use the inferred node recipe (pnpm install --frozen-lockfile; pnpm run build). Confirm it or add a Dockerfile.",
+      "Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for api-routes-starter is the placeholder api-routes-starter.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for assets-metadata-css-starter is the placeholder assets-metadata-css-starter.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for basics-final is the placeholder basics-final.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for data-fetching-starter is the placeholder data-fetching-starter.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for demo is the placeholder demo.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for dynamic-routes-starter is the placeholder dynamic-routes-starter.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for dynamic-routes-step-1 is the placeholder dynamic-routes-step-1.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for learn-starter is the placeholder learn-starter.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for navigate-between-pages-starter is the placeholder navigate-between-pages-starter.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for typescript-final is the placeholder typescript-final.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for final-example is the placeholder final-example.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for starter-example is the placeholder starter-example.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for seo is the placeholder seo.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for demo-2 is the placeholder demo-2.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "final-example, starter-example need 5 secret value(s) set in the vault: AUTH_SECRET, AUTH_URL, POSTGRES_PASSWORD, POSTGRES_PRISMA_URL, POSTGRES_URL. Only the names are in the manifest.",
+      "final-example, starter-example read 4 config variable(s) with no default in code: POSTGRES_DATABASE, POSTGRES_HOST, POSTGRES_URL_NON_POOLING, POSTGRES_USER. Provide values if they are needed.",
+      "The node version is not pinned at dashboard/final-example.",
+      "The node version is not pinned at dashboard/starter-example."
+    ]
+  }
+}

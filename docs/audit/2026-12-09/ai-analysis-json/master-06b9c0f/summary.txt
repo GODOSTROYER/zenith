@@ -1,0 +1,428 @@
+== nextjs-learn (vercel/next-learn@bb25584) intake=github-live 570ms files=170
+  runtimes: node@>=18.17.0@., node@>=18@basics/api-routes-starter, node@>=18@basics/assets-metadata-css-starter, node@>=18@basics/basics-final, node@>=18@basics/data-fetching-starter, node@>=18@basics/demo, node@>=18@basics/dynamic-routes-starter, node@>=18@basics/dynamic-routes-step-1, node@>=18@basics/learn-starter, node@>=18@basics/navigate-between-pages-starter, node@>=18@basics/typescript-final, node@dashboard/final-example, node@dashboard/starter-example, node@>=18@seo, node@>=18@seo/demo
+  frameworks: Next.js@., Next.js@basics/api-routes-starter, Next.js@basics/assets-metadata-css-starter, Next.js@basics/basics-final, Next.js@basics/data-fetching-starter, Next.js@basics/demo, Next.js@basics/dynamic-routes-starter, Next.js@basics/dynamic-routes-step-1, Next.js@basics/learn-starter, Next.js@basics/navigate-between-pages-starter, Next.js@basics/typescript-final, Next.js@dashboard/final-example, Next.js@dashboard/starter-example, Next.js@seo, Next.js@seo/demo
+  services: web[web] root=. port=3000 start=npm start health=- (high)
+            api-routes-starter[web] root=basics/api-routes-starter port=3000 start=npm start health=- (high)
+            assets-metadata-css-starter[web] root=basics/assets-metadata-css-starter port=3000 start=npm start health=- (high)
+            basics-final[web] root=basics/basics-final port=3000 start=npm start health=- (high)
+            data-fetching-starter[web] root=basics/data-fetching-starter port=3000 start=npm start health=- (high)
+            demo[web] root=basics/demo port=3000 start=npm start health=- (high)
+            dynamic-routes-starter[web] root=basics/dynamic-routes-starter port=3000 start=npm start health=- (high)
+            dynamic-routes-step-1[web] root=basics/dynamic-routes-step-1 port=3000 start=npm start health=- (high)
+            learn-starter[web] root=basics/learn-starter port=3000 start=npm start health=- (high)
+            navigate-between-pages-starter[web] root=basics/navigate-between-pages-starter port=3000 start=npm start health=- (high)
+            typescript-final[web] root=basics/typescript-final port=3000 start=npm start health=- (high)
+            final-example[web] root=dashboard/final-example port=3000 start=npm start health=- (high)
+            starter-example[web] root=dashboard/starter-example port=3000 start=npm start health=- (high)
+            seo[web] root=seo port=3000 start=npm start health=- (high)
+            demo-2[web] root=seo/demo port=3000 start=npm start health=- (high)
+  builds: .:buildpack, basics/api-routes-starter:buildpack, basics/assets-metadata-css-starter:buildpack, basics/basics-final:buildpack, basics/data-fetching-starter:buildpack, basics/demo:buildpack, basics/dynamic-routes-starter:buildpack, basics/dynamic-routes-step-1:buildpack, basics/learn-starter:buildpack, basics/navigate-between-pages-starter:buildpack, basics/typescript-final:buildpack, dashboard/final-example:buildpack, dashboard/starter-example:buildpack, seo:buildpack, seo/demo:buildpack
+  datastores: postgres@dashboard/final-example(high), postgres@dashboard/starter-example(high)
+  migrations: 
+  env: 9 AUTH_SECRET* AUTH_URL* POSTGRES_DATABASE POSTGRES_HOST POSTGRES_PASSWORD* POSTGRES_PRISMA_URL* POSTGRES_URL* POSTGRES_URL_NON_POOLING POSTGRES_USER
+  infra: 
+  monorepo: pnpm workspaces 14pkgs
+  findings: 0 unknowns: 2 risks: 31
+    ? The node version is not pinned at dashboard/final-example.
+    ? The node version is not pinned at dashboard/starter-example.
+    ! No Dockerfile at basics/api-routes-starter: the build recipe is inferred, not verified by a build.
+    ! No Dockerfile at basics/assets-metadata-css-starter: the build recipe is inferred, not verified by a build.
+    ! No Dockerfile at basics/basics-final: the build recipe is inferred, not verified by a build.
+    ! No Dockerfile at basics/data-fetching-starter: the build recipe is inferred, not verified by a build.
+    ! No Dockerfile at basics/demo: the build recipe is inferred, not verified by a build.
+    ! No Dockerfile at basics/dynamic-routes-starter: the build recipe is inferred, not verified by a build.
+    ! No Dockerfile at basics/dynamic-routes-step-1: the build recipe is inferred, not verified by a build.
+    ! No Dockerfile at basics/learn-starter: the build recipe is inferred, not verified by a build.
+    ! No Dockerfile at basics/navigate-between-pages-starter: the build recipe is inferred, not verified by a build.
+    ! No Dockerfile at basics/typescript-final: the build recipe is inferred, not verified by a build.
+    ! No Dockerfile at dashboard/final-example: the build recipe is inferred, not verified by a build.
+    ! No Dockerfile at dashboard/starter-example: the build recipe is inferred, not verified by a build.
+    ! No Dockerfile at seo/demo: the build recipe is inferred, not verified by a build.
+    ! No Dockerfile at seo: the build recipe is inferred, not verified by a build.
+    ! No Dockerfile at the repository root: the build recipe is inferred, not verified by a build.
+    ! No health endpoint found for api-routes-starter (basics/api-routes-starter): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for assets-metadata-css-starter (basics/assets-metadata-css-starter): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for basics-final (basics/basics-final): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for data-fetching-starter (basics/data-fetching-starter): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for demo (basics/demo): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for demo-2 (seo/demo): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for dynamic-routes-starter (basics/dynamic-routes-starter): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for dynamic-routes-step-1 (basics/dynamic-routes-step-1): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for final-example (dashboard/final-example): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for learn-starter (basics/learn-starter): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for navigate-between-pages-starter (basics/navigate-between-pages-starter): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for seo (seo): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for starter-example (dashboard/starter-example): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for typescript-final (basics/typescript-final): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for web (.): add /healthz or configure one so deployments can be verified.
+    ! The archive contains 7 file(s) that commonly hold secrets (private keys, Terraform state or variables, .npmrc). They were not read. Check they are not committed on purpose.
+  proposal confidence: low resources: 1 keys: manifest,explanations,placementHints,confidence,unresolved
+    U No health endpoint was found for web: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for api-routes-starter: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for assets-metadata-css-starter: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for basics-final: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for data-fetching-starter: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for demo: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for dynamic-routes-starter: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for dynamic-routes-step-1: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for learn-starter: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for navigate-between-pages-starter: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for typescript-final: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for final-example: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for starter-example: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for seo: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for demo-2: add one (for example /healthz) or accept an unverified deploy.
+    U web (the repository root) has no Dockerfile; the build would use the inferred node recipe (pnpm install --frozen-lockfile). Confirm it or add a Dockerfile.
+    U api-routes-starter (basics/api-routes-starter) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.
+    U assets-metadata-css-starter (basics/assets-metadata-css-starter) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.
+    U basics-final (basics/basics-final) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.
+    U data-fetching-starter (basics/data-fetching-starter) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.
+    U demo (basics/demo) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.
+    U dynamic-routes-starter (basics/dynamic-routes-starter) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.
+    U dynamic-routes-step-1 (basics/dynamic-routes-step-1) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.
+    U learn-starter (basics/learn-starter) has no Dockerfile; the build would use the inferred node recipe (pnpm install --frozen-lockfile; pnpm run build). Confirm it or add a Dockerfile.
+    U navigate-between-pages-starter (basics/navigate-between-pages-starter) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.
+    U typescript-final (basics/typescript-final) has no Dockerfile; the build would use the inferred node recipe (npm install; npm run build). Confirm it or add a Dockerfile.
+    U final-example (dashboard/final-example) has no Dockerfile; the build would use the inferred node recipe (pnpm install --frozen-lockfile; pnpm run build). Confirm it or add a Dockerfile.
+    U starter-example (dashboard/starter-example) has no Dockerfile; the build would use the inferred node recipe (pnpm install --frozen-lockfile; pnpm run build). Confirm it or add a Dockerfile.
+    U seo (seo) has no Dockerfile; the build would use the inferred node recipe (pnpm install --frozen-lockfile; pnpm run build). Confirm it or add a Dockerfile.
+    U demo-2 (seo/demo) has no Dockerfile; the build would use the inferred node recipe (pnpm install --frozen-lockfile; pnpm run build). Confirm it or add a Dockerfile.
+    U Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for api-routes-starter is the placeholder api-routes-starter.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for assets-metadata-css-starter is the placeholder assets-metadata-css-starter.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for basics-final is the placeholder basics-final.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for data-fetching-starter is the placeholder data-fetching-starter.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for demo is the placeholder demo.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for dynamic-routes-starter is the placeholder dynamic-routes-starter.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for dynamic-routes-step-1 is the placeholder dynamic-routes-step-1.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for learn-starter is the placeholder learn-starter.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for navigate-between-pages-starter is the placeholder navigate-between-pages-starter.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for typescript-final is the placeholder typescript-final.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for final-example is the placeholder final-example.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for starter-example is the placeholder starter-example.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for seo is the placeholder seo.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for demo-2 is the placeholder demo-2.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U final-example, starter-example need 5 secret value(s) set in the vault: AUTH_SECRET, AUTH_URL, POSTGRES_PASSWORD, POSTGRES_PRISMA_URL, POSTGRES_URL. Only the names are in the manifest.
+    U final-example, starter-example read 4 config variable(s) with no default in code: POSTGRES_DATABASE, POSTGRES_HOST, POSTGRES_URL_NON_POOLING, POSTGRES_USER. Provide values if they are needed.
+    U The node version is not pinned at dashboard/final-example.
+    U The node version is not pinned at dashboard/starter-example.
+== nextjs-commerce (vercel/commerce@f7521d5) intake=github-live 343ms files=69
+  runtimes: node@.
+  frameworks: Next.js@.
+  services: web[web] root=. port=3000 start=npm start health=- (high)
+  builds: .:buildpack
+  datastores: 
+  migrations: 
+  env: 6 COMPANY_NAME SHOPIFY_REVALIDATION_SECRET* SHOPIFY_STOREFRONT_ACCESS_TOKEN* SHOPIFY_STORE_DOMAIN SITE_NAME VERCEL_PROJECT_PRODUCTION_URL
+  infra: 
+  monorepo: -
+  findings: 1 unknowns: 1 risks: 3
+    ? The node version is not pinned at the repository root.
+    ! .env.example is an example env file but SHOPIFY_STORE_DOMAIN looks like a real credential (value not recorded).
+    ! No Dockerfile at the repository root: the build recipe is inferred, not verified by a build.
+    ! No health endpoint found for web (.): add /healthz or configure one so deployments can be verified.
+  proposal confidence: low resources: 0 keys: manifest,explanations,placementHints,confidence,unresolved
+    U No health endpoint was found for web: add one (for example /healthz) or accept an unverified deploy.
+    U web (the repository root) has no Dockerfile; the build would use the inferred node recipe (pnpm install --frozen-lockfile; pnpm run build). Confirm it or add a Dockerfile.
+    U Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U web needs 2 secret value(s) set in the vault: SHOPIFY_REVALIDATION_SECRET, SHOPIFY_STOREFRONT_ACCESS_TOKEN. Only the names are in the manifest.
+    U web reads 4 config variable(s) with no default in code: COMPANY_NAME, SHOPIFY_STORE_DOMAIN, SITE_NAME, VERCEL_PROJECT_PRODUCTION_URL. Provide values if they are needed.
+    U Security: .env.example line 5: SHOPIFY_STORE_DOMAIN has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U The node version is not pinned at the repository root.
+== express-mongo (hagopj13/node-express-boilerplate@179ae84) intake=github-live 150ms files=48
+  runtimes: node@>=12.0.0@.
+  frameworks: Express@.
+  services: node-app[web] root=. port=3000 start=image:node-app health=- (medium)
+            web[web] root=. port=3000 start=npm start health=- (high)
+            node-app-2[worker] root=. port=? start=yarn dev -L health=- (medium)
+            node-app-3[worker] root=. port=? start=yarn start health=- (medium)
+            node-app-4[worker] root=. port=? start=yarn test health=- (medium)
+  builds: .:dockerfile(Dockerfile)
+  datastores: email/smtp@.(high), mongodb@.(high)
+  migrations: 
+  env: 12 EMAIL_FROM JWT_ACCESS_EXPIRATION_MINUTES JWT_REFRESH_EXPIRATION_DAYS JWT_RESET_PASSWORD_EXPIRATION_MINUTES* JWT_SECRET* JWT_VERIFY_EMAIL_EXPIRATION_MINUTES MONGODB_URL* PORT SMTP_HOST SMTP_PASSWORD* SMTP_PORT SMTP_USERNAME
+  infra: docker-compose:docker-compose.dev.yml, docker-compose:docker-compose.prod.yml, docker-compose:docker-compose.test.yml, docker-compose:docker-compose.yml, dockerfile:Dockerfile
+  monorepo: -
+  findings: 0 unknowns: 0 risks: 3
+    ! No health endpoint found for node-app (.): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for web (.): add /healthz or configure one so deployments can be verified.
+    ! Unsupported datastore mongodb (used under .): MongoDB is not a V1 resource kind. Use an external managed MongoDB and provide its connection string as a secret.
+  proposal confidence: medium resources: 1 keys: manifest,explanations,placementHints,confidence,unresolved
+    U No health endpoint was found for node-app: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for web: add one (for example /healthz) or accept an unverified deploy.
+    U mongodb is required (.; evidence docker-compose.yml:18) but the V1 manifest has no mongodb resource kind: MongoDB is not a V1 resource kind. Use an external managed MongoDB and provide its connection string as a secret.
+    U Public hostname for node-app is the placeholder node-app.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U node-app, web, node-app-2, node-app-3, node-app-4 need 4 secret value(s) set in the vault: JWT_RESET_PASSWORD_EXPIRATION_MINUTES, JWT_SECRET, MONGODB_URL, SMTP_PASSWORD. Only the names are in the manifest.
+    U node-app, web, node-app-2, node-app-3, node-app-4 read 7 config variable(s) with no default in code: EMAIL_FROM, JWT_ACCESS_EXPIRATION_MINUTES, JWT_REFRESH_EXPIRATION_DAYS, JWT_VERIFY_EMAIL_EXPIRATION_MINUTES, SMTP_HOST, SMTP_PORT, SMTP_USERNAME. Provide values if they are needed.
+== express-nodocker (sahat/hackathon-starter@3a4549f) intake=github-live 419ms files=23
+  runtimes: node@>=26.14.0@.
+  frameworks: Express@.
+  services: web[web] root=. port=3000 start=npm start health=- (high)
+  builds: .:buildpack
+  datastores: email/smtp@.(high), mongodb@.(high)
+  migrations: 
+  env: 61 ALPHA_VANTAGE_KEY* BASE_URL CF_ACCOUNT_ID CF_AUTH_TOKEN* CLOUDFLARE_EMBEDDING_MODEL DISCORD_CLIENT_ID DISCORD_CLIENT_SECRET* FACEBOOK_ID FACEBOOK_PIXEL_ID FACEBOOK_SECRET* FOURSQUARE_APIKEY* GIPHY_API_KEY*
+  infra: 
+  monorepo: -
+  findings: 27 unknowns: 0 risks: 31
+    ! .env.example is an example env file but CF_AUTH_TOKEN looks like a real credential (value not recorded).
+    ! .env.example is an example env file but CLOUDFLARE_EMBEDDING_MODEL looks like a real credential (value not recorded).
+    ! .env.example is an example env file but FACEBOOK_SECRET looks like a real credential (value not recorded).
+    ! .env.example is an example env file but GITHUB_ID looks like a real credential (value not recorded).
+    ! .env.example is an example env file but GITHUB_SECRET looks like a real credential (value not recorded).
+    ! .env.example is an example env file but GOOGLE_CLIENT_ID looks like a real credential (value not recorded).
+    ! .env.example is an example env file but GOOGLE_CLIENT_SECRET looks like a real credential (value not recorded).
+    ! .env.example is an example env file but GROQ_MODEL looks like a real credential (value not recorded).
+    ! .env.example is an example env file but GROQ_MODEL_PROMPT_GUARD looks like a real credential (value not recorded).
+    ! .env.example is an example env file but HERE_API_KEY looks like a real credential (value not recorded).
+    ! .env.example is an example env file but LINKEDIN_SECRET looks like a real credential (value not recorded).
+    ! .env.example is an example env file but LOB_KEY looks like a real credential (value not recorded).
+    ! .env.example is an example env file but MICROSOFT_CLIENT_ID looks like a real credential (value not recorded).
+    ! .env.example is an example env file but MICROSOFT_CLIENT_SECRET looks like a real credential (value not recorded).
+    ! .env.example is an example env file but PAYPAL_ID looks like a real credential (value not recorded).
+    ! .env.example is an example env file but PAYPAL_SECRET looks like a real credential (value not recorded).
+    ! .env.example is an example env file but QUICKBOOKS_CLIENT_SECRET looks like a real credential (value not recorded).
+    ! .env.example is an example env file but STEAM_KEY looks like a real credential (value not recorded).
+    ! .env.example is an example env file but STRIPE_SKEY looks like a real credential (value not recorded).
+    ! .env.example is an example env file but TRANSACTION_EMAIL looks like a real credential (value not recorded).
+    ! .env.example is an example env file but TUMBLR_KEY looks like a real credential (value not recorded).
+    ! .env.example is an example env file but TUMBLR_SECRET looks like a real credential (value not recorded).
+    ! .env.example is an example env file but TWILIO_SID looks like a real credential (value not recorded).
+    ! .env.example is an example env file but TWILIO_TOKEN looks like a real credential (value not recorded).
+    ! .env.example is an example env file but TWITCH_CLIENT_SECRET looks like a real credential (value not recorded).
+    ! .env.example is an example env file but X_KEY looks like a real credential (value not recorded).
+    ! .env.example is an example env file but X_SECRET looks like a real credential (value not recorded).
+    ! No Dockerfile at the repository root: the build recipe is inferred, not verified by a build.
+    ! No health endpoint found for web (.): add /healthz or configure one so deployments can be verified.
+    ! The archive contained entries that were refused and never read: 31 unsafe paths.
+    ! Unsupported datastore mongodb (used under .): MongoDB is not a V1 resource kind. Use an external managed MongoDB and provide its connection string as a secret.
+  proposal confidence: low resources: 1 keys: manifest,explanations,placementHints,confidence,unresolved
+    U No health endpoint was found for web: add one (for example /healthz) or accept an unverified deploy.
+    U web (the repository root) has no Dockerfile; the build would use the inferred node recipe (npm ci). Confirm it or add a Dockerfile.
+    U mongodb is required (.; evidence package.json:60) but the V1 manifest has no mongodb resource kind: MongoDB is not a V1 resource kind. Use an external managed MongoDB and provide its connection string as a secret.
+    U Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U web needs 29 secret value(s) set in the vault: ALPHA_VANTAGE_KEY, CF_AUTH_TOKEN, DISCORD_CLIENT_SECRET, FACEBOOK_SECRET, FOURSQUARE_APIKEY, GIPHY_API_KEY, GITHUB_SECRET, GOOGLE_API_KEY, GOOGLE_CLIENT_SECRET, GOOGLE_MAP_API_KEY, GOOGLE_RECAPTCHA_SITE_KEY, GROQ_API_KEY, HERE_API_KEY, LINKEDIN_SECRET, LOB_KEY, MICROSOFT_CLIENT_SECRET, MONGODB_URI, OPENAI_API_KEY, PAYPAL_SECRET, QUICKBOOKS_CLIENT_SECRET, SESSION_SECRET, SMTP_PASSWORD, STEAM_KEY, TUMBLR_KEY, TUMBLR_SECRET, TWILIO_TOKEN, TWITCH_CLIENT_SECRET, X_KEY, X_SECRET. Only the names are in the manifest.
+    U web reads 25 config variable(s) with no default in code: BASE_URL, CF_ACCOUNT_ID, CLOUDFLARE_EMBEDDING_MODEL, DISCORD_CLIENT_ID, FACEBOOK_ID, FACEBOOK_PIXEL_ID, GITHUB_ID, GOOGLE_ANALYTICS_ID, GOOGLE_CLIENT_ID, GOOGLE_PROJECT_ID, GROQ_MODEL, GROQ_MODEL_PROMPT_GUARD, GROQ_VISION, LINKEDIN_ID, MICROSOFT_CLIENT_ID, PAYPAL_ID, QUICKBOOKS_CLIENT_ID, SITE_CONTACT_EMAIL, SMTP_HOST, SMTP_USER, STRIPE_SKEY, TRANSACTION_EMAIL, TWILIO_FROM_NUMBER, TWILIO_SID, TWITCH_CLIENT_ID. Provide values if they are needed.
+    U Security: .env.example line 12: TRANSACTION_EMAIL has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 26: CF_AUTH_TOKEN has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 27: CLOUDFLARE_EMBEDDING_MODEL has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 33: FACEBOOK_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 41: GITHUB_ID has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 42: GITHUB_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 49: GOOGLE_CLIENT_ID has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 50: GOOGLE_CLIENT_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 56: GROQ_MODEL has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 58: GROQ_MODEL_PROMPT_GUARD has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 60: HERE_API_KEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 63: LINKEDIN_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 65: MICROSOFT_CLIENT_ID has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 66: MICROSOFT_CLIENT_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 68: LOB_KEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 72: PAYPAL_ID has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 73: PAYPAL_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 76: QUICKBOOKS_CLIENT_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 78: STEAM_KEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 80: STRIPE_SKEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 82: TUMBLR_KEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 83: TUMBLR_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 85: TWILIO_SID has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 86: TWILIO_TOKEN has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 90: TWITCH_CLIENT_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 92: X_KEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+    U Security: .env.example line 93: X_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.
+== node-docker (BretFisher/node-docker-good-defaults@c29bfd0) intake=github-live 97ms files=7
+  runtimes: node@18@.
+  frameworks: Express@.
+  services: web[web] root=. port=9229 start=docker-entrypoint.sh node ./bin/www health=/healthz (high)
+  builds: .:dockerfile(Dockerfile)
+  datastores: mongodb@.(high)
+  migrations: 
+  env: 7 MONGO_DATABASE_NAME MONGO_HOSTNAME MONGO_PASSWORD* MONGO_PORT MONGO_USERNAME NODE_ENV PORT
+  infra: docker-compose:docker-compose.yml, dockerfile:Dockerfile
+  monorepo: -
+  findings: 0 unknowns: 0 risks: 4
+    ! Dockerfile exposes 2 ports; a Zenith service listens on one, so the first (9229) is used.
+    ! Port mismatch in . (web): Dockerfile EXPOSE says 9229 but PORT default in code says 8080. 9229 was used; check which is right.
+    ! Port mismatch in . (web): Dockerfile EXPOSE says 9229 but compose ports says 3000. 9229 was used; check which is right.
+    ! Unsupported datastore mongodb (used under .): MongoDB is not a V1 resource kind. Use an external managed MongoDB and provide its connection string as a secret.
+  proposal confidence: medium resources: 0 keys: manifest,explanations,placementHints,confidence,unresolved
+    U mongodb is required (.; evidence docker-compose.yml:45) but the V1 manifest has no mongodb resource kind: MongoDB is not a V1 resource kind. Use an external managed MongoDB and provide its connection string as a secret.
+    U Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U web needs 1 secret value(s) set in the vault: MONGO_PASSWORD. Only the names are in the manifest.
+    U web reads 4 config variable(s) with no default in code: MONGO_DATABASE_NAME, MONGO_HOSTNAME, MONGO_PORT, MONGO_USERNAME. Provide values if they are needed.
+== fastapi-fullstack (tiangolo/full-stack-fastapi-template@a79cf1c) intake=github-live 306ms files=142
+  runtimes: node@., node@frontend, node@packages/react-email, python@3.14@., python@>=3.14,<4.0@backend
+  frameworks: FastAPI@backend, Vite@frontend
+  services: adminer[web] root=. port=8080 start=image:adminer:latest health=- (medium)
+            db[web] root=. port=5432 start=image:db:latest health=- (medium)
+            proxy[web] root=. port=80 start=--providers.docker --providers.docker.exposedbydefault=false --entrypoints.http.address=:80 --entrypoints.http.http.redirections.entrypoint.to=https --entrypoints.http.http.redirections.entrypoint.scheme=https --entrypoints.https.address=:443 --certificatesresolvers.le.acme.storage=/certificates/acm health=- (medium)
+            proxy-2[web] root=. port=80 start=--providers.docker --providers.docker.exposedbydefault=false --entrypoints.http.address=:80 --accesslog --log --log.level=DEBUG --api --api.insecure=true health=- (medium)
+            web[web] root=. port=8000 start=fastapi dev --host 0.0.0.0 health=- (medium)
+            adminer-2[worker] root=. port=? start=image:adminer:latest health=- (medium)
+            adminer-3[worker] root=. port=? start=image:adminer health=- (medium)
+            backend[worker] root=. port=? start=image:backend:latest health=- (medium)
+            backend-2[worker] root=. port=? start=image:backend:latest health=/api/v1/utils/health-check/ (medium)
+            db-2[worker] root=. port=? start=image:db:latest health=- (medium)
+            proxy-3[worker] root=. port=? start=--providers.docker --providers.docker.exposedbydefault=false --entrypoints.http.address=:80 --accesslog --log health=- (medium)
+            backend-3[web] root=backend port=8000 start=fastapi run --workers 4 health=- (high)
+            frontend[static] root=frontend port=? start=? health=- (high)
+  builds: .:buildpack, backend:dockerfile(backend/Dockerfile), frontend:dockerfile(frontend/Dockerfile.playwright)
+  datastores: email/smtp@.(medium), postgres@.(high), postgres@backend(high)
+  migrations: alembic
+  env: 23 ADMINER_DESIGN DATABASE_URL* EMAILS_FROM_EMAIL FASTAPI_ENV FIRST_SUPERUSER FIRST_SUPERUSER_PASSWORD* FRONTEND_HOST MAILPIT_HOST PLAYWRIGHT_BASE_URL PLAYWRIGHT_HTML_HOST POSTGRES_PASSWORD* PROJECT_NAME
+  infra: docker-compose:compose.deploy.yml, docker-compose:compose.override.yml, docker-compose:compose.yml, dockerfile:backend/Dockerfile, dockerfile:frontend/Dockerfile.playwright
+  monorepo: npm workspaces 3pkgs
+  findings: 2 unknowns: 2 risks: 11
+    ? The node version is not pinned at frontend.
+    ? The node version is not pinned at the repository root.
+    ! Committed environment file .env has values set (11 of 11 variables); values were not recorded. Rotate any real secrets in it.
+    ! Committed environment file frontend/.env has values set (2 of 2 variables); values were not recorded. Rotate any real secrets in it.
+    ! No Dockerfile at the repository root: the build recipe is inferred, not verified by a build.
+    ! No health endpoint found for adminer (.): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for backend-3 (backend): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for db (.): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for proxy (.): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for proxy-2 (.): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for web (.): add /healthz or configure one so deployments can be verified.
+    ! Port mismatch in . (web): compose ports says 8000 but compose ports says 9323. 8000 was used; check which is right.
+    ! The archive contained entries that were refused and never read: 4 symbolic links.
+  proposal confidence: low resources: 2 keys: manifest,explanations,placementHints,confidence,unresolved
+    U No health endpoint was found for adminer: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for db: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for proxy: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for proxy-2: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for web: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for backend-3: add one (for example /healthz) or accept an unverified deploy.
+    U web (the repository root) has no Dockerfile; the build would use the inferred node recipe (npm install). Confirm it or add a Dockerfile.
+    U Public hostname for adminer is the placeholder adminer.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for db is the placeholder db.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for proxy is the placeholder proxy.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for proxy-2 is the placeholder proxy-2.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for backend-3 is the placeholder backend-3.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for frontend is the placeholder frontend.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U adminer, db, proxy, proxy-2, web, adminer-2, adminer-3, backend, backend-2, db-2, proxy-3 need 6 secret value(s) set in the vault: DATABASE_URL, FIRST_SUPERUSER_PASSWORD, POSTGRES_PASSWORD, SECRET_KEY, SENTRY_DSN, SMTP_PASSWORD. Only the names are in the manifest.
+    U adminer, db, proxy, proxy-2, web, adminer-2, adminer-3, backend, backend-2, db-2, proxy-3 read 13 config variable(s) with no default in code: ADMINER_DESIGN, EMAILS_FROM_EMAIL, FASTAPI_ENV, FIRST_SUPERUSER, FRONTEND_HOST, MAILPIT_HOST, PLAYWRIGHT_HTML_HOST, PROJECT_NAME, SMTP_HOST, SMTP_PORT, SMTP_TLS, SMTP_USER, VITE_API_URL. Provide values if they are needed.
+    U frontend reads 2 config variable(s) with no default in code: MAILPIT_HOST, VITE_API_URL. Provide values if they are needed.
+    U Run the migration command `alembic upgrade head` (alembic; from backend/alembic.ini) as a release step before traffic. Analysis never runs it.
+    U Security: .env is a committed environment file with 11 variable value(s) set (11 names). Values were not read into the analysis. Rotate anything real in it and remove it from the repository.
+    U Security: frontend/.env is a committed environment file with 2 variable value(s) set (2 names). Values were not read into the analysis. Rotate anything real in it and remove it from the repository.
+    U The node version is not pinned at frontend.
+    U The node version is not pinned at the repository root.
+== django-docker (testdrivenio/django-on-docker@26be9cd) intake=github-live 176ms files=22
+  runtimes: python@3.11.4@app
+  frameworks: Django@app
+  services: app[web] root=app port=8000 start=/usr/src/app/entrypoint.sh health=- (high)
+            app-worker[worker] root=app port=? start=gunicorn hello_django.wsgi:application --bind 0.0.0.0:8000 health=- (high)
+            nginx[web] root=nginx port=80 start=? health=- (medium)
+  builds: app:dockerfile(app/Dockerfile), nginx:dockerfile(nginx/Dockerfile)
+  datastores: postgres@app(high)
+  migrations: django
+  env: 15 DATABASE DEBUG DJANGO_ALLOWED_HOSTS POSTGRES_DB POSTGRES_PASSWORD* POSTGRES_USER PYTHONDONTWRITEBYTECODE PYTHONUNBUFFERED SECRET_KEY* SQL_DATABASE SQL_ENGINE SQL_HOST
+  infra: docker-compose:docker-compose.prod.yml, docker-compose:docker-compose.yml, dockerfile:app/Dockerfile, dockerfile:app/Dockerfile.prod, dockerfile:nginx/Dockerfile
+  monorepo: multiple-manifests 2pkgs
+  findings: 3 unknowns: 1 risks: 5
+    ? The start command of nginx (nginx) could not be determined.
+    ! Committed environment file .env.dev-sample has values set (10 of 10 variables); values were not recorded. Rotate any real secrets in it.
+    ! Committed environment file .env.prod-sample has values set (10 of 10 variables); values were not recorded. Rotate any real secrets in it.
+    ! Committed environment file .env.prod.db-sample has values set (3 of 3 variables); values were not recorded. Rotate any real secrets in it.
+    ! No health endpoint found for app (app): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for nginx (nginx): add /healthz or configure one so deployments can be verified.
+  proposal confidence: medium resources: 1 keys: manifest,explanations,placementHints,confidence,unresolved
+    U No health endpoint was found for app: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for nginx: add one (for example /healthz) or accept an unverified deploy.
+    U Public hostname for app is the placeholder app.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for nginx is the placeholder nginx.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U app, app-worker, nginx need 3 secret value(s) set in the vault: POSTGRES_PASSWORD, SECRET_KEY, SQL_PASSWORD. Only the names are in the manifest.
+    U app, app-worker, nginx read 6 config variable(s) with no default in code: DATABASE, DJANGO_ALLOWED_HOSTS, POSTGRES_DB, POSTGRES_USER, SQL_DATABASE, SQL_ENGINE. Provide values if they are needed.
+    U Run the migration command `python manage.py migrate --noinput` (django; from app/manage.py) as a release step before traffic. Analysis never runs it.
+    U Security: .env.dev-sample is a committed environment file with 10 variable value(s) set (10 names). Values were not read into the analysis. Rotate anything real in it and remove it from the repository.
+    U Security: .env.prod-sample is a committed environment file with 10 variable value(s) set (10 names). Values were not read into the analysis. Rotate anything real in it and remove it from the repository.
+    U Security: .env.prod.db-sample is a committed environment file with 3 variable value(s) set (3 names). Values were not read into the analysis. Rotate anything real in it and remove it from the repository.
+    U The start command of nginx (nginx) could not be determined.
+== go-gin (gothinkster/golang-gin-realworld-example-app@de2be2a) intake=github-live 129ms files=24
+  runtimes: go@1.21@.
+  frameworks: Gin@.
+  services: web[web] root=. port=8080 start=./app health=- (high)
+  builds: .:buildpack
+  datastores: sqlite@.(medium)
+  migrations: 
+  env: 4 DB_PATH GIN_MODE PORT TEST_DB_PATH
+  infra: 
+  monorepo: -
+  findings: 0 unknowns: 0 risks: 3
+    ! No Dockerfile at the repository root: the build recipe is inferred, not verified by a build.
+    ! No health endpoint found for web (.): add /healthz or configure one so deployments can be verified.
+    ! Unsupported datastore sqlite (used under .): SQLite is a local file and is lost when a container is replaced; V1 has no volumes. Use PostgreSQL for anything that must persist.
+  proposal confidence: low resources: 0 keys: manifest,explanations,placementHints,confidence,unresolved
+    U No health endpoint was found for web: add one (for example /healthz) or accept an unverified deploy.
+    U web (the repository root) has no Dockerfile; the build would use the inferred go recipe (go mod download; go build -o app .). Confirm it or add a Dockerfile.
+    U sqlite is required (.; evidence go.mod:34) but the V1 manifest has no sqlite resource kind: SQLite is a local file and is lost when a container is replaced; V1 has no volumes. Use PostgreSQL for anything that must persist.
+    U Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U web reads 3 config variable(s) with no default in code: DB_PATH, GIN_MODE, TEST_DB_PATH. Provide values if they are needed.
+== compose-voting (dockersamples/example-voting-app@63e9150) intake=github-live 192ms files=18
+  runtimes: node@18@result, python@3.9@seed-data, python@3.11@vote
+  frameworks: Express@result, Flask@vote
+  services: result[web] root=. port=80 start=image:dockersamples/examplevotingapp_result health=- (medium)
+            vote[web] root=. port=80 start=image:dockersamples/examplevotingapp_vote health=- (medium)
+            worker[worker] root=. port=? start=image:dockersamples/examplevotingapp_worker health=- (medium)
+            result-2[web] root=result port=80 start=/usr/bin/tini -- node server.js health=- (high)
+            result-worker[worker] root=result port=? start=? health=- (high)
+            seed-data[web] root=seed-data port=? start=/seed/generate-votes.sh health=- (medium)
+            seed-data-worker[worker] root=seed-data port=? start=? health=- (high)
+            vote-2[web] root=vote port=80 start=gunicorn app:app -b 0.0.0.0:80 --log-file - --access-logfile - --workers 4 --keep-alive 0 health=- (high)
+            worker-2[web] root=worker port=? start=dotnet Worker.dll health=- (medium)
+            worker-worker[worker] root=worker port=? start=? health=- (high)
+  builds: result:dockerfile(result/Dockerfile), seed-data:dockerfile(seed-data/Dockerfile), vote:dockerfile(vote/Dockerfile), worker:dockerfile(worker/Dockerfile)
+  datastores: postgres@.(high), postgres@result(high), postgres@vote(high), postgres@worker(high), redis@.(high), redis@result(high), redis@vote(high), redis@worker(high)
+  migrations: 
+  env: 4 FLASK_ENV OPTION_A OPTION_B PORT
+  infra: docker-compose:docker-compose.images.yml, docker-compose:docker-compose.yml, docker-compose:result/docker-compose.test.yml, dockerfile:result/Dockerfile, dockerfile:seed-data/Dockerfile, dockerfile:vote/Dockerfile, dockerfile:worker/Dockerfile
+  monorepo: multiple-manifests 4pkgs
+  findings: 0 unknowns: 5 risks: 7
+    ? The listening port of seed-data (seed-data) could not be determined.
+    ? The listening port of worker-2 (worker) could not be determined.
+    ? The start command of result-worker (result) could not be determined.
+    ? The start command of seed-data-worker (seed-data) could not be determined.
+    ? The start command of worker-worker (worker) could not be determined.
+    ! No health endpoint found for result (.): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for result-2 (result): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for seed-data (seed-data): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for vote (.): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for vote-2 (vote): add /healthz or configure one so deployments can be verified.
+    ! No health endpoint found for worker-2 (worker): add /healthz or configure one so deployments can be verified.
+    ! Port mismatch in result (web): Dockerfile EXPOSE says 80 but PORT default in code says 4000. 80 was used; check which is right.
+  proposal confidence: low resources: 2 keys: manifest,explanations,placementHints,confidence,unresolved
+    U No health endpoint was found for result: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for vote: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for result-2: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for seed-data: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for vote-2: add one (for example /healthz) or accept an unverified deploy.
+    U No health endpoint was found for worker-2: add one (for example /healthz) or accept an unverified deploy.
+    U Public hostname for result is the placeholder result.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for vote is the placeholder vote.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for result-2 is the placeholder result-2.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for seed-data is the placeholder seed-data.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for vote-2 is the placeholder vote-2.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U Public hostname for worker-2 is the placeholder worker-2.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U The listening port of seed-data (seed-data) could not be determined.
+    U The listening port of worker-2 (worker) could not be determined.
+    U The start command of result-worker (result) could not be determined.
+    U The start command of seed-data-worker (seed-data) could not be determined.
+    U The start command of worker-worker (worker) could not be determined.
+== static-jekyll (github/personal-website@ec99147) intake=github-live 109ms files=2
+  runtimes: ruby@.
+  frameworks: 
+  services: web[static] root=. port=? start=? health=- (low)
+  builds: .:static
+  datastores: 
+  migrations: 
+  env: 0 
+  infra: 
+  monorepo: -
+  findings: 0 unknowns: 1 risks: 0
+    ? The ruby version is not pinned at the repository root.
+  proposal confidence: low resources: 0 keys: manifest,explanations,placementHints,confidence,unresolved
+    U Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).
+    U The ruby version is not pinned at the repository root.

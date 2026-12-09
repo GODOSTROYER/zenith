@@ -1,0 +1,2292 @@
+{
+  "repo": "sahat/hackathon-starter",
+  "commit": "3a4549f5e2b68fa19a351747e79dd06fd176aa76",
+  "intake": "github-live",
+  "ms": 219,
+  "requirements": {
+    "schemaVersion": 1,
+    "source": {
+      "kind": "github",
+      "ref": "3a4549f5e2b68fa19a351747e79dd06fd176aa76",
+      "repo": "https://github.com/sahat/hackathon-starter",
+      "commit": "3a4549f5e2b68fa19a351747e79dd06fd176aa76"
+    },
+    "truncated": false,
+    "fileCount": 23,
+    "runtimes": [
+      {
+        "value": {
+          "language": "node",
+          "root": "",
+          "version": ">=26.14.0"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "package.json",
+            "line": 103,
+            "rule": "package.json:engines.node"
+          }
+        ]
+      }
+    ],
+    "frameworks": [
+      {
+        "value": {
+          "name": "Express",
+          "root": "",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "package.json",
+            "line": 52,
+            "rule": "dep:npm:express"
+          }
+        ]
+      }
+    ],
+    "services": [
+      {
+        "value": {
+          "name": "web",
+          "root": "",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "package.json",
+                "line": 52,
+                "rule": "dep:npm:express"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app.js",
+            "rule": "listen-call"
+          },
+          {
+            "path": "package.json",
+            "line": 52,
+            "rule": "dep:npm:express"
+          }
+        ]
+      }
+    ],
+    "builds": [
+      {
+        "value": {
+          "root": "",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "npm ci",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      }
+    ],
+    "datastores": [
+      {
+        "value": {
+          "kind": "email",
+          "supportedInV1": true,
+          "root": "",
+          "engine": "smtp"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "package.json",
+            "line": 64,
+            "rule": "dep:npm:nodemailer"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "mongodb",
+          "supportedInV1": false,
+          "root": "",
+          "note": "MongoDB is not a V1 resource kind. Use an external managed MongoDB and provide its connection string as a secret."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "package.json",
+            "line": 60,
+            "rule": "dep:npm:mongodb"
+          },
+          {
+            "path": "package.json",
+            "line": 61,
+            "rule": "dep:npm:mongoose"
+          }
+        ]
+      }
+    ],
+    "migrations": [],
+    "healthEndpoints": [],
+    "envVars": [
+      {
+        "value": {
+          "name": "ALPHA_VANTAGE_KEY",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 23,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 738,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "BASE_URL",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app.js",
+            "line": 34,
+            "rule": "env-read"
+          },
+          {
+            "path": "app.js",
+            "line": 439,
+            "rule": "env-destructure"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 252,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "CF_ACCOUNT_ID",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 25,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/ai.js",
+            "line": 476,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/ai.js",
+            "line": 595,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "CF_AUTH_TOKEN",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 26,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/ai.js",
+            "line": 477,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/ai.js",
+            "line": 596,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "CLOUDFLARE_EMBEDDING_MODEL",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "controllers/ai.js",
+            "line": 478,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/ai.js",
+            "line": 482,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/ai.js",
+            "line": 597,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "DISCORD_CLIENT_ID",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 29,
+            "rule": "env-example"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 820,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 915,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "DISCORD_CLIENT_SECRET",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 30,
+            "rule": "env-example"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 821,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 916,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "FACEBOOK_ID",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 32,
+            "rule": "env-example"
+          },
+          {
+            "path": "app.js",
+            "line": 244,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 250,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "FACEBOOK_PIXEL_ID",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 35,
+            "rule": "env-example"
+          },
+          {
+            "path": "app.js",
+            "line": 246,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "FACEBOOK_SECRET",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "config/passport.js",
+            "line": 251,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 262,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 111,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "FOURSQUARE_APIKEY",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 37,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 29,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "GIPHY_API_KEY",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 39,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 1605,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "GITHUB_ID",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "config/passport.js",
+            "line": 315,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 896,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 897,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "GITHUB_SECRET",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 42,
+            "rule": "env-example"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 316,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 898,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "GOOGLE_ANALYTICS_ID",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 45,
+            "rule": "env-example"
+          },
+          {
+            "path": "app.js",
+            "line": 245,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "GOOGLE_API_KEY",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 51,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/contact.js",
+            "line": 7,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "GOOGLE_CLIENT_ID",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 49,
+            "rule": "env-example"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 442,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 887,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "GOOGLE_CLIENT_SECRET",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 50,
+            "rule": "env-example"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 443,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 888,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "GOOGLE_MAP_API_KEY",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 52,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 1248,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "GOOGLE_PROJECT_ID",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 48,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/contact.js",
+            "line": 5,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "GOOGLE_RECAPTCHA_SITE_KEY",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "controllers/contact.js",
+            "line": 6,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/contact.js",
+            "line": 36,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/contact.js",
+            "line": 42,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "GROQ_API_KEY",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "controllers/ai-agent.js",
+            "line": 90,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/ai-agent.js",
+            "line": 647,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/ai.js",
+            "line": 620,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "GROQ_MODEL",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "controllers/ai-agent.js",
+            "line": 648,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/ai.js",
+            "line": 621,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/ai.js",
+            "line": 838,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "GROQ_MODEL_PROMPT_GUARD",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 58,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/ai-agent.js",
+            "line": 91,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "GROQ_VISION",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 57,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/ai.js",
+            "line": 799,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/ai.js",
+            "line": 813,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "HERE_API_KEY",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 60,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 1240,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "LINKEDIN_ID",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 62,
+            "rule": "env-example"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 507,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 909,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "LINKEDIN_SECRET",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 63,
+            "rule": "env-example"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 508,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 910,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "LOB_KEY",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 68,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 1111,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "MICROSOFT_CLIENT_ID",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 65,
+            "rule": "env-example"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 560,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "MICROSOFT_CLIENT_SECRET",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 66,
+            "rule": "env-example"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 561,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "MONGODB_URI",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app.js",
+            "line": 116,
+            "rule": "env-read"
+          },
+          {
+            "path": "app.js",
+            "line": 150,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/ai.js",
+            "line": 364,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "NODE_ENV",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app.js",
+            "line": 425,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/morgan.js",
+            "line": 86,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "OPENAI_API_KEY",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 70,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "OPENSHIFT_NODEJS_IP",
+          "classification": "config",
+          "roots": [
+            ""
+          ],
+          "defaultValue": "0.0.0.0"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app.js",
+            "line": 130,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "OPENSHIFT_NODEJS_PORT",
+          "classification": "config",
+          "roots": [
+            ""
+          ],
+          "defaultValue": "8080"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app.js",
+            "line": 131,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "PAYPAL_ID",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 72,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 984,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "PAYPAL_SECRET",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 73,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 984,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "PORT",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app.js",
+            "line": 131,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "QUICKBOOKS_CLIENT_ID",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 75,
+            "rule": "env-example"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 792,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 926,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "QUICKBOOKS_CLIENT_SECRET",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 76,
+            "rule": "env-example"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 793,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 927,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "RATE_LIMIT_GLOBAL",
+          "classification": "config",
+          "roots": [
+            ""
+          ],
+          "defaultValue": "200"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app.js",
+            "line": 42,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "RATE_LIMIT_LOGIN",
+          "classification": "config",
+          "roots": [
+            ""
+          ],
+          "defaultValue": "10"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app.js",
+            "line": 44,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "RATE_LIMIT_STRICT",
+          "classification": "config",
+          "roots": [
+            ""
+          ],
+          "defaultValue": "5"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app.js",
+            "line": 43,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SESSION_SECRET",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 14,
+            "rule": "env-example"
+          },
+          {
+            "path": "app.js",
+            "line": 144,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SITE_CONTACT_EMAIL",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "controllers/contact.js",
+            "line": 92,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/user.js",
+            "line": 62,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/user.js",
+            "line": 175,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SMTP_HOST",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 18,
+            "rule": "env-example"
+          },
+          {
+            "path": "config/nodemailer.js",
+            "line": 8,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SMTP_PASSWORD",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 17,
+            "rule": "env-example"
+          },
+          {
+            "path": "config/nodemailer.js",
+            "line": 13,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SMTP_USER",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 16,
+            "rule": "env-example"
+          },
+          {
+            "path": "config/nodemailer.js",
+            "line": 12,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "STEAM_KEY",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "config/passport.js",
+            "line": 739,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 746,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 391,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "STRIPE_SKEY",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 80,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 496,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "TRANSACTION_EMAIL",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 12,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "TUMBLR_KEY",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "config/passport.js",
+            "line": 672,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 687,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 74,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "TUMBLR_SECRET",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "config/passport.js",
+            "line": 673,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 687,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 74,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "TWILIO_FROM_NUMBER",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 87,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 568,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 599,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "TWILIO_SID",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 85,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 606,
+            "rule": "env-read"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 609,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "TWILIO_TOKEN",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 86,
+            "rule": "env-example"
+          },
+          {
+            "path": "controllers/api.js",
+            "line": 606,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "TWITCH_CLIENT_ID",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "config/passport.js",
+            "line": 614,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 627,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 921,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "TWITCH_CLIENT_SECRET",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 90,
+            "rule": "env-example"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 615,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "X_KEY",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "config/passport.js",
+            "line": 381,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 391,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 903,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "X_SECRET",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "config/passport.js",
+            "line": 382,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 391,
+            "rule": "env-read"
+          },
+          {
+            "path": "config/passport.js",
+            "line": 904,
+            "rule": "env-read"
+          }
+        ]
+      }
+    ],
+    "infrastructure": [],
+    "findings": [
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 12: TRANSACTION_EMAIL has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 12,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 26: CF_AUTH_TOKEN has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 26,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 27: CLOUDFLARE_EMBEDDING_MODEL has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 27,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 33: FACEBOOK_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 33,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 41: GITHUB_ID has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 41,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 42: GITHUB_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 42,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 49: GOOGLE_CLIENT_ID has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 49,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 50: GOOGLE_CLIENT_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 50,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 56: GROQ_MODEL has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 56,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 58: GROQ_MODEL_PROMPT_GUARD has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 58,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 60: HERE_API_KEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 60,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 63: LINKEDIN_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 63,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 65: MICROSOFT_CLIENT_ID has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 65,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 66: MICROSOFT_CLIENT_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 66,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 68: LOB_KEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 68,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 72: PAYPAL_ID has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 72,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 73: PAYPAL_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 73,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 76: QUICKBOOKS_CLIENT_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 76,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 78: STEAM_KEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 78,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 80: STRIPE_SKEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 80,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 82: TUMBLR_KEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 82,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 83: TUMBLR_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 83,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 85: TWILIO_SID has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 85,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 86: TWILIO_TOKEN has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 86,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 90: TWITCH_CLIENT_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 90,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 92: X_KEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 92,
+            "rule": "env-example-secret"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 93: X_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 93,
+            "rule": "env-example-secret"
+          }
+        ]
+      }
+    ],
+    "unknowns": [],
+    "risks": [
+      ".env.example is an example env file but CF_AUTH_TOKEN looks like a real credential (value not recorded).",
+      ".env.example is an example env file but CLOUDFLARE_EMBEDDING_MODEL looks like a real credential (value not recorded).",
+      ".env.example is an example env file but FACEBOOK_SECRET looks like a real credential (value not recorded).",
+      ".env.example is an example env file but GITHUB_ID looks like a real credential (value not recorded).",
+      ".env.example is an example env file but GITHUB_SECRET looks like a real credential (value not recorded).",
+      ".env.example is an example env file but GOOGLE_CLIENT_ID looks like a real credential (value not recorded).",
+      ".env.example is an example env file but GOOGLE_CLIENT_SECRET looks like a real credential (value not recorded).",
+      ".env.example is an example env file but GROQ_MODEL looks like a real credential (value not recorded).",
+      ".env.example is an example env file but GROQ_MODEL_PROMPT_GUARD looks like a real credential (value not recorded).",
+      ".env.example is an example env file but HERE_API_KEY looks like a real credential (value not recorded).",
+      ".env.example is an example env file but LINKEDIN_SECRET looks like a real credential (value not recorded).",
+      ".env.example is an example env file but LOB_KEY looks like a real credential (value not recorded).",
+      ".env.example is an example env file but MICROSOFT_CLIENT_ID looks like a real credential (value not recorded).",
+      ".env.example is an example env file but MICROSOFT_CLIENT_SECRET looks like a real credential (value not recorded).",
+      ".env.example is an example env file but PAYPAL_ID looks like a real credential (value not recorded).",
+      ".env.example is an example env file but PAYPAL_SECRET looks like a real credential (value not recorded).",
+      ".env.example is an example env file but QUICKBOOKS_CLIENT_SECRET looks like a real credential (value not recorded).",
+      ".env.example is an example env file but STEAM_KEY looks like a real credential (value not recorded).",
+      ".env.example is an example env file but STRIPE_SKEY looks like a real credential (value not recorded).",
+      ".env.example is an example env file but TRANSACTION_EMAIL looks like a real credential (value not recorded).",
+      ".env.example is an example env file but TUMBLR_KEY looks like a real credential (value not recorded).",
+      ".env.example is an example env file but TUMBLR_SECRET looks like a real credential (value not recorded).",
+      ".env.example is an example env file but TWILIO_SID looks like a real credential (value not recorded).",
+      ".env.example is an example env file but TWILIO_TOKEN looks like a real credential (value not recorded).",
+      ".env.example is an example env file but TWITCH_CLIENT_SECRET looks like a real credential (value not recorded).",
+      ".env.example is an example env file but X_KEY looks like a real credential (value not recorded).",
+      ".env.example is an example env file but X_SECRET looks like a real credential (value not recorded).",
+      "No Dockerfile at the repository root: the build recipe is inferred, not verified by a build.",
+      "No health endpoint found for web (.): add /healthz or configure one so deployments can be verified.",
+      "The archive contained entries that were refused and never read: 31 unsafe paths.",
+      "Unsupported datastore mongodb (used under .): MongoDB is not a V1 resource kind. Use an external managed MongoDB and provide its connection string as a secret."
+    ]
+  },
+  "proposal": {
+    "manifest": {
+      "version": 1,
+      "services": [
+        {
+          "id": "svc-web",
+          "name": "web",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/sahat/hackathon-starter",
+            "ref": "3a4549f5e2b68fa19a351747e79dd06fd176aa76"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [
+            {
+              "key": "ALPHA_VANTAGE_KEY",
+              "secretRef": "vault:ALPHA_VANTAGE_KEY"
+            },
+            {
+              "key": "CF_AUTH_TOKEN",
+              "secretRef": "vault:CF_AUTH_TOKEN"
+            },
+            {
+              "key": "DISCORD_CLIENT_SECRET",
+              "secretRef": "vault:DISCORD_CLIENT_SECRET"
+            },
+            {
+              "key": "FACEBOOK_SECRET",
+              "secretRef": "vault:FACEBOOK_SECRET"
+            },
+            {
+              "key": "FOURSQUARE_APIKEY",
+              "secretRef": "vault:FOURSQUARE_APIKEY"
+            },
+            {
+              "key": "GIPHY_API_KEY",
+              "secretRef": "vault:GIPHY_API_KEY"
+            },
+            {
+              "key": "GITHUB_SECRET",
+              "secretRef": "vault:GITHUB_SECRET"
+            },
+            {
+              "key": "GOOGLE_API_KEY",
+              "secretRef": "vault:GOOGLE_API_KEY"
+            },
+            {
+              "key": "GOOGLE_CLIENT_SECRET",
+              "secretRef": "vault:GOOGLE_CLIENT_SECRET"
+            },
+            {
+              "key": "GOOGLE_MAP_API_KEY",
+              "secretRef": "vault:GOOGLE_MAP_API_KEY"
+            },
+            {
+              "key": "GOOGLE_RECAPTCHA_SITE_KEY",
+              "secretRef": "vault:GOOGLE_RECAPTCHA_SITE_KEY"
+            },
+            {
+              "key": "GROQ_API_KEY",
+              "secretRef": "vault:GROQ_API_KEY"
+            },
+            {
+              "key": "HERE_API_KEY",
+              "secretRef": "vault:HERE_API_KEY"
+            },
+            {
+              "key": "LINKEDIN_SECRET",
+              "secretRef": "vault:LINKEDIN_SECRET"
+            },
+            {
+              "key": "LOB_KEY",
+              "secretRef": "vault:LOB_KEY"
+            },
+            {
+              "key": "MICROSOFT_CLIENT_SECRET",
+              "secretRef": "vault:MICROSOFT_CLIENT_SECRET"
+            },
+            {
+              "key": "MONGODB_URI",
+              "secretRef": "vault:MONGODB_URI"
+            },
+            {
+              "key": "OPENAI_API_KEY",
+              "secretRef": "vault:OPENAI_API_KEY"
+            },
+            {
+              "key": "OPENSHIFT_NODEJS_IP",
+              "value": "0.0.0.0"
+            },
+            {
+              "key": "OPENSHIFT_NODEJS_PORT",
+              "value": "8080"
+            },
+            {
+              "key": "PAYPAL_SECRET",
+              "secretRef": "vault:PAYPAL_SECRET"
+            },
+            {
+              "key": "QUICKBOOKS_CLIENT_SECRET",
+              "secretRef": "vault:QUICKBOOKS_CLIENT_SECRET"
+            },
+            {
+              "key": "RATE_LIMIT_GLOBAL",
+              "value": "200"
+            },
+            {
+              "key": "RATE_LIMIT_LOGIN",
+              "value": "10"
+            },
+            {
+              "key": "RATE_LIMIT_STRICT",
+              "value": "5"
+            },
+            {
+              "key": "SESSION_SECRET",
+              "secretRef": "vault:SESSION_SECRET"
+            },
+            {
+              "key": "SMTP_PASSWORD",
+              "secretRef": "vault:SMTP_PASSWORD"
+            },
+            {
+              "key": "STEAM_KEY",
+              "secretRef": "vault:STEAM_KEY"
+            },
+            {
+              "key": "TUMBLR_KEY",
+              "secretRef": "vault:TUMBLR_KEY"
+            },
+            {
+              "key": "TUMBLR_SECRET",
+              "secretRef": "vault:TUMBLR_SECRET"
+            },
+            {
+              "key": "TWILIO_TOKEN",
+              "secretRef": "vault:TWILIO_TOKEN"
+            },
+            {
+              "key": "TWITCH_CLIENT_SECRET",
+              "secretRef": "vault:TWITCH_CLIENT_SECRET"
+            },
+            {
+              "key": "X_KEY",
+              "secretRef": "vault:X_KEY"
+            },
+            {
+              "key": "X_SECRET",
+              "secretRef": "vault:X_SECRET"
+            }
+          ],
+          "ownership": "managed"
+        }
+      ],
+      "resources": [
+        {
+          "id": "res-mail",
+          "name": "mail",
+          "kind": "email",
+          "config": {},
+          "size": "nano",
+          "ownership": "managed"
+        }
+      ],
+      "routes": [
+        {
+          "id": "rt-web",
+          "host": "web.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        }
+      ],
+      "bindings": [
+        {
+          "id": "bind-web-mail-smtp",
+          "from": "svc-web",
+          "to": "res-mail",
+          "capability": "smtp",
+          "note": "web sends email through mail (smtp); inferred from package.json:64."
+        },
+        {
+          "id": "bind-web-web-http",
+          "from": "rt-web",
+          "to": "svc-web",
+          "capability": "http",
+          "note": "Public traffic to web.example.invalid/ is routed to web."
+        }
+      ]
+    },
+    "explanations": [
+      "Service web (web): evidence app.js; size nano for sandbox, 1 replica.",
+      "web listens on 3000 (low confidence, from package.json:52).",
+      "web start command is recorded in the requirements (from package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Managed email resource mail: needed because of package.json:64 (high confidence).",
+      "web: 29 secret-named variable(s) became vault references (no values); 5 config variable(s) carry a default that is visible in code."
+    ],
+    "placementHints": {},
+    "confidence": "low",
+    "unresolved": [
+      "No health endpoint was found for web: add one (for example /healthz) or accept an unverified deploy.",
+      "web (the repository root) has no Dockerfile; the build would use the inferred node recipe (npm ci). Confirm it or add a Dockerfile.",
+      "mongodb is required (.; evidence package.json:60) but the V1 manifest has no mongodb resource kind: MongoDB is not a V1 resource kind. Use an external managed MongoDB and provide its connection string as a secret.",
+      "Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "web needs 29 secret value(s) set in the vault: ALPHA_VANTAGE_KEY, CF_AUTH_TOKEN, DISCORD_CLIENT_SECRET, FACEBOOK_SECRET, FOURSQUARE_APIKEY, GIPHY_API_KEY, GITHUB_SECRET, GOOGLE_API_KEY, GOOGLE_CLIENT_SECRET, GOOGLE_MAP_API_KEY, GOOGLE_RECAPTCHA_SITE_KEY, GROQ_API_KEY, HERE_API_KEY, LINKEDIN_SECRET, LOB_KEY, MICROSOFT_CLIENT_SECRET, MONGODB_URI, OPENAI_API_KEY, PAYPAL_SECRET, QUICKBOOKS_CLIENT_SECRET, SESSION_SECRET, SMTP_PASSWORD, STEAM_KEY, TUMBLR_KEY, TUMBLR_SECRET, TWILIO_TOKEN, TWITCH_CLIENT_SECRET, X_KEY, X_SECRET. Only the names are in the manifest.",
+      "web reads 25 config variable(s) with no default in code: BASE_URL, CF_ACCOUNT_ID, CLOUDFLARE_EMBEDDING_MODEL, DISCORD_CLIENT_ID, FACEBOOK_ID, FACEBOOK_PIXEL_ID, GITHUB_ID, GOOGLE_ANALYTICS_ID, GOOGLE_CLIENT_ID, GOOGLE_PROJECT_ID, GROQ_MODEL, GROQ_MODEL_PROMPT_GUARD, GROQ_VISION, LINKEDIN_ID, MICROSOFT_CLIENT_ID, PAYPAL_ID, QUICKBOOKS_CLIENT_ID, SITE_CONTACT_EMAIL, SMTP_HOST, SMTP_USER, STRIPE_SKEY, TRANSACTION_EMAIL, TWILIO_FROM_NUMBER, TWILIO_SID, TWITCH_CLIENT_ID. Provide values if they are needed.",
+      "Security: .env.example line 12: TRANSACTION_EMAIL has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 26: CF_AUTH_TOKEN has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 27: CLOUDFLARE_EMBEDDING_MODEL has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 33: FACEBOOK_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 41: GITHUB_ID has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 42: GITHUB_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 49: GOOGLE_CLIENT_ID has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 50: GOOGLE_CLIENT_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 56: GROQ_MODEL has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 58: GROQ_MODEL_PROMPT_GUARD has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 60: HERE_API_KEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 63: LINKEDIN_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 65: MICROSOFT_CLIENT_ID has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 66: MICROSOFT_CLIENT_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 68: LOB_KEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 72: PAYPAL_ID has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 73: PAYPAL_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 76: QUICKBOOKS_CLIENT_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 78: STEAM_KEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 80: STRIPE_SKEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 82: TUMBLR_KEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 83: TUMBLR_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 85: TWILIO_SID has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 86: TWILIO_TOKEN has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 90: TWITCH_CLIENT_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 92: X_KEY has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "Security: .env.example line 93: X_SECRET has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+    ]
+  }
+}

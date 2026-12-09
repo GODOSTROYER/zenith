@@ -1,0 +1,347 @@
+{
+  "repo": "vercel/commerce",
+  "commit": "f7521d57d29f0eb3d23c1399cf9bb299d61fcd21",
+  "intake": "github-live",
+  "ms": 343,
+  "requirements": {
+    "schemaVersion": 1,
+    "source": {
+      "kind": "github",
+      "ref": "f7521d57d29f0eb3d23c1399cf9bb299d61fcd21",
+      "repo": "https://github.com/vercel/commerce",
+      "commit": "f7521d57d29f0eb3d23c1399cf9bb299d61fcd21"
+    },
+    "truncated": false,
+    "fileCount": 69,
+    "runtimes": [
+      {
+        "value": {
+          "language": "node",
+          "root": ""
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "package.json",
+            "rule": "file:package.json"
+          }
+        ]
+      }
+    ],
+    "frameworks": [
+      {
+        "value": {
+          "name": "Next.js",
+          "root": "",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "package.json",
+            "line": 16,
+            "rule": "dep:npm:next"
+          }
+        ]
+      }
+    ],
+    "services": [
+      {
+        "value": {
+          "name": "web",
+          "root": "",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "package.json",
+                "line": 16,
+                "rule": "dep:npm:next"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "package.json",
+            "line": 16,
+            "rule": "dep:npm:next"
+          }
+        ]
+      }
+    ],
+    "builds": [
+      {
+        "value": {
+          "root": "",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "pnpm install --frozen-lockfile",
+          "buildCommand": "pnpm run build",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      }
+    ],
+    "datastores": [],
+    "migrations": [],
+    "healthEndpoints": [],
+    "envVars": [
+      {
+        "value": {
+          "name": "COMPANY_NAME",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 1,
+            "rule": "env-example"
+          },
+          {
+            "path": "components/layout/footer.tsx",
+            "line": 8,
+            "rule": "env-destructure"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SHOPIFY_REVALIDATION_SECRET",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 3,
+            "rule": "env-example"
+          },
+          {
+            "path": "lib/shopify/index.ts",
+            "line": 524,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SHOPIFY_STOREFRONT_ACCESS_TOKEN",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 4,
+            "rule": "env-example"
+          },
+          {
+            "path": "lib/shopify/index.ts",
+            "line": 65,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SHOPIFY_STORE_DOMAIN",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "lib/shopify/index.ts",
+            "line": 61,
+            "rule": "env-read"
+          },
+          {
+            "path": "lib/shopify/index.ts",
+            "line": 62,
+            "rule": "env-read"
+          },
+          {
+            "path": "lib/utils.ts",
+            "line": 44,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SITE_NAME",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app/layout.tsx",
+            "line": 11,
+            "rule": "env-destructure"
+          },
+          {
+            "path": "components/icons/logo.tsx",
+            "line": 7,
+            "rule": "env-read"
+          },
+          {
+            "path": "components/layout/footer.tsx",
+            "line": 8,
+            "rule": "env-destructure"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "VERCEL_PROJECT_PRODUCTION_URL",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "lib/utils.ts",
+            "line": 3,
+            "rule": "env-read"
+          },
+          {
+            "path": "lib/utils.ts",
+            "line": 4,
+            "rule": "env-read"
+          }
+        ]
+      }
+    ],
+    "infrastructure": [],
+    "findings": [
+      {
+        "value": {
+          "code": "secret_in_example_env",
+          "path": ".env.example",
+          "detail": ".env.example line 5: SHOPIFY_STORE_DOMAIN has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 5,
+            "rule": "env-example-secret"
+          }
+        ]
+      }
+    ],
+    "unknowns": [
+      "The node version is not pinned at the repository root."
+    ],
+    "risks": [
+      ".env.example is an example env file but SHOPIFY_STORE_DOMAIN looks like a real credential (value not recorded).",
+      "No Dockerfile at the repository root: the build recipe is inferred, not verified by a build.",
+      "No health endpoint found for web (.): add /healthz or configure one so deployments can be verified."
+    ]
+  },
+  "proposal": {
+    "manifest": {
+      "version": 1,
+      "services": [
+        {
+          "id": "svc-web",
+          "name": "web",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/vercel/commerce",
+            "ref": "f7521d57d29f0eb3d23c1399cf9bb299d61fcd21"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [
+            {
+              "key": "SHOPIFY_REVALIDATION_SECRET",
+              "secretRef": "vault:SHOPIFY_REVALIDATION_SECRET"
+            },
+            {
+              "key": "SHOPIFY_STOREFRONT_ACCESS_TOKEN",
+              "secretRef": "vault:SHOPIFY_STOREFRONT_ACCESS_TOKEN"
+            }
+          ],
+          "ownership": "managed"
+        }
+      ],
+      "resources": [],
+      "routes": [
+        {
+          "id": "rt-web",
+          "host": "web.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        }
+      ],
+      "bindings": [
+        {
+          "id": "bind-web-web-http",
+          "from": "rt-web",
+          "to": "svc-web",
+          "capability": "http",
+          "note": "Public traffic to web.example.invalid/ is routed to web."
+        }
+      ]
+    },
+    "explanations": [
+      "Service web (web): evidence package.json:16; size nano for sandbox, 1 replica.",
+      "web listens on 3000 (low confidence, from package.json:16).",
+      "web start command is recorded in the requirements (from package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "web: 2 secret-named variable(s) became vault references (no values); 0 config variable(s) carry a default that is visible in code."
+    ],
+    "placementHints": {},
+    "confidence": "low",
+    "unresolved": [
+      "No health endpoint was found for web: add one (for example /healthz) or accept an unverified deploy.",
+      "web (the repository root) has no Dockerfile; the build would use the inferred node recipe (pnpm install --frozen-lockfile; pnpm run build). Confirm it or add a Dockerfile.",
+      "Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "web needs 2 secret value(s) set in the vault: SHOPIFY_REVALIDATION_SECRET, SHOPIFY_STOREFRONT_ACCESS_TOKEN. Only the names are in the manifest.",
+      "web reads 4 config variable(s) with no default in code: COMPANY_NAME, SHOPIFY_STORE_DOMAIN, SITE_NAME, VERCEL_PROJECT_PRODUCTION_URL. Provide values if they are needed.",
+      "Security: .env.example line 5: SHOPIFY_STORE_DOMAIN has a value that looks like a real credential in an example file. The value was not recorded. Replace it with a placeholder and rotate it.",
+      "The node version is not pinned at the repository root."
+    ]
+  }
+}

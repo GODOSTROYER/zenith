@@ -1,0 +1,420 @@
+{
+  "repo": "BretFisher/node-docker-good-defaults",
+  "commit": "c29bfd0d03a60c0c4fb3d527120db15f2b94e709",
+  "intake": "github-live",
+  "ms": 97,
+  "requirements": {
+    "schemaVersion": 1,
+    "source": {
+      "kind": "github",
+      "ref": "c29bfd0d03a60c0c4fb3d527120db15f2b94e709",
+      "repo": "https://github.com/BretFisher/node-docker-good-defaults",
+      "commit": "c29bfd0d03a60c0c4fb3d527120db15f2b94e709"
+    },
+    "truncated": false,
+    "fileCount": 7,
+    "runtimes": [
+      {
+        "value": {
+          "language": "node",
+          "root": "",
+          "version": "18"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "Dockerfile",
+            "line": 4,
+            "rule": "dockerfile:FROM"
+          },
+          {
+            "path": "package.json",
+            "rule": "file:package.json"
+          }
+        ]
+      }
+    ],
+    "frameworks": [
+      {
+        "value": {
+          "name": "Express",
+          "root": "",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "package.json",
+            "line": 19,
+            "rule": "dep:npm:express"
+          }
+        ]
+      }
+    ],
+    "services": [
+      {
+        "value": {
+          "name": "web",
+          "root": "",
+          "kind": "web",
+          "startCommand": {
+            "value": "docker-entrypoint.sh node ./bin/www",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "Dockerfile",
+                "line": 51,
+                "rule": "dockerfile:CMD"
+              }
+            ]
+          },
+          "port": {
+            "value": 9229,
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "Dockerfile",
+                "line": 14,
+                "rule": "dockerfile:EXPOSE"
+              }
+            ]
+          },
+          "healthPath": {
+            "value": "/healthz",
+            "confidence": "medium",
+            "evidence": [
+              {
+                "path": "healthcheck.js",
+                "line": 7,
+                "rule": "route-literal"
+              },
+              {
+                "path": "index.js",
+                "line": 53,
+                "rule": "route-literal"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "Dockerfile",
+            "line": 14,
+            "rule": "dockerfile:EXPOSE"
+          },
+          {
+            "path": "docker-compose.yml",
+            "line": 7,
+            "rule": "compose:ports"
+          },
+          {
+            "path": "package.json",
+            "line": 19,
+            "rule": "dep:npm:express"
+          }
+        ]
+      }
+    ],
+    "builds": [
+      {
+        "value": {
+          "root": "",
+          "strategy": "dockerfile",
+          "dockerfile": "Dockerfile",
+          "needsDockerfile": false,
+          "note": "Dockerfile builds the image; Zenith builds it in the customer's own account, not in the control plane."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      }
+    ],
+    "datastores": [
+      {
+        "value": {
+          "kind": "mongodb",
+          "supportedInV1": false,
+          "root": "",
+          "note": "MongoDB is not a V1 resource kind. Use an external managed MongoDB and provide its connection string as a secret."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 45,
+            "rule": "compose:image:mongodb"
+          },
+          {
+            "path": "index.js",
+            "line": 27,
+            "rule": "url-scheme:mongodb"
+          },
+          {
+            "path": "package.json",
+            "line": 20,
+            "rule": "dep:npm:mongodb"
+          }
+        ]
+      }
+    ],
+    "migrations": [],
+    "healthEndpoints": [
+      {
+        "value": {
+          "root": "",
+          "path": "/healthz"
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "healthcheck.js",
+            "line": 7,
+            "rule": "route-literal"
+          },
+          {
+            "path": "index.js",
+            "line": 53,
+            "rule": "route-literal"
+          }
+        ]
+      }
+    ],
+    "envVars": [
+      {
+        "value": {
+          "name": "MONGO_DATABASE_NAME",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 7,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "MONGO_HOSTNAME",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 7,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "MONGO_PASSWORD",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 7,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "MONGO_PORT",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 7,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "MONGO_USERNAME",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 7,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "NODE_ENV",
+          "classification": "config",
+          "roots": [
+            ""
+          ],
+          "defaultValue": "$NODE_ENV"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "Dockerfile",
+            "line": 9,
+            "rule": "dockerfile:ENV"
+          },
+          {
+            "path": "docker-compose.yml",
+            "line": 7,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "PORT",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "Dockerfile",
+            "line": 13,
+            "rule": "dockerfile:ENV"
+          },
+          {
+            "path": "healthcheck.js",
+            "line": 6,
+            "rule": "env-read"
+          }
+        ]
+      }
+    ],
+    "infrastructure": [
+      {
+        "value": {
+          "kind": "docker-compose",
+          "path": "docker-compose.yml",
+          "detail": "2 compose service(s)"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "rule": "file:docker-compose"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "dockerfile",
+          "path": "Dockerfile"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      }
+    ],
+    "findings": [],
+    "unknowns": [],
+    "risks": [
+      "Dockerfile exposes 2 ports; a Zenith service listens on one, so the first (9229) is used.",
+      "Port mismatch in . (web): Dockerfile EXPOSE says 9229 but PORT default in code says 8080. 9229 was used; check which is right.",
+      "Port mismatch in . (web): Dockerfile EXPOSE says 9229 but compose ports says 3000. 9229 was used; check which is right.",
+      "Unsupported datastore mongodb (used under .): MongoDB is not a V1 resource kind. Use an external managed MongoDB and provide its connection string as a secret."
+    ]
+  },
+  "proposal": {
+    "manifest": {
+      "version": 1,
+      "services": [
+        {
+          "id": "svc-web",
+          "name": "web",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/BretFisher/node-docker-good-defaults",
+            "ref": "c29bfd0d03a60c0c4fb3d527120db15f2b94e709",
+            "dockerfile": "Dockerfile"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 9229,
+          "healthPath": "/healthz",
+          "env": [
+            {
+              "key": "MONGO_PASSWORD",
+              "secretRef": "vault:MONGO_PASSWORD"
+            }
+          ],
+          "ownership": "managed"
+        }
+      ],
+      "resources": [],
+      "routes": [
+        {
+          "id": "rt-web",
+          "host": "web.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        }
+      ],
+      "bindings": [
+        {
+          "id": "bind-web-web-http",
+          "from": "rt-web",
+          "to": "svc-web",
+          "capability": "http",
+          "note": "Public traffic to web.example.invalid/ is routed to web."
+        }
+      ]
+    },
+    "explanations": [
+      "Service web (web): evidence Dockerfile:14; size nano for sandbox, 1 replica.",
+      "web listens on 9229 (high confidence, from Dockerfile:14).",
+      "web health check path /healthz (from healthcheck.js:7).",
+      "web start command is recorded in the requirements (from Dockerfile:51, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "web: 1 secret-named variable(s) became vault references (no values); 0 config variable(s) carry a default that is visible in code."
+    ],
+    "placementHints": {},
+    "confidence": "medium",
+    "unresolved": [
+      "mongodb is required (.; evidence docker-compose.yml:45) but the V1 manifest has no mongodb resource kind: MongoDB is not a V1 resource kind. Use an external managed MongoDB and provide its connection string as a secret.",
+      "Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "web needs 1 secret value(s) set in the vault: MONGO_PASSWORD. Only the names are in the manifest.",
+      "web reads 4 config variable(s) with no default in code: MONGO_DATABASE_NAME, MONGO_HOSTNAME, MONGO_PORT, MONGO_USERNAME. Provide values if they are needed."
+    ]
+  }
+}

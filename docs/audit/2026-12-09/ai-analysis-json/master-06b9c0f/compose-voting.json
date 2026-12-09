@@ -1,0 +1,1299 @@
+{
+  "repo": "dockersamples/example-voting-app",
+  "commit": "63e9150ca17af4ed05880d4245e486481f73fcb4",
+  "intake": "github-live",
+  "ms": 192,
+  "requirements": {
+    "schemaVersion": 1,
+    "source": {
+      "kind": "github",
+      "ref": "63e9150ca17af4ed05880d4245e486481f73fcb4",
+      "repo": "https://github.com/dockersamples/example-voting-app",
+      "commit": "63e9150ca17af4ed05880d4245e486481f73fcb4"
+    },
+    "truncated": false,
+    "fileCount": 18,
+    "runtimes": [
+      {
+        "value": {
+          "language": "node",
+          "root": "result",
+          "version": "18"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "result/Dockerfile",
+            "line": 1,
+            "rule": "dockerfile:FROM"
+          },
+          {
+            "path": "result/package.json",
+            "rule": "file:package.json"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "python",
+          "root": "seed-data",
+          "version": "3.9"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "seed-data/Dockerfile",
+            "line": 1,
+            "rule": "dockerfile:FROM"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "python",
+          "root": "vote",
+          "version": "3.11"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "vote/Dockerfile",
+            "line": 2,
+            "rule": "dockerfile:FROM"
+          },
+          {
+            "path": "vote/requirements.txt",
+            "rule": "file:requirements.txt"
+          }
+        ]
+      }
+    ],
+    "frameworks": [
+      {
+        "value": {
+          "name": "Express",
+          "root": "result",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "result/package.json",
+            "line": 14,
+            "rule": "dep:npm:express"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Flask",
+          "root": "vote",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "vote/requirements.txt",
+            "line": 1,
+            "rule": "dep:pip:flask"
+          }
+        ]
+      }
+    ],
+    "services": [
+      {
+        "value": {
+          "name": "result",
+          "root": "",
+          "kind": "web",
+          "port": {
+            "value": 80,
+            "confidence": "medium",
+            "evidence": [
+              {
+                "path": "docker-compose.images.yml",
+                "line": 19,
+                "rule": "compose:service"
+              }
+            ]
+          },
+          "image": "dockersamples/examplevotingapp_result"
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "docker-compose.images.yml",
+            "line": 19,
+            "rule": "compose:service"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "vote",
+          "root": "",
+          "kind": "web",
+          "port": {
+            "value": 80,
+            "confidence": "medium",
+            "evidence": [
+              {
+                "path": "docker-compose.images.yml",
+                "line": 8,
+                "rule": "compose:service"
+              }
+            ]
+          },
+          "image": "dockersamples/examplevotingapp_vote"
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "docker-compose.images.yml",
+            "line": 8,
+            "rule": "compose:service"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "worker",
+          "root": "",
+          "kind": "worker",
+          "image": "dockersamples/examplevotingapp_worker"
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "docker-compose.images.yml",
+            "line": 30,
+            "rule": "compose:service"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "result-2",
+          "root": "result",
+          "kind": "web",
+          "startCommand": {
+            "value": "/usr/bin/tini -- node server.js",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "result/Dockerfile",
+                "line": 25,
+                "rule": "dockerfile:CMD"
+              }
+            ]
+          },
+          "port": {
+            "value": 80,
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "docker-compose.yml",
+                "line": 27,
+                "rule": "compose:ports"
+              },
+              {
+                "path": "result/Dockerfile",
+                "line": 21,
+                "rule": "dockerfile:ENV"
+              },
+              {
+                "path": "result/Dockerfile",
+                "line": 22,
+                "rule": "dockerfile:EXPOSE"
+              },
+              {
+                "path": "result/docker-compose.test.yml",
+                "line": 24,
+                "rule": "compose:ports"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 27,
+            "rule": "compose:ports"
+          },
+          {
+            "path": "result/Dockerfile",
+            "line": 22,
+            "rule": "dockerfile:EXPOSE"
+          },
+          {
+            "path": "result/package.json",
+            "line": 14,
+            "rule": "dep:npm:express"
+          },
+          {
+            "path": "result/server.js",
+            "rule": "listen-call"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "result-worker",
+          "root": "result",
+          "kind": "worker"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "result/docker-compose.test.yml",
+            "line": 5,
+            "rule": "compose:service"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "seed-data",
+          "root": "seed-data",
+          "kind": "web",
+          "startCommand": {
+            "value": "/seed/generate-votes.sh",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "seed-data/Dockerfile",
+                "line": 16,
+                "rule": "dockerfile:CMD"
+              }
+            ]
+          }
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "seed-data/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "seed-data-worker",
+          "root": "seed-data",
+          "kind": "worker"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 81,
+            "rule": "compose:service"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "vote-2",
+          "root": "vote",
+          "kind": "web",
+          "startCommand": {
+            "value": "gunicorn app:app -b 0.0.0.0:80 --log-file - --access-logfile - --workers 4 --keep-alive 0",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "vote/Dockerfile",
+                "line": 32,
+                "rule": "dockerfile:CMD"
+              }
+            ]
+          },
+          "port": {
+            "value": 80,
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "docker-compose.yml",
+                "line": 6,
+                "rule": "compose:ports"
+              },
+              {
+                "path": "result/docker-compose.test.yml",
+                "line": 14,
+                "rule": "compose:ports"
+              },
+              {
+                "path": "vote/Dockerfile",
+                "line": 29,
+                "rule": "dockerfile:EXPOSE"
+              },
+              {
+                "path": "vote/Dockerfile",
+                "line": 32,
+                "rule": "dockerfile:CMD"
+              },
+              {
+                "path": "vote/app.py",
+                "line": 51,
+                "rule": "run-port"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 6,
+            "rule": "compose:ports"
+          },
+          {
+            "path": "vote/Dockerfile",
+            "line": 29,
+            "rule": "dockerfile:EXPOSE"
+          },
+          {
+            "path": "vote/app.py",
+            "rule": "listen-call"
+          },
+          {
+            "path": "vote/requirements.txt",
+            "line": 1,
+            "rule": "dep:pip:flask"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "worker-2",
+          "root": "worker",
+          "kind": "web",
+          "startCommand": {
+            "value": "dotnet Worker.dll",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "worker/Dockerfile",
+                "line": 28,
+                "rule": "dockerfile:ENTRYPOINT"
+              }
+            ]
+          }
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "worker/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "worker-worker",
+          "root": "worker",
+          "kind": "worker"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 43,
+            "rule": "compose:service"
+          }
+        ]
+      }
+    ],
+    "builds": [
+      {
+        "value": {
+          "root": "result",
+          "strategy": "dockerfile",
+          "dockerfile": "result/Dockerfile",
+          "needsDockerfile": false,
+          "note": "result/Dockerfile builds the image; Zenith builds it in the customer's own account, not in the control plane."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "result/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "seed-data",
+          "strategy": "dockerfile",
+          "dockerfile": "seed-data/Dockerfile",
+          "needsDockerfile": false,
+          "note": "seed-data/Dockerfile builds the image; Zenith builds it in the customer's own account, not in the control plane."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "seed-data/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "vote",
+          "strategy": "dockerfile",
+          "dockerfile": "vote/Dockerfile",
+          "needsDockerfile": false,
+          "note": "vote/Dockerfile builds the image; Zenith builds it in the customer's own account, not in the control plane."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "vote/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "worker",
+          "strategy": "dockerfile",
+          "dockerfile": "worker/Dockerfile",
+          "needsDockerfile": false,
+          "note": "worker/Dockerfile builds the image; Zenith builds it in the customer's own account, not in the control plane."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "worker/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      }
+    ],
+    "datastores": [
+      {
+        "value": {
+          "kind": "postgres",
+          "supportedInV1": true,
+          "root": ""
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.images.yml",
+            "line": 22,
+            "rule": "compose:image:postgres"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "postgres",
+          "supportedInV1": true,
+          "root": "result"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 32,
+            "rule": "compose:image:postgres"
+          },
+          {
+            "path": "result/docker-compose.test.yml",
+            "line": 47,
+            "rule": "compose:image:postgres"
+          },
+          {
+            "path": "result/package.json",
+            "line": 16,
+            "rule": "dep:npm:pg"
+          },
+          {
+            "path": "result/server.js",
+            "line": 21,
+            "rule": "url-scheme:postgres"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "postgres",
+          "supportedInV1": true,
+          "root": "vote"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "result/docker-compose.test.yml",
+            "line": 47,
+            "rule": "compose:image:postgres"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "postgres",
+          "supportedInV1": true,
+          "root": "worker"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 32,
+            "rule": "compose:image:postgres"
+          },
+          {
+            "path": "result/docker-compose.test.yml",
+            "line": 47,
+            "rule": "compose:image:postgres"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "redis",
+          "supportedInV1": true,
+          "root": ""
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.images.yml",
+            "line": 11,
+            "rule": "compose:image:redis"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "redis",
+          "supportedInV1": true,
+          "root": "result"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "result/docker-compose.test.yml",
+            "line": 42,
+            "rule": "compose:image:redis"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "redis",
+          "supportedInV1": true,
+          "root": "vote"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 11,
+            "rule": "compose:image:redis"
+          },
+          {
+            "path": "result/docker-compose.test.yml",
+            "line": 42,
+            "rule": "compose:image:redis"
+          },
+          {
+            "path": "vote/requirements.txt",
+            "line": 2,
+            "rule": "dep:pip:redis"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "redis",
+          "supportedInV1": true,
+          "root": "worker"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 11,
+            "rule": "compose:image:redis"
+          },
+          {
+            "path": "result/docker-compose.test.yml",
+            "line": 42,
+            "rule": "compose:image:redis"
+          }
+        ]
+      }
+    ],
+    "migrations": [],
+    "healthEndpoints": [],
+    "envVars": [
+      {
+        "value": {
+          "name": "FLASK_ENV",
+          "classification": "config",
+          "roots": [
+            "vote"
+          ],
+          "defaultValue": "development"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "vote/Dockerfile",
+            "line": 19,
+            "rule": "dockerfile:ENV"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "OPTION_A",
+          "classification": "config",
+          "roots": [
+            "vote"
+          ],
+          "defaultValue": "Cats"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "vote/app.py",
+            "line": 9,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "OPTION_B",
+          "classification": "config",
+          "roots": [
+            "vote"
+          ],
+          "defaultValue": "Dogs"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "vote/app.py",
+            "line": 10,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "PORT",
+          "classification": "config",
+          "roots": [
+            "result"
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "result/Dockerfile",
+            "line": 21,
+            "rule": "dockerfile:ENV"
+          },
+          {
+            "path": "result/server.js",
+            "line": 9,
+            "rule": "env-read"
+          }
+        ]
+      }
+    ],
+    "infrastructure": [
+      {
+        "value": {
+          "kind": "docker-compose",
+          "path": "docker-compose.images.yml",
+          "detail": "5 compose service(s)"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.images.yml",
+            "rule": "file:docker-compose"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "docker-compose",
+          "path": "docker-compose.yml",
+          "detail": "6 compose service(s)"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "rule": "file:docker-compose"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "docker-compose",
+          "path": "result/docker-compose.test.yml",
+          "detail": "6 compose service(s)"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "result/docker-compose.test.yml",
+            "rule": "file:docker-compose"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "dockerfile",
+          "path": "result/Dockerfile"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "result/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "dockerfile",
+          "path": "seed-data/Dockerfile"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "seed-data/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "dockerfile",
+          "path": "vote/Dockerfile"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "vote/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "dockerfile",
+          "path": "worker/Dockerfile"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "worker/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      }
+    ],
+    "monorepo": {
+      "value": {
+        "tool": "multiple-manifests",
+        "packages": [
+          {
+            "name": "result",
+            "root": "result"
+          },
+          {
+            "name": "seed-data",
+            "root": "seed-data"
+          },
+          {
+            "name": "vote",
+            "root": "vote"
+          },
+          {
+            "name": "worker",
+            "root": "worker"
+          }
+        ]
+      },
+      "confidence": "medium",
+      "evidence": [
+        {
+          "path": "result/package.json",
+          "rule": "multiple-project-roots"
+        },
+        {
+          "path": "result/package.json",
+          "rule": "workspace-package"
+        },
+        {
+          "path": "seed-data/package.json",
+          "rule": "multiple-project-roots"
+        },
+        {
+          "path": "vote/package.json",
+          "rule": "multiple-project-roots"
+        },
+        {
+          "path": "worker/package.json",
+          "rule": "multiple-project-roots"
+        }
+      ]
+    },
+    "findings": [],
+    "unknowns": [
+      "The listening port of seed-data (seed-data) could not be determined.",
+      "The listening port of worker-2 (worker) could not be determined.",
+      "The start command of result-worker (result) could not be determined.",
+      "The start command of seed-data-worker (seed-data) could not be determined.",
+      "The start command of worker-worker (worker) could not be determined."
+    ],
+    "risks": [
+      "No health endpoint found for result (.): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for result-2 (result): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for seed-data (seed-data): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for vote (.): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for vote-2 (vote): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for worker-2 (worker): add /healthz or configure one so deployments can be verified.",
+      "Port mismatch in result (web): Dockerfile EXPOSE says 80 but PORT default in code says 4000. 80 was used; check which is right."
+    ]
+  },
+  "proposal": {
+    "manifest": {
+      "version": 1,
+      "services": [
+        {
+          "id": "svc-result",
+          "name": "result",
+          "kind": "web",
+          "source": {
+            "type": "image",
+            "image": "dockersamples/examplevotingapp_result"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 80,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-vote",
+          "name": "vote",
+          "kind": "web",
+          "source": {
+            "type": "image",
+            "image": "dockersamples/examplevotingapp_vote"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 80,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-worker",
+          "name": "worker",
+          "kind": "worker",
+          "source": {
+            "type": "image",
+            "image": "dockersamples/examplevotingapp_worker"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-result-2",
+          "name": "result-2",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/dockersamples/example-voting-app",
+            "ref": "63e9150ca17af4ed05880d4245e486481f73fcb4",
+            "dockerfile": "result/Dockerfile"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 80,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-result-worker",
+          "name": "result-worker",
+          "kind": "worker",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/dockersamples/example-voting-app",
+            "ref": "63e9150ca17af4ed05880d4245e486481f73fcb4",
+            "dockerfile": "result/Dockerfile"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-seed-data",
+          "name": "seed-data",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/dockersamples/example-voting-app",
+            "ref": "63e9150ca17af4ed05880d4245e486481f73fcb4",
+            "dockerfile": "seed-data/Dockerfile"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-seed-data-worker",
+          "name": "seed-data-worker",
+          "kind": "worker",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/dockersamples/example-voting-app",
+            "ref": "63e9150ca17af4ed05880d4245e486481f73fcb4",
+            "dockerfile": "seed-data/Dockerfile"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-vote-2",
+          "name": "vote-2",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/dockersamples/example-voting-app",
+            "ref": "63e9150ca17af4ed05880d4245e486481f73fcb4",
+            "dockerfile": "vote/Dockerfile"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 80,
+          "env": [
+            {
+              "key": "FLASK_ENV",
+              "value": "development"
+            },
+            {
+              "key": "OPTION_A",
+              "value": "Cats"
+            },
+            {
+              "key": "OPTION_B",
+              "value": "Dogs"
+            }
+          ],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-worker-2",
+          "name": "worker-2",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/dockersamples/example-voting-app",
+            "ref": "63e9150ca17af4ed05880d4245e486481f73fcb4",
+            "dockerfile": "worker/Dockerfile"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "env": [],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-worker-worker",
+          "name": "worker-worker",
+          "kind": "worker",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/dockersamples/example-voting-app",
+            "ref": "63e9150ca17af4ed05880d4245e486481f73fcb4",
+            "dockerfile": "worker/Dockerfile"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "env": [],
+          "ownership": "managed"
+        }
+      ],
+      "resources": [
+        {
+          "id": "res-cache",
+          "name": "cache",
+          "kind": "redis",
+          "config": {},
+          "size": "nano",
+          "ownership": "managed"
+        },
+        {
+          "id": "res-db",
+          "name": "db",
+          "kind": "postgres",
+          "config": {},
+          "size": "nano",
+          "ownership": "managed"
+        }
+      ],
+      "routes": [
+        {
+          "id": "rt-result",
+          "host": "result.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-vote",
+          "host": "vote.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-result-2",
+          "host": "result-2.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-seed-data",
+          "host": "seed-data.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-vote-2",
+          "host": "vote-2.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-worker-2",
+          "host": "worker-2.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        }
+      ],
+      "bindings": [
+        {
+          "id": "bind-result-db-sql",
+          "from": "svc-result",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "result reads and writes relational data in db (sql); inferred from docker-compose.images.yml:22."
+        },
+        {
+          "id": "bind-vote-db-sql",
+          "from": "svc-vote",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "vote reads and writes relational data in db (sql); inferred from docker-compose.images.yml:22."
+        },
+        {
+          "id": "bind-worker-db-sql",
+          "from": "svc-worker",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "worker reads and writes relational data in db (sql); inferred from docker-compose.images.yml:22."
+        },
+        {
+          "id": "bind-result-2-db-sql",
+          "from": "svc-result-2",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "result-2 reads and writes relational data in db (sql); inferred from docker-compose.yml:32."
+        },
+        {
+          "id": "bind-result-worker-db-sql",
+          "from": "svc-result-worker",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "result-worker reads and writes relational data in db (sql); inferred from docker-compose.yml:32."
+        },
+        {
+          "id": "bind-vote-2-db-sql",
+          "from": "svc-vote-2",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "vote-2 reads and writes relational data in db (sql); inferred from result/docker-compose.test.yml:47."
+        },
+        {
+          "id": "bind-worker-2-db-sql",
+          "from": "svc-worker-2",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "worker-2 reads and writes relational data in db (sql); inferred from docker-compose.yml:32."
+        },
+        {
+          "id": "bind-worker-worker-db-sql",
+          "from": "svc-worker-worker",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "worker-worker reads and writes relational data in db (sql); inferred from docker-compose.yml:32."
+        },
+        {
+          "id": "bind-result-cache-cache",
+          "from": "svc-result",
+          "to": "res-cache",
+          "capability": "cache",
+          "note": "result uses cache as a cache or job store (cache); inferred from docker-compose.images.yml:11."
+        },
+        {
+          "id": "bind-vote-cache-cache",
+          "from": "svc-vote",
+          "to": "res-cache",
+          "capability": "cache",
+          "note": "vote uses cache as a cache or job store (cache); inferred from docker-compose.images.yml:11."
+        },
+        {
+          "id": "bind-worker-cache-cache",
+          "from": "svc-worker",
+          "to": "res-cache",
+          "capability": "cache",
+          "note": "worker uses cache as a cache or job store (cache); inferred from docker-compose.images.yml:11."
+        },
+        {
+          "id": "bind-result-2-cache-cache",
+          "from": "svc-result-2",
+          "to": "res-cache",
+          "capability": "cache",
+          "note": "result-2 uses cache as a cache or job store (cache); inferred from result/docker-compose.test.yml:42."
+        },
+        {
+          "id": "bind-result-worker-cache-cache",
+          "from": "svc-result-worker",
+          "to": "res-cache",
+          "capability": "cache",
+          "note": "result-worker uses cache as a cache or job store (cache); inferred from result/docker-compose.test.yml:42."
+        },
+        {
+          "id": "bind-vote-2-cache-cache",
+          "from": "svc-vote-2",
+          "to": "res-cache",
+          "capability": "cache",
+          "note": "vote-2 uses cache as a cache or job store (cache); inferred from docker-compose.yml:11."
+        },
+        {
+          "id": "bind-worker-2-cache-cache",
+          "from": "svc-worker-2",
+          "to": "res-cache",
+          "capability": "cache",
+          "note": "worker-2 uses cache as a cache or job store (cache); inferred from docker-compose.yml:11."
+        },
+        {
+          "id": "bind-worker-worker-cache-cache",
+          "from": "svc-worker-worker",
+          "to": "res-cache",
+          "capability": "cache",
+          "note": "worker-worker uses cache as a cache or job store (cache); inferred from docker-compose.yml:11."
+        },
+        {
+          "id": "bind-result-result-http",
+          "from": "rt-result",
+          "to": "svc-result",
+          "capability": "http",
+          "note": "Public traffic to result.example.invalid/ is routed to result."
+        },
+        {
+          "id": "bind-vote-vote-http",
+          "from": "rt-vote",
+          "to": "svc-vote",
+          "capability": "http",
+          "note": "Public traffic to vote.example.invalid/ is routed to vote."
+        },
+        {
+          "id": "bind-result-2-result-2-http",
+          "from": "rt-result-2",
+          "to": "svc-result-2",
+          "capability": "http",
+          "note": "Public traffic to result-2.example.invalid/ is routed to result-2."
+        },
+        {
+          "id": "bind-seed-data-seed-data-http",
+          "from": "rt-seed-data",
+          "to": "svc-seed-data",
+          "capability": "http",
+          "note": "Public traffic to seed-data.example.invalid/ is routed to seed-data."
+        },
+        {
+          "id": "bind-vote-2-vote-2-http",
+          "from": "rt-vote-2",
+          "to": "svc-vote-2",
+          "capability": "http",
+          "note": "Public traffic to vote-2.example.invalid/ is routed to vote-2."
+        },
+        {
+          "id": "bind-worker-2-worker-2-http",
+          "from": "rt-worker-2",
+          "to": "svc-worker-2",
+          "capability": "http",
+          "note": "Public traffic to worker-2.example.invalid/ is routed to worker-2."
+        }
+      ]
+    },
+    "explanations": [
+      "Service result (web): evidence docker-compose.images.yml:19; size nano for sandbox, 1 replica.",
+      "result listens on 80 (medium confidence, from docker-compose.images.yml:19).",
+      "Service vote (web): evidence docker-compose.images.yml:8; size nano for sandbox, 1 replica.",
+      "vote listens on 80 (medium confidence, from docker-compose.images.yml:8).",
+      "Service worker (worker): evidence docker-compose.images.yml:30; size nano for sandbox, 1 replica.",
+      "Service result-2 (web): evidence docker-compose.yml:27; size nano for sandbox, 1 replica.",
+      "result-2 listens on 80 (high confidence, from docker-compose.yml:27).",
+      "result-2 start command is recorded in the requirements (from result/Dockerfile:25, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service result-worker (worker): evidence result/docker-compose.test.yml:5; size nano for sandbox, 1 replica.",
+      "Service seed-data (web): evidence seed-data/Dockerfile; size nano for sandbox, 1 replica.",
+      "seed-data start command is recorded in the requirements (from seed-data/Dockerfile:16, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service seed-data-worker (worker): evidence docker-compose.yml:81; size nano for sandbox, 1 replica.",
+      "Service vote-2 (web): evidence docker-compose.yml:6; size nano for sandbox, 1 replica.",
+      "vote-2 listens on 80 (high confidence, from docker-compose.yml:6).",
+      "vote-2 start command is recorded in the requirements (from vote/Dockerfile:32, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service worker-2 (web): evidence worker/Dockerfile; size nano for sandbox, 1 replica.",
+      "worker-2 start command is recorded in the requirements (from worker/Dockerfile:28, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service worker-worker (worker): evidence docker-compose.yml:43; size nano for sandbox, 1 replica.",
+      "Managed postgres resource db: needed because of docker-compose.images.yml:22 (high confidence).",
+      "Managed redis resource cache: needed because of docker-compose.images.yml:11 (high confidence)."
+    ],
+    "placementHints": {},
+    "confidence": "low",
+    "unresolved": [
+      "No health endpoint was found for result: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for vote: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for result-2: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for seed-data: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for vote-2: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for worker-2: add one (for example /healthz) or accept an unverified deploy.",
+      "Public hostname for result is the placeholder result.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for vote is the placeholder vote.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for result-2 is the placeholder result-2.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for seed-data is the placeholder seed-data.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for vote-2 is the placeholder vote-2.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for worker-2 is the placeholder worker-2.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "The listening port of seed-data (seed-data) could not be determined.",
+      "The listening port of worker-2 (worker) could not be determined.",
+      "The start command of result-worker (result) could not be determined.",
+      "The start command of seed-data-worker (seed-data) could not be determined.",
+      "The start command of worker-worker (worker) could not be determined."
+    ]
+  }
+}

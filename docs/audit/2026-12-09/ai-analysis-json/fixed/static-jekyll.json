@@ -1,0 +1,126 @@
+{
+  "repo": "github/personal-website",
+  "commit": "ec99147d789ea3332274857d38aba8c3b5063ae5",
+  "intake": "github-live",
+  "ms": 99,
+  "requirements": {
+    "schemaVersion": 1,
+    "source": {
+      "kind": "github",
+      "ref": "ec99147d789ea3332274857d38aba8c3b5063ae5",
+      "repo": "https://github.com/github/personal-website",
+      "commit": "ec99147d789ea3332274857d38aba8c3b5063ae5"
+    },
+    "truncated": false,
+    "fileCount": 2,
+    "runtimes": [
+      {
+        "value": {
+          "language": "ruby",
+          "root": ""
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "Gemfile",
+            "rule": "file:Gemfile"
+          }
+        ]
+      }
+    ],
+    "frameworks": [],
+    "services": [
+      {
+        "value": {
+          "name": "web",
+          "root": "",
+          "kind": "static"
+        },
+        "confidence": "low",
+        "evidence": [
+          {
+            "path": "index.html",
+            "rule": "file:index.html"
+          }
+        ]
+      }
+    ],
+    "builds": [
+      {
+        "value": {
+          "root": "",
+          "strategy": "static",
+          "outputDir": ".",
+          "needsDockerfile": false,
+          "note": "A plain index.html at the repository root: serve the directory as-is."
+        },
+        "confidence": "low",
+        "evidence": [
+          {
+            "path": "index.html",
+            "rule": "file:index.html"
+          }
+        ]
+      }
+    ],
+    "datastores": [],
+    "migrations": [],
+    "healthEndpoints": [],
+    "envVars": [],
+    "infrastructure": [],
+    "findings": [],
+    "unknowns": [
+      "The ruby version is not pinned at the repository root."
+    ],
+    "risks": []
+  },
+  "proposal": {
+    "manifest": {
+      "version": 1,
+      "services": [
+        {
+          "id": "svc-web",
+          "name": "web",
+          "kind": "static",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/github/personal-website",
+            "ref": "ec99147d789ea3332274857d38aba8c3b5063ae5"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "env": [],
+          "ownership": "managed"
+        }
+      ],
+      "resources": [],
+      "routes": [
+        {
+          "id": "rt-web",
+          "host": "web.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        }
+      ],
+      "bindings": [
+        {
+          "id": "bind-web-web-http",
+          "from": "rt-web",
+          "to": "svc-web",
+          "capability": "http",
+          "note": "Public traffic to web.example.invalid/ is routed to web."
+        }
+      ]
+    },
+    "explanations": [
+      "Service web (static): evidence index.html; size nano for sandbox, 1 replica."
+    ],
+    "placementHints": {},
+    "confidence": "low",
+    "unresolved": [
+      "Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "The ruby version is not pinned at the repository root."
+    ]
+  }
+}

@@ -1,0 +1,1500 @@
+{
+  "repo": "tiangolo/full-stack-fastapi-template",
+  "commit": "a79cf1cd4c4b3884b24a9361844726736ae423fb",
+  "intake": "github-live",
+  "ms": 228,
+  "requirements": {
+    "schemaVersion": 1,
+    "source": {
+      "kind": "github",
+      "ref": "a79cf1cd4c4b3884b24a9361844726736ae423fb",
+      "repo": "https://github.com/tiangolo/full-stack-fastapi-template",
+      "commit": "a79cf1cd4c4b3884b24a9361844726736ae423fb"
+    },
+    "truncated": false,
+    "fileCount": 142,
+    "runtimes": [
+      {
+        "value": {
+          "language": "node",
+          "root": ""
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "package.json",
+            "rule": "file:package.json"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "frontend"
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "frontend/package.json",
+            "rule": "file:package.json"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "node",
+          "root": "packages/react-email"
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "packages/react-email/package.json",
+            "rule": "file:package.json"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "python",
+          "root": "",
+          "version": "3.14"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".python-version",
+            "line": 1,
+            "rule": "file:.python-version"
+          },
+          {
+            "path": "pyproject.toml",
+            "rule": "file:pyproject.toml"
+          }
+        ]
+      },
+      {
+        "value": {
+          "language": "python",
+          "root": "backend",
+          "version": ">=3.14,<4.0"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "backend/Dockerfile",
+            "line": 19,
+            "rule": "dockerfile:FROM"
+          },
+          {
+            "path": "backend/pyproject.toml",
+            "rule": "file:pyproject.toml"
+          },
+          {
+            "path": "backend/pyproject.toml",
+            "line": 5,
+            "rule": "pyproject:requires-python"
+          }
+        ]
+      }
+    ],
+    "frameworks": [
+      {
+        "value": {
+          "name": "FastAPI",
+          "root": "backend",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "backend/pyproject.toml",
+            "line": 7,
+            "rule": "dep:pip:fastapi"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "Vite",
+          "root": "frontend",
+          "role": "static"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "frontend/package.json",
+            "line": 63,
+            "rule": "dep:npm:vite"
+          }
+        ]
+      }
+    ],
+    "services": [
+      {
+        "value": {
+          "name": "proxy",
+          "root": "",
+          "kind": "web",
+          "startCommand": {
+            "value": "--providers.docker --providers.docker.exposedbydefault=false --entrypoints.http.address=:80 --accesslog --log --log.level=DEBUG --api --api.insecure=true",
+            "confidence": "medium",
+            "evidence": [
+              {
+                "path": "compose.override.yml",
+                "line": 3,
+                "rule": "compose:service"
+              }
+            ]
+          },
+          "port": {
+            "value": 80,
+            "confidence": "medium",
+            "evidence": [
+              {
+                "path": "compose.override.yml",
+                "line": 3,
+                "rule": "compose:service"
+              }
+            ]
+          },
+          "image": "traefik:v3.7"
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "compose.override.yml",
+            "line": 3,
+            "rule": "compose:service"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "web",
+          "root": "",
+          "kind": "web",
+          "startCommand": {
+            "value": "fastapi dev --host 0.0.0.0",
+            "confidence": "medium",
+            "evidence": [
+              {
+                "path": "compose.override.yml",
+                "line": 34,
+                "rule": "compose:command"
+              }
+            ]
+          },
+          "port": {
+            "value": 8000,
+            "confidence": "medium",
+            "evidence": [
+              {
+                "path": "compose.override.yml",
+                "line": 34,
+                "rule": "compose:ports"
+              }
+            ]
+          }
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "compose.override.yml",
+            "line": 34,
+            "rule": "compose:ports"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "adminer",
+          "root": "",
+          "kind": "worker",
+          "image": "adminer"
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "compose.yml",
+            "line": 34,
+            "rule": "compose:service"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "backend",
+          "root": "",
+          "kind": "worker",
+          "healthPath": {
+            "value": "/api/v1/utils/health-check/",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "compose.yml",
+                "line": 49,
+                "rule": "compose:service"
+              }
+            ]
+          },
+          "image": "backend:latest"
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "compose.yml",
+            "line": 49,
+            "rule": "compose:service"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "backend-2",
+          "root": "backend",
+          "kind": "web",
+          "startCommand": {
+            "value": "fastapi run --workers 4",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "backend/Dockerfile",
+                "line": 65,
+                "rule": "dockerfile:CMD"
+              }
+            ]
+          },
+          "port": {
+            "value": 8000,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "backend/pyproject.toml",
+                "line": 7,
+                "rule": "dep:pip:fastapi"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "backend/Dockerfile",
+            "rule": "file:Dockerfile"
+          },
+          {
+            "path": "backend/pyproject.toml",
+            "line": 7,
+            "rule": "dep:pip:fastapi"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "frontend",
+          "root": "frontend",
+          "kind": "static"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "frontend/package.json",
+            "line": 63,
+            "rule": "dep:npm:vite"
+          }
+        ]
+      }
+    ],
+    "builds": [
+      {
+        "value": {
+          "root": "",
+          "strategy": "buildpack",
+          "language": "node",
+          "installCommand": "npm install",
+          "needsDockerfile": false,
+          "note": "Inferred Node.js recipe (package.json scripts); not verified by a build."
+        },
+        "confidence": "low",
+        "evidence": [
+          {
+            "path": "package.json",
+            "rule": "buildpack:node"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "backend",
+          "strategy": "dockerfile",
+          "dockerfile": "backend/Dockerfile",
+          "needsDockerfile": false,
+          "note": "backend/Dockerfile builds the image; Zenith builds it in the customer's own account, not in the control plane."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "backend/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "frontend",
+          "strategy": "dockerfile",
+          "dockerfile": "frontend/Dockerfile.playwright",
+          "needsDockerfile": false,
+          "note": "frontend/Dockerfile.playwright builds the image; Zenith builds it in the customer's own account, not in the control plane."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "frontend/Dockerfile.playwright",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      }
+    ],
+    "datastores": [
+      {
+        "value": {
+          "kind": "email",
+          "supportedInV1": true,
+          "root": "",
+          "engine": "smtp"
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "compose.override.yml",
+            "line": 71,
+            "rule": "compose:image:email"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "postgres",
+          "supportedInV1": true,
+          "root": ""
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "compose.yml",
+            "line": 20,
+            "rule": "compose:image:postgres"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "postgres",
+          "supportedInV1": true,
+          "root": "backend"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "backend/app/core/config.py",
+            "line": 37,
+            "rule": "url-scheme:postgres"
+          },
+          {
+            "path": "backend/app/core/config.py",
+            "line": 37,
+            "rule": "url-scheme:postgresql"
+          },
+          {
+            "path": "backend/app/core/config.py",
+            "line": 39,
+            "rule": "url-scheme:postgresql"
+          },
+          {
+            "path": "backend/pyproject.toml",
+            "line": 15,
+            "rule": "dep:pip:psycopg"
+          }
+        ]
+      }
+    ],
+    "migrations": [
+      {
+        "value": {
+          "root": "backend",
+          "tool": "alembic",
+          "command": "alembic upgrade head"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "backend/alembic.ini",
+            "rule": "file:alembic.ini"
+          }
+        ]
+      }
+    ],
+    "healthEndpoints": [],
+    "envVars": [
+      {
+        "value": {
+          "name": "ADMINER_DESIGN",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "compose.yml",
+            "line": 34,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "DATABASE_URL",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env",
+            "line": 18,
+            "rule": "committed-env"
+          },
+          {
+            "path": "compose.yml",
+            "line": 49,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "EMAILS_FROM_EMAIL",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env",
+            "line": 12,
+            "rule": "committed-env"
+          },
+          {
+            "path": "compose.yml",
+            "line": 49,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "FASTAPI_ENV",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env",
+            "line": 2,
+            "rule": "committed-env"
+          },
+          {
+            "path": "compose.override.yml",
+            "line": 34,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "FIRST_SUPERUSER",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env",
+            "line": 7,
+            "rule": "committed-env"
+          },
+          {
+            "path": "compose.override.yml",
+            "line": 77,
+            "rule": "compose:environment"
+          },
+          {
+            "path": "compose.yml",
+            "line": 49,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "FIRST_SUPERUSER_PASSWORD",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env",
+            "line": 8,
+            "rule": "committed-env"
+          },
+          {
+            "path": "compose.override.yml",
+            "line": 77,
+            "rule": "compose:environment"
+          },
+          {
+            "path": "compose.yml",
+            "line": 49,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "FRONTEND_HOST",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "compose.deploy.yml",
+            "line": 47,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "MAILPIT_HOST",
+          "classification": "config",
+          "roots": [
+            "",
+            "frontend"
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "compose.override.yml",
+            "line": 77,
+            "rule": "compose:environment"
+          },
+          {
+            "path": "frontend/.env",
+            "line": 2,
+            "rule": "committed-env"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "PLAYWRIGHT_BASE_URL",
+          "classification": "config",
+          "roots": [
+            "",
+            "frontend"
+          ],
+          "defaultValue": "http://localhost:5173"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "compose.override.yml",
+            "line": 77,
+            "rule": "compose:environment"
+          },
+          {
+            "path": "frontend/playwright.config.ts",
+            "line": 4,
+            "rule": "env-read"
+          },
+          {
+            "path": "frontend/playwright.config.ts",
+            "line": 88,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "PLAYWRIGHT_HTML_HOST",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "compose.override.yml",
+            "line": 77,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "POSTGRES_PASSWORD",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env",
+            "line": 17,
+            "rule": "committed-env"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "PROJECT_NAME",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env",
+            "line": 4,
+            "rule": "committed-env"
+          },
+          {
+            "path": "compose.yml",
+            "line": 49,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "PYTHONUNBUFFERED",
+          "classification": "config",
+          "roots": [
+            "backend"
+          ],
+          "defaultValue": "1"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "backend/Dockerfile",
+            "line": 21,
+            "rule": "dockerfile:ENV"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SECRET_KEY",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env",
+            "line": 6,
+            "rule": "committed-env"
+          },
+          {
+            "path": "compose.yml",
+            "line": 49,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SENTRY_DSN",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "compose.yml",
+            "line": 49,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SMTP_HOST",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env",
+            "line": 11,
+            "rule": "committed-env"
+          },
+          {
+            "path": "compose.override.yml",
+            "line": 34,
+            "rule": "compose:environment"
+          },
+          {
+            "path": "compose.yml",
+            "line": 49,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SMTP_PASSWORD",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "compose.yml",
+            "line": 49,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SMTP_PORT",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env",
+            "line": 14,
+            "rule": "committed-env"
+          },
+          {
+            "path": "compose.override.yml",
+            "line": 34,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SMTP_TLS",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env",
+            "line": 13,
+            "rule": "committed-env"
+          },
+          {
+            "path": "compose.override.yml",
+            "line": 34,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SMTP_USER",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "compose.yml",
+            "line": 49,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "UV_COMPILE_BYTECODE",
+          "classification": "config",
+          "roots": [
+            "backend"
+          ],
+          "defaultValue": "1"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "backend/Dockerfile",
+            "line": 29,
+            "rule": "dockerfile:ENV"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "UV_LINK_MODE",
+          "classification": "config",
+          "roots": [
+            "backend"
+          ],
+          "defaultValue": "copy"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "backend/Dockerfile",
+            "line": 33,
+            "rule": "dockerfile:ENV"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "VITE_API_URL",
+          "classification": "config",
+          "roots": [
+            "",
+            "frontend"
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "compose.override.yml",
+            "line": 77,
+            "rule": "compose:environment"
+          },
+          {
+            "path": "frontend/.env",
+            "line": 1,
+            "rule": "committed-env"
+          },
+          {
+            "path": "frontend/src/main.tsx",
+            "line": 18,
+            "rule": "env-read"
+          }
+        ]
+      }
+    ],
+    "infrastructure": [
+      {
+        "value": {
+          "kind": "docker-compose",
+          "path": "compose.deploy.yml",
+          "detail": "4 compose service(s)"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "compose.deploy.yml",
+            "rule": "file:docker-compose"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "docker-compose",
+          "path": "compose.override.yml",
+          "detail": "6 compose service(s)"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "compose.override.yml",
+            "rule": "file:docker-compose"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "docker-compose",
+          "path": "compose.yml",
+          "detail": "4 compose service(s)"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "compose.yml",
+            "rule": "file:docker-compose"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "dockerfile",
+          "path": "backend/Dockerfile"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "backend/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "dockerfile",
+          "path": "frontend/Dockerfile.playwright"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "frontend/Dockerfile.playwright",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      }
+    ],
+    "monorepo": {
+      "value": {
+        "tool": "npm workspaces",
+        "packages": [
+          {
+            "name": "backend",
+            "root": "backend"
+          },
+          {
+            "name": "frontend",
+            "root": "frontend"
+          },
+          {
+            "name": "emails",
+            "root": "packages/react-email"
+          }
+        ]
+      },
+      "confidence": "high",
+      "evidence": [
+        {
+          "path": "frontend/package.json",
+          "rule": "workspace-package"
+        },
+        {
+          "path": "package.json",
+          "rule": "package.json:workspaces"
+        },
+        {
+          "path": "packages/react-email/package.json",
+          "rule": "workspace-package"
+        }
+      ]
+    },
+    "findings": [
+      {
+        "value": {
+          "code": "committed_env",
+          "path": ".env",
+          "detail": ".env is a committed environment file with 11 variable value(s) set (11 names). Values were not read into the analysis. Rotate anything real in it and remove it from the repository."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env",
+            "line": 2,
+            "rule": "committed-env"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "committed_env",
+          "path": "frontend/.env",
+          "detail": "frontend/.env is a committed environment file with 2 variable value(s) set (2 names). Values were not read into the analysis. Rotate anything real in it and remove it from the repository."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "frontend/.env",
+            "line": 1,
+            "rule": "committed-env"
+          }
+        ]
+      }
+    ],
+    "unknowns": [
+      "The node version is not pinned at frontend.",
+      "The node version is not pinned at the repository root.",
+      "compose.deploy.yml: compose service \"adminer\" declares no image or build (an override fragment); it was not treated as a separate service.",
+      "compose.deploy.yml: compose service \"backend\" declares no image or build (an override fragment); it was not treated as a separate service.",
+      "compose.deploy.yml: compose service \"db\" declares no image or build (an override fragment); it was not treated as a separate service.",
+      "compose.deploy.yml: compose service \"proxy\" declares no image or build (an override fragment); it was not treated as a separate service.",
+      "compose.override.yml: compose service \"adminer\" declares no image or build (an override fragment); it was not treated as a separate service.",
+      "compose.override.yml: compose service \"db\" declares no image or build (an override fragment); it was not treated as a separate service."
+    ],
+    "risks": [
+      "Committed environment file .env has values set (11 of 11 variables); values were not recorded. Rotate any real secrets in it.",
+      "Committed environment file frontend/.env has values set (2 of 2 variables); values were not recorded. Rotate any real secrets in it.",
+      "No Dockerfile at the repository root: the build recipe is inferred, not verified by a build.",
+      "No health endpoint found for backend-2 (backend): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for proxy (.): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for web (.): add /healthz or configure one so deployments can be verified.",
+      "Port mismatch in . (web): compose ports says 8000 but compose ports says 9323. 8000 was used; check which is right.",
+      "The archive contained entries that were refused and never read: 4 symbolic links."
+    ]
+  },
+  "proposal": {
+    "manifest": {
+      "version": 1,
+      "services": [
+        {
+          "id": "svc-proxy",
+          "name": "proxy",
+          "kind": "web",
+          "source": {
+            "type": "image",
+            "image": "traefik:v3.7"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 80,
+          "env": [
+            {
+              "key": "DATABASE_URL",
+              "secretRef": "vault:DATABASE_URL"
+            },
+            {
+              "key": "FIRST_SUPERUSER_PASSWORD",
+              "secretRef": "vault:FIRST_SUPERUSER_PASSWORD"
+            },
+            {
+              "key": "PLAYWRIGHT_BASE_URL",
+              "value": "http://localhost:5173"
+            },
+            {
+              "key": "POSTGRES_PASSWORD",
+              "secretRef": "vault:POSTGRES_PASSWORD"
+            },
+            {
+              "key": "SECRET_KEY",
+              "secretRef": "vault:SECRET_KEY"
+            },
+            {
+              "key": "SENTRY_DSN",
+              "secretRef": "vault:SENTRY_DSN"
+            },
+            {
+              "key": "SMTP_PASSWORD",
+              "secretRef": "vault:SMTP_PASSWORD"
+            }
+          ],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-web",
+          "name": "web",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/tiangolo/full-stack-fastapi-template",
+            "ref": "a79cf1cd4c4b3884b24a9361844726736ae423fb"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 8000,
+          "env": [
+            {
+              "key": "DATABASE_URL",
+              "secretRef": "vault:DATABASE_URL"
+            },
+            {
+              "key": "FIRST_SUPERUSER_PASSWORD",
+              "secretRef": "vault:FIRST_SUPERUSER_PASSWORD"
+            },
+            {
+              "key": "PLAYWRIGHT_BASE_URL",
+              "value": "http://localhost:5173"
+            },
+            {
+              "key": "POSTGRES_PASSWORD",
+              "secretRef": "vault:POSTGRES_PASSWORD"
+            },
+            {
+              "key": "SECRET_KEY",
+              "secretRef": "vault:SECRET_KEY"
+            },
+            {
+              "key": "SENTRY_DSN",
+              "secretRef": "vault:SENTRY_DSN"
+            },
+            {
+              "key": "SMTP_PASSWORD",
+              "secretRef": "vault:SMTP_PASSWORD"
+            }
+          ],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-adminer",
+          "name": "adminer",
+          "kind": "worker",
+          "source": {
+            "type": "image",
+            "image": "adminer"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "env": [
+            {
+              "key": "DATABASE_URL",
+              "secretRef": "vault:DATABASE_URL"
+            },
+            {
+              "key": "FIRST_SUPERUSER_PASSWORD",
+              "secretRef": "vault:FIRST_SUPERUSER_PASSWORD"
+            },
+            {
+              "key": "PLAYWRIGHT_BASE_URL",
+              "value": "http://localhost:5173"
+            },
+            {
+              "key": "POSTGRES_PASSWORD",
+              "secretRef": "vault:POSTGRES_PASSWORD"
+            },
+            {
+              "key": "SECRET_KEY",
+              "secretRef": "vault:SECRET_KEY"
+            },
+            {
+              "key": "SENTRY_DSN",
+              "secretRef": "vault:SENTRY_DSN"
+            },
+            {
+              "key": "SMTP_PASSWORD",
+              "secretRef": "vault:SMTP_PASSWORD"
+            }
+          ],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-backend",
+          "name": "backend",
+          "kind": "worker",
+          "source": {
+            "type": "image",
+            "image": "backend:latest"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "env": [
+            {
+              "key": "DATABASE_URL",
+              "secretRef": "vault:DATABASE_URL"
+            },
+            {
+              "key": "FIRST_SUPERUSER_PASSWORD",
+              "secretRef": "vault:FIRST_SUPERUSER_PASSWORD"
+            },
+            {
+              "key": "PLAYWRIGHT_BASE_URL",
+              "value": "http://localhost:5173"
+            },
+            {
+              "key": "POSTGRES_PASSWORD",
+              "secretRef": "vault:POSTGRES_PASSWORD"
+            },
+            {
+              "key": "SECRET_KEY",
+              "secretRef": "vault:SECRET_KEY"
+            },
+            {
+              "key": "SENTRY_DSN",
+              "secretRef": "vault:SENTRY_DSN"
+            },
+            {
+              "key": "SMTP_PASSWORD",
+              "secretRef": "vault:SMTP_PASSWORD"
+            }
+          ],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-backend-2",
+          "name": "backend-2",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/tiangolo/full-stack-fastapi-template",
+            "ref": "a79cf1cd4c4b3884b24a9361844726736ae423fb",
+            "dockerfile": "backend/Dockerfile"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 8000,
+          "env": [
+            {
+              "key": "PYTHONUNBUFFERED",
+              "value": "1"
+            },
+            {
+              "key": "UV_COMPILE_BYTECODE",
+              "value": "1"
+            },
+            {
+              "key": "UV_LINK_MODE",
+              "value": "copy"
+            }
+          ],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-frontend",
+          "name": "frontend",
+          "kind": "static",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/tiangolo/full-stack-fastapi-template",
+            "ref": "a79cf1cd4c4b3884b24a9361844726736ae423fb",
+            "dockerfile": "frontend/Dockerfile.playwright"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "env": [
+            {
+              "key": "PLAYWRIGHT_BASE_URL",
+              "value": "http://localhost:5173"
+            }
+          ],
+          "ownership": "managed"
+        }
+      ],
+      "resources": [
+        {
+          "id": "res-db",
+          "name": "db",
+          "kind": "postgres",
+          "config": {},
+          "size": "nano",
+          "ownership": "managed"
+        },
+        {
+          "id": "res-mail",
+          "name": "mail",
+          "kind": "email",
+          "config": {},
+          "size": "nano",
+          "ownership": "managed"
+        }
+      ],
+      "routes": [
+        {
+          "id": "rt-proxy",
+          "host": "proxy.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-web",
+          "host": "web.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-backend-2",
+          "host": "backend-2.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-frontend",
+          "host": "frontend.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        }
+      ],
+      "bindings": [
+        {
+          "id": "bind-proxy-mail-smtp",
+          "from": "svc-proxy",
+          "to": "res-mail",
+          "capability": "smtp",
+          "note": "proxy sends email through mail (smtp); inferred from compose.override.yml:71."
+        },
+        {
+          "id": "bind-web-mail-smtp",
+          "from": "svc-web",
+          "to": "res-mail",
+          "capability": "smtp",
+          "note": "web sends email through mail (smtp); inferred from compose.override.yml:71."
+        },
+        {
+          "id": "bind-adminer-mail-smtp",
+          "from": "svc-adminer",
+          "to": "res-mail",
+          "capability": "smtp",
+          "note": "adminer sends email through mail (smtp); inferred from compose.override.yml:71."
+        },
+        {
+          "id": "bind-backend-mail-smtp",
+          "from": "svc-backend",
+          "to": "res-mail",
+          "capability": "smtp",
+          "note": "backend sends email through mail (smtp); inferred from compose.override.yml:71."
+        },
+        {
+          "id": "bind-proxy-db-sql",
+          "from": "svc-proxy",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "proxy reads and writes relational data in db (sql); inferred from compose.yml:20."
+        },
+        {
+          "id": "bind-web-db-sql",
+          "from": "svc-web",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "web reads and writes relational data in db (sql); inferred from compose.yml:20."
+        },
+        {
+          "id": "bind-adminer-db-sql",
+          "from": "svc-adminer",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "adminer reads and writes relational data in db (sql); inferred from compose.yml:20."
+        },
+        {
+          "id": "bind-backend-db-sql",
+          "from": "svc-backend",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "backend reads and writes relational data in db (sql); inferred from compose.yml:20."
+        },
+        {
+          "id": "bind-backend-2-db-sql",
+          "from": "svc-backend-2",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "backend-2 reads and writes relational data in db (sql); inferred from backend/app/core/config.py:37."
+        },
+        {
+          "id": "bind-proxy-proxy-http",
+          "from": "rt-proxy",
+          "to": "svc-proxy",
+          "capability": "http",
+          "note": "Public traffic to proxy.example.invalid/ is routed to proxy."
+        },
+        {
+          "id": "bind-web-web-http",
+          "from": "rt-web",
+          "to": "svc-web",
+          "capability": "http",
+          "note": "Public traffic to web.example.invalid/ is routed to web."
+        },
+        {
+          "id": "bind-backend-2-backend-2-http",
+          "from": "rt-backend-2",
+          "to": "svc-backend-2",
+          "capability": "http",
+          "note": "Public traffic to backend-2.example.invalid/ is routed to backend-2."
+        },
+        {
+          "id": "bind-frontend-frontend-http",
+          "from": "rt-frontend",
+          "to": "svc-frontend",
+          "capability": "http",
+          "note": "Public traffic to frontend.example.invalid/ is routed to frontend."
+        }
+      ]
+    },
+    "explanations": [
+      "Service proxy (web): evidence compose.override.yml:3; size nano for sandbox, 1 replica.",
+      "proxy listens on 80 (medium confidence, from compose.override.yml:3).",
+      "proxy start command is recorded in the requirements (from compose.override.yml:3, medium confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service web (web): evidence compose.override.yml:34; size nano for sandbox, 1 replica.",
+      "web listens on 8000 (medium confidence, from compose.override.yml:34).",
+      "web start command is recorded in the requirements (from compose.override.yml:34, medium confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service adminer (worker): evidence compose.yml:34; size nano for sandbox, 1 replica.",
+      "Service backend (worker): evidence compose.yml:49; size nano for sandbox, 1 replica.",
+      "Service backend-2 (web): evidence backend/Dockerfile; size nano for sandbox, 1 replica.",
+      "backend-2 listens on 8000 (low confidence, from backend/pyproject.toml:7).",
+      "backend-2 start command is recorded in the requirements (from backend/Dockerfile:65, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service frontend (static): evidence frontend/package.json:63; size nano for sandbox, 1 replica.",
+      "Managed email resource mail: needed because of compose.override.yml:71 (medium confidence).",
+      "Managed postgres resource db: needed because of compose.yml:20 (high confidence).",
+      "proxy: 6 secret-named variable(s) became vault references (no values); 1 config variable(s) carry a default that is visible in code.",
+      "web: 6 secret-named variable(s) became vault references (no values); 1 config variable(s) carry a default that is visible in code.",
+      "adminer: 6 secret-named variable(s) became vault references (no values); 1 config variable(s) carry a default that is visible in code.",
+      "backend: 6 secret-named variable(s) became vault references (no values); 1 config variable(s) carry a default that is visible in code."
+    ],
+    "placementHints": {},
+    "confidence": "low",
+    "unresolved": [
+      "No health endpoint was found for proxy: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for web: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for backend-2: add one (for example /healthz) or accept an unverified deploy.",
+      "web (the repository root) has no Dockerfile; the build would use the inferred node recipe (npm install). Confirm it or add a Dockerfile.",
+      "Public hostname for proxy is the placeholder proxy.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for backend-2 is the placeholder backend-2.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for frontend is the placeholder frontend.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "proxy, web, adminer, backend need 6 secret value(s) set in the vault: DATABASE_URL, FIRST_SUPERUSER_PASSWORD, POSTGRES_PASSWORD, SECRET_KEY, SENTRY_DSN, SMTP_PASSWORD. Only the names are in the manifest.",
+      "proxy, web, adminer, backend read 13 config variable(s) with no default in code: ADMINER_DESIGN, EMAILS_FROM_EMAIL, FASTAPI_ENV, FIRST_SUPERUSER, FRONTEND_HOST, MAILPIT_HOST, PLAYWRIGHT_HTML_HOST, PROJECT_NAME, SMTP_HOST, SMTP_PORT, SMTP_TLS, SMTP_USER, VITE_API_URL. Provide values if they are needed.",
+      "frontend reads 2 config variable(s) with no default in code: MAILPIT_HOST, VITE_API_URL. Provide values if they are needed.",
+      "Run the migration command `alembic upgrade head` (alembic; from backend/alembic.ini) as a release step before traffic. Analysis never runs it.",
+      "Security: .env is a committed environment file with 11 variable value(s) set (11 names). Values were not read into the analysis. Rotate anything real in it and remove it from the repository.",
+      "Security: frontend/.env is a committed environment file with 2 variable value(s) set (2 names). Values were not read into the analysis. Rotate anything real in it and remove it from the repository.",
+      "The node version is not pinned at frontend.",
+      "The node version is not pinned at the repository root.",
+      "compose.deploy.yml: compose service \"adminer\" declares no image or build (an override fragment); it was not treated as a separate service.",
+      "compose.deploy.yml: compose service \"backend\" declares no image or build (an override fragment); it was not treated as a separate service.",
+      "compose.deploy.yml: compose service \"db\" declares no image or build (an override fragment); it was not treated as a separate service.",
+      "compose.deploy.yml: compose service \"proxy\" declares no image or build (an override fragment); it was not treated as a separate service.",
+      "compose.override.yml: compose service \"adminer\" declares no image or build (an override fragment); it was not treated as a separate service.",
+      "compose.override.yml: compose service \"db\" declares no image or build (an override fragment); it was not treated as a separate service."
+    ]
+  }
+}

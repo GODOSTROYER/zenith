@@ -1,0 +1,290 @@
+{
+  "repo": "gothinkster/golang-gin-realworld-example-app",
+  "commit": "de2be2ab883217c609a22b3872f200d9fad9cfb9",
+  "intake": "github-live",
+  "ms": 127,
+  "requirements": {
+    "schemaVersion": 1,
+    "source": {
+      "kind": "github",
+      "ref": "de2be2ab883217c609a22b3872f200d9fad9cfb9",
+      "repo": "https://github.com/gothinkster/golang-gin-realworld-example-app",
+      "commit": "de2be2ab883217c609a22b3872f200d9fad9cfb9"
+    },
+    "truncated": false,
+    "fileCount": 24,
+    "runtimes": [
+      {
+        "value": {
+          "language": "go",
+          "root": "",
+          "version": "1.21"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "go.mod",
+            "rule": "file:go.mod"
+          },
+          {
+            "path": "go.mod",
+            "line": 3,
+            "rule": "go.mod:go"
+          }
+        ]
+      }
+    ],
+    "frameworks": [
+      {
+        "value": {
+          "name": "Gin",
+          "root": "",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "go.mod",
+            "line": 6,
+            "rule": "dep:go:github.com/gin-gonic/gin"
+          }
+        ]
+      }
+    ],
+    "services": [
+      {
+        "value": {
+          "name": "web",
+          "root": "",
+          "kind": "web",
+          "startCommand": {
+            "value": "./app",
+            "confidence": "medium",
+            "evidence": [
+              {
+                "path": "go.mod",
+                "rule": "file:go.mod"
+              }
+            ]
+          },
+          "port": {
+            "value": 8080,
+            "confidence": "low",
+            "evidence": [
+              {
+                "path": "go.mod",
+                "line": 6,
+                "rule": "dep:go:github.com/gin-gonic/gin"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "go.mod",
+            "line": 6,
+            "rule": "dep:go:github.com/gin-gonic/gin"
+          },
+          {
+            "path": "hello.go",
+            "rule": "listen-call"
+          }
+        ]
+      }
+    ],
+    "builds": [
+      {
+        "value": {
+          "root": "",
+          "strategy": "buildpack",
+          "language": "go",
+          "installCommand": "go mod download",
+          "buildCommand": "go build -o app .",
+          "needsDockerfile": false,
+          "note": "Inferred Go recipe (go.mod); the binary is built as ./app."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "go.mod",
+            "rule": "buildpack:go"
+          }
+        ]
+      }
+    ],
+    "datastores": [
+      {
+        "value": {
+          "kind": "sqlite",
+          "supportedInV1": false,
+          "root": "",
+          "note": "SQLite is a local file and is lost when a container is replaced; V1 has no volumes. Use PostgreSQL for anything that must persist."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "go.mod",
+            "line": 34,
+            "rule": "dep:go:github.com/mattn/go-sqlite3"
+          }
+        ]
+      }
+    ],
+    "migrations": [],
+    "healthEndpoints": [],
+    "envVars": [
+      {
+        "value": {
+          "name": "DB_PATH",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "common/database.go",
+            "line": 22,
+            "rule": "env-read"
+          },
+          {
+            "path": "common/unit_test.go",
+            "line": 283,
+            "rule": "env-read"
+          },
+          {
+            "path": "common/unit_test.go",
+            "line": 353,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "GIN_MODE",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 3,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "PORT",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 2,
+            "rule": "env-example"
+          },
+          {
+            "path": "hello.go",
+            "line": 63,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "TEST_DB_PATH",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "common/database.go",
+            "line": 32,
+            "rule": "env-read"
+          },
+          {
+            "path": "common/unit_test.go",
+            "line": 317,
+            "rule": "env-read"
+          }
+        ]
+      }
+    ],
+    "infrastructure": [],
+    "findings": [],
+    "unknowns": [],
+    "risks": [
+      "No Dockerfile at the repository root: the build recipe is inferred, not verified by a build.",
+      "No health endpoint found for web (.): add /healthz or configure one so deployments can be verified.",
+      "Unsupported datastore sqlite (used under .): SQLite is a local file and is lost when a container is replaced; V1 has no volumes. Use PostgreSQL for anything that must persist."
+    ]
+  },
+  "proposal": {
+    "manifest": {
+      "version": 1,
+      "services": [
+        {
+          "id": "svc-web",
+          "name": "web",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/gothinkster/golang-gin-realworld-example-app",
+            "ref": "de2be2ab883217c609a22b3872f200d9fad9cfb9"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 8080,
+          "env": [],
+          "ownership": "managed"
+        }
+      ],
+      "resources": [],
+      "routes": [
+        {
+          "id": "rt-web",
+          "host": "web.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        }
+      ],
+      "bindings": [
+        {
+          "id": "bind-web-web-http",
+          "from": "rt-web",
+          "to": "svc-web",
+          "capability": "http",
+          "note": "Public traffic to web.example.invalid/ is routed to web."
+        }
+      ]
+    },
+    "explanations": [
+      "Service web (web): evidence go.mod:6; size nano for sandbox, 1 replica.",
+      "web listens on 8080 (low confidence, from go.mod:6).",
+      "web start command is recorded in the requirements (from go.mod, medium confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step."
+    ],
+    "placementHints": {},
+    "confidence": "low",
+    "unresolved": [
+      "No health endpoint was found for web: add one (for example /healthz) or accept an unverified deploy.",
+      "web (the repository root) has no Dockerfile; the build would use the inferred go recipe (go mod download; go build -o app .). Confirm it or add a Dockerfile.",
+      "sqlite is required (.; evidence go.mod:34) but the V1 manifest has no sqlite resource kind: SQLite is a local file and is lost when a container is replaced; V1 has no volumes. Use PostgreSQL for anything that must persist.",
+      "Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "web reads 3 config variable(s) with no default in code: DB_PATH, GIN_MODE, TEST_DB_PATH. Provide values if they are needed."
+    ]
+  }
+}

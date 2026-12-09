@@ -1,0 +1,636 @@
+{
+  "repo": "hagopj13/node-express-boilerplate",
+  "commit": "179ae84efec61b14206d0305d941daed6c6d07f9",
+  "intake": "github-live",
+  "ms": 149,
+  "requirements": {
+    "schemaVersion": 1,
+    "source": {
+      "kind": "github",
+      "ref": "179ae84efec61b14206d0305d941daed6c6d07f9",
+      "repo": "https://github.com/hagopj13/node-express-boilerplate",
+      "commit": "179ae84efec61b14206d0305d941daed6c6d07f9"
+    },
+    "truncated": false,
+    "fileCount": 48,
+    "runtimes": [
+      {
+        "value": {
+          "language": "node",
+          "root": "",
+          "version": ">=12.0.0"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "Dockerfile",
+            "line": 1,
+            "rule": "dockerfile:FROM"
+          },
+          {
+            "path": "package.json",
+            "line": 11,
+            "rule": "package.json:engines.node"
+          }
+        ]
+      }
+    ],
+    "frameworks": [
+      {
+        "value": {
+          "name": "Express",
+          "root": "",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "package.json",
+            "line": 57,
+            "rule": "dep:npm:express"
+          }
+        ]
+      }
+    ],
+    "services": [
+      {
+        "value": {
+          "name": "node-app",
+          "root": "",
+          "kind": "web",
+          "port": {
+            "value": 3000,
+            "confidence": "medium",
+            "evidence": [
+              {
+                "path": "docker-compose.yml",
+                "line": 4,
+                "rule": "compose:service"
+              }
+            ]
+          },
+          "image": "node-app"
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 4,
+            "rule": "compose:service"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "web",
+          "root": "",
+          "kind": "web",
+          "startCommand": {
+            "value": "npm start",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "package.json",
+                "rule": "script:start"
+              }
+            ]
+          },
+          "port": {
+            "value": 3000,
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "Dockerfile",
+                "line": 15,
+                "rule": "dockerfile:EXPOSE"
+              },
+              {
+                "path": "package.json",
+                "line": 57,
+                "rule": "dep:npm:express"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "Dockerfile",
+            "line": 15,
+            "rule": "dockerfile:EXPOSE"
+          },
+          {
+            "path": "package.json",
+            "line": 57,
+            "rule": "dep:npm:express"
+          },
+          {
+            "path": "src/index.js",
+            "rule": "listen-call"
+          }
+        ]
+      }
+    ],
+    "builds": [
+      {
+        "value": {
+          "root": "",
+          "strategy": "dockerfile",
+          "dockerfile": "Dockerfile",
+          "needsDockerfile": false,
+          "note": "Dockerfile builds the image; Zenith builds it in the customer's own account, not in the control plane."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      }
+    ],
+    "datastores": [
+      {
+        "value": {
+          "kind": "email",
+          "supportedInV1": true,
+          "root": "",
+          "engine": "smtp"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "package.json",
+            "line": 67,
+            "rule": "dep:npm:nodemailer"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "mongodb",
+          "supportedInV1": false,
+          "root": "",
+          "note": "MongoDB is not a V1 resource kind. Use an external managed MongoDB and provide its connection string as a secret."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "line": 18,
+            "rule": "compose:image:mongodb"
+          },
+          {
+            "path": "package.json",
+            "line": 65,
+            "rule": "dep:npm:mongoose"
+          }
+        ]
+      }
+    ],
+    "migrations": [],
+    "healthEndpoints": [],
+    "envVars": [
+      {
+        "value": {
+          "name": "EMAIL_FROM",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 25,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "JWT_ACCESS_EXPIRATION_MINUTES",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 11,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "JWT_REFRESH_EXPIRATION_DAYS",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 13,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "JWT_RESET_PASSWORD_EXPIRATION_MINUTES",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 15,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "JWT_SECRET",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 9,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "JWT_VERIFY_EMAIL_EXPIRATION_MINUTES",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 17,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "MONGODB_URL",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 5,
+            "rule": "env-example"
+          },
+          {
+            "path": "docker-compose.yml",
+            "line": 4,
+            "rule": "compose:environment"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "PORT",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 2,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SMTP_HOST",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 21,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SMTP_PASSWORD",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 24,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SMTP_PORT",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 22,
+            "rule": "env-example"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SMTP_USERNAME",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.example",
+            "line": 23,
+            "rule": "env-example"
+          }
+        ]
+      }
+    ],
+    "infrastructure": [
+      {
+        "value": {
+          "kind": "docker-compose",
+          "path": "docker-compose.dev.yml",
+          "detail": "1 compose service(s)"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.dev.yml",
+            "rule": "file:docker-compose"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "docker-compose",
+          "path": "docker-compose.prod.yml",
+          "detail": "1 compose service(s)"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.prod.yml",
+            "rule": "file:docker-compose"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "docker-compose",
+          "path": "docker-compose.test.yml",
+          "detail": "test/CI compose file; not part of the deployment"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.test.yml",
+            "rule": "file:docker-compose"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "docker-compose",
+          "path": "docker-compose.yml",
+          "detail": "2 compose service(s)"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "rule": "file:docker-compose"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "dockerfile",
+          "path": "Dockerfile"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      }
+    ],
+    "findings": [],
+    "unknowns": [
+      "docker-compose.dev.yml: compose service \"node-app\" declares no image or build (an override fragment); it was not treated as a separate service.",
+      "docker-compose.prod.yml: compose service \"node-app\" declares no image or build (an override fragment); it was not treated as a separate service."
+    ],
+    "risks": [
+      "No health endpoint found for node-app (.): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for web (.): add /healthz or configure one so deployments can be verified.",
+      "Unsupported datastore mongodb (used under .): MongoDB is not a V1 resource kind. Use an external managed MongoDB and provide its connection string as a secret."
+    ]
+  },
+  "proposal": {
+    "manifest": {
+      "version": 1,
+      "services": [
+        {
+          "id": "svc-node-app",
+          "name": "node-app",
+          "kind": "web",
+          "source": {
+            "type": "image",
+            "image": "node-app"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [
+            {
+              "key": "JWT_RESET_PASSWORD_EXPIRATION_MINUTES",
+              "secretRef": "vault:JWT_RESET_PASSWORD_EXPIRATION_MINUTES"
+            },
+            {
+              "key": "JWT_SECRET",
+              "secretRef": "vault:JWT_SECRET"
+            },
+            {
+              "key": "MONGODB_URL",
+              "secretRef": "vault:MONGODB_URL"
+            },
+            {
+              "key": "SMTP_PASSWORD",
+              "secretRef": "vault:SMTP_PASSWORD"
+            }
+          ],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-web",
+          "name": "web",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/hagopj13/node-express-boilerplate",
+            "ref": "179ae84efec61b14206d0305d941daed6c6d07f9",
+            "dockerfile": "Dockerfile"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 3000,
+          "env": [
+            {
+              "key": "JWT_RESET_PASSWORD_EXPIRATION_MINUTES",
+              "secretRef": "vault:JWT_RESET_PASSWORD_EXPIRATION_MINUTES"
+            },
+            {
+              "key": "JWT_SECRET",
+              "secretRef": "vault:JWT_SECRET"
+            },
+            {
+              "key": "MONGODB_URL",
+              "secretRef": "vault:MONGODB_URL"
+            },
+            {
+              "key": "SMTP_PASSWORD",
+              "secretRef": "vault:SMTP_PASSWORD"
+            }
+          ],
+          "ownership": "managed"
+        }
+      ],
+      "resources": [
+        {
+          "id": "res-mail",
+          "name": "mail",
+          "kind": "email",
+          "config": {},
+          "size": "nano",
+          "ownership": "managed"
+        }
+      ],
+      "routes": [
+        {
+          "id": "rt-node-app",
+          "host": "node-app.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-web",
+          "host": "web.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        }
+      ],
+      "bindings": [
+        {
+          "id": "bind-node-app-mail-smtp",
+          "from": "svc-node-app",
+          "to": "res-mail",
+          "capability": "smtp",
+          "note": "node-app sends email through mail (smtp); inferred from package.json:67."
+        },
+        {
+          "id": "bind-web-mail-smtp",
+          "from": "svc-web",
+          "to": "res-mail",
+          "capability": "smtp",
+          "note": "web sends email through mail (smtp); inferred from package.json:67."
+        },
+        {
+          "id": "bind-node-app-node-app-http",
+          "from": "rt-node-app",
+          "to": "svc-node-app",
+          "capability": "http",
+          "note": "Public traffic to node-app.example.invalid/ is routed to node-app."
+        },
+        {
+          "id": "bind-web-web-http",
+          "from": "rt-web",
+          "to": "svc-web",
+          "capability": "http",
+          "note": "Public traffic to web.example.invalid/ is routed to web."
+        }
+      ]
+    },
+    "explanations": [
+      "Service node-app (web): evidence docker-compose.yml:4; size nano for sandbox, 1 replica.",
+      "node-app listens on 3000 (medium confidence, from docker-compose.yml:4).",
+      "Service web (web): evidence Dockerfile:15; size nano for sandbox, 1 replica.",
+      "web listens on 3000 (high confidence, from Dockerfile:15).",
+      "web start command is recorded in the requirements (from package.json, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Managed email resource mail: needed because of package.json:67 (high confidence).",
+      "node-app: 4 secret-named variable(s) became vault references (no values); 0 config variable(s) carry a default that is visible in code.",
+      "web: 4 secret-named variable(s) became vault references (no values); 0 config variable(s) carry a default that is visible in code."
+    ],
+    "placementHints": {},
+    "confidence": "medium",
+    "unresolved": [
+      "No health endpoint was found for node-app: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for web: add one (for example /healthz) or accept an unverified deploy.",
+      "mongodb is required (.; evidence docker-compose.yml:18) but the V1 manifest has no mongodb resource kind: MongoDB is not a V1 resource kind. Use an external managed MongoDB and provide its connection string as a secret.",
+      "Public hostname for node-app is the placeholder node-app.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for web is the placeholder web.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "node-app, web need 4 secret value(s) set in the vault: JWT_RESET_PASSWORD_EXPIRATION_MINUTES, JWT_SECRET, MONGODB_URL, SMTP_PASSWORD. Only the names are in the manifest.",
+      "node-app, web read 7 config variable(s) with no default in code: EMAIL_FROM, JWT_ACCESS_EXPIRATION_MINUTES, JWT_REFRESH_EXPIRATION_DAYS, JWT_VERIFY_EMAIL_EXPIRATION_MINUTES, SMTP_HOST, SMTP_PORT, SMTP_USERNAME. Provide values if they are needed.",
+      "docker-compose.dev.yml: compose service \"node-app\" declares no image or build (an override fragment); it was not treated as a separate service.",
+      "docker-compose.prod.yml: compose service \"node-app\" declares no image or build (an override fragment); it was not treated as a separate service."
+    ]
+  }
+}

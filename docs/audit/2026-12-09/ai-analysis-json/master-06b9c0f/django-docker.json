@@ -1,0 +1,1002 @@
+{
+  "repo": "testdrivenio/django-on-docker",
+  "commit": "26be9cd5f891734425e4fe754d6340b92180b471",
+  "intake": "github-live",
+  "ms": 176,
+  "requirements": {
+    "schemaVersion": 1,
+    "source": {
+      "kind": "github",
+      "ref": "26be9cd5f891734425e4fe754d6340b92180b471",
+      "repo": "https://github.com/testdrivenio/django-on-docker",
+      "commit": "26be9cd5f891734425e4fe754d6340b92180b471"
+    },
+    "truncated": false,
+    "fileCount": 22,
+    "runtimes": [
+      {
+        "value": {
+          "language": "python",
+          "root": "app",
+          "version": "3.11.4"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app/Dockerfile",
+            "line": 2,
+            "rule": "dockerfile:FROM"
+          },
+          {
+            "path": "app/manage.py",
+            "rule": "file:manage.py"
+          }
+        ]
+      }
+    ],
+    "frameworks": [
+      {
+        "value": {
+          "name": "Django",
+          "root": "app",
+          "role": "web"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app/requirements.txt",
+            "line": 1,
+            "rule": "dep:pip:django"
+          }
+        ]
+      }
+    ],
+    "services": [
+      {
+        "value": {
+          "name": "app",
+          "root": "app",
+          "kind": "web",
+          "startCommand": {
+            "value": "/usr/src/app/entrypoint.sh",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "app/Dockerfile",
+                "line": 28,
+                "rule": "dockerfile:ENTRYPOINT"
+              }
+            ]
+          },
+          "port": {
+            "value": 8000,
+            "confidence": "medium",
+            "evidence": [
+              {
+                "path": "app/requirements.txt",
+                "line": 1,
+                "rule": "dep:pip:django"
+              },
+              {
+                "path": "docker-compose.yml",
+                "line": 4,
+                "rule": "compose:ports"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app/Dockerfile",
+            "rule": "file:Dockerfile"
+          },
+          {
+            "path": "app/requirements.txt",
+            "line": 1,
+            "rule": "dep:pip:django"
+          },
+          {
+            "path": "docker-compose.yml",
+            "line": 4,
+            "rule": "compose:ports"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "app-worker",
+          "root": "app",
+          "kind": "worker",
+          "startCommand": {
+            "value": "gunicorn hello_django.wsgi:application --bind 0.0.0.0:8000",
+            "confidence": "high",
+            "evidence": [
+              {
+                "path": "docker-compose.prod.yml",
+                "line": 4,
+                "rule": "compose:service"
+              }
+            ]
+          }
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.prod.yml",
+            "line": 4,
+            "rule": "compose:service"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "nginx",
+          "root": "nginx",
+          "kind": "web",
+          "port": {
+            "value": 80,
+            "confidence": "medium",
+            "evidence": [
+              {
+                "path": "docker-compose.prod.yml",
+                "line": 24,
+                "rule": "compose:ports"
+              }
+            ]
+          }
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "docker-compose.prod.yml",
+            "line": 24,
+            "rule": "compose:ports"
+          },
+          {
+            "path": "nginx/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      }
+    ],
+    "builds": [
+      {
+        "value": {
+          "root": "app",
+          "strategy": "dockerfile",
+          "dockerfile": "app/Dockerfile",
+          "needsDockerfile": false,
+          "note": "app/Dockerfile builds the image; Zenith builds it in the customer's own account, not in the control plane. 1 other Dockerfile(s) exist in this directory tree and were not chosen."
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": "app/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      },
+      {
+        "value": {
+          "root": "nginx",
+          "strategy": "dockerfile",
+          "dockerfile": "nginx/Dockerfile",
+          "needsDockerfile": false,
+          "note": "nginx/Dockerfile builds the image; Zenith builds it in the customer's own account, not in the control plane."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "nginx/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      }
+    ],
+    "datastores": [
+      {
+        "value": {
+          "kind": "postgres",
+          "supportedInV1": true,
+          "root": "app"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app/requirements.txt",
+            "line": 3,
+            "rule": "dep:pip:psycopg2-binary"
+          },
+          {
+            "path": "docker-compose.prod.yml",
+            "line": 18,
+            "rule": "compose:image:postgres"
+          },
+          {
+            "path": "docker-compose.yml",
+            "line": 15,
+            "rule": "compose:image:postgres"
+          }
+        ]
+      }
+    ],
+    "migrations": [
+      {
+        "value": {
+          "root": "app",
+          "tool": "django",
+          "command": "python manage.py migrate --noinput"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app/manage.py",
+            "rule": "file:manage.py"
+          }
+        ]
+      }
+    ],
+    "healthEndpoints": [],
+    "envVars": [
+      {
+        "value": {
+          "name": "DATABASE",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.dev-sample",
+            "line": 10,
+            "rule": "committed-env"
+          },
+          {
+            "path": ".env.prod-sample",
+            "line": 10,
+            "rule": "committed-env"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "DEBUG",
+          "classification": "config",
+          "roots": [
+            "",
+            "app"
+          ],
+          "defaultValue": "0"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.dev-sample",
+            "line": 1,
+            "rule": "committed-env"
+          },
+          {
+            "path": ".env.prod-sample",
+            "line": 1,
+            "rule": "committed-env"
+          },
+          {
+            "path": "app/hello_django/settings.py",
+            "line": 25,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "DJANGO_ALLOWED_HOSTS",
+          "classification": "config",
+          "roots": [
+            "",
+            "app"
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.dev-sample",
+            "line": 3,
+            "rule": "committed-env"
+          },
+          {
+            "path": ".env.prod-sample",
+            "line": 3,
+            "rule": "committed-env"
+          },
+          {
+            "path": "app/hello_django/settings.py",
+            "line": 29,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "POSTGRES_DB",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.prod.db-sample",
+            "line": 3,
+            "rule": "committed-env"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "POSTGRES_PASSWORD",
+          "classification": "secret",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.prod.db-sample",
+            "line": 2,
+            "rule": "committed-env"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "POSTGRES_USER",
+          "classification": "config",
+          "roots": [
+            ""
+          ]
+        },
+        "confidence": "medium",
+        "evidence": [
+          {
+            "path": ".env.prod.db-sample",
+            "line": 1,
+            "rule": "committed-env"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "PYTHONDONTWRITEBYTECODE",
+          "classification": "config",
+          "roots": [
+            "app"
+          ],
+          "defaultValue": "1"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app/Dockerfile",
+            "line": 8,
+            "rule": "dockerfile:ENV"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "PYTHONUNBUFFERED",
+          "classification": "config",
+          "roots": [
+            "app"
+          ],
+          "defaultValue": "1"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app/Dockerfile",
+            "line": 9,
+            "rule": "dockerfile:ENV"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SECRET_KEY",
+          "classification": "secret",
+          "roots": [
+            "",
+            "app"
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.dev-sample",
+            "line": 2,
+            "rule": "committed-env"
+          },
+          {
+            "path": ".env.prod-sample",
+            "line": 2,
+            "rule": "committed-env"
+          },
+          {
+            "path": "app/hello_django/settings.py",
+            "line": 23,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SQL_DATABASE",
+          "classification": "config",
+          "roots": [
+            "",
+            "app"
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.dev-sample",
+            "line": 5,
+            "rule": "committed-env"
+          },
+          {
+            "path": ".env.prod-sample",
+            "line": 5,
+            "rule": "committed-env"
+          },
+          {
+            "path": "app/hello_django/settings.py",
+            "line": 83,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SQL_ENGINE",
+          "classification": "config",
+          "roots": [
+            "",
+            "app"
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.dev-sample",
+            "line": 4,
+            "rule": "committed-env"
+          },
+          {
+            "path": ".env.prod-sample",
+            "line": 4,
+            "rule": "committed-env"
+          },
+          {
+            "path": "app/hello_django/settings.py",
+            "line": 82,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SQL_HOST",
+          "classification": "config",
+          "roots": [
+            "",
+            "app"
+          ],
+          "defaultValue": "localhost"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.dev-sample",
+            "line": 8,
+            "rule": "committed-env"
+          },
+          {
+            "path": ".env.prod-sample",
+            "line": 8,
+            "rule": "committed-env"
+          },
+          {
+            "path": "app/hello_django/settings.py",
+            "line": 86,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SQL_PASSWORD",
+          "classification": "secret",
+          "roots": [
+            "",
+            "app"
+          ]
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.dev-sample",
+            "line": 7,
+            "rule": "committed-env"
+          },
+          {
+            "path": ".env.prod-sample",
+            "line": 7,
+            "rule": "committed-env"
+          },
+          {
+            "path": "app/hello_django/settings.py",
+            "line": 85,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SQL_PORT",
+          "classification": "config",
+          "roots": [
+            "",
+            "app"
+          ],
+          "defaultValue": "5432"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.dev-sample",
+            "line": 9,
+            "rule": "committed-env"
+          },
+          {
+            "path": ".env.prod-sample",
+            "line": 9,
+            "rule": "committed-env"
+          },
+          {
+            "path": "app/hello_django/settings.py",
+            "line": 87,
+            "rule": "env-read"
+          }
+        ]
+      },
+      {
+        "value": {
+          "name": "SQL_USER",
+          "classification": "config",
+          "roots": [
+            "",
+            "app"
+          ],
+          "defaultValue": "user"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.dev-sample",
+            "line": 6,
+            "rule": "committed-env"
+          },
+          {
+            "path": ".env.prod-sample",
+            "line": 6,
+            "rule": "committed-env"
+          },
+          {
+            "path": "app/hello_django/settings.py",
+            "line": 84,
+            "rule": "env-read"
+          }
+        ]
+      }
+    ],
+    "infrastructure": [
+      {
+        "value": {
+          "kind": "docker-compose",
+          "path": "docker-compose.prod.yml",
+          "detail": "3 compose service(s)"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.prod.yml",
+            "rule": "file:docker-compose"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "docker-compose",
+          "path": "docker-compose.yml",
+          "detail": "2 compose service(s)"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "docker-compose.yml",
+            "rule": "file:docker-compose"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "dockerfile",
+          "path": "app/Dockerfile"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "dockerfile",
+          "path": "app/Dockerfile.prod"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "app/Dockerfile.prod",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      },
+      {
+        "value": {
+          "kind": "dockerfile",
+          "path": "nginx/Dockerfile"
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": "nginx/Dockerfile",
+            "rule": "file:Dockerfile"
+          }
+        ]
+      }
+    ],
+    "monorepo": {
+      "value": {
+        "tool": "multiple-manifests",
+        "packages": [
+          {
+            "name": "app",
+            "root": "app"
+          },
+          {
+            "name": "nginx",
+            "root": "nginx"
+          }
+        ]
+      },
+      "confidence": "medium",
+      "evidence": [
+        {
+          "path": "app/package.json",
+          "rule": "multiple-project-roots"
+        },
+        {
+          "path": "nginx/package.json",
+          "rule": "multiple-project-roots"
+        }
+      ]
+    },
+    "findings": [
+      {
+        "value": {
+          "code": "committed_env",
+          "path": ".env.dev-sample",
+          "detail": ".env.dev-sample is a committed environment file with 10 variable value(s) set (10 names). Values were not read into the analysis. Rotate anything real in it and remove it from the repository."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.dev-sample",
+            "line": 1,
+            "rule": "committed-env"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "committed_env",
+          "path": ".env.prod-sample",
+          "detail": ".env.prod-sample is a committed environment file with 10 variable value(s) set (10 names). Values were not read into the analysis. Rotate anything real in it and remove it from the repository."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.prod-sample",
+            "line": 1,
+            "rule": "committed-env"
+          }
+        ]
+      },
+      {
+        "value": {
+          "code": "committed_env",
+          "path": ".env.prod.db-sample",
+          "detail": ".env.prod.db-sample is a committed environment file with 3 variable value(s) set (3 names). Values were not read into the analysis. Rotate anything real in it and remove it from the repository."
+        },
+        "confidence": "high",
+        "evidence": [
+          {
+            "path": ".env.prod.db-sample",
+            "line": 1,
+            "rule": "committed-env"
+          }
+        ]
+      }
+    ],
+    "unknowns": [
+      "The start command of nginx (nginx) could not be determined."
+    ],
+    "risks": [
+      "Committed environment file .env.dev-sample has values set (10 of 10 variables); values were not recorded. Rotate any real secrets in it.",
+      "Committed environment file .env.prod-sample has values set (10 of 10 variables); values were not recorded. Rotate any real secrets in it.",
+      "Committed environment file .env.prod.db-sample has values set (3 of 3 variables); values were not recorded. Rotate any real secrets in it.",
+      "No health endpoint found for app (app): add /healthz or configure one so deployments can be verified.",
+      "No health endpoint found for nginx (nginx): add /healthz or configure one so deployments can be verified."
+    ]
+  },
+  "proposal": {
+    "manifest": {
+      "version": 1,
+      "services": [
+        {
+          "id": "svc-app",
+          "name": "app",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/testdrivenio/django-on-docker",
+            "ref": "26be9cd5f891734425e4fe754d6340b92180b471",
+            "dockerfile": "app/Dockerfile"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 8000,
+          "env": [
+            {
+              "key": "DEBUG",
+              "value": "0"
+            },
+            {
+              "key": "POSTGRES_PASSWORD",
+              "secretRef": "vault:POSTGRES_PASSWORD"
+            },
+            {
+              "key": "PYTHONDONTWRITEBYTECODE",
+              "value": "1"
+            },
+            {
+              "key": "PYTHONUNBUFFERED",
+              "value": "1"
+            },
+            {
+              "key": "SECRET_KEY",
+              "secretRef": "vault:SECRET_KEY"
+            },
+            {
+              "key": "SQL_HOST",
+              "value": "localhost"
+            },
+            {
+              "key": "SQL_PASSWORD",
+              "secretRef": "vault:SQL_PASSWORD"
+            },
+            {
+              "key": "SQL_PORT",
+              "value": "5432"
+            },
+            {
+              "key": "SQL_USER",
+              "value": "user"
+            }
+          ],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-app-worker",
+          "name": "app-worker",
+          "kind": "worker",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/testdrivenio/django-on-docker",
+            "ref": "26be9cd5f891734425e4fe754d6340b92180b471",
+            "dockerfile": "app/Dockerfile"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "env": [
+            {
+              "key": "DEBUG",
+              "value": "0"
+            },
+            {
+              "key": "POSTGRES_PASSWORD",
+              "secretRef": "vault:POSTGRES_PASSWORD"
+            },
+            {
+              "key": "PYTHONDONTWRITEBYTECODE",
+              "value": "1"
+            },
+            {
+              "key": "PYTHONUNBUFFERED",
+              "value": "1"
+            },
+            {
+              "key": "SECRET_KEY",
+              "secretRef": "vault:SECRET_KEY"
+            },
+            {
+              "key": "SQL_HOST",
+              "value": "localhost"
+            },
+            {
+              "key": "SQL_PASSWORD",
+              "secretRef": "vault:SQL_PASSWORD"
+            },
+            {
+              "key": "SQL_PORT",
+              "value": "5432"
+            },
+            {
+              "key": "SQL_USER",
+              "value": "user"
+            }
+          ],
+          "ownership": "managed"
+        },
+        {
+          "id": "svc-nginx",
+          "name": "nginx",
+          "kind": "web",
+          "source": {
+            "type": "git",
+            "repo": "https://github.com/testdrivenio/django-on-docker",
+            "ref": "26be9cd5f891734425e4fe754d6340b92180b471",
+            "dockerfile": "nginx/Dockerfile"
+          },
+          "size": "nano",
+          "replicas": 1,
+          "port": 80,
+          "env": [
+            {
+              "key": "DEBUG",
+              "value": "0"
+            },
+            {
+              "key": "POSTGRES_PASSWORD",
+              "secretRef": "vault:POSTGRES_PASSWORD"
+            },
+            {
+              "key": "SECRET_KEY",
+              "secretRef": "vault:SECRET_KEY"
+            },
+            {
+              "key": "SQL_HOST",
+              "value": "localhost"
+            },
+            {
+              "key": "SQL_PASSWORD",
+              "secretRef": "vault:SQL_PASSWORD"
+            },
+            {
+              "key": "SQL_PORT",
+              "value": "5432"
+            },
+            {
+              "key": "SQL_USER",
+              "value": "user"
+            }
+          ],
+          "ownership": "managed"
+        }
+      ],
+      "resources": [
+        {
+          "id": "res-db",
+          "name": "db",
+          "kind": "postgres",
+          "config": {},
+          "size": "nano",
+          "ownership": "managed"
+        }
+      ],
+      "routes": [
+        {
+          "id": "rt-app",
+          "host": "app.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        },
+        {
+          "id": "rt-nginx",
+          "host": "nginx.example.invalid",
+          "pathPrefix": "/",
+          "tls": true,
+          "managedDns": false
+        }
+      ],
+      "bindings": [
+        {
+          "id": "bind-app-db-sql",
+          "from": "svc-app",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "app reads and writes relational data in db (sql); inferred from app/requirements.txt:3."
+        },
+        {
+          "id": "bind-app-worker-db-sql",
+          "from": "svc-app-worker",
+          "to": "res-db",
+          "capability": "sql",
+          "note": "app-worker reads and writes relational data in db (sql); inferred from app/requirements.txt:3."
+        },
+        {
+          "id": "bind-app-app-http",
+          "from": "rt-app",
+          "to": "svc-app",
+          "capability": "http",
+          "note": "Public traffic to app.example.invalid/ is routed to app."
+        },
+        {
+          "id": "bind-nginx-nginx-http",
+          "from": "rt-nginx",
+          "to": "svc-nginx",
+          "capability": "http",
+          "note": "Public traffic to nginx.example.invalid/ is routed to nginx."
+        }
+      ]
+    },
+    "explanations": [
+      "Service app (web): evidence app/Dockerfile; size nano for sandbox, 1 replica.",
+      "app listens on 8000 (medium confidence, from app/requirements.txt:1).",
+      "app start command is recorded in the requirements (from app/Dockerfile:28, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service app-worker (worker): evidence docker-compose.prod.yml:4; size nano for sandbox, 1 replica.",
+      "app-worker start command is recorded in the requirements (from docker-compose.prod.yml:4, high confidence); the V1 manifest has no start-command field, so it must live in the image (Dockerfile CMD) or the build step.",
+      "Service nginx (web): evidence docker-compose.prod.yml:24; size nano for sandbox, 1 replica.",
+      "nginx listens on 80 (medium confidence, from docker-compose.prod.yml:24).",
+      "Managed postgres resource db: needed because of app/requirements.txt:3 (high confidence).",
+      "app: 3 secret-named variable(s) became vault references (no values); 6 config variable(s) carry a default that is visible in code.",
+      "app-worker: 3 secret-named variable(s) became vault references (no values); 6 config variable(s) carry a default that is visible in code.",
+      "nginx: 3 secret-named variable(s) became vault references (no values); 4 config variable(s) carry a default that is visible in code."
+    ],
+    "placementHints": {},
+    "confidence": "medium",
+    "unresolved": [
+      "No health endpoint was found for app: add one (for example /healthz) or accept an unverified deploy.",
+      "No health endpoint was found for nginx: add one (for example /healthz) or accept an unverified deploy.",
+      "Public hostname for app is the placeholder app.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "Public hostname for nginx is the placeholder nginx.example.invalid: supply a real DNS name (DNS is not configured by analysis).",
+      "app, app-worker, nginx need 3 secret value(s) set in the vault: POSTGRES_PASSWORD, SECRET_KEY, SQL_PASSWORD. Only the names are in the manifest.",
+      "app, app-worker, nginx read 6 config variable(s) with no default in code: DATABASE, DJANGO_ALLOWED_HOSTS, POSTGRES_DB, POSTGRES_USER, SQL_DATABASE, SQL_ENGINE. Provide values if they are needed.",
+      "Run the migration command `python manage.py migrate --noinput` (django; from app/manage.py) as a release step before traffic. Analysis never runs it.",
+      "Security: .env.dev-sample is a committed environment file with 10 variable value(s) set (10 names). Values were not read into the analysis. Rotate anything real in it and remove it from the repository.",
+      "Security: .env.prod-sample is a committed environment file with 10 variable value(s) set (10 names). Values were not read into the analysis. Rotate anything real in it and remove it from the repository.",
+      "Security: .env.prod.db-sample is a committed environment file with 3 variable value(s) set (3 names). Values were not read into the analysis. Rotate anything real in it and remove it from the repository.",
+      "The start command of nginx (nginx) could not be determined."
+    ]
+  }
+}

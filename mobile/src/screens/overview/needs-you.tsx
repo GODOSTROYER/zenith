@@ -1,4 +1,5 @@
 import { useRouter } from "expo-router";
+import type { ReactNode } from "react";
 import { View } from "react-native";
 
 import { CostDelta, DeployStatusPill, healthLabel, healthTone, RiskBadge, SimulatedChip, TimeAgo } from "@/components/domain";
@@ -69,19 +70,15 @@ function ApprovalRow({ need, onPress }: { need: ApprovalNeed; onPress: () => voi
   const cost = approval.costDeltaUsd === undefined ? "" : `, estimated cost ${usdDelta(approval.costDeltaUsd)}`;
   return (
     <LedgerRow inset proposed onPress={onPress} label={`Waiting for approval: ${approval.title}. ${placeLabel(project, environment)}. ${approval.risk} risk${cost}.`} hint="Opens the approval">
-      <View style={{ flex: 1, gap: t.space.xs }}>
-        <Text variant="bodyStrong" numberOfLines={2}>
-          {approval.title}
-        </Text>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.sm }}>
-          <PlaceLine project={project} environment={environment} />
-          <TimeAgo iso={approval.requestedAt} />
+      <View style={{ flex: 1, gap: t.space.sm }}>
+        <View style={{ gap: t.space.hair }}>
+          <Text variant="bodyStrong" numberOfLines={2}>
+            {approval.title}
+          </Text>
+          <Whereabouts need={need} since={approval.requestedAt} />
         </View>
+        <Figures badge={<RiskBadge risk={approval.risk} />} costDeltaUsd={approval.costDeltaUsd} />
       </View>
-      <RowAside>
-        {approval.costDeltaUsd === undefined ? null : <CostDelta usd={approval.costDeltaUsd} size="mono" />}
-        <RiskBadge risk={approval.risk} />
-      </RowAside>
     </LedgerRow>
   );
 }
@@ -96,17 +93,40 @@ function AwaitingRow({ need, onPress }: { need: AwaitingNeed; onPress: () => voi
       onPress={onPress}
       label={`Waiting for approval: deploy to ${placeLabel(project, environment)}. ${deployment.changeSummary}. Estimated cost ${usdDelta(deployment.estCostDeltaUsd)}.`}
       hint="Opens the deployment">
-      <View style={{ flex: 1, gap: t.space.xs }}>
-        <PlaceLine project={project} environment={environment} variant="bodyStrong" tone="ink" />
-        <Text variant="secondary" tone="mute" numberOfLines={2}>
-          {deployment.changeSummary}
-        </Text>
+      <View style={{ flex: 1, gap: t.space.sm }}>
+        <View style={{ gap: t.space.hair }}>
+          <Text variant="bodyStrong" numberOfLines={2}>
+            {deployment.changeSummary}
+          </Text>
+          <Whereabouts need={need} since={deployment.createdAt} />
+        </View>
+        <Figures badge={<DeployStatusPill status={deployment.status} />} costDeltaUsd={deployment.estCostDeltaUsd} />
       </View>
-      <RowAside>
-        <CostDelta usd={deployment.estCostDeltaUsd} size="mono" />
-        <DeployStatusPill status={deployment.status} />
-      </RowAside>
     </LedgerRow>
+  );
+}
+
+/** Where a decision applies and how long it has waited: "storefront-api · production  25m ago". */
+function Whereabouts({ need, since }: { need: ApprovalNeed | AwaitingNeed; since: string }) {
+  const t = useTheme();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.sm }}>
+      <PlaceLine project={need.project} environment={need.environment} />
+      <View style={{ flexShrink: 0 }}>
+        <TimeAgo iso={since} />
+      </View>
+    </View>
+  );
+}
+
+/** The ledger line of a decision: its risk or status on the left, the cost figure right-aligned in mono. */
+function Figures({ badge, costDeltaUsd }: { badge: ReactNode; costDeltaUsd: number | undefined }) {
+  const t = useTheme();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: t.space.md }}>
+      <View>{badge}</View>
+      {costDeltaUsd === undefined ? null : <CostDelta usd={costDeltaUsd} size="mono" />}
+    </View>
   );
 }
 

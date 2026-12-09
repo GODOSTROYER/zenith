@@ -117,7 +117,8 @@ function EnvironmentMark({ environment, deployment, probed }: { environment: Env
     <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.xs }}>
       <View
         style={{
-          width: t.space.lg,
+          // Only production draws the ring; other dots keep its height and sit flush with the project name.
+          width: production ? t.space.lg : t.space.sm,
           height: t.space.lg,
           borderRadius: t.radius.pill,
           borderWidth: 1,

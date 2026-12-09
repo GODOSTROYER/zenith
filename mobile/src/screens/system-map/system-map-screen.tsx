@@ -13,7 +13,7 @@ import { routes } from "@/lib/routes";
 import { latestDeployment, pickEnvironment, sortEnvironments } from "@/lib/selection";
 import { useTheme } from "@/theme";
 
-import { buildMapModel, type Baseline } from "./graph-model";
+import { baselineOf, buildMapModel } from "./graph-model";
 import { setInspectedNode, useInspectedNode } from "./inspected-node";
 import { layoutSystemMap } from "./layout";
 import { MapCanvas } from "./map-canvas";
@@ -62,8 +62,7 @@ export function SystemMapScreen({ projectId, environmentId }: SystemMapScreenPro
   if (project.data) {
     const { project: record, revisions, pendingChanges } = project.data;
     const deployedRevision = revisions.find((revision) => revision.id === environment?.deployedRevisionId);
-    // Nothing deployed → everything is new. Deployed but not in the list we hold → unknown, and unknown claims nothing.
-    const baseline: Baseline = !environment ? undefined : !environment.deployedRevisionId ? null : deployedRevision?.manifest;
+    const baseline = baselineOf(environment, revisions);
 
     const deployment = environment ? latestDeployment(boot.data, environment.id) : undefined;
     const applying = deployment?.status === "applying" || deployment?.status === "verifying";

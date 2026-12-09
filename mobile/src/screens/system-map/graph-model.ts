@@ -5,7 +5,7 @@
  * the layout and the renderers, so the drawing can only say what the model says.
  */
 import type { NodeKind } from "@/components/domain";
-import type { BindingCapability, EnvironmentHealth, HealthState, Manifest, Ownership } from "@/lib/types";
+import type { BindingCapability, Environment, EnvironmentHealth, HealthState, Manifest, Ownership, Revision } from "@/lib/types";
 
 import type { Tier } from "./layout";
 
@@ -15,6 +15,14 @@ import type { Tier } from "./layout";
  * `undefined`: the deployed revision is not known here, so nothing is claimed.
  */
 export type Baseline = Manifest | null | undefined;
+
+/** The baseline for an environment, from the revisions the project payload carries. */
+export function baselineOf(environment: Pick<Environment, "deployedRevisionId"> | undefined, revisions: Revision[]): Baseline {
+  if (!environment) return undefined;
+  // Nothing deployed: everything is new. Deployed but not among the revisions we hold: unknown, and unknown claims nothing.
+  if (!environment.deployedRevisionId) return null;
+  return revisions.find((revision) => revision.id === environment.deployedRevisionId)?.manifest;
+}
 
 /** How a node of the working manifest differs from what the environment runs. */
 export interface NodeChange {

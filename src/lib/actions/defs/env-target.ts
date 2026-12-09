@@ -20,58 +20,15 @@ import { ManagementMode, type CloudConnection, type Environment } from "@/lib/do
 import { estimateManifestCost, providerName, costTargetFor } from "@/lib/cost/estimate";
 import { environmentCostTarget } from "@/lib/cost/environment";
 import { fmtUsd } from "@/lib/format";
+import { MANAGEMENT_MODES } from "@/lib/domain/management-modes";
 import { requireEnvironment, requireProject } from "./_shared";
 import { environmentBusy, activityUnavailableMessage } from "./env";
 
 /* ------------------------------ mode metadata ----------------------------- */
 
-export interface ModeInfo {
-  mode: ManagementMode;
-  title: string;
-  summary: string;
-  tradeoffs: string[];
-  prerequisites: string[];
-}
-
-/** Plain-language descriptions, shared by the plan and the selector UI. */
-export const MANAGEMENT_MODES: Record<ManagementMode, ModeInfo> = {
-  manual: {
-    mode: "manual",
-    title: "Manual",
-    summary: "Zenith writes the exact OpenTofu workspace it would apply. You download it and run it yourself.",
-    tradeoffs: [
-      "Zenith never touches your cloud and holds no credentials.",
-      "You run plan/apply, keep the state file and handle drift and rollbacks yourself.",
-    ],
-    prerequisites: ["OpenTofu 1.8 or newer on your machine.", "Credentials for the target cloud in your shell."],
-  },
-  zenith_managed: {
-    mode: "zenith_managed",
-    title: "Zenith-managed (your cloud)",
-    summary: "Zenith deploys into your own cloud account through observe and deploy IAM roles you grant it.",
-    tradeoffs: [
-      "Resources and the bill stay in your account; Zenith plans, applies, verifies and rolls back.",
-      "You create and can revoke the IAM roles at any time.",
-    ],
-    prerequisites: [
-      "An AWS connection with observe and deploy roles (Settings → Connections → AWS).",
-      "A ready execution plane: Temporal, the control signing key (JWK) and an OIDC signing key with a public issuer.",
-    ],
-  },
-  fully_managed: {
-    mode: "fully_managed",
-    title: "Fully Zenith-managed",
-    summary: "Zenith hosts it on Zenith's own infrastructure. Nothing is granted from your cloud.",
-    tradeoffs: [
-      "Least setup: no cloud account, roles or keys of yours.",
-      "Runs on Zenith's managed cluster in per-environment namespaces; billed by Zenith.",
-    ],
-    prerequisites: [
-      "A workspace admin signed in as a person to enable the managed platform.",
-      "The operator's managed cluster settings (ZENITH_MANAGED_*) on this installation.",
-    ],
-  },
-};
+// The sentences live in a browser-safe module so the selector can show exactly
+// what this plan says; re-exported here for server callers.
+export { MANAGEMENT_MODES, MANAGEMENT_MODE_ORDER, type ModeInfo } from "@/lib/domain/management-modes";
 
 /* --------------------------- env.setManagementMode ------------------------- */
 
@@ -81,13 +38,14 @@ type SetMode = z.infer<typeof SetMode>;
 function modeDetails(env: Environment, mode: ManagementMode): string[] {
   const info = MANAGEMENT_MODES[mode];
   const conn = q.connection(env.connectionId);
-  const executes = conn ? providerName(conn.provider) : "Sandbox";
+  const executes = conn ? `${conn.label} (${providerName(conn.provider)})` : "the Sandbox";
+  const simulated = !conn || ["sandbox", "localstack"].includes(conn.provider);
   const next = mode === "manual"
-    ? "Next: download the OpenTofu workspace from the environment's Deploys page and run it."
+    ? `Next: download the OpenTofu workspace from ${env.name}'s Deploys page and run it.${simulated ? ` Zenith's Deploy button stays available only as a rehearsal on ${executes} (simulated, not billed).` : ""}`
     : mode === "zenith_managed"
-      ? `Next: connect your cloud's IAM roles. Until then ${env.name} deploys through ${executes}${conn && ["sandbox", "localstack"].includes(conn.provider) ? " (simulated, not billed)" : ""}.`
-      : "Next: enable the managed platform in Settings → Connections.";
-  return [info.summary, ...info.tradeoffs, `Needs: ${info.prerequisites.join(" ")}`, next];
+      ? `Next: connect your AWS account's observe and deploy roles (Platform → Connections → AWS). Until that connection is verified and ${env.name} points at it, ${env.name} deploys through ${executes}${simulated ? " (simulated, not billed)" : ""}.`
+      : `Next: a workspace admin enables the managed platform (Settings → Connections → Use the managed platform). Until then ${env.name} deploys through ${executes}${simulated ? " (simulated, not billed)" : ""}.`;
+  return [info.summary, `On deploy: ${info.onDeploy}`, ...info.tradeoffs, ...info.prerequisites.map((p) => `Needs: ${p}`), next];
 }
 
 defineAction<SetMode>({

@@ -6,7 +6,8 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import type { Role } from "@/lib/actions/core";
-import type { CloudConnection, EnvironmentClass } from "@/lib/domain/types";
+import type { CloudConnection, EnvironmentClass, ManagementMode } from "@/lib/domain/types";
+import { ManagementModeSelector } from "@/components/deploy/management-mode-selector";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
@@ -24,7 +25,7 @@ export function NewEnvironmentForm({
   connections: CloudConnection[];
   providerById: Map<string, ProviderInfo>;
   role: Role | null | undefined;
-  onSubmit: (input: { name: string; class: EnvironmentClass; connectionId?: string }) => void;
+  onSubmit: (input: { name: string; class: EnvironmentClass; connectionId?: string; managementMode?: ManagementMode }) => void;
 }) {
   const gate = useGate();
   const [open, setOpen] = useState(false);
@@ -32,6 +33,7 @@ export function NewEnvironmentForm({
   const [klass, setKlass] = useState<EnvironmentClass>("staging");
   const usable = connections.filter((c) => !unusableReason(c, providerById));
   const [connectionId, setConnectionId] = useState(usable[0]?.id ?? "");
+  const [mode, setMode] = useState<ManagementMode>();
   const createGate = gate(role, "env.create");
 
   if (!open)
@@ -89,6 +91,13 @@ export function NewEnvironmentForm({
           />
         </Field>
       </div>
+      <fieldset className="mt-5 min-w-0">
+        <legend className="text-[13px] font-medium text-ink">How Zenith runs it</legend>
+        <p className="mb-3 mt-1 text-[12px] text-ink-faint">
+          Optional now; you can choose or change it later on the environment&apos;s Deploys page. It decides the deploy path, not the cost of creating the environment.
+        </p>
+        <ManagementModeSelector idPrefix="new-env-mode" label="How Zenith runs the new environment" value={mode} onSelect={setMode} />
+      </fieldset>
       <div className="mt-4 flex gap-2">
         <Button
           disabled={!name.trim()}
@@ -98,6 +107,7 @@ export function NewEnvironmentForm({
               name: name.trim(),
               class: klass,
               connectionId: connectionId || undefined,
+              ...(mode ? { managementMode: mode } : {}),
             })
           }
         >

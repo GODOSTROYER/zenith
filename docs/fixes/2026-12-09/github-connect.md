@@ -88,6 +88,7 @@ Commits: `3fb73c2`, `8c2a719`, `b3e4ae3`.
   - Other 4xx responses are never retried. Retries stop when the abort signal fires.
 - **Distinct errors.** `GithubSourceError` carries a reason: `not_found`, `no_access`, `rate_limited` or `too_large` (`types.ts`).
   - `githubErrorResponse` (`_lib/json.ts:31`) maps them to 404, 403, 429 (with `Retry-After`) and 413, with readable messages.
+  - Each also carries a machine-readable `error.code` for the Source page classifier on `fix/analysis-ai`: `repo_not_found`, `repo_private`, `rate_limited` and `repo_too_large`. A plain GitHub outage now answers 503 with `github_unavailable` instead of a bare 503 (`_lib/json.ts`).
   - They are shown in `repository-picker.tsx`, on the project repository page and in the coding-agent API (`_lib/coding-agent.ts:49`).
   - GitHub returns 404 for a private repository to an anonymous caller, so that case reads "could not find …; if the repository is private, install the Zenith GitHub App" (E2E shot 04).
 - Tests: `tests/sources/github-public-repositories.test.ts` (24).

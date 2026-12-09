@@ -253,24 +253,32 @@ describe("retry and backoff", () => {
 });
 
 describe("readable failures over HTTP", () => {
-  const body = async (response: Response) => (await response.json()) as { error: { message: string; reason: string } };
+  const body = async (response: Response) => (await response.json()) as { error: { message: string; reason: string; code: string } };
   it.each([
-    [githubFailure("not_found", { repository: "acme/app", ref: "main", scope: "either" }), 404, "GitHub could not find acme/app or the ref 'main'."],
-    [githubFailure("no_access", { repository: "acme/app" }), 403, "This repository is private. Install the Zenith GitHub App on it to connect."],
-    [githubFailure("rate_limited", { retryAfterSeconds: 42 }), 429, "GitHub rate limit reached; try again in 42 seconds."],
-    [githubFailure("too_large", { limitBytes: 50 * 1024 * 1024 }), 413, "The repository archive is larger than Zenith's 50 MiB limit."],
-  ] as const)("maps %s", async (error, status, message) => {
+    [githubFailure("not_found", { repository: "acme/app", ref: "main", scope: "either" }), 404, "GitHub could not find acme/app or the ref 'main'.", "repo_not_found"],
+    [githubFailure("no_access", { repository: "acme/app" }), 403, "This repository is private. Install the Zenith GitHub App on it to connect.", "repo_private"],
+    [githubFailure("rate_limited", { retryAfterSeconds: 42 }), 429, "GitHub rate limit reached; try again in 42 seconds.", "rate_limited"],
+    [githubFailure("too_large", { limitBytes: 50 * 1024 * 1024 }), 413, "The repository archive is larger than Zenith's 50 MiB limit.", "repo_too_large"],
+  ] as const)("maps %s", async (error, status, message, code) => {
     const response = githubErrorResponse(error);
     expect(response.status).toBe(status);
-    expect((await body(response)).error.message).toBe(message);
+    const parsed = await body(response);
+    expect(parsed.error.message).toBe(message);
+    expect(parsed.error.code).toBe(code);
     expect(isGithubFailureMessage(message)).toBe(true);
     if (status === 429) expect(response.headers.get("retry-after")).toBe("42");
     else expect(response.headers.get("retry-after")).toBeNull();
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
+  it("answers a plain unavailable error with 503 and code github_unavailable, keeping the opaque text", async () => {
+    const response = githubErrorResponse(new GithubSourceError("unavailable"));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: { code: "github_unavailable", message: "GitHub source access could not be confirmed." } });
+  });
+
   it("keeps the opaque mapping for every other GitHub error", () => {
-    expect(() => githubErrorResponse(new GithubSourceError("unavailable"))).toThrow("could not be confirmed");
+    expect(() => githubErrorResponse(new GithubSourceError("refused"))).toThrow("GitHub source access was refused.");
     expect(() => githubErrorResponse(new Error(`boom ${INSTALL_TOKEN}`))).toThrow("GitHub source connection could not be confirmed. Start again.");
   });
 

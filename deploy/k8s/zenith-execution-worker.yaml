@@ -2,6 +2,11 @@
 # With worker versioning, set ZENITH_WORKER_VERSIONING and ZENITH_WORKER_BUILD_ID in the zenith-worker-env Secret
 # to match the runbook flags before rolling. terminationGracePeriodSeconds matches the 600 s activity drain
 # (ZENITH_WORKER_SHUTDOWN_GRACE_MS) plus margin, the same 11 minutes as the compose topology.
+#
+# Optional GitHub App: workers need only ZENITH_GITHUB_APP_ID and ZENITH_GITHUB_APP_PRIVATE_KEY_FILE in zenith-worker-env
+# (for example /run/zenith-github/app/app-key.pem), the file owned by this pod's uid 10001, mode 0600, never a symlink.
+# Unset, workers run and private GitHub source access refuses. Mounting: docs/platform/operations/GITHUB-APP-SETUP.md
+# ("Kubernetes"; use uid 10001 for the worker copy).
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: zenith-execution-worker, labels: {app.kubernetes.io/name: zenith, app.kubernetes.io/component: execution-worker}}

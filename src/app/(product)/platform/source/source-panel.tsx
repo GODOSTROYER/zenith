@@ -9,7 +9,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { api } from "@/lib/client/api";
+import { api, ApiError } from "@/lib/client/api";
 import { RepositoryPicker, githubUrl, sourceError, type RepositorySelection, type SourceBindingView } from "@/components/sources/repository-picker";
 import { browserMutation } from "../_lib/browser-api";
 
@@ -23,6 +23,24 @@ const WHY: Record<NonNullable<SourceBindingView["revokedReason"]>, string> = {
   installation_suspended: "The GitHub App installation is suspended.",
   repositories_removed: "This repository was removed from the GitHub App installation.",
 };
+
+/** Where an operator finds the registration steps; shown as text, the doc lives in the repository. */
+export const GITHUB_APP_SETUP_DOC = "docs/platform/operations/GITHUB-APP-SETUP.md";
+/** `loading` until the first binding read answers: never claim "not configured" before the server said so. */
+export type GithubAppState = "loading" | "configured" | "unconfigured" | "unknown";
+
+/** A 503 whose message says the GitHub App is not configured (as opposed to an outage). */
+export function githubAppNotConfigured(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 503 && /\bnot[ _-]configured\b/i.test(`${error.message} ${error.fix ?? ""}`);
+}
+
+function GithubAppNotConfigured() {
+  return <Callout tone="info" title="GitHub App not configured">
+    <p>Connecting private repositories needs a GitHub App registered for this Zenith server. Ask a Zenith operator to follow <code className="break-all">{GITHUB_APP_SETUP_DOC}</code>.</p>
+    <p className="mt-2">They set <code>ZENITH_GITHUB_APP_ID</code>, <code>ZENITH_GITHUB_APP_PRIVATE_KEY_FILE</code>, <code>ZENITH_GITHUB_APP_CLIENT_ID</code>, <code>ZENITH_GITHUB_APP_CLIENT_SECRET_FILE</code>, <code>ZENITH_GITHUB_APP_WEBHOOK_SECRET_FILE</code> and <code>ZENITH_PLATFORM_ORIGIN</code> on the server, then restart it.</p>
+    <p className="mt-2">Public repositories can still be inspected below.</p>
+  </Callout>;
+}
 
 function GithubDiscovery({ workspaceId, session, disabled, onAuthorize }: { workspaceId: string; session: string; disabled: boolean; onAuthorize: (repositoryId: number) => Promise<void> }) {
   const [query, setQuery] = useState("");
@@ -69,7 +87,7 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession }: { wor
   const blocked = viewerRole !== "admin";
   const [bindings, setBindings] = useState<SourceBindingView[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [appConfigured, setAppConfigured] = useState(false);
+  const [appState, setAppState] = useState<GithubAppState>("loading");
   const [repository, setRepository] = useState("");
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -91,14 +109,19 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession }: { wor
       const out = await api<{ appConfigured: boolean; bindings: SourceBindingView[]; nextCursor?: string | null }>(url, { credentials: "same-origin", headers: { "x-zenith-workspace": workspaceId }, signal });
       if (!current()) return;
       setBindings(previous => [...new Map([...(cursor ? previous : []), ...(out.bindings ?? [])].map(binding => [binding.bindingId, binding])).values()]);
-      setNextCursor(out.nextCursor ?? null); setAppConfigured(out.appConfigured); setSelection(null);
-    } catch (failure) { if (current()) setError(sourceError(failure)); }
+      setNextCursor(out.nextCursor ?? null); setAppState(out.appConfigured === true ? "configured" : "unconfigured"); setSelection(null);
+    } catch (failure) {
+      if (!current()) return;
+      if (githubAppNotConfigured(failure)) { setAppState("unconfigured"); return; }
+      setAppState(previous => previous === "loading" ? "unknown" : previous);
+      setError(sourceError(failure));
+    }
   }, [workspaceId, blocked, scope]);
   useEffect(() => {
     const controller = new AbortController();
     const epoch = ++lifetime.current;
     inFlight.current = false;
-    setBindings([]); setNextCursor(null); setAppConfigured(false); setRepository(""); setSelection(null); setConfirmRevoke(undefined);
+    setBindings([]); setNextCursor(null); setAppState("loading"); setRepository(""); setSelection(null); setConfirmRevoke(undefined);
     setBusy(undefined); setError(undefined); setNotice(undefined);
     void load(controller.signal);
     return () => { controller.abort(); lifetime.current = epoch + 1; };
@@ -108,7 +131,12 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession }: { wor
     const epoch = lifetime.current;
     const current = () => epoch === lifetime.current && currentScope.current === scope;
     inFlight.current = true; setBusy(key); setError(undefined); setNotice(undefined);
-    try { await action(current); } catch (failure) { if (current()) setError(sourceError(failure)); }
+    try { await action(current); } catch (failure) {
+      if (!current()) return;
+      // A server that lost (or never had) its App configuration answers 503 with that reason: show the same
+      // operator callout as the initial read instead of a generic outage message.
+      if (githubAppNotConfigured(failure)) setAppState("unconfigured"); else setError(sourceError(failure));
+    }
     finally { if (current()) { inFlight.current = false; setBusy(undefined); } }
   };
   const redirect = (raw: string | undefined) => {
@@ -143,6 +171,10 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession }: { wor
     setNotice(`Workspace source access to ${binding.owner}/${binding.repo} has stopped. Running applications continue.`);
     router.refresh();
   });
+  const appConfigured = appState === "configured";
+  const connectDisabledReason = appState === "loading" ? "Checking whether this server's GitHub App is configured."
+    : appState === "unconfigured" ? "A Zenith operator must configure the GitHub App before repositories can be connected."
+      : "GitHub App configuration could not be checked. Refresh connections to retry.";
   const continueHref = selection ? `/platform/coding-agent?${new URLSearchParams({ ...(selection.bindingId ? { bindingId: selection.bindingId } : { repository: selection.repository }), ref: selection.ref, root: selection.root, contextDir: selection.contextDir ?? "" })}` : undefined;
 
   if (blocked) return <Callout tone="info" title="Repository access requires an admin">Only workspace admins can connect, inspect, or stop repository access. Ask an admin to attach the source your project needs.</Callout>;
@@ -150,9 +182,10 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession }: { wor
     <Card title="Connect repository access" subtitle="GitHub access is separate from your Google or GitHub sign-in.">
       <div className="space-y-4">
         <p className="text-[13px] text-ink-mute">On GitHub, choose <strong>Only select repositories</strong> and grant access to the repositories you want Zenith to read. Each connection is managed independently; adding one keeps your other connections. A GitHub repository administrator must authorize shared code access for this workspace.</p>
-        <div className="flex flex-wrap gap-2"><Button onClick={() => void begin()} busy={busy === "connect"} disabled={!appConfigured || !!busy} disabledReason="The workspace's GitHub App must be configured before connecting.">Connect GitHub repositories</Button><Button variant="ghost" onClick={() => void run("refresh", () => load())} busy={busy === "refresh"} disabled={!!busy}>Refresh connections</Button></div>
-        {!appConfigured && <p className="text-[12px] text-ink-mute">A Zenith operator needs to configure the GitHub App before private repositories can be connected.</p>}
-        <details className="text-[13px]"><summary className="cursor-pointer text-ink-mute">Connect a repository by name</summary><div className="mt-3 space-y-3"><Field label="Repository (owner/name)" help="GitHub verifies your access before adding this repository to the workspace."><Input value={repository} onChange={event => setRepository(event.target.value)} maxLength={140} autoComplete="off" disabled={!!busy} /></Field><Button onClick={() => void bind()} busy={busy === "bind"} disabled={!appConfigured || !!busy || !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/.test(repository.trim())}>Install and connect repository</Button></div></details>
+        <div className="flex flex-wrap gap-2"><Button onClick={() => void begin()} busy={busy === "connect"} disabled={!appConfigured || !!busy} disabledReason={appConfigured ? undefined : connectDisabledReason}>Connect GitHub repositories</Button><Button variant="ghost" onClick={() => void run("refresh", () => load())} busy={busy === "refresh"} disabled={!!busy}>Refresh connections</Button></div>
+        {appState === "loading" && <p role="status" className="text-[12px] text-ink-mute">Checking GitHub App configuration…</p>}
+        {appState === "unconfigured" && <GithubAppNotConfigured />}
+        <details className="text-[13px]"><summary className="cursor-pointer text-ink-mute">Connect a repository by name</summary><div className="mt-3 space-y-3"><Field label="Repository (owner/name)" help="GitHub verifies your access before adding this repository to the workspace."><Input value={repository} onChange={event => setRepository(event.target.value)} maxLength={140} autoComplete="off" disabled={!!busy} /></Field><Button onClick={() => void bind()} busy={busy === "bind"} disabled={!appConfigured || !!busy || !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/.test(repository.trim())} disabledReason={appConfigured ? "Enter a repository as owner/name." : connectDisabledReason}>Install and connect repository</Button></div></details>
       </div>
     </Card>
     {discoverySession && <Card title="Choose a repository"><GithubDiscovery key={`${workspaceId}:${discoverySession}`} workspaceId={workspaceId} session={discoverySession} disabled={!!busy} onAuthorize={authorize} /></Card>}

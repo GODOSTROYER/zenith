@@ -79,6 +79,19 @@ services:
       # lib/data-lock writes .zenith.lock — one process per data directory, so
       # never point a second container at this volume.
       - zenith-data:/data
+      # Optional GitHub App (private repositories). Off by default: without it
+      # the app boots and Platform -> Repositories says the App is not
+      # configured. To turn it on, put the key, client secret and webhook secret
+      # in a host directory owned by uid 1001 (the container user), mode 0700,
+      # files 0600, uncomment the line below, and set in .env.local:
+      #   ZENITH_GITHUB_APP_ID, ZENITH_GITHUB_APP_CLIENT_ID,
+      #   ZENITH_GITHUB_APP_PRIVATE_KEY_FILE=/run/zenith-github/app-key.pem
+      #   ZENITH_GITHUB_APP_CLIENT_SECRET_FILE=/run/zenith-github/client-secret
+      #   ZENITH_GITHUB_APP_WEBHOOK_SECRET_FILE=/run/zenith-github/webhook-secret
+      #   ZENITH_PLATFORM_ORIGIN=<exact public origin, no trailing slash>
+      # Never put the secret values themselves in .env/.env.local. Steps:
+      # docs/platform/operations/GITHUB-APP-SETUP.md.
+      # - ./secrets/github:/run/zenith-github:ro
     depends_on:
       localstack:
         condition: service_healthy

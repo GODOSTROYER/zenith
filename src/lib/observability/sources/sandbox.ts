@@ -15,7 +15,7 @@
  * imported lazily — importing the observability barrel does not open a store.
  */
 import type { AppLogLine, HealthEvent, ServiceHealth } from "@/lib/logsim";
-import type { ResourceGraph, ResourceNode, RuntimeState } from "@/lib/resources/types";
+import type { ReplicaStatus, ResourceGraph, ResourceNode, RuntimeState } from "@/lib/resources/types";
 import { inferSeverity, meetsMinSeverity, severityFilterNote, sortNewestFirst, traceContext, tsMs } from "../normalize";
 import { sanitizeEvent, sanitizeLog } from "../redact";
 import type { EventQuery, LogQuery, NormalizedEvent, NormalizedLog, ObservabilitySource, QueryResult, Severity, SignalScope } from "../types";
@@ -178,6 +178,18 @@ export function createSandboxSource(config: SandboxSourceConfig): SandboxSource 
 }
 
 /**
+ * The per-replica list, only when it agrees with the counts it sits beside
+ * (one entry per desired replica, "ready" entries === replicasReady). A list
+ * that disagrees is dropped rather than shown next to contradicting counts.
+ */
+export function replicasOf(h: ServiceHealth, desired: number, ready: number): { replicas?: ReplicaStatus[] } {
+  const list = h.replicas;
+  if (!Array.isArray(list) || list.length !== desired) return {};
+  if (list.filter((r) => r.status === "ready").length !== ready) return {};
+  return { replicas: list.map((r) => ({ ...r })) };
+}
+
+/**
  * ServiceHealth → RuntimeState. "Nothing deployed" (desired 0) is `unknown`,
  * not `unhealthy`: no deployment means there is no state to be healthy or not.
  */
@@ -188,6 +200,7 @@ export function toRuntimeState(address: string, h: ServiceHealth, observedAt: st
   if (!Number.isFinite(desired) || desired <= 0) return { ...base, health: "unknown", counts: {}, signals: ["nothing_deployed"] };
   const notReady = Math.max(0, desired - Math.max(0, ready));
   const counts = { desired, ready: Math.max(0, ready), unhealthy: notReady };
-  if (h.status === "ok" && notReady === 0) return { ...base, health: "healthy", counts, signals: [] };
-  return { ...base, health: ready <= 0 ? "unhealthy" : "degraded", counts, signals: notReady > 0 ? [`replicas_not_ready:${notReady}`] : ["status_degraded"] };
+  const replicas = replicasOf(h, desired, ready);
+  if (h.status === "ok" && notReady === 0) return { ...base, health: "healthy", counts, signals: [], ...replicas };
+  return { ...base, health: ready <= 0 ? "unhealthy" : "degraded", counts, signals: notReady > 0 ? [`replicas_not_ready:${notReady}`] : ["status_degraded"], ...replicas };
 }

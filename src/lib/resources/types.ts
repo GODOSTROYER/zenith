@@ -154,6 +154,19 @@ export interface Observation {
 
 export type HealthState = "healthy" | "degraded" | "unhealthy" | "unknown";
 
+/**
+ * One replica (task / pod / instance) of a service. Only ever produced from a
+ * provider read or the labelled simulator; a provider that cannot report
+ * per-replica data leaves `RuntimeState.replicas` absent rather than guessing.
+ */
+export interface ReplicaStatus {
+  /** provider-native id (ECS task id) or, for the simulator, `<service>-<revision>-<n>` */
+  id: string;
+  status: "ready" | "starting" | "failing" | "unknown";
+  /** ISO time the replica started, when the provider reports it */
+  since?: string;
+}
+
 export interface RuntimeState {
   address: string;
   health: HealthState;
@@ -164,6 +177,8 @@ export interface RuntimeState {
   observedAt: string;
   source: string;
   simulated: boolean;
+  /** per-replica status, only where the provider genuinely exposes it */
+  replicas?: ReplicaStatus[];
 }
 
 /* ---------------------------------- drift --------------------------------- */

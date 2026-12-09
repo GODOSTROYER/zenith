@@ -90,6 +90,26 @@ describe("sandbox source over the real logsim", () => {
     expect(degraded).toMatchObject({ health: "degraded", simulated: true, counts: { desired: 2, ready: 1, unhealthy: 1 }, signals: ["replicas_not_ready:1"] });
   });
 
+  it("derives deterministic simulated replicas that agree with the counts", async () => {
+    const { environmentHealth } = await import("@/lib/logsim");
+    resetDb({ environments: [environment("rev1")], revisions: [revision("rev1", 1)], deployments: [deployment("rev1", 20)] });
+    const a = environmentHealth(ENV)["svc-api"];
+    const b = environmentHealth(ENV)["svc-api"];
+    expect(a.replicas).toEqual(b.replicas);
+    expect(a.replicas).toHaveLength(a.replicasDesired);
+    expect(a.replicas!.filter((r) => r.status === "ready")).toHaveLength(a.replicasReady);
+    expect(new Set(a.replicas!.map((r) => r.id)).size).toBe(a.replicasDesired);
+
+    resetDb({ environments: [environment("rev2")], revisions: [revision("rev1", 1), revision("rev2", 2, "degrade")], deployments: [deployment("rev1", 40), deployment("rev2", 10)] });
+    const d = environmentHealth(ENV)["svc-api"];
+    expect(d.replicasReady).toBe(1);
+    expect(d.replicas!.map((r) => r.status)).toEqual(["ready", "failing"]);
+    expect(d.replicas![0].id).not.toBe(a.replicas![0].id); // new revision, new replicas
+    const source = createSandboxSource({ graph: g });
+    const [state] = await resourceHealth(scope(), g, { sandbox: source });
+    expect(state.replicas).toEqual(d.replicas);
+  });
+
   it("events come from the durable deployment history", async () => {
     const source = createSandboxSource({ graph: g });
     const r = await source.searchEvents!({ scope: scope(), range: { from: ago(120), to: new Date().toISOString() } }, new AbortController().signal);

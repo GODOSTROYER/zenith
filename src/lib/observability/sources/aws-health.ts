@@ -41,7 +41,7 @@ import {
 } from "@aws-sdk/client-elastic-load-balancing-v2";
 import { DescribeDBInstancesCommand, RDSClient } from "@aws-sdk/client-rds";
 import type { AwsSession } from "@/lib/credentials/types";
-import type { HealthState, Observation, ResourceGraph, ResourceNode, RuntimeState } from "@/lib/resources/types";
+import type { HealthState, Observation, ReplicaStatus, ResourceGraph, ResourceNode, RuntimeState } from "@/lib/resources/types";
 import { throwIfAborted } from "../abort";
 import { awsContext, dbInstanceOf, ecsServiceOf, loadBalancerArnOf, parseArn, type AwsContext } from "./aws-resolve";
 import { abortable, chunk, mapPool } from "./util";
@@ -203,6 +203,50 @@ export function taskFailureReason(t: Task): string | undefined {
   return undefined;
 }
 
+const MAX_REPLICAS = 50;
+
+/** ECS task → replica. Pure. Exported for tests. */
+export function replicaOfTask(t: Task): ReplicaStatus | undefined {
+  const arn = t.taskArn;
+  if (!arn) return undefined;
+  const id = arn.slice(arn.lastIndexOf("/") + 1);
+  if (!id) return undefined;
+  const last = t.lastStatus;
+  const health = t.healthStatus;
+  let status: ReplicaStatus["status"] = "unknown";
+  // RUNNING with no container health check reports healthStatus UNKNOWN; ECS
+  // still counts it as running, so only an explicit UNHEALTHY is "failing".
+  if (last === "RUNNING") status = health === "UNHEALTHY" ? "failing" : "ready";
+  else if (last === "PROVISIONING" || last === "PENDING" || last === "ACTIVATING") status = "starting";
+  else if (last === "DEACTIVATING" || last === "STOPPING" || last === "DEPROVISIONING" || last === "STOPPED") status = "failing";
+  const startedAt = t.startedAt instanceof Date && Number.isFinite(t.startedAt.getTime()) ? t.startedAt.toISOString() : undefined;
+  return { id, status, ...(startedAt ? { since: startedAt } : {}) };
+}
+
+/**
+ * The service's current tasks (desiredStatus RUNNING: running, starting, or
+ * failing their health check). Undefined when there are more than we list —
+ * a truncated list next to full counts would be a lie.
+ */
+async function currentReplicas(ecs: ECSClient, cluster: string, service: string, signal: AbortSignal): Promise<ReplicaStatus[] | undefined> {
+  const listed = await abortable(
+    ecs.send(new ListTasksCommand({ cluster, serviceName: service, desiredStatus: "RUNNING", maxResults: MAX_REPLICAS }), { abortSignal: signal }),
+    signal
+  );
+  if (listed.nextToken) return undefined;
+  const arns = listed.taskArns ?? [];
+  if (arns.length === 0) return [];
+  const described = await abortable(ecs.send(new DescribeTasksCommand({ cluster, tasks: arns }), { abortSignal: signal }), signal);
+  if ((described.failures ?? []).length > 0) return undefined;
+  const out: ReplicaStatus[] = [];
+  for (const t of described.tasks ?? []) {
+    const r = replicaOfTask(t);
+    if (!r) return undefined;
+    out.push(r);
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
 async function recentStoppedReasons(
   ecs: ECSClient,
   cluster: string,
@@ -314,10 +358,21 @@ async function ecsServiceState(
     throwIfAborted(deps.signal);
     partial.push(`stopped_tasks_${readFailedSignal(err)}`);
   }
+  let replicas: ReplicaStatus[] | undefined;
+  try {
+    replicas = await currentReplicas(ecs, cluster, service, deps.signal);
+    // The service counts and the task list are two reads; if they disagree
+    // (a task started or stopped between them) show neither as authoritative
+    // over the other — keep the counts, drop the list.
+    if (replicas && replicas.length !== (facts.running ?? NaN) + (facts.pending ?? 0)) replicas = undefined;
+  } catch (err) {
+    throwIfAborted(deps.signal);
+    partial.push(`replicas_${readFailedSignal(err)}`);
+  }
   const c = classifyEcs(facts);
   // counts look fine but the load balancer's view could not be read: not "healthy", just unverified
   const health: HealthState = targetsUnreadable && c.health === "healthy" ? "unknown" : c.health;
-  return { address: node.address, health, counts: c.counts, signals: [...c.signals, ...partial], observedAt, source: HEALTH_SOURCE.ecs, simulated: false };
+  return { address: node.address, health, counts: c.counts, signals: [...c.signals, ...partial], observedAt, source: HEALTH_SOURCE.ecs, simulated: false, ...(replicas ? { replicas } : {}) };
 }
 
 /* ----------------------------- load balancers ------------------------------ */

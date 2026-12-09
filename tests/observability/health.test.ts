@@ -11,7 +11,7 @@ import { mockClient } from "aws-sdk-client-mock";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ObservabilityInputError } from "@/lib/observability/query";
 import { resourceHealth } from "@/lib/observability/health";
-import { classifyEcs, classifyRdsStatus, summarizeTargets, taskFailureReason } from "@/lib/observability/sources/aws-health";
+import { classifyEcs, classifyRdsStatus, replicaOfTask, summarizeTargets, taskFailureReason } from "@/lib/observability/sources/aws-health";
 import { createSandboxSource } from "@/lib/observability/sources/sandbox";
 import type { RuntimeState } from "@/lib/resources/types";
 import { ARN, ENV, fakeAwsSession, graph, node, scope } from "./_fixtures";
@@ -373,5 +373,52 @@ describe("pure classification", () => {
   it("classifyRdsStatus", () => {
     expect(classifyRdsStatus(undefined)).toBe("unknown");
     expect(classifyRdsStatus("available")).toBe("healthy");
+  });
+});
+
+describe("ECS per-replica status", () => {
+  const task = (id: string, over: Partial<Task> = {}): Task => ({ taskArn: `arn:aws:ecs:us-east-1:123456789012:task/prod/${id}`, lastStatus: "RUNNING", healthStatus: "HEALTHY", startedAt: new Date(NOW - 60_000), ...over });
+
+  it("maps task state to replicas and keeps them consistent with the counts", async () => {
+    ecs.on(DescribeServicesCommand).resolves({ services: [svc({ desiredCount: 3, runningCount: 2, pendingCount: 1 })] });
+    ecs.on(ListTasksCommand).callsFake((i) => ({ taskArns: i.desiredStatus === "STOPPED" ? [] : ["a", "b", "c"] }));
+    ecs.on(DescribeTasksCommand).callsFake((i) => ({
+      tasks: i.tasks?.length ? [task("aaa"), task("bbb", { healthStatus: "UNHEALTHY" }), task("ccc", { lastStatus: "PENDING", startedAt: undefined })] : [],
+    }));
+    const [s] = await health();
+    expect(s.replicas).toEqual([
+      { id: "aaa", status: "ready", since: new Date(NOW - 60_000).toISOString() },
+      { id: "bbb", status: "failing", since: new Date(NOW - 60_000).toISOString() },
+      { id: "ccc", status: "starting" },
+    ]);
+    expect(s.replicas!.length).toBe(s.counts.running + s.counts.pending);
+    expect(ecs.commandCalls(ListTasksCommand).some((c) => c.args[0].input.desiredStatus === "RUNNING")).toBe(true);
+  });
+
+  it("omits replicas when the task list disagrees with the service counts", async () => {
+    ecs.on(DescribeServicesCommand).resolves({ services: [svc({ desiredCount: 3, runningCount: 3 })] });
+    ecs.on(ListTasksCommand).callsFake((i) => ({ taskArns: i.desiredStatus === "STOPPED" ? [] : ["a"] }));
+    ecs.on(DescribeTasksCommand).callsFake((i) => ({ tasks: i.tasks?.length ? [task("aaa")] : [] }));
+    const [s] = await health();
+    expect(s).not.toHaveProperty("replicas");
+    expect(s.counts.running).toBe(3);
+  });
+
+  it("omits replicas when the task read fails, and says so", async () => {
+    ecs.on(DescribeServicesCommand).resolves({ services: [svc()] });
+    ecs.on(ListTasksCommand).callsFake((i) => {
+      if (i.desiredStatus === "STOPPED") return { taskArns: [] };
+      throw Object.assign(new Error("denied"), { name: "AccessDeniedException" });
+    });
+    const [s] = await health();
+    expect(s).not.toHaveProperty("replicas");
+    expect(s.signals.some((x) => x.startsWith("replicas_"))).toBe(true);
+  });
+
+  it("replicaOfTask never invents state", () => {
+    expect(replicaOfTask(task("x", { healthStatus: "UNKNOWN" }))?.status).toBe("ready");
+    expect(replicaOfTask(task("x", { lastStatus: "STOPPING" }))?.status).toBe("failing");
+    expect(replicaOfTask(task("x", { lastStatus: undefined }))?.status).toBe("unknown");
+    expect(replicaOfTask({ lastStatus: "RUNNING" })).toBeUndefined();
   });
 });

@@ -141,6 +141,15 @@ describe("sandbox health", () => {
     ]);
   });
 
+  it("toRuntimeState passes replicas through only when they agree with the counts", () => {
+    const at = "2026-09-30T12:00:00.000Z";
+    const r = (id: string, status: "ready" | "failing") => ({ id, status });
+    expect(toRuntimeState("a", { ...okHealth, replicas: [r("a-0", "ready"), r("a-1", "ready")] }, at).replicas).toEqual([r("a-0", "ready"), r("a-1", "ready")]);
+    expect(toRuntimeState("a", { ...okHealth, replicas: [r("a-0", "ready")] }, at)).not.toHaveProperty("replicas"); // wrong length
+    expect(toRuntimeState("a", { ...okHealth, replicas: [r("a-0", "ready"), r("a-1", "failing")] }, at)).not.toHaveProperty("replicas"); // ready count != replicasReady
+    expect(toRuntimeState("a", okHealth, at)).not.toHaveProperty("replicas"); // never invented
+  });
+
   it("toRuntimeState: nothing deployed is unknown, no ready replicas is unhealthy, status alone can degrade", () => {
     const at = "2026-09-30T12:00:00.000Z";
     expect(toRuntimeState("a", { ...okHealth, replicasDesired: 0, replicasReady: 0, status: "degraded", reason: "Nothing has been deployed to this environment yet." }, at)).toMatchObject({ health: "unknown", signals: ["nothing_deployed"], counts: {} });

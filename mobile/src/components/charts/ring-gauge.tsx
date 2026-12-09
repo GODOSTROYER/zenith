@@ -27,7 +27,6 @@ export function RingGauge({ value, size = 64, thickness, tone = "neutral", child
   const center = size / 2;
   const radius = Math.max(0, center - stroke / 2);
   const circumference = 2 * Math.PI * radius;
-  // Round caps add half a stroke at each end; a sliver shorter than that would read as a dot larger than its value.
   const arc = share * circumference;
 
   return (

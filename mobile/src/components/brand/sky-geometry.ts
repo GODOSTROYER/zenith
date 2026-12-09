@@ -331,11 +331,11 @@ export function skyGradient(h: number, p: SkyPalette, tight: boolean): GradientS
   const ember = (t: number) => mix(p.mid, p.horizon, t);
   const up = tight
     ? ([
-        [0.42, mix(p.top, p.mid, 0.6)],
-        [0.66, p.mid],
-        [0.82, ember(0.13)],
-        [0.91, ember(0.36)],
-        [0.965, ember(0.7)],
+        [0.4, mix(p.top, p.mid, 0.6)],
+        [0.64, p.mid],
+        [0.8, ember(0.08)],
+        [0.9, ember(0.2)],
+        [0.96, ember(0.34)],
       ] as const)
     : ([
         [0.36, mix(p.top, p.mid, 0.55)],
@@ -346,6 +346,12 @@ export function skyGradient(h: number, p: SkyPalette, tight: boolean): GradientS
       ] as const);
   const stops: GradientStop[] = [{ at: 0, color: p.top }];
   for (const [at, color] of up) stops.push({ at: n2(at * h) > 0 ? at * h : 0, color });
+  if (tight) {
+    // a slice of sky: the wash only smoulders; the bloom under the horizon carries the vermilion and the peach
+    stops.push({ at: h, color: ember(0.5) });
+    if (below > 0.005) stops.push({ at: 1, color: ember(0.78) });
+    return stops;
+  }
   stops.push({ at: h, color: p.horizon });
   if (below > 0.005) {
     stops.push({ at: h + below * 0.42, color: mix(p.horizon, p.glow, 0.42) });
@@ -391,10 +397,10 @@ export function skyScene(width: number, height: number, options: SkySceneOptions
       }
     : {
         cx: width / 2,
-        cy: height + (height - horizonY) * 0.15,
-        rx: Math.max(width * 0.66, 200),
-        ry: Math.max((height - horizonY) * 2.3, height * 0.3),
-        stops: [[0, p.glow, 0.5], [0.34, mix(p.horizon, p.glow, 0.35), 0.22], [0.68, p.horizon, 0.06], [1, p.horizon, 0]],
+        cy: height + (height - horizonY) * 0.1,
+        rx: Math.max(width * 0.7, 200),
+        ry: Math.max((height - horizonY) * 2.2, height * 0.3),
+        stops: [[0, p.glow, 1], [0.2, mix(p.horizon, p.glow, 0.62), 0.92], [0.42, p.horizon, 0.7], [0.68, p.horizon, 0.24], [1, p.horizon, 0]],
       };
 
   const ridges: Ridge[] = [];

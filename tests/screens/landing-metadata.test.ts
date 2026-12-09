@@ -12,7 +12,8 @@ describe("landing metadata build configuration", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", value);
     const page = await import("@/app/page");
     expect(page.metadata.metadataBase?.href).toBe("http://localhost:3400/");
-    expect(page.dynamic).toBe("force-static");
+    // Dynamic so every response carries a fresh CSP nonce (src/lib/security/csp.ts).
+    expect(page.dynamic).toBe("force-dynamic");
   });
 
   it("preserves a configured absolute URL", async () => {

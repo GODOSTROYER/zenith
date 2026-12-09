@@ -4,10 +4,44 @@ import { updateSession } from "@/lib/supabase/middleware";
 import { isAgentSignedPath } from "@/lib/runners/paths";
 import { edgeAdmit } from "@/lib/ops/edge";
 import { isPlatformBearerRequest, platformAccess } from "@/app/api/platform/v1/_lib/bearer-paths";
+import { HSTS_VALUE, buildContentSecurityPolicy, createNonce, requestIsHttps } from "@/lib/security/csp";
 
 export async function middleware(request: NextRequest) {
+  // Hosted customer apps first and untouched: the gateway sets their CSP, and
+  // the platform's nonce policy would block every script those apps ship.
   const hosted = hostedRewrite(request);
   if (hosted) return hosted;
+
+  // One nonce per platform request. It goes on the *request* headers first:
+  // every pass-through below is `NextResponse.next({ request })`, which
+  // forwards request.headers to the renderer (x-middleware-override-headers),
+  // and Next takes the nonce for its own <script> tags from the request's
+  // content-security-policy header. Setting it here, before any branch, means
+  // the inner gate (including updateSession's cookie-refresh responses) never
+  // has to thread it. Overwriting also discards any CSP a client sent.
+  const dev = process.env.NODE_ENV === "development";
+  const policy = buildContentSecurityPolicy({
+    nonce: createNonce(),
+    dev,
+    https: requestIsHttps(request.nextUrl.protocol, request.headers.get("x-forwarded-proto")),
+    supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+  });
+  request.headers.set("content-security-policy", policy);
+
+  const response = await platformGate(request);
+  // The response carries the same policy the page was rendered with. It wins
+  // over next.config's narrower `frame-ancestors 'none'` on sensitive pages
+  // (middleware headers are applied after config headers), and that rule
+  // keeps covering anything the matcher skips. Redirects and API JSON get it
+  // too, which is harmless and keeps the rule simple.
+  response.headers.set("content-security-policy", policy);
+  // HSTS on platform responses in production only: `next dev` on localhost
+  // must stay reachable over http, and app hosts take theirs from the gateway.
+  if (process.env.NODE_ENV === "production") response.headers.set("strict-transport-security", HSTS_VALUE);
+  return response;
+}
+
+async function platformGate(request: NextRequest): Promise<Response> {
   if (isPlatformStaticPath(request.nextUrl.pathname)) return NextResponse.next({ request });
   // PROD-OPS-02: coarse per-client shield and the host-level read-only override, before any gate or database work.
   // The hosted data plane was already rewritten above and never reaches this line.

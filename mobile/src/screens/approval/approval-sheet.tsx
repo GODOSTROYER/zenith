@@ -34,13 +34,11 @@ export function ApprovalSheet({ approvalId }: { approvalId: string }) {
   const [note, setNote] = useState("");
   const [barHeight, setBarHeight] = useState(BAR_ESTIMATE);
 
-  // The list drops an approval the moment it is decided. Keep the last copy so
-  // the sheet does not flip to "already decided" while our own decision lands.
-  const live = approvals.data?.find((candidate) => candidate.id === approvalId);
-  const [seen, setSeen] = useState<Approval>();
-  if (live && live !== seen) setSeen(live);
-  const deciding = decide.isPending || decide.isSuccess;
-  const approval = live ?? (deciding ? seen : undefined);
+  // The list drops an approval the moment it is decided. Hold the copy we are
+  // deciding, so the sheet does not flip to "already decided" while our own
+  // decision lands and the sheet closes.
+  const [deciding, setDeciding] = useState<Approval>();
+  const approval = approvals.data?.find((candidate) => candidate.id === approvalId) ?? deciding;
 
   const run = useNavigatorRun(approval?.runId);
   const stepRole = run.data?.steps.find((step) => step.id === approval?.stepId)?.requiredRole;
@@ -54,6 +52,7 @@ export function ApprovalSheet({ approvalId }: { approvalId: string }) {
 
   const onDecide = (decision: Decision) => {
     if (!approval) return;
+    setDeciding(approval);
     decide.mutate(
       { approvalId: approval.id, decision, note: note.trim() || undefined },
       {
@@ -130,7 +129,7 @@ export function ApprovalSheet({ approvalId }: { approvalId: string }) {
               placeholder="Why, for whoever reads this later"
               multiline
               maxLength={500}
-              editable={!deciding}
+              editable={!decide.isPending}
               accessibilityLabel="Note for this decision"
               style={{ minHeight: 88, paddingVertical: t.space.md, textAlignVertical: "top" }}
             />

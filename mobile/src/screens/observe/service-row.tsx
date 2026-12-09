@@ -1,7 +1,7 @@
 import { ChevronRight } from "lucide-react-native";
 import { Pressable, View } from "react-native";
 
-import { HealthDot, healthLabel, NodeIcon } from "@/components/domain";
+import { HealthDot, healthLabel, healthTone, NodeIcon } from "@/components/domain";
 import { Icon, Text } from "@/components/ui";
 import type { ServiceHealth, ServiceKind } from "@/lib/types";
 import { useTheme } from "@/theme";
@@ -45,17 +45,13 @@ export function ServiceRow({ service, kind, selected, onSelect, onOpenLogs }: Se
           gap: t.space.md,
           backgroundColor: pressed ? t.c.press : "transparent",
         })}>
-        <NodeIcon kind={kind} size={36} />
+        {/* Tinted only when something is wrong, so a healthy list stays quiet. */}
+        <NodeIcon kind={kind} size={36} tone={service.state === "healthy" ? "neutral" : healthTone(service.state)} />
         <View style={{ flex: 1, gap: t.space.hair }}>
           <Text variant="bodyStrong" numberOfLines={1}>
             {service.name}
           </Text>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.sm }}>
-            <HealthDot state={service.state} size={8} />
-            <Text variant="secondary" tone="mute" numberOfLines={1} style={{ flexShrink: 1 }}>
-              {state}
-            </Text>
-          </View>
+          <HealthDot state={service.state} size={8} label />
           {service.note && service.state !== "healthy" ? (
             <Text variant="meta" tone="mute" numberOfLines={2}>
               {service.note}
@@ -77,8 +73,7 @@ export function ServiceRow({ service, kind, selected, onSelect, onOpenLogs }: Se
         onPress={onOpenLogs}
         style={({ pressed }) => ({
           minWidth: t.hit,
-          paddingLeft: t.space.md,
-          paddingRight: t.space.md,
+          paddingHorizontal: t.space.md,
           flexDirection: "row",
           alignItems: "center",
           gap: t.space.hair,

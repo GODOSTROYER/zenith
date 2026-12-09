@@ -1,6 +1,5 @@
 import { Stack, useRouter } from "expo-router";
 import { Layers, ReceiptText } from "lucide-react-native";
-import { useState } from "react";
 
 import { Callout, EmptyState, ErrorNote, FilterChips, Screen } from "@/components/ui";
 import { useCost, useDeployPlan, useProject } from "@/lib/queries";
@@ -31,12 +30,8 @@ export function CostScreen({ projectId, environmentId }: { projectId: string; en
   // The plan is fetched only to price changes that exist; with nothing pending there is no plan to ask for.
   const plan = useDeployPlan(projectId, pendingCount > 0 ? env?.id : undefined);
 
-  // The spinner belongs to the pull, not to background refetches.
-  const [refreshing, setRefreshing] = useState(false);
-  const refresh = () => {
-    setRefreshing(true);
-    void Promise.allSettled([project.refetch(), env ? cost.refetch() : undefined, env && pendingCount > 0 ? plan.refetch() : undefined]).finally(() => setRefreshing(false));
-  };
+  // `Screen` keeps the spinner up for a pull the user started until this settles; background refetches never show it.
+  const refresh = () => Promise.allSettled([project.refetch(), env ? cost.refetch() : undefined, env && pendingCount > 0 ? plan.refetch() : undefined]);
 
   const body = () => {
     if (project.isPending) return <CostSkeleton />;
@@ -112,7 +107,7 @@ export function CostScreen({ projectId, environmentId }: { projectId: string; en
   return (
     <>
       <Stack.Screen options={{ title: "Cost" }} />
-      <Screen refreshing={refreshing} onRefresh={refresh}>
+      <Screen refreshing={project.isRefetching || cost.isRefetching} onRefresh={refresh}>
         {body()}
       </Screen>
     </>

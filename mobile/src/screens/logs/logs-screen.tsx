@@ -16,16 +16,15 @@ import { pickEnvironment } from "@/lib/selection";
 import { useTheme } from "@/theme";
 
 import { FollowToggle } from "./follow-toggle";
-import { JumpToLatest } from "./jump-to-latest";
 import { countAtLeast, filterLines, linesAsText, oldestFirst, type LevelFilter } from "./log-lines";
-import { useScrollBack } from "./use-scroll-back";
 
 const SKELETON_WIDTHS = ["92%", "64%", "78%", "55%", "88%", "70%", "40%", "83%"] as const;
 
 /**
  * Logs — one service's lines in one environment. The controls sit in a fixed
  * header; the log fills everything below it and is the focal element. Follow
- * keeps loading and stays on the newest line until the reader scrolls back.
+ * keeps loading new lines; `LogView` stays on the newest one, lets go when the
+ * reader scrolls back, and offers its own way to the latest line again.
  */
 export function LogsScreen({ projectId, environmentId, serviceId }: { projectId: string; environmentId?: string; serviceId?: string }) {
   const t = useTheme();
@@ -35,16 +34,13 @@ export function LogsScreen({ projectId, environmentId, serviceId }: { projectId:
   const [level, setLevel] = useState<LevelFilter>("all");
   const [query, setQuery] = useState("");
   const [follow, setFollow] = useState(true);
-  /** follow is on, but held because the reader scrolled back */
-  const [paused, setPaused] = useState(false);
 
   const project = useProject(projectId);
   const services = project.data?.project.workingManifest.services ?? [];
   const service = services.find((item) => item.id === pickedService) ?? services[0];
   const environment = pickEnvironment(project.data?.environments ?? [], environmentId);
 
-  const following = follow && !paused;
-  const logs = useLogs(environment?.id, service?.id, { follow: following });
+  const logs = useLogs(environment?.id, service?.id, { follow });
   const lines = oldestFirst(logs.data ?? []);
   const visible = filterLines(lines, level, query);
   const filtered = level !== "all" || query.trim() !== "";
@@ -56,29 +52,11 @@ export function LogsScreen({ projectId, environmentId, serviceId }: { projectId:
   const keyboardPad = t.space.sm;
   const footStyle = useAnimatedStyle(() => ({ paddingBottom: Math.max(restingPad, keyboardPad - keyboard.get()) }));
 
-  const scrollBack = useScrollBack(() => {
-    if (following) setPaused(true);
-  });
-
-  const resume = () => {
-    haptic.tap();
-    setPaused(false);
-    void logs.refetch();
-  };
-
-  const pressFollow = () => {
+  const toggleFollow = () => {
     haptic.select();
-    if (follow && paused) {
-      setPaused(false);
-      void logs.refetch();
-    } else {
-      setFollow(!follow);
-    }
-  };
-
-  const selectService = (next: string) => {
-    setPickedService(next);
-    setPaused(false);
+    // Turning it on should show what is new now, not at the next tick.
+    if (!follow) void logs.refetch();
+    setFollow(!follow);
   };
 
   const clearFilters = () => {
@@ -119,7 +97,7 @@ export function LogsScreen({ projectId, environmentId, serviceId }: { projectId:
         ) : (
           <>
             <View style={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.lg, paddingBottom: t.space.sm, gap: t.space.md }}>
-              <FilterChips options={services.map((item) => ({ value: item.id, label: item.name }))} value={service.id} onChange={selectService} />
+              <FilterChips options={services.map((item) => ({ value: item.id, label: item.name }))} value={service.id} onChange={setPickedService} />
               <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.md }}>
                 <View style={{ flex: 1 }}>
                   <FilterChips<LevelFilter>
@@ -132,7 +110,7 @@ export function LogsScreen({ projectId, environmentId, serviceId }: { projectId:
                     onChange={setLevel}
                   />
                 </View>
-                <FollowToggle on={follow} live={following} onPress={pressFollow} />
+                <FollowToggle on={follow} onPress={toggleFollow} />
               </View>
               <Input
                 value={query}
@@ -182,12 +160,7 @@ export function LogsScreen({ projectId, environmentId, serviceId }: { projectId:
               ) : visible.length === 0 ? (
                 <EmptyState title="No log lines match." body={`None of the ${plural(lines.length, "line")} loaded for ${service.name} pass these filters.`} action={{ label: "Clear filters", onPress: clearFilters }} />
               ) : (
-                <View style={{ flex: 1 }}>
-                  <View {...scrollBack} style={{ flex: 1 }}>
-                    <LogView key={service.id} lines={visible} follow={following} emptyLabel="No log lines match." />
-                  </View>
-                  {follow && paused ? <JumpToLatest onPress={resume} /> : null}
-                </View>
+                <LogView key={service.id} lines={visible} follow={follow} />
               )}
             </Animated.View>
           </>

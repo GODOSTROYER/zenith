@@ -6,7 +6,7 @@
  */
 import { TabList, TabSlot, TabTrigger, Tabs, type TabTriggerSlotProps } from "expo-router/ui";
 import { Activity, Boxes, CircleUser, LayoutDashboard, Sparkles, type LucideIcon } from "lucide-react-native";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -28,7 +28,9 @@ const BAR_MAX_WIDTH = 560;
 const BAR_HEIGHT = 56;
 const ICON_SIZE = 22;
 const INDICATOR_WIDTH = 24;
+/** 14pt of figure inside a 2pt ring of chrome, so the count reads as separate from the icon. */
 const BADGE_SIZE = 18;
+const BADGE_RING = 2;
 
 export default function AppTabs() {
   const t = useTheme();
@@ -61,7 +63,8 @@ export default function AppTabs() {
   );
 }
 
-interface TabItemProps extends TabTriggerSlotProps {
+interface TabItemProps extends Omit<TabTriggerSlotProps, "ref"> {
+  ref?: ComponentProps<typeof Pressable>["ref"];
   label: string;
   icon: LucideIcon;
   /** pending approvals; 0 shows nothing */
@@ -110,15 +113,15 @@ function TabItem({ label, icon: Icon, badge = 0, isFocused = false, style: _trig
                 <View
                   style={{
                     position: "absolute",
-                    top: -t.space.xs - 2,
-                    left: ICON_SIZE / 2 + 2,
+                    top: -(t.space.xs + t.space.hair),
+                    left: ICON_SIZE / 2 + t.space.hair,
                     minWidth: BADGE_SIZE,
                     height: BADGE_SIZE,
-                    paddingHorizontal: 3,
+                    paddingHorizontal: t.space.hair,
                     alignItems: "center",
                     justifyContent: "center",
                     borderRadius: t.radius.pill,
-                    borderWidth: 2,
+                    borderWidth: BADGE_RING,
                     borderColor: t.c.chrome,
                     backgroundColor: t.c.signal,
                   }}

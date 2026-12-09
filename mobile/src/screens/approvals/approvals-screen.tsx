@@ -72,7 +72,7 @@ export function ApprovalsScreen() {
                 </Text>
               ) : null}
             </View>
-          ) : null
+          ) : undefined
         }
         ListEmptyComponent={
           approvals.isPending ? (

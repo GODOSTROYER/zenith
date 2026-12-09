@@ -3,7 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { Keyboard } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
-import Animated, { FadeIn } from "react-native-reanimated";
+import Animated, { type CSSAnimationKeyframes } from "react-native-reanimated";
 
 import { Button, Field, Input, Row, RowGroup, Screen, Section } from "@/components/ui";
 import { haptic } from "@/lib/haptics";
@@ -16,6 +16,9 @@ import { normaliseServerUrl, SERVER_URL_EXAMPLE } from "./server-url";
 import { useServerProbe } from "./use-server-probe";
 
 const HINT = "A Zenith server started with npm run dev listens on port 3400. Use the network address of the computer it runs on, and keep this phone on the same network.";
+
+/** A result arrives by fading in; opacity only, so it is the same under reduced motion. */
+const appear: CSSAnimationKeyframes = { from: { opacity: 0 }, to: { opacity: 1 } };
 
 /**
  * Connect a server (modal). Focal point: the address field and the one action
@@ -57,7 +60,7 @@ export function ConnectScreen() {
     probe.check(address.url);
   };
 
-  const useServer = () => {
+  const adoptServer = () => {
     if (!usable) return;
     connect(usable.url);
     setLeaving("in");
@@ -126,19 +129,19 @@ export function ConnectScreen() {
             spellCheck={false}
             clearButtonMode="while-editing"
             returnKeyType="go"
-            onSubmitEditing={usable ? useServer : check}
+            onSubmitEditing={usable ? adoptServer : check}
             testID="connect-address"
           />
         </Field>
 
         {outcome ? (
-          <Animated.View key={`${outcome.kind}:${outcome.url}`} entering={FadeIn.duration(t.duration.base).easing(ease.out)} accessibilityLiveRegion="polite">
+          <Animated.View key={`${outcome.kind}:${outcome.url}`} accessibilityLiveRegion="polite" style={{ animationName: appear, animationDuration: t.duration.base, animationTimingFunction: ease.cssOut }}>
             <ProbeResult outcome={outcome} replaces={replaces} onExploreDemo={session.mode === "none" ? exploreDemo : undefined} />
           </Animated.View>
         ) : null}
 
         {usable ? (
-          <Button title="Use this server" size="lg" full onPress={useServer} testID="connect-use-server" />
+          <Button title="Use this server" size="lg" full onPress={adoptServer} testID="connect-use-server" />
         ) : (
           <Button title="Check connection" size="lg" full loading={probe.checking} onPress={check} testID="connect-check" />
         )}

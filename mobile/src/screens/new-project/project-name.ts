@@ -19,7 +19,8 @@ export const normalizeName = (raw: string) => raw.toLowerCase().replace(/[\s_]+/
  * "too short" is not worth saying about a name someone is half-way through.
  */
 export function nameProblem(name: string, settled: boolean): string | undefined {
-  if (!name) return settled ? "Give the project a name." : undefined;
+  // An empty field is not an error to show; the action below says a name is needed.
+  if (!name) return undefined;
   const stray = [...new Set(name.replace(/[a-z0-9-]/g, ""))];
   if (stray.length > 0) return `Lowercase letters, digits and dashes only. Remove ${stray.map((char) => `“${char}”`).join(" ")}.`;
   if (!/^[a-z]/.test(name)) return "Start the name with a letter.";

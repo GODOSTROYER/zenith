@@ -3,7 +3,6 @@ import { View } from "react-native";
 
 import { ChangeRow } from "@/components/domain";
 import { Divider, Section, Surface, Text } from "@/components/ui";
-import { haptic } from "@/lib/haptics";
 import type { ChangeItem, ChangeOp } from "@/lib/types";
 import { useTheme } from "@/theme";
 
@@ -20,7 +19,6 @@ export function PlanChanges({ items }: { items: ChangeItem[] }) {
   const t = useTheme();
   const [open, setOpen] = useState<string[]>([]);
   const toggle = (key: string) => {
-    haptic.select();
     setOpen((current) => (current.includes(key) ? current.filter((k) => k !== key) : [...current, key]));
   };
   const expandable = items.some((item) => item.fields?.length);

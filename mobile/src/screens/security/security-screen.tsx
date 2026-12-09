@@ -35,12 +35,8 @@ export function SecurityScreen({ projectId }: { projectId: string }) {
   const [filter, setFilter] = useState<FindingFilter>("open");
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  // The spinner belongs to the pull, not to background refetches.
-  const [refreshing, setRefreshing] = useState(false);
-  const refresh = () => {
-    setRefreshing(true);
-    void Promise.allSettled([project.refetch(), findings.refetch(), secrets.refetch()]).finally(() => setRefreshing(false));
-  };
+  // `Screen` keeps the spinner up for a pull the user started until this settles; background refetches never show it.
+  const refresh = () => Promise.allSettled([project.refetch(), findings.refetch(), secrets.refetch()]);
 
   const findingsBlock = (detail: ProjectDetail) => {
     if (findings.isPending) return <SecuritySkeleton />;
@@ -143,7 +139,7 @@ export function SecurityScreen({ projectId }: { projectId: string }) {
   return (
     <>
       <Stack.Screen options={{ title: "Security" }} />
-      <Screen refreshing={refreshing} onRefresh={refresh}>
+      <Screen refreshing={project.isRefetching || findings.isRefetching || secrets.isRefetching} onRefresh={refresh}>
         {body()}
       </Screen>
     </>

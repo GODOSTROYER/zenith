@@ -30,7 +30,7 @@ export function ProgressBlock({ deployment, simulated, streaming }: { deployment
             {total === 0 ? "Steps appear once the plan is ready." : `${settled} of ${total} steps`}
           </Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.sm }}>
-            <StatusDot tone={streaming ? "info" : "neutral"} pulse={streaming} size={6} />
+            <StatusDot tone={streaming ? "info" : "neutral"} pulse={streaming} />
             <Text variant="meta" tone="faint">
               {streaming ? "Live" : "Refreshing every few seconds"}
             </Text>

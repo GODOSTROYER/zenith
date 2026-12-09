@@ -78,7 +78,7 @@ async function desktop(browser) {
 
   // 5. Review the plan with cost per resource and total, then sandbox deploy.
   await page.goto(`${BASE}/p/atlas`, { waitUntil: "load" });
-  await page.getByRole("button", { name: "Review", exact: true }).first().click();
+  await page.getByRole("button", { name: /pending changes?.*Review/ }).first().click();
   const deploy = page.getByRole("button", { name: /^Deploy to staging$/ });
   await deploy.waitFor({ timeout: 30000 });
   await shot(page, `${P}07-review-plan-cost`);
@@ -102,6 +102,7 @@ async function desktop(browser) {
 
   // 8. Manual mode: choose it, then download the real OpenTofu workspace.
   await page.goto(`${BASE}/p/atlas/deploys`, { waitUntil: "load" });
+  await page.getByText("Change mode", { exact: true }).first().click();
   await page.getByRole("radio", { name: /^Manual/ }).first().click();
   const mdialog = page.getByRole("dialog");
   await mdialog.waitFor();

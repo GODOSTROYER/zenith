@@ -201,6 +201,17 @@ export function estimateManifestCost(manifest: AnyManifest, target: CostTarget, 
       flatUsd += usd;
     }
   }
+  // A managed service or resource the catalog produced no line for (e.g. an
+  // email sender) is not free: carry it on the flat table and say so. Routes
+  // are covered by shared networking (load balancer, TLS, DNS).
+  for (const n of [...v1.services, ...v1.resources]) {
+    if (perNode[n.id] !== 0 || flatNodes.includes(n.id)) continue;
+    const usd = nodeMonthlyCostUsd(v1, n.id);
+    if (usd <= 0) continue;
+    flatNodes.push(n.id);
+    perNode[n.id] = usd;
+    flatUsd += usd;
+  }
   for (const k of Object.keys(perNode)) perNode[k] = round2(perNode[k]);
   const sharedUsd = round2(shared);
   // The total is the catalog engine's own total (the figure placement shows

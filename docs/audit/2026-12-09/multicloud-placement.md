@@ -23,7 +23,7 @@ Finding classes:
 | Merge with master | WORKS | Two conflicts (`package.json`, `package-lock.json`), resolved in master's favour. `cross-spawn` 7.1.2 and `glob` 14.0.6 kept. |
 | Typecheck / lint / build | WORKS | `tsc` exit 0. `eslint` 0 errors, 3 warnings (vendored opa-wasm). `next build` exit 0. |
 | PR unit tests (`tests/compute-catalog`) | WORKS | 28 files, 368 tests pass. |
-| Full unit suite (CI `core --step unit`, 3 shards) | See §CI | 6 failures in shard 1. All are in process/tofu/acceptance suites the PR does not touch. Compared against master below. |
+| Full unit suite (CI `core --step unit`, 3 shards) | BROKEN → FIXED, plus env-only failures | One real merge regression: `tests/ci/dependency-remediation.test.ts` pinned cross-spawn 7.1.1. Fixed on this branch. The other 13 failures reproduce identically on master in this container (root user, Node 22.23.5 vs pinned 22.23.3, no `getent`, process settlement). |
 | Coverage: "every cloud" | MISSING | PR #67 covers AWS, GCP and Azure VMs only. Master's planner adds OCI and Zenith-managed in 15 regions. None of DigitalOcean, Hetzner, Linode, Vultr, Scaleway, OVH, IBM, Alibaba, Tencent, Fly, Render, Railway, Heroku, Cloudflare or Vercel exists as a target. |
 | PR catalog contents | PROD-BLOCKER | 0 admitted offers. The live scope approval expired 2026-11-23. us-east-1 and us-west-2 AWS price files exceed the collector's 450 MiB cap. |
 | Price correctness: what users see (master static catalog) | WORKS | 15 of 15 spot-checked prices match official list prices today. One unit caveat: GCP egress per GiB vs GB. |
@@ -46,7 +46,9 @@ Run on the merged branch, with commands from `.github/workflows/ci.yml`. Logs ar
 | `npx vitest run tests/compute-catalog` | 28 files, 368 passed |
 | `npx vitest run tests/actions/placement.test.ts tests/placement` | 19 files passed, 2 skipped; 298 tests passed |
 | `core --step unit --shard 1/3` | 3 files / 6 tests failed of 9247. Details below. |
-| `core --step unit --shard 2/3`, `3/3` | See the "Unit shard results" addendum at the end. |
+| `core --step unit --shard 2/3` | 3 files / 5 tests failed of 9558: `dependency-remediation` (**caused by the PR, fixed**), `guest-file-write-gate` (1), `default-stack-j4` (3) |
+| `core --step unit --shard 3/3` | 2 files / 2 tests failed of 9329: `recipe-worker-child-compatibility` (Node pin 22.23.3) and `ssm-documents` PortCheck (`getent`) |
+| Same failing files on an `origin/master` worktree | All fail identically on master, except `execution/plan.test.ts`, which passes in isolation on both branches (a load flake). After the fix below, #67 + master introduces **no** unit regressions. |
 
 Shard 1 failures:
 
@@ -56,7 +58,7 @@ Shard 1 failures:
 | `tests/ci/packaged-workers.test.ts` | "external cancellation settles actual inherited children…" |
 | `tests/execution/plan.test.ts` | "aborts tofu and raises LeaseLost…" |
 
-None of these files is touched by PR #67. They exercise real child processes, timers and tofu under a 4-vCPU container that was also running tsc and next build. The addendum compares them against master.
+None of these files is touched by PR #67. I re-ran them on an `origin/master` worktree. The acceptance and packaged-workers failures reproduce on master (`default-stack:requires-unprivileged-host-user`; "Native owned process settlement is unconfirmed"). `plan.test.ts` passes in isolation on both branches, so it is a flake under load.
 
 ### Dependency resolution
 - **The cross-spawn conflict** was between prepan `"cross-spawn@7": "7.1.1"` and master `"7.1.2"`, so master won.
@@ -273,13 +275,17 @@ ZENITH_LIVE_CATALOG_REFRESH=1 npm run compute:catalog -- fetch --provider aws --
 ```
 
 ## Fixes made
-No code fixes. Every defect found is either a design decision of the PR author or not small and clearly correct:
+- **`tests/ci/dependency-remediation.test.ts:15-16`.** PR #67 added this test pinning `cross-spawn@7` to **7.1.1**. After merging master's security pin (7.1.2, PR #88, GHSA-w3gc-668g-rf8f) it fails. I updated the expectation to 7.1.2, covering the package.json override and every lockfile entry.
+  - Verified: `npx vitest run tests/ci/dependency-remediation.test.ts tests/ci/dependency-remediation-next-lint.test.ts` → 36/36 pass.
+  - **When #67 is rebased it must take this change**, or CI goes red.
+
+I made no product-code fixes. Every other defect is either a design decision of the PR author or not small and clearly correct:
 - the absent-GPU semantics;
 - the cap, which needs a streaming parser;
 - baseline-region expansion;
 - deploy-plan pricing of V2 placement.
 
-The merge commit on this branch is the only change besides this report and the screenshots.
+The merge commit, the test fix above, this report and the screenshots are the only changes on this branch.
 
 ## What remains for production (prioritized)
 1. **Wire selection to deploy.** Staging a placement must change, or prompt to change, the environment's connection/region. `deploy.plan` and the review dialog must price the V2 placement (findings 7 and 16), and the user needs the management-mode choice.

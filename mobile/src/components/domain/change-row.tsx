@@ -138,11 +138,16 @@ export function ChangeRow({
           <Text variant="bodyStrong" numberOfLines={1} style={{ flexShrink: 1 }}>
             {item.nodeName}
           </Text>
-          <Text variant="meta" tone="faint" numberOfLines={1}>
+          <Text variant="meta" tone="faint" numberOfLines={1} style={{ flexShrink: 0 }}>
             {item.nodeType}
           </Text>
           <View style={{ flex: 1 }} />
-          {costs ? <CostDelta usd={item.costDeltaUsd} size="mono" /> : null}
+          {/* A long name gives way first; the kind and the cost are never clipped. */}
+          {costs ? (
+            <View style={{ flexShrink: 0 }}>
+              <CostDelta usd={item.costDeltaUsd} size="mono" />
+            </View>
+          ) : null}
         </View>
         <Text variant="secondary" tone="mute">
           {item.explanation}

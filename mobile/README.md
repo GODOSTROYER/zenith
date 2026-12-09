@@ -38,6 +38,22 @@ src/theme/       tokens, motion, ThemeProvider
 
 `AGENTS.md` holds the working agreement for anyone (or any agent) changing this app.
 
+## What is real
+
+- **Demo workspace.** Everything works against a bundled sample workspace with a simulated
+  engine: plan, deploy, approve, roll back, cancel, Navigator runs, alerts. It is labelled
+  Simulated throughout, and its state lasts until the app restarts.
+- **Connect a server.** Works with a Zenith server running in local mode (no auth configured).
+  A server with sign-in turned on answers 401 to non-browser clients, and there is no mobile
+  sign-in yet; the connect screen says so.
+- **Not available against a real server** (the web app has no HTTP route for them): the
+  blueprint list, metric series, and starting, approving or cancelling a Navigator run. The
+  app says "not supported" rather than inventing a result.
+- **Stays on the web.** Editing manifests, inviting members, adding cloud connections,
+  Terraform export.
+- **Verified so far** on the web export only (every route, Light / Dark / AMOLED, phone
+  viewport). It has not been run on an iOS or Android device or simulator.
+
 ## Checks
 
 ```bash

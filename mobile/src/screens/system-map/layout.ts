@@ -8,10 +8,16 @@
  * same thing; only the order inside a row is decided here, by barycentre
  * sweeps that pull a node under the things it is bound to.
  *
- * Bindings are routed, not just drawn: an edge that has to pass a row of tiles
- * goes through a gap in that row (never behind a tile, where it would read as
- * ending there), edges sharing a gap get their own lanes, and edges sharing a
- * node get their own ports.
+ * Bindings are routed the way a circuit board is, not just drawn:
+ *  - the space between two rows is a channel. Every binding that has to move
+ *    sideways in it gets a horizontal track of its own, so no two bindings ever
+ *    share a line they do not share an end with, and the channel grows as tall
+ *    as its tracks need;
+ *  - bindings that reach the same node for the same capability join into one
+ *    line and carry one label, which sits directly above that node — never on a
+ *    tier caption, never on another label;
+ *  - a binding that has to pass a row of tiles goes through a gap in that row
+ *    (never behind a tile, where it would read as ending there).
  *
  * No React, no theme, no clock, no randomness: the same input always gives the
  * same map. Positions are never stored and nothing can be dragged.
@@ -44,18 +50,24 @@ export interface MapMetrics {
   columnGap: number;
   /** between wrapped rows of one tier */
   rowGap: number;
-  /** between the last row of a tier and the caption of the next */
+  /** least space between the last row of a tier and the caption of the next */
   tierGap: number;
   captionHeight: number;
   /** between a tier caption and its first row */
   captionGap: number;
   tile: Record<Tier, { min: number; max: number; height: number; maxColumns: number }>;
-  /** widest spacing between two ports on one side of a tile */
+  /** least spacing between two ports on one side of a tile */
   port: number;
-  /** widest spacing between two edges sharing a gap */
+  /** widest spacing between two lines passing a row through the same gap */
   lane: number;
-  /** how far past a row an edge runs straight before it bends */
+  /** spacing between two horizontal tracks in the channel between two rows */
+  track: number;
+  /** corner radius of a routed line */
+  radius: number;
+  /** breathing room between a line or label and anything it must not touch */
   clearance: number;
+  /** the visible piece of line between a label and the tile under it */
+  stub: number;
   /** how deep a same-row binding dips below its row */
   dip: number;
   label: { char: number; pad: number; height: number };
@@ -94,8 +106,14 @@ export interface PlacedEdge {
   d: string;
   /** where the edge meets its target */
   end: Point;
-  /** box of the mid-edge label, when the edge has one */
-  label?: Rect;
+}
+
+/** One capability label. Bindings that join into one line share it. */
+export interface PlacedLabel extends Rect {
+  id: string;
+  text: string;
+  /** ids of the bindings it names */
+  edges: string[];
 }
 
 export interface MapLayout {
@@ -106,10 +124,13 @@ export interface MapLayout {
   byId: Record<string, PlacedNode>;
   tiers: TierBand[];
   edges: PlacedEdge[];
+  labels: PlacedLabel[];
 }
 
 interface Row {
   tier: Tier;
+  /** first row of its tier: the tier caption sits above it */
+  first: boolean;
   ids: string[];
   y: number;
   height: number;
@@ -122,37 +143,48 @@ interface Gap {
   to: number;
 }
 
-interface Via {
-  row: number;
-  gap: Gap;
-  x: number;
+/** A binding between two rows, read top to bottom whichever way it points. */
+interface Wire {
+  edge: LayoutEdge;
+  upper: PlacedNode;
+  lower: PlacedNode;
+  /** the binding points downward: `upper` is its source */
+  down: boolean;
+  /** wires of one bundle join on their way to `lower` and share a label */
+  bundle: string;
+  /** x at the upper port, in every row passed, and at the lower port */
+  xs: number[];
 }
 
-interface Routed {
+/** A binding between two nodes of one row: it dips under the row. */
+interface Dip {
   edge: LayoutEdge;
-  order: number;
   a: PlacedNode;
   b: PlacedNode;
-  /** both ends sit in the same row: the edge dips under it */
-  under: boolean;
-  via: Via[];
-  ax: number;
-  bx: number;
+  depth: number;
 }
 
-/** A cubic segment; straight runs are cubics whose handles lie on the line. */
-interface Segment {
-  p0: Point;
-  p1: Point;
-  p2: Point;
-  p3: Point;
-  straight: boolean;
+/** What one bundle does in one channel: where its wires come in, and the one place they leave. */
+interface Net {
+  bundle: string;
+  /** entry points that are not already above the exit */
+  ins: number[];
+  out: number;
+  from: number;
+  to: number;
+}
+
+interface Port {
+  key: string;
+  toward: number[];
+  labelWidth: number;
 }
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const round = (value: number) => Math.round(value * 2) / 2;
 const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
 const centreX = (rect: Rect) => rect.x + rect.width / 2;
+const xy = (p: Point) => `${round(p.x)} ${round(p.y)}`;
 
 /** Sort by key, ties in the order given. */
 function sortedBy<T>(items: T[], key: (item: T) => number): T[] {
@@ -162,63 +194,72 @@ function sortedBy<T>(items: T[], key: (item: T) => number): T[] {
     .map((entry) => entry.item);
 }
 
-const overlaps = (p: Rect, q: Rect) => p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height;
-const inflate = (rect: Rect, by: number): Rect => ({ x: rect.x - by, y: rect.y - by, width: rect.width + 2 * by, height: rect.height + 2 * by });
-
 /** Do the open segments p–q and r–s cross? Shared endpoints do not count. */
 function crosses(p: Point, q: Point, r: Point, s: Point): boolean {
   const side = (a: Point, b: Point, c: Point) => Math.sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
   return side(p, q, r) * side(p, q, s) < 0 && side(r, s, p) * side(r, s, q) < 0;
 }
 
-const bend = (p: Point, q: Point): Segment => {
-  const half = (q.y - p.y) / 2;
-  return { p0: p, p1: { x: p.x, y: p.y + half }, p2: { x: q.x, y: q.y - half }, p3: q, straight: false };
-};
-const run = (p: Point, q: Point): Segment => ({ p0: p, p1: p, p2: q, p3: q, straight: true });
-
-function at(segment: Segment, t: number): Point {
-  const u = 1 - t;
-  const a = u * u * u;
-  const b = 3 * u * u * t;
-  const c = 3 * u * t * t;
-  const d = t * t * t;
-  return {
-    x: a * segment.p0.x + b * segment.p1.x + c * segment.p2.x + d * segment.p3.x,
-    y: a * segment.p0.y + b * segment.p1.y + c * segment.p2.y + d * segment.p3.y,
-  };
-}
-
-/** The path as a polyline with running length, so a label can sit a fraction of the way along it. */
-function measure(segments: Segment[]): (fraction: number) => Point {
-  const STEPS = 12;
-  const points: Point[] = [segments[0].p0];
-  for (const segment of segments) {
-    if (segment.straight) points.push(segment.p3);
-    else for (let step = 1; step <= STEPS; step++) points.push(at(segment, step / STEPS));
+/** A polyline of vertical and horizontal runs, drawn with its corners rounded. */
+function roundedPath(points: Point[], radius: number): string {
+  const last = points.length - 1;
+  let d = `M${xy(points[0])}`;
+  for (let i = 1; i < last; i++) {
+    const corner = points[i];
+    const before = Math.hypot(corner.x - points[i - 1].x, corner.y - points[i - 1].y);
+    const after = Math.hypot(points[i + 1].x - corner.x, points[i + 1].y - corner.y);
+    // A run between two corners is shared by both; a run to an end belongs to its one corner.
+    const r = Math.min(radius, i - 1 === 0 ? before : before / 2, i + 1 === last ? after : after / 2);
+    const back = (from: Point, length: number) => ({ x: corner.x + ((from.x - corner.x) / length) * r, y: corner.y + ((from.y - corner.y) / length) * r });
+    d += ` L${xy(back(points[i - 1], before || 1))} Q${xy(corner)} ${xy(back(points[i + 1], after || 1))}`;
   }
-  const lengths = [0];
-  for (let i = 1; i < points.length; i++) lengths.push(lengths[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
-  const total = lengths[lengths.length - 1];
-  return (fraction) => {
-    const target = total * fraction;
-    let i = 1;
-    while (i < points.length - 1 && lengths[i] < target) i++;
-    const span = lengths[i] - lengths[i - 1] || 1;
-    const t = clamp((target - lengths[i - 1]) / span, 0, 1);
-    return { x: points[i - 1].x + (points[i].x - points[i - 1].x) * t, y: points[i - 1].y + (points[i].y - points[i - 1].y) * t };
+  return `${d} L${xy(points[last])}`;
+}
+
+/**
+ * The order of the tracks in one channel, top to bottom: the one with the
+ * fewest crossings, and with no line leaving the channel on top of a line
+ * entering it.
+ */
+function orderTracks(nets: Net[], near: number): Net[] {
+  const EDGE = 0.5;
+  const OVERLAP = 8;
+  const within = (x: number, net: Net) => x > net.from + EDGE && x < net.to - EDGE;
+  /** The cost of `a` running above `b`. */
+  const above = (a: Net, b: Net) => {
+    let cost = within(a.out, b) ? 1 : 0;
+    for (const x of b.ins) {
+      if (within(x, a)) cost += 1;
+      if (Math.abs(x - a.out) < near) cost += OVERLAP;
+    }
+    return cost;
   };
-}
+  const total = (order: Net[]) => {
+    let sum = 0;
+    for (let i = 0; i < order.length; i++) for (let j = i + 1; j < order.length; j++) sum += above(order[i], order[j]);
+    return sum;
+  };
 
-function pathOf(segments: Segment[]): string {
-  const xy = (p: Point) => `${round(p.x)} ${round(p.y)}`;
-  let d = `M${xy(segments[0].p0)}`;
-  for (const segment of segments) d += segment.straight ? ` L${xy(segment.p3)}` : ` C${xy(segment.p1)} ${xy(segment.p2)} ${xy(segment.p3)}`;
-  return d;
+  let order = sortedBy(nets, (net) => net.out);
+  let score = total(order);
+  for (let round = 0; round < 8 && score > 0; round++) {
+    let improved = false;
+    for (const net of nets) {
+      const rest = order.filter((other) => other !== net);
+      for (let slot = 0; slot <= rest.length; slot++) {
+        const candidate = [...rest.slice(0, slot), net, ...rest.slice(slot)];
+        const candidateScore = total(candidate);
+        if (candidateScore < score) {
+          order = candidate;
+          score = candidateScore;
+          improved = true;
+        }
+      }
+    }
+    if (!improved) break;
+  }
+  return order;
 }
-
-/** Where along an edge a label may sit, in order of preference. */
-const LABEL_FRACTIONS = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82, 0.1, 0.9];
 
 export function layoutSystemMap(nodes: LayoutNode[], edges: LayoutEdge[], width: number, m: MapMetrics): MapLayout {
   const known = new Map<string, LayoutNode>();

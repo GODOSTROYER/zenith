@@ -5,7 +5,7 @@
 Every environment variable Zenith's code reads, which process reads it, whether production needs it, and whether it is a secret.
 The list is produced by a static scan (`scripts/ops/env-inventory.mjs`), and `tests/ops/env-inventory.test.ts` fails when code starts reading a variable that has no row here.
 
-**Scan result:** 624 names (291 read by a runtime process: web, worker, migrator, CLI, edge, backup job, Go runner; the rest are scripts/CI/acceptance tooling).
+**Scan result:** 651 names (304 read by a runtime process: web, worker, migrator, CLI, edge, backup job, Go runner; the rest are scripts/CI/acceptance tooling).
 
 ## Production minimum (read this first)
 
@@ -18,7 +18,7 @@ The list is produced by a static scan (`scripts/ops/env-inventory.mjs`), and `te
 | platform migrator (migration.env) | `NODE_ENV=production`, `ZENITH_PLATFORM_DB=postgres`, `ZENITH_PLATFORM_DB_URL` (DIRECT 5432 URL), `ZENITH_PLATFORM_DB_MAX=1`; `ZENITH_ALLOW_CONTRACT_MIGRATIONS` only when applying a contract migration | scripts/platform/migrate.ts |
 | backup job | `ZENITH_PLATFORM_DB_URL` (direct) or `SUPABASE_DB_URL`, `ZENITH_BACKUP_AGE_RECIPIENTS` (or `_FILE`); restore additionally `ZENITH_BACKUP_AGE_IDENTITY_FILE` (offline secret) + `ZENITH_RESTORE_DB_URL` | deploy/backup/*.sh *(added on fix/prod-infra)* |
 | hosted apps (`ZENITH_HOSTED_MODE=1`) | `ZENITH_CONTROL_ORIGIN`, `ZENITH_APP_DOMAIN`, `ZENITH_APP_SCHEME=https`, `ZENITH_BACKUP_TARGET` + `ZENITH_BACKUP_KEY` (+ dir or S3), `ZENITH_EVENTS_SALT`; Cloudflare runtime adds `ZENITH_CF_*` + `ZENITH_POLICY_SHARED_SECRET` | docs/hosted/RUNBOOK-DEPLOY.md |
-| auth fail-closed | Supabase config above; `ZENITH_DEMO_MODE` must stay unset | fix session 1 (auth), decision D1 |
+| auth fail-closed | Supabase config above; `ZENITH_DEMO_MODE` must stay unset | decision D1 (src/lib/supabase/env.ts, src/lib/server/auth-boot.ts) |
 
 Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PLATFORM_DB_URL`, `ZENITH_SECRET_KEY`, `ZENITH_PLAN_ARTIFACT_KEY`, `ZENITH_CONTROL_SIGNING_JWK`, `ZENITH_OIDC_SIGNING_JWK`, `ZENITH_TEMPORAL_API_KEY` / `ZENITH_TEMPORAL_TLS_KEY_FILE` contents, `CRON_SECRET`, `ZENITH_BACKUP_KEY`, `ZENITH_EVENTS_SALT`, `ZENITH_POLICY_SHARED_SECRET`, `ZENITH_CF_API_TOKEN`, the age identity file, `ZENITH_RESTORE_DB_URL`. Keep them in a secret manager / k8s Secret (`zenith-api-env`, `zenith-worker-env`, `zenith-migration-env`), never in an image or a committed file.
 
@@ -34,15 +34,25 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | Name | Required in prod | Default | Secret | Read by | Purpose / notes |
 |---|---|---|---|---|---|
 | `CRON_SECRET` | yes (Vercel / any host driving `/api/internal/tick/*`) | unset → tick routes answer 503 | **yes** | cli, web, worker | Bearer for internal tick + reconcile routes, constant-time compared. Same value in GitHub Actions secret `CRON_SECRET`. src/lib/server/cron.ts Files: `src/lib/server/cron.ts` |
-| `NEXT_PUBLIC_SITE_URL` | yes (build arg) | `http://localhost:3400` | no | build, scripts, web | Public origin; installation.mjs requires https in production and derives ZENITH_AGENT_ORIGIN and ZENITH_OIDC_ISSUER from it. Files: `scripts/acceptance/default-stack/up.mjs`, `scripts/deploy/installation.mjs`, `src/app/page.tsx` |
-| `NODE_ENV` | yes | unset (images set `production`) | no | cli, lib (unreached), scripts, web, worker | `production` turns on the fail-closed checks: Temporal payload key required (src/lib/workflows/codec.ts), broker refuses an implicit/PGlite or in-memory platform store (src/lib/capabilities/platform.ts), worker refuses unauthenticated Temporal (workers/execution/startup.ts), secure cookies. Files: `scripts/acceptance/default-stack/j4-fixture-held.mjs`, `scripts/acceptance/packaged-worker.mjs`, `scripts/deploy/installation.mjs` +23 |
-| `ZENITH_DATA` | yes (platform) | `<cwd>/.data` | no | cli, migrator, scripts, web, worker | Data directory (file store, PGlite, artifacts). One process per directory. installation.mjs sets `/data` (api) and `/var/lib/zenith` (worker). src/lib/env.ts Files: `scripts/acceptance/default-stack/j4.mjs`, `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts` +23 |
+| `NEXT_PHASE` | no† | — | no? | web | Files: `src/instrumentation.ts` |
+| `NEXT_PUBLIC_SITE_URL` | yes (build arg) | `http://localhost:3400` | no | build, cli, scripts, web, worker | Public origin; installation.mjs requires https in production and derives ZENITH_AGENT_ORIGIN and ZENITH_OIDC_ISSUER from it. Files: `scripts/acceptance/default-stack/up.mjs`, `scripts/deploy/installation.mjs`, `src/app/page.tsx` +1 |
+| `NEXT_RUNTIME` | no† | — | no? | web | Files: `src/instrumentation.ts` |
+| `NODE_ENV` | yes | unset (images set `production`) | no | cli, lib (unreached), scripts, web, worker | `production` turns on the fail-closed checks: Temporal payload key required (src/lib/workflows/codec.ts), broker refuses an implicit/PGlite or in-memory platform store (src/lib/capabilities/platform.ts), worker refuses unauthenticated Temporal (workers/execution/startup.ts), secure cookies. Files: `scripts/acceptance/default-stack/j4-fixture-held.mjs`, `scripts/acceptance/packaged-worker.mjs`, `scripts/deploy/installation.mjs` +30 |
+| `ZENITH_COMPUTE_CATALOG_PATH` | no† | — | no? | deploy tooling, web | Files: `deploy/compute-prices/refresh.sh`, `src/lib/compute-catalog/store.ts` |
+| `ZENITH_COMPUTE_CUSTOM_QUEUE_DIR` | no† | — | no? | lib (unreached), web | Files: `src/app/api/platform/v1/environments/[id]/compute-recommendations/route.ts`, `src/lib/compute-catalog/refresh.ts` |
+| `ZENITH_COMPUTE_LATENCY_DIR` | no† | — | no? | web | Files: `src/lib/compute-catalog/latency.ts` |
+| `ZENITH_COMPUTE_LATENCY_REGISTRY_DIR` | no† | — | no? | web | Files: `src/lib/compute-catalog/probe-registration.ts` |
+| `ZENITH_COMPUTE_PRICE_BOOK_DIR` | no† | — | no? | deploy tooling, scripts, web | Files: `deploy/compute-prices/refresh.sh`, `scripts/cost/compute-catalog.ts`, `src/app/api/platform/v1/environments/[id]/compute-recommendations/route.ts` +2 |
+| `ZENITH_COMPUTE_RECONCILIATION_DIR` | no† | — | no? | scripts, web | Files: `scripts/cost/compute-catalog.ts`, `src/app/api/platform/v1/environments/[id]/compute-recommendations/route.ts`, `src/lib/compute-catalog/admitted-catalog.ts` |
+| `ZENITH_DATA` | yes (platform) | `<cwd>/.data` | no | cli, migrator, scripts, web, worker | Data directory (file store, PGlite, artifacts). One process per directory. installation.mjs sets `/data` (api) and `/var/lib/zenith` (worker). src/lib/env.ts Files: `scripts/acceptance/default-stack/j4.mjs`, `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts` +26 |
 | `ZENITH_LOG_LEVEL` | no | `info` | no | cli, go runner, web, worker | debug/info/warn/error (also read by the Go runner agent). Files: `go/internal/agent/config.go`, `src/lib/env.ts`, `src/lib/log.ts` |
 | `ZENITH_POLICY_WASM` | no | `<cwd>/policy/dist/policy.wasm` | no | cli, web, worker | Compiled policy bundle path; missing/tampered bundle = deny everything. src/lib/policy/engine.ts Files: `src/lib/policy/engine.ts` |
 | `ZENITH_SECRET_KEY` | yes | unset | **yes** | cli, scripts, web, worker | Product vault key + Temporal payload key root + plan fingerprint HKDF root. Worker refuses to start unless it is 64 hex chars (workers/execution/entrypoint.ts); web accepts 32 bytes base64/hex (src/lib/env.ts). Same value on web and every worker. Files: `scripts/acceptance/packaged-worker.mjs`, `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts` +17 |
 | `ZENITH_SERVERLESS` | when serverless (non-Vercel) | unset (`VERCEL` implies it) | no | cli, migrator, scripts, web, worker | `1` marks a serverless host: background timers off, tick routes drive work. src/lib/serverless.ts Files: `scripts/acceptance/default-stack/j4.mjs`, `scripts/acceptance/maintenance/preconditions.ts`, `src/lib/alerts/webhook-policy.ts` +1 |
 | `ZENITH_STEP_TIMEOUT_MS` | no | `300000` | no | cli, web, worker | Per-step deadline for a simulated/product deployment step. Files: `src/lib/engine/engine.ts`, `src/lib/env.ts` |
-| `ZENITH_STORE` | yes (platform) | `file` | no | cli, scripts, web, worker | `file` or `postgres` product store; installation.mjs sets `postgres`. src/lib/env.ts Files: `scripts/acceptance/maintenance/preconditions.ts`, `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts` +11 |
+| `ZENITH_STORE` | yes (platform) | `file` | no | cli, scripts, web, worker | `file` or `postgres` product store; installation.mjs sets `postgres`. src/lib/env.ts Files: `scripts/acceptance/maintenance/preconditions.ts`, `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts` +12 |
+| `ZENITH_TRUSTED_IP_HEADER` | no† | — | no? | cli, web, worker | Files: `src/lib/agent-access/link/protocol.ts` |
+| `ZENITH_TRUSTED_PROXY_HOPS` | no† | — | no? | cli, web, worker | Files: `src/lib/agent-access/link/protocol.ts` |
 
 ## Auth / Supabase
 
@@ -51,12 +61,13 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | no (legacy alias) | unset | no (public) | build, cli, web, worker | Legacy name for the publishable key, accepted as a fallback. Files: `src/lib/supabase/env.ts` |
 | `NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS` | no | empty (email+password only) | no | build, cli, scripts, web, worker | Comma list of OAuth buttons (`github`, `google`). Files: `scripts/deploy/installation.mjs`, `src/lib/supabase/env.ts` |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | yes (build arg) | unset | no (public) | build, cli, scripts, web, worker | Publishable (anon) key; public by design but must be set at build time. src/lib/supabase/env.ts Files: `scripts/acceptance/default-stack/up.mjs`, `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts` +2 |
-| `NEXT_PUBLIC_SUPABASE_URL` | yes (build arg) | unset → demo mode | no | build, cli, scripts, web, worker | Supabase URL, inlined into the browser bundle at `next build`; changing it is a rebuild. src/lib/supabase/env.ts Files: `scripts/acceptance/default-stack/up.mjs`, `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts` +8 |
+| `NEXT_PUBLIC_SUPABASE_URL` | yes (build arg) | unset → demo mode | no | build, cli, scripts, web, worker | Supabase URL, inlined into the browser bundle at `next build`; changing it is a rebuild. src/lib/supabase/env.ts Files: `scripts/acceptance/default-stack/up.mjs`, `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts` +9 |
 | `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` | no | unset | no | supabase CLI | Local Supabase only (supabase/config.toml); hosted Supabase keeps it in its dashboard. Not read by Zenith code. Files: none found by the scan (not read by code on this branch, or not yet) |
 | `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` | no | unset | **yes** | supabase CLI | Local Supabase only (supabase/config.toml). Not read by Zenith code. Files: none found by the scan (not read by code on this branch, or not yet) |
 | `SUPABASE_SERVICE_ROLE_KEY` | yes | unset | **yes** | cli, scripts, web, worker | Server-only Supabase admin key (postgres store, seeding, admin APIs). installation.mjs requires ≥32 chars and ≠ publishable key. Files: `scripts/acceptance/default-stack/up.mjs`, `scripts/deploy/installation.mjs`, `scripts/doctor.ts` +7 |
 | `SUPABASE_URL` | yes (platform installer input) | unset | no | scripts | Installer field (must equal NEXT_PUBLIC_SUPABASE_URL); read by scripts/deploy/installation.mjs and release drivers, not by the app. Files: `scripts/acceptance/default-stack/up.mjs`, `scripts/deploy/installation.mjs`, `scripts/release/drivers/j4-auth-consent.mjs` |
-| `ZENITH_DEMO_MODE` | NEVER in prod | unset | no | web (pending) | Owned by fix session 1 (auth): fail-closed decision D1 — app refuses to boot/denies requests without Supabase config unless ZENITH_DEMO_MODE=1. *(added on fix/prod-infra)* Files: none found by the scan (not read by code on this branch, or not yet) |
+| `ZENITH_API_KEY_RATE_LIMIT` | no | `300` | no | cli, web, worker | Requests per minute per workspace API key (`zk_`); over it → 429, limiter unavailable → 503. src/lib/api-keys/deps.ts *(integration/prod-2026-12-09)* Files: `src/lib/api-keys/deps.ts` |
+| `ZENITH_DEMO_MODE` | NEVER in prod | unset | no | cli, scripts, web, worker | D1 fail-closed: with no Supabase keys a production server refuses to boot and every request gets 503 unless this is exactly `1` (then every visitor is the local admin and a banner shows). Read only by `demoModeFlag()` in src/lib/supabase/env.ts, which also gates the ephemeral demo control signing key (no Supabase variable and no configured key) and the compute snapshot fallback. *(integration/prod-2026-12-09)* Files: `scripts/doctor.ts`, `src/lib/server/auth-boot.ts`, `src/lib/supabase/env.ts` |
 
 ## Platform database and migrations
 
@@ -78,9 +89,9 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 
 | Name | Required in prod | Default | Secret | Read by | Purpose / notes |
 |---|---|---|---|---|---|
-| `ZENITH_TEMPORAL_ADDRESS` | yes (platform) | `localhost:7233` | no | cli, scripts, web, worker | Temporal frontend host:port; production install refuses loopback. src/lib/workflows/config.ts Files: `scripts/acceptance/default-stack/j4.mjs`, `scripts/acceptance/live/product/ops-04-stack.ts`, `scripts/acceptance/live/product/ops-05-stack.ts` +6 |
+| `ZENITH_TEMPORAL_ADDRESS` | yes (platform) | `localhost:7233` | no | cli, scripts, web, worker | Temporal frontend host:port; production install refuses loopback. src/lib/workflows/config.ts Files: `scripts/acceptance/default-stack/j4.mjs`, `scripts/acceptance/live/product/ops-04-stack.ts`, `scripts/acceptance/live/product/ops-05-stack.ts` +7 |
 | `ZENITH_TEMPORAL_API_KEY` | yes (platform) unless mTLS | unset | **yes** | cli, scripts, web, worker | Temporal Cloud API key (forces TLS). Production needs this OR ZENITH_TEMPORAL_TLS_CERT_FILE+KEY_FILE. Files: `scripts/deploy/installation.mjs`, `src/lib/workflows/config.ts` |
-| `ZENITH_TEMPORAL_NAMESPACE` | yes (platform) | `default` | no | cli, scripts, web, worker | Must be set explicitly on the worker (startup refuses otherwise) and must exist. Files: `scripts/acceptance/default-stack/j4.mjs`, `scripts/acceptance/maintenance/default.ts`, `scripts/acceptance/maintenance/preconditions.ts` +4 |
+| `ZENITH_TEMPORAL_NAMESPACE` | yes (platform) | `default` | no | cli, scripts, web, worker | Must be set explicitly on the worker (startup refuses otherwise) and must exist. Files: `scripts/acceptance/default-stack/j4.mjs`, `scripts/acceptance/maintenance/default.ts`, `scripts/acceptance/maintenance/preconditions.ts` +5 |
 | `ZENITH_TEMPORAL_PAYLOAD_KEY` | no | falls back to ZENITH_SECRET_KEY | **yes** | cli, scripts, web, worker | Dedicated 64-hex Temporal payload root (PROD-OPS-05). src/lib/workflows/codec.ts Files: `scripts/deploy/installation.mjs`, `src/lib/keycustody/registry.ts`, `src/lib/workflows/codec.ts` |
 | `ZENITH_TEMPORAL_PREVIOUS_SECRET_KEYS` | no (yes after a rotation) | unset | **yes** | cli, scripts, web, worker | JSON array of previous payload keys, decrypt-only; same set on web and every worker. Files: `scripts/deploy/installation.mjs`, `src/lib/keycustody/registry.ts`, `src/lib/workflows/codec.ts` |
 | `ZENITH_TEMPORAL_TLS` | yes (platform) | `false` | no | cli, lib (unreached), scripts, web, worker | `true` required in production (installation.mjs); worker refuses unauthenticated TLS when NODE_ENV=production. Files: `scripts/deploy/installation.mjs`, `src/lib/ops/recovery/process.ts`, `src/lib/workflows/config.ts` |
@@ -122,8 +133,8 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 |---|---|---|---|---|---|
 | `ZENITH_AUDIT_EXPORT_SIGNING_JWK` | when audit export is used | unset | **yes** | cli, web, worker | Ed25519 JWK for signed audit exports; must differ from control/OIDC keys. src/lib/audit-export/signer.ts Files: `src/lib/audit-export/signer.ts`, `src/lib/keycustody/registry.ts` |
 | `ZENITH_CONTROL_EXTRA_PUBLIC_JWKS` | no | unset | no (public) | cli, scripts, web, worker | Extra Ed25519 public keys verifiers accept (rotation). Files: `scripts/deploy/installation.mjs`, `src/lib/credentials/config.ts`, `src/lib/env.ts` |
-| `ZENITH_CONTROL_KMS_KEY_ID` | alternative to control JWK | unset | no | cli, scripts, web, worker | KMS alternative (not verified against real KMS). Files: `scripts/acceptance/maintenance/preconditions.ts`, `src/lib/credentials/config.ts`, `src/lib/env.ts` |
-| `ZENITH_CONTROL_SIGNING_JWK` | yes (platform), or KMS id | unset | **yes** | cli, scripts, web, worker | Ed25519 private JWK signing capability grants, runner jobs, machine requests. Worker requires a usable signer at startup. Files: `scripts/deploy/installation.mjs`, `scripts/release/drivers/source-build-readback.ts`, `src/lib/audit-export/signer.ts` +3 |
+| `ZENITH_CONTROL_KMS_KEY_ID` | alternative to control JWK | unset | no | cli, scripts, web, worker | KMS alternative (not verified against real KMS). Files: `scripts/acceptance/maintenance/preconditions.ts`, `src/lib/capabilities/demo-signing-key.ts`, `src/lib/credentials/config.ts` +1 |
+| `ZENITH_CONTROL_SIGNING_JWK` | yes (platform), or KMS id | unset | **yes** | cli, scripts, web, worker | Ed25519 private JWK signing capability grants, runner jobs, machine requests. Worker requires a usable signer at startup. Files: `scripts/deploy/installation.mjs`, `scripts/release/drivers/source-build-readback.ts`, `src/lib/audit-export/signer.ts` +4 |
 | `ZENITH_OIDC_EXTRA_PUBLIC_JWKS` | no | unset | no (public) | cli, scripts, web, worker | Public keys to keep publishing during rotation; private members refused. Files: `scripts/deploy/installation.mjs`, `src/lib/credentials/config.ts`, `src/lib/env.ts` |
 | `ZENITH_OIDC_ISSUER` | yes (platform) | request origin (web only) | no | cli, scripts, web, worker | Issuer URL customers pin in IAM; worker (minter) needs it explicitly. installation sets `<site>/api/oidc`. Files: `scripts/deploy/installation.mjs`, `src/lib/credentials/config.ts`, `src/lib/env.ts` |
 | `ZENITH_OIDC_KMS_KEY_ID` | alternative to OIDC JWK | unset | no | cli, web, worker | AWS KMS key for the OIDC signer; mutually exclusive with the JWK. Files: `src/lib/credentials/config.ts`, `src/lib/env.ts` |
@@ -140,11 +151,11 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 
 | Name | Required in prod | Default | Secret | Read by | Purpose / notes |
 |---|---|---|---|---|---|
-| `ZENITH_GITHUB_APP_CLIENT_ID` | see owner | unset | no | cli, web, worker | Owned by fix session 3 (github-connect); see its report. Files: `src/lib/sources/github/app.ts` |
-| `ZENITH_GITHUB_APP_CLIENT_SECRET_FILE` | see owner | unset | **file→secret** | cli, web, worker | Owned by fix session 3 (github-connect); see its report. Files: `src/lib/sources/github/app.ts` |
-| `ZENITH_GITHUB_APP_ID` | see owner | unset | no | cli, web, worker | Owned by fix session 3 (github-connect); see its report. Files: `src/lib/sources/github/app.ts`, `src/lib/sources/github/webhook.ts` |
-| `ZENITH_GITHUB_APP_PRIVATE_KEY_FILE` | see owner | unset | **file→secret** | cli, web, worker | Owned by fix session 3 (github-connect); see its report. Files: `src/lib/sources/github/app.ts` |
-| `ZENITH_GITHUB_APP_WEBHOOK_SECRET_FILE` | see owner | unset | **file→secret** | cli, web, worker | Owned by fix session 3 (github-connect); see its report. Files: `src/lib/sources/github/webhook.ts` |
+| `ZENITH_GITHUB_APP_CLIENT_ID` | see owner | unset | no | cli, scripts, web, worker | GitHub App (private repositories). Unset: the server boots, public repositories can still be inspected and the Source page says the App is not configured. Value is a path to a file owned by the service user, mode 0600; see docs/platform/operations/GITHUB-APP-SETUP.md. *(integration/prod-2026-12-09)* Files: `scripts/doctor-github.ts`, `src/lib/sources/github/app.ts` |
+| `ZENITH_GITHUB_APP_CLIENT_SECRET_FILE` | see owner | unset | **file→secret** | cli, scripts, web, worker | GitHub App (private repositories). Unset: the server boots, public repositories can still be inspected and the Source page says the App is not configured. Value is a path to a file owned by the service user, mode 0600; see docs/platform/operations/GITHUB-APP-SETUP.md. *(integration/prod-2026-12-09)* Files: `scripts/doctor-github.ts`, `src/lib/sources/github/app.ts` |
+| `ZENITH_GITHUB_APP_ID` | see owner | unset | no | cli, scripts, web, worker | GitHub App (private repositories). Unset: the server boots, public repositories can still be inspected and the Source page says the App is not configured. Value is a path to a file owned by the service user, mode 0600; see docs/platform/operations/GITHUB-APP-SETUP.md. *(integration/prod-2026-12-09)* Files: `scripts/doctor-github.ts`, `src/lib/sources/github/app.ts`, `src/lib/sources/github/webhook.ts` |
+| `ZENITH_GITHUB_APP_PRIVATE_KEY_FILE` | see owner | unset | **file→secret** | cli, scripts, web, worker | GitHub App (private repositories). Unset: the server boots, public repositories can still be inspected and the Source page says the App is not configured. Value is a path to a file owned by the service user, mode 0600; see docs/platform/operations/GITHUB-APP-SETUP.md. *(integration/prod-2026-12-09)* Files: `scripts/doctor-github.ts`, `src/lib/sources/github/app.ts` |
+| `ZENITH_GITHUB_APP_WEBHOOK_SECRET_FILE` | see owner | unset | **file→secret** | cli, scripts, web, worker | GitHub App (private repositories). Unset: the server boots, public repositories can still be inspected and the Source page says the App is not configured. Value is a path to a file owned by the service user, mode 0600; see docs/platform/operations/GITHUB-APP-SETUP.md. *(integration/prod-2026-12-09)* Files: `scripts/doctor-github.ts`, `src/lib/sources/github/webhook.ts` |
 
 ## Cloud providers and portability
 
@@ -158,6 +169,7 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `ZENITH_AWS_BROKER_PRINCIPAL_ARN` | no | unset | no | cli, web, worker | Zenith-side IAM role for AssumeRole connections. Files: `src/lib/credentials/config.ts` |
 | `ZENITH_AWS_CONNECTION_TEMPLATE_SHA256` | no | unset | no | cli, web, worker | Pins the template digest. Files: `src/lib/credentials/aws/template-check.ts` |
 | `ZENITH_AWS_CONNECTION_TEMPLATE_URL` | no | unset | no | cli, web, worker | Published CFN template URL for one-click connect. Files: `src/lib/credentials/config.ts` |
+| `ZENITH_COMPUTE_SNAPSHOT_FALLBACK` | no | unset | no | web | Compute recommendations without a live catalog: unset uses the dated public price snapshot outside production evidence mode (and in demo); `1` opts production in (labelled `public_price_snapshot`); `0` disables it. *(integration/prod-2026-12-09)* Files: `src/app/api/platform/v1/environments/[id]/compute-recommendations/route.ts` |
 | `ZENITH_GCP_BILLING_EXPORT_TABLES` | no | `{}` | no | web | JSON map project → BigQuery billing export table. Files: `src/lib/cost/spend-service.ts` |
 | `ZENITH_MYSQLDUMP_BIN` | no | `mysqldump` | no | cli, web, worker | Portability engine binary. Files: `src/lib/portability/engines/mysql.ts` |
 | `ZENITH_MYSQL_BIN` | no | `mysql` | no | cli, web, worker | Portability engine binary. Files: `src/lib/portability/engines/mysql.ts` |
@@ -303,7 +315,7 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `ZENITH_OPS_RETRY_AFTER_SEC` | no | `5` | no | cli, web, worker | Admission / fairness / maintenance tuning (OPS-02); invalid values are ignored with an issue logged. src/lib/ops/config.ts Files: `src/lib/ops/config.ts`, `src/lib/ops/edge.ts` |
 | `ZENITH_OPS_RUNNER_QUEUE_MAX_GLOBAL` | no | `5000` | no | cli, web, worker | Admission / fairness / maintenance tuning (OPS-02); invalid values are ignored with an issue logged. src/lib/ops/config.ts Files: `src/lib/ops/config.ts` |
 | `ZENITH_OPS_RUNNER_QUEUE_MAX_PER_TENANT` | no | `200` | no | cli, web, worker | Admission / fairness / maintenance tuning (OPS-02); invalid values are ignored with an issue logged. src/lib/ops/config.ts Files: `src/lib/ops/config.ts` |
-| `ZENITH_OPS_TRUSTED_IP_HEADER` | when behind a proxy | unset (shared bucket) | no | cli, web, worker | `x-forwarded-for`/`x-real-ip`/`x-vercel-forwarded-for`. Files: `src/lib/ops/config.ts`, `src/lib/ops/edge.ts` |
+| `ZENITH_OPS_TRUSTED_IP_HEADER` | when behind a proxy | unset (shared bucket) | no | cli, web, worker | `x-forwarded-for`/`x-real-ip`/`x-vercel-forwarded-for`. Files: `src/lib/api-keys/auth.ts`, `src/lib/ops/config.ts`, `src/lib/ops/edge.ts` |
 | `ZENITH_WORKER_FAIR_CAPACITY` | no | `1` | no | cli, web, worker | Worker fair-queue tuning. src/lib/ops/config.ts Files: `src/lib/ops/config.ts` |
 | `ZENITH_WORKER_FAIR_MAX_WAIT_MS` | no | `15000` | no | cli, web, worker | Worker fair-queue tuning. src/lib/ops/config.ts Files: `src/lib/ops/config.ts` |
 
@@ -354,16 +366,16 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 
 | Name | Required in prod | Default | Secret | Read by | Purpose / notes |
 |---|---|---|---|---|---|
-| `ZENITH_AGENT_CONTROL` | yes (platform) | off | no | cli, scripts, web, worker | `1` enables the v2 reviewed-operations control plane (installation sets 1). Files: `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts`, `scripts/deploy/installation.mjs` +3 |
+| `ZENITH_AGENT_CONTROL` | yes (platform) | off | no | cli, scripts, web, worker | `1` enables the v2 reviewed-operations control plane (installation sets 1). Files: `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts`, `scripts/deploy/installation.mjs` +4 |
 | `ZENITH_AGENT_CREDENTIAL_FILE` | when ZENITH_AGENT_READER=1 | unset | **file→secret** | cli, scripts, web, worker | POSIX credential file for the v1 reader. Files: `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts`, `src/lib/agent-access/authority/file.ts` +2 |
 | `ZENITH_AGENT_OAUTH_CLIENT_CLAIM` | no | `client_id` | no | cli, scripts, web, worker | `client_id` or `azp`. Files: `scripts/deploy/installation.mjs`, `src/lib/agent-access/control/oauth.ts`, `src/lib/capabilities/current-integration-grants.ts` +1 |
 | `ZENITH_AGENT_OAUTH_ISSUER` | no (pair with _JWKS) | unset | no | cli, scripts, web, worker | External OAuth issuer (https). Files: `scripts/deploy/installation.mjs`, `scripts/doctor.ts`, `src/lib/agent-access/control/oauth.ts` +2 |
 | `ZENITH_AGENT_OAUTH_JWKS` | with _ISSUER | unset | no | cli, scripts, web, worker | JWKS URL (https). Files: `scripts/deploy/installation.mjs`, `scripts/doctor.ts`, `src/lib/agent-access/control/oauth.ts` +2 |
 | `ZENITH_AGENT_OAUTH_SUBJECT_CLAIM` | no | `sub` | no | cli, scripts, web, worker | Subject claim name. Files: `scripts/deploy/installation.mjs`, `src/lib/agent-access/control/oauth.ts`, `src/lib/capabilities/current-integration-grants.ts` +1 |
-| `ZENITH_AGENT_ORIGIN` | yes (platform) | unset | no | cli, scripts, web, worker | Origin agent transports accept; installation sets NEXT_PUBLIC_SITE_URL. Files: `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts`, `scripts/deploy/installation.mjs` +10 |
+| `ZENITH_AGENT_ORIGIN` | yes (platform) | unset | no | cli, scripts, web, worker | Origin agent transports accept; installation sets NEXT_PUBLIC_SITE_URL. Files: `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts`, `scripts/deploy/installation.mjs` +8 |
 | `ZENITH_AGENT_READER` | no | off | no | cli, web, worker | `1` enables the v1 read-only reader. Files: `src/lib/agent-access/zenith-reader.ts`, `src/lib/env.ts` |
 | `ZENITH_AGENT_WRITES` | no | off | no | cli, scripts, web, worker | `1` reviewed writes on the file store only. Files: `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts`, `src/lib/agent-access/control/capabilities.ts` +1 |
-| `ZENITH_PLATFORM_ORIGIN` | recommended | ZENITH_AGENT_ORIGIN, then request origin | no | cli, web, worker | Exact Origin browser approvals must come from. Files: `src/app/api/platform/v1/_lib/browser.ts`, `src/app/api/platform/v1/_lib/principal.ts`, `src/lib/auth/mfa.ts` +3 |
+| `ZENITH_PLATFORM_ORIGIN` | recommended (required for the GitHub App) | ZENITH_AGENT_ORIGIN, then request origin | no | cli, scripts, web, worker | Exact public origin (https, no path) browser approvals, MFA step-up, waitlist and GitHub callbacks use. Empty or whitespace counts as unset (`configuredOriginSetting`, src/lib/auth/public-origin.ts); a non-empty malformed value refuses. Files: `scripts/doctor-github.ts`, `src/app/api/platform/v1/_lib/browser.ts`, `src/app/api/platform/v1/_lib/principal.ts` +2 |
 
 ## Waitlist
 
@@ -672,7 +684,7 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `ZENITH_LIVE_AZURE_ALLOW_BUILD` | n/a (tooling) | — | no? | scripts | Files: `scripts/acceptance/azure-live.ts` |
 | `ZENITH_LIVE_AZURE_CRED_FILE` | n/a (tooling) | — | no? | scripts | Files: `scripts/acceptance/azure-live.ts` |
 | `ZENITH_LIVE_BUDGET_FILE` | n/a (tooling) | — | no? | scripts | Files: `scripts/acceptance/live/cli.ts`, `scripts/acceptance/live/dns/cli.ts`, `scripts/acceptance/live/drill/rel-04.ts` +1 |
-| `ZENITH_LIVE_CATALOG_REFRESH` | n/a (tooling) | — | no? | lib (unreached) | Files: `src/lib/cost/catalog-fetch.ts` |
+| `ZENITH_LIVE_CATALOG_REFRESH` | n/a (tooling) | — | no? | lib (unreached), scripts | Files: `scripts/cost/compute-catalog.ts`, `scripts/cost/spot-prices.ts`, `src/lib/compute-catalog/collect.ts` +3 |
 | `ZENITH_LIVE_CONNECTION_ID` | n/a (tooling) | — | no? | scripts | Files: `scripts/acceptance/config.ts` |
 | `ZENITH_LIVE_DEPLOY_TIMEOUT_MS` | n/a (tooling) | `60` | no? | scripts | Files: `scripts/acceptance/config.ts` |
 | `ZENITH_LIVE_DNS` | n/a (tooling) | — | no? | scripts | Files: `scripts/acceptance/live/dns/cli.ts` |
@@ -713,7 +725,8 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `ZENITH_LIVE_PRODUCT_DATABASE_URL` | n/a (tooling) | — | **yes?** | scripts | Files: `scripts/acceptance/live/product/deploy-01-driver.ts`, `scripts/acceptance/live/product/retention-s3.ts` |
 | `ZENITH_LIVE_PRODUCT_DIR` | n/a (tooling) | — | no? | scripts | Files: `scripts/acceptance/live/product/retention-s3.ts` |
 | `ZENITH_LIVE_REGION` | n/a (tooling) | — | no? | scripts | Files: `scripts/acceptance/aws-iam-permissions.ts`, `scripts/acceptance/config.ts`, `scripts/acceptance/live/cli.ts` +3 |
-| `ZENITH_LIVE_SCOPE_FILE` | n/a (tooling) | — | no? | scripts | Files: `scripts/release/scope.ts` |
+| `ZENITH_LIVE_SCOPE_FILE` | n/a (tooling) | — | no? | lib (unreached), scripts | Files: `scripts/release/scope.ts`, `src/lib/compute-catalog/refresh.ts` |
+| `ZENITH_LIVE_SERVICE_PRICES` | n/a (tooling) | — | no? | scripts | Files: `scripts/cost/service-prices.ts` |
 | `ZENITH_LIVE_STACK_STATE` | n/a (tooling) | — | no? | scripts | Files: `scripts/acceptance/live/product/session-refresh.ts` |
 | `ZENITH_LIVE_STATE_BUCKET` | n/a (tooling) | — | no? | scripts | Files: `scripts/acceptance/config.ts` |
 | `ZENITH_LIVE_STATE_KMS_ARN` | n/a (tooling) | — | no? | scripts | Files: `scripts/acceptance/config.ts` |
@@ -754,6 +767,19 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `ZENITH_PACKAGED_REPOSITORY_VISIBILITY` | n/a (tooling) | — | no? | scripts | Files: `scripts/ci/packaged-worker-native.mjs` |
 | `ZENITH_PACKAGED_RUNNER_LABEL` | n/a (tooling) | — | no? | scripts | Files: `scripts/ci/packaged-worker-native.mjs` |
 | `ZENITH_PACKAGED_WORKER_ACCEPTANCE` | n/a (tooling) | — | no? | scripts | Files: `scripts/acceptance/packaged-worker.mjs`, `scripts/ci/packaged-worker-native.mjs` |
+| `ZENITH_PRICE_AWS_SERVICE` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/compute-prices/refresh.sh` |
+| `ZENITH_PRICE_AWS_SPOT_REGIONS` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/compute-prices/refresh.sh` |
+| `ZENITH_PRICE_AZURE_SERVICE` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/compute-prices/refresh.sh` |
+| `ZENITH_PRICE_BINDINGS` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/compute-prices/refresh.sh` |
+| `ZENITH_PRICE_CHARGES` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/compute-prices/refresh.sh` |
+| `ZENITH_PRICE_ENVIRONMENT_ID` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/compute-prices/refresh.sh` |
+| `ZENITH_PRICE_GCP_PROJECT` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/compute-prices/refresh.sh` |
+| `ZENITH_PRICE_GCP_SERVICE` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/compute-prices/refresh.sh` |
+| `ZENITH_PRICE_GCP_TOKEN_FILE` | n/a (tooling) | — | file→secret? | deploy tooling | Files: `deploy/compute-prices/refresh.sh` |
+| `ZENITH_PRICE_OPTION_PROVIDERS` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/compute-prices/refresh.sh` |
+| `ZENITH_PRICE_PRIVATE_OPTIONS` | n/a (tooling) | — | **yes?** | deploy tooling | Files: `deploy/compute-prices/refresh.sh` |
+| `ZENITH_PRICE_SOURCES` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/compute-prices/refresh.sh` |
+| `ZENITH_PRICE_WORKSPACE_ID` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/compute-prices/refresh.sh` |
 | `ZENITH_PRIVATE_DIR` | n/a (tooling) | — | **yes?** | scripts | Files: `scripts/deploy/installation.mjs`, `scripts/ops/rolling-upgrade.mjs` |
 | `ZENITH_QA_ARTIFACTS` | n/a (tooling) | — | no? | scripts | Files: `scripts/zenith-landing-qa.mjs` |
 | `ZENITH_QA_FRESH` | n/a (tooling) | — | no? | scripts | Files: `scripts/zenith-landing-qa.mjs` |

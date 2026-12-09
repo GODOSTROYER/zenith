@@ -10,6 +10,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { isGithubFailureMessage } from "@/lib/sources/github/types";
+import { classifySourceError } from "@/lib/sources/source-errors";
 
 /** Safe browser projection. Credentials and source file contents never enter this component. */
 export interface SourceBindingView {
@@ -126,6 +127,8 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
   const [branchBusy, setBranchBusy] = useState(false);
   const [busy, setBusy] = useState<"connections" | "inspect">();
   const [error, setError] = useState<string>();
+  /** A specific title for an inspection failure (one error vocabulary with the Source page: `@/lib/sources/source-errors`). */
+  const [errorTitle, setErrorTitle] = useState<string>();
   const serial = useRef(0);
   const abort = useRef<AbortController | null>(null);
   const connectionsAbort = useRef<AbortController | null>(null);
@@ -144,7 +147,7 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
     const cancel = () => { controller.abort(); abort.current?.abort(); };
     setInspection(undefined);
     setCandidates([]);
-    setError(undefined);
+    setError(undefined); setErrorTitle(undefined);
     setBusy(undefined);
     change.current(null);
     if (initialBindings !== undefined) {
@@ -176,7 +179,7 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
   const loadMoreConnections = async () => {
     const controller = connectionsAbort.current;
     if (!nextCursor || disabled || busy || paging.current || !controller || controller.signal.aborted) return;
-    paging.current = true; setBusy("connections"); setError(undefined);
+    paging.current = true; setBusy("connections"); setError(undefined); setErrorTitle(undefined);
     const current = () => !controller.signal.aborted && controller === connectionsAbort.current;
     try {
       const query = new URLSearchParams({ cursor: nextCursor });
@@ -212,7 +215,7 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
     const controller = new AbortController();
     branchAbort.current = controller;
     const current = () => !controller.signal.aborted && branchAbort.current === controller && currentBranchScope.current === branchScope;
-    branchInFlight.current = true; setBranchBusy(true); setError(undefined);
+    branchInFlight.current = true; setBranchBusy(true); setError(undefined); setErrorTitle(undefined);
     try {
       const query = new URLSearchParams({ bindingId: binding.bindingId });
       if (cursor) query.set("cursor", cursor);
@@ -228,7 +231,7 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
     abort.current?.abort();
     setInspection(undefined);
     setCandidates([]);
-    setError(undefined);
+    setError(undefined); setErrorTitle(undefined);
     setBusy(undefined);
     onChange(null);
     onInspection?.(undefined, () => undefined);
@@ -241,7 +244,7 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
     const controller = new AbortController();
     abort.current = controller;
     setBusy("inspect");
-    setError(undefined);
+    setError(undefined); setErrorTitle(undefined);
     onChange(null);
     const query = new URLSearchParams({ repository: location, accessKind: isPublic ? "public" : "installed", ref: pinnedCommit ?? (requestedRef.trim() || "HEAD"), root: selectedRoot });
     // Empty means repository root, distinct from the selected application's root.
@@ -269,7 +272,14 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
         });
       }
     } catch (failure) {
-      if (request === serial.current && !controller.signal.aborted) { setError(sourceError(failure)); setInspection(undefined); }
+      if (request === serial.current && !controller.signal.aborted) {
+        const view = classifySourceError(failure, "inspect");
+        // Readable GitHub outcomes are composed by the server from validated coordinates: keep their exact text.
+        const serverText = failure instanceof ApiError && [403, 404, 413, 429, 503].includes(failure.status) && isGithubFailureMessage(failure.message) ? failure.message : undefined;
+        setError(serverText ?? (view.kind === "unknown" ? sourceError(failure) : view.message));
+        setErrorTitle(view.kind === "unknown" ? undefined : view.title);
+        setInspection(undefined);
+      }
     } finally {
       if (request === serial.current && !controller.signal.aborted) setBusy(undefined);
     }
@@ -299,7 +309,7 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
     <div aria-live="polite" aria-atomic="true">
       {busy === "connections" && <p role="status" className="text-[13px] text-ink-mute">Loading authorized repositories…</p>}
       {busy === "inspect" && <p role="status" className="text-[13px] text-ink-mute">Resolving the commit and detecting applications. Repository code is not executed.</p>}
-      {error && <Callout tone="err">{error}</Callout>}
+      {error && <Callout tone="err" title={errorTitle}>{error}</Callout>}
     </div>
     {inspection && <section className="space-y-3 rounded-card border border-line bg-bg2 p-4" aria-labelledby={`${id}-result`}>
       <h3 id={`${id}-result`} className="text-[14px] font-semibold">Source inspection</h3>

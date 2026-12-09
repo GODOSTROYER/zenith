@@ -350,7 +350,8 @@ export function documentedNames(doc = fs.existsSync(DOC_PATH) ? fs.readFileSync(
  * "when …" (conditional), "no", "NEVER in prod" (dev/test switch), "n/a".
  */
 const NEW = " *(added on fix/prod-infra)*";
-const GH = "Owned by fix session 3 (github-connect); see its report.";
+const GH = "GitHub App (private repositories). Unset: the server boots, public repositories can still be inspected and the Source page says the App is not configured. Value is a path to a file owned by the service user, mode 0600; see docs/platform/operations/GITHUB-APP-SETUP.md. *(integration/prod-2026-12-09)*";
+const INT = " *(integration/prod-2026-12-09)*";
 export const META = {
   /* core */
   NODE_ENV: ["yes", "unset (images set `production`)", "no", "`production` turns on the fail-closed checks: Temporal payload key required (src/lib/workflows/codec.ts), broker refuses an implicit/PGlite or in-memory platform store (src/lib/capabilities/platform.ts), worker refuses unauthenticated Temporal (workers/execution/startup.ts), secure cookies.", "core"],
@@ -365,7 +366,9 @@ export const META = {
   ZENITH_SERVERLESS: ["when serverless (non-Vercel)", "unset (`VERCEL` implies it)", "no", "`1` marks a serverless host: background timers off, tick routes drive work. src/lib/serverless.ts", "core"],
   VERCEL: ["n/a (set by Vercel)", "unset", "no", "Presence means serverless (src/lib/serverless.ts) and changes agent-link storage (src/lib/agent-access/link/protocol.ts).", "system"],
   CRON_SECRET: ["yes (Vercel / any host driving `/api/internal/tick/*`)", "unset → tick routes answer 503", "**yes**", "Bearer for internal tick + reconcile routes, constant-time compared. Same value in GitHub Actions secret `CRON_SECRET`. src/lib/server/cron.ts", "core"],
-  ZENITH_DEMO_MODE: ["NEVER in prod", "unset", "no", "Owned by fix session 1 (auth): fail-closed decision D1 — app refuses to boot/denies requests without Supabase config unless ZENITH_DEMO_MODE=1." + NEW, "auth", "web (pending)"],
+  ZENITH_DEMO_MODE: ["NEVER in prod", "unset", "no", "D1 fail-closed: with no Supabase keys a production server refuses to boot and every request gets 503 unless this is exactly `1` (then every visitor is the local admin and a banner shows). Read only by `demoModeFlag()` in src/lib/supabase/env.ts, which also gates the ephemeral demo control signing key (no Supabase variable and no configured key) and the compute snapshot fallback." + INT, "auth"],
+  ZENITH_COMPUTE_SNAPSHOT_FALLBACK: ["no", "unset", "no", "Compute recommendations without a live catalog: unset uses the dated public price snapshot outside production evidence mode (and in demo); `1` opts production in (labelled `public_price_snapshot`); `0` disables it." + INT, "cloud"],
+  ZENITH_API_KEY_RATE_LIMIT: ["no", "`300`", "no", "Requests per minute per workspace API key (`zk_`); over it → 429, limiter unavailable → 503. src/lib/api-keys/deps.ts" + INT, "auth"],
   ZENITH_POLICY_WASM: ["no", "`<cwd>/policy/dist/policy.wasm`", "no", "Compiled policy bundle path; missing/tampered bundle = deny everything. src/lib/policy/engine.ts", "core"],
 
   /* auth / Supabase */
@@ -575,7 +578,7 @@ export const META = {
   ZENITH_AGENT_WRITES: ["no", "off", "no", "`1` reviewed writes on the file store only.", "agent"],
   ZENITH_AGENT_READER: ["no", "off", "no", "`1` enables the v1 read-only reader.", "agent"],
   ZENITH_AGENT_ORIGIN: ["yes (platform)", "unset", "no", "Origin agent transports accept; installation sets NEXT_PUBLIC_SITE_URL.", "agent"],
-  ZENITH_PLATFORM_ORIGIN: ["recommended", "ZENITH_AGENT_ORIGIN, then request origin", "no", "Exact Origin browser approvals must come from.", "agent"],
+  ZENITH_PLATFORM_ORIGIN: ["recommended (required for the GitHub App)", "ZENITH_AGENT_ORIGIN, then request origin", "no", "Exact public origin (https, no path) browser approvals, MFA step-up, waitlist and GitHub callbacks use. Empty or whitespace counts as unset (`configuredOriginSetting`, src/lib/auth/public-origin.ts); a non-empty malformed value refuses.", "agent"],
   ZENITH_AGENT_CREDENTIAL_FILE: ["when ZENITH_AGENT_READER=1", "unset", "**file→secret**", "POSIX credential file for the v1 reader.", "agent"],
   ZENITH_AGENT_OAUTH_ISSUER: ["no (pair with _JWKS)", "unset", "no", "External OAuth issuer (https).", "agent"],
   ZENITH_AGENT_OAUTH_JWKS: ["with _ISSUER", "unset", "no", "JWKS URL (https).", "agent"],
@@ -795,7 +798,7 @@ const PROD_MINIMUM = `## Production minimum (read this first)
 | platform migrator (migration.env) | \`NODE_ENV=production\`, \`ZENITH_PLATFORM_DB=postgres\`, \`ZENITH_PLATFORM_DB_URL\` (DIRECT 5432 URL), \`ZENITH_PLATFORM_DB_MAX=1\`; \`ZENITH_ALLOW_CONTRACT_MIGRATIONS\` only when applying a contract migration | scripts/platform/migrate.ts |
 | backup job | \`ZENITH_PLATFORM_DB_URL\` (direct) or \`SUPABASE_DB_URL\`, \`ZENITH_BACKUP_AGE_RECIPIENTS\` (or \`_FILE\`); restore additionally \`ZENITH_BACKUP_AGE_IDENTITY_FILE\` (offline secret) + \`ZENITH_RESTORE_DB_URL\` | deploy/backup/*.sh *(added on fix/prod-infra)* |
 | hosted apps (\`ZENITH_HOSTED_MODE=1\`) | \`ZENITH_CONTROL_ORIGIN\`, \`ZENITH_APP_DOMAIN\`, \`ZENITH_APP_SCHEME=https\`, \`ZENITH_BACKUP_TARGET\` + \`ZENITH_BACKUP_KEY\` (+ dir or S3), \`ZENITH_EVENTS_SALT\`; Cloudflare runtime adds \`ZENITH_CF_*\` + \`ZENITH_POLICY_SHARED_SECRET\` | docs/hosted/RUNBOOK-DEPLOY.md |
-| auth fail-closed | Supabase config above; \`ZENITH_DEMO_MODE\` must stay unset | fix session 1 (auth), decision D1 |
+| auth fail-closed | Supabase config above; \`ZENITH_DEMO_MODE\` must stay unset | decision D1 (src/lib/supabase/env.ts, src/lib/server/auth-boot.ts) |
 
 Secrets in that list: \`SUPABASE_SERVICE_ROLE_KEY\`, \`SUPABASE_DB_URL\`, \`ZENITH_PLATFORM_DB_URL\`, \`ZENITH_SECRET_KEY\`, \`ZENITH_PLAN_ARTIFACT_KEY\`, \`ZENITH_CONTROL_SIGNING_JWK\`, \`ZENITH_OIDC_SIGNING_JWK\`, \`ZENITH_TEMPORAL_API_KEY\` / \`ZENITH_TEMPORAL_TLS_KEY_FILE\` contents, \`CRON_SECRET\`, \`ZENITH_BACKUP_KEY\`, \`ZENITH_EVENTS_SALT\`, \`ZENITH_POLICY_SHARED_SECRET\`, \`ZENITH_CF_API_TOKEN\`, the age identity file, \`ZENITH_RESTORE_DB_URL\`. Keep them in a secret manager / k8s Secret (\`zenith-api-env\`, \`zenith-worker-env\`, \`zenith-migration-env\`), never in an image or a committed file.
 `;

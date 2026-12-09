@@ -33,8 +33,9 @@ export function toPoints(
 
 /** A round axis maximum at or above `max`, so ticks land on readable numbers. */
 export function niceMax(max: number): number {
-  if (!Number.isFinite(max) || max <= 0) return 10;
-  const steps = [10, 20, 40, 50, 80, 100, 150, 200, 250, 400, 500, 800, 1000];
+  if (!Number.isFinite(max) || max <= 0) return 20;
+  /* every step divides by 4, so the four gridline gaps are equal whole numbers */
+  const steps = [20, 40, 80, 100, 200, 400, 800, 1000];
   const hit = steps.find((s) => s >= max);
   if (hit) return hit;
   const mag = 10 ** Math.floor(Math.log10(max));

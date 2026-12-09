@@ -4,7 +4,7 @@
  * number a health poll reports, and never reach back before the deployment
  * that is answering.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -68,6 +68,9 @@ const SERVICE = "svc-api";
 const T = NOW;
 
 beforeAll(() => seed(90));
+/* health() reads the wall clock; pin it so a bucket roll-over or an early clock cannot change the answer */
+afterEach(() => vi.useRealTimers());
+const pinClock = () => vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
 
 describe("latencySamples", () => {
   it("covers the last 30 minutes in 10-second steps, oldest first, ending now", () => {
@@ -86,12 +89,13 @@ describe("latencySamples", () => {
   });
 
   it("agrees with the single number a health poll reports", () => {
-    const now = Date.now();
-    const last = latencySamples("env1", SERVICE, now).at(-1)!;
+    pinClock();
+    const last = latencySamples("env1", SERVICE, Date.now()).at(-1)!;
     expect(last.ms).toBe(health("env1", SERVICE).latencyMs);
   });
 
   it("is attached to the health response", () => {
+    pinClock();
     const h = health("env1", SERVICE);
     expect(h.latencySamples.length).toBeGreaterThan(100);
   });
@@ -107,6 +111,7 @@ describe("latencySamples", () => {
 
   it("returns no samples — not padded ones — for a service that was never deployed", () => {
     expect(latencySamples("env1", "svc-ghost", T)).toEqual([]);
+    pinClock();
     expect(health("env1", "svc-ghost").latencySamples).toEqual([]);
   });
 

@@ -49,10 +49,10 @@ describe("niceMax", () => {
   it("rounds up to a readable axis maximum", () => {
     expect(niceMax(61)).toBe(80);
     expect(niceMax(80)).toBe(80);
-    expect(niceMax(401)).toBe(500);
+    expect(niceMax(401)).toBe(800);
     expect(niceMax(1500)).toBe(2000);
-    expect(niceMax(0)).toBe(10);
-    expect(niceMax(Number.NaN)).toBe(10);
+    expect(niceMax(0)).toBe(20);
+    expect(niceMax(Number.NaN)).toBe(20);
   });
 });
 

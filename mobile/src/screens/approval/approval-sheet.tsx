@@ -137,7 +137,7 @@ export function ApprovalSheet({ approvalId }: { approvalId: string }) {
               maxLength={500}
               editable={!pending}
               accessibilityLabel="Note for this decision"
-              style={{ minHeight: 88, paddingVertical: t.space.md, textAlignVertical: "top" }}
+              style={{ minHeight: 88 }}
             />
           </Field>
         )}

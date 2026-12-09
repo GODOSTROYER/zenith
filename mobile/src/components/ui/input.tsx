@@ -1,11 +1,14 @@
 import type { LucideIcon } from "lucide-react-native";
 import { X } from "lucide-react-native";
-import { use, useRef, useState, type ReactNode, type Ref } from "react";
+import { use, useRef, useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import { Pressable, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
 
 import { useTheme } from "@/theme";
 
 import { FieldContext } from "./row-context";
+
+/** The instance a `ref` on `Input` receives (focus, blur, clear). */
+export type InputHandle = ComponentRef<typeof TextInput>;
 
 export interface InputProps extends TextInputProps {
   invalid?: boolean;
@@ -18,7 +21,7 @@ export interface InputProps extends TextInputProps {
   clearable?: boolean;
   /** text style when the field has `icon` / `leading` / `clearable` (there `style` styles the field box) */
   inputStyle?: StyleProp<TextStyle>;
-  ref?: Ref<TextInput>;
+  ref?: Ref<InputHandle>;
 }
 
 /**
@@ -28,7 +31,7 @@ export interface InputProps extends TextInputProps {
 export function Input({ invalid, mono, icon: Glyph, leading, clearable, inputStyle, style, onFocus, onBlur, onChangeText, editable, multiline, accessibilityLabel, value, defaultValue, ref, ...props }: InputProps) {
   const t = useTheme();
   const field = use(FieldContext);
-  const inner = useRef<TextInput | null>(null);
+  const inner = useRef<InputHandle | null>(null);
   const [focused, setFocused] = useState(false);
   const [typed, setTyped] = useState(defaultValue ?? "");
   const bad = invalid ?? field?.invalid ?? false;
@@ -36,7 +39,7 @@ export function Input({ invalid, mono, icon: Glyph, leading, clearable, inputSty
   const adorned = !!Glyph || !!leading || !!clearable;
   const text = value ?? typed;
 
-  const setRef = (node: TextInput | null) => {
+  const setRef = (node: InputHandle | null) => {
     inner.current = node;
     if (typeof ref === "function") ref(node);
     else if (ref) ref.current = node;

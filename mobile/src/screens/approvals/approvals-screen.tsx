@@ -1,10 +1,9 @@
 import { Stack, useRouter } from "expo-router";
 import { Inbox } from "lucide-react-native";
-import { useState } from "react";
-import { FlatList, RefreshControl, View } from "react-native";
+import { FlatList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { EmptyState, ErrorNote, Skeleton, Surface, Text } from "@/components/ui";
+import { EmptyState, ErrorNote, ListRefreshControl, Skeleton, Surface, Text, usePullRefresh } from "@/components/ui";
 import { useApprovals, useBootstrap } from "@/lib/queries";
 import { routes } from "@/lib/routes";
 import type { Approval } from "@/lib/types";
@@ -23,13 +22,8 @@ export function ApprovalsScreen() {
   const insets = useSafeAreaInsets();
   const approvals = useApprovals();
   const boot = useBootstrap();
-  const [pulling, setPulling] = useState(false);
-
   // Both queries poll; the spinner belongs to the pull alone.
-  const refresh = () => {
-    setPulling(true);
-    void Promise.all([approvals.refetch(), boot.refetch()]).finally(() => setPulling(false));
-  };
+  const pull = usePullRefresh(() => Promise.all([approvals.refetch(), boot.refetch()]));
 
   // Newest first: the request that just woke someone up is the one on top.
   const waiting = (approvals.data ?? []).slice().sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
@@ -57,7 +51,7 @@ export function ApprovalsScreen() {
         keyExtractor={(approval) => approval.id}
         renderItem={renderItem}
         ItemSeparatorComponent={Gap}
-        refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} tintColor={t.c.inkMute} />}
+        refreshControl={<ListRefreshControl {...pull} />}
         ListHeaderComponent={
           waiting.length > 0 ? (
             <View style={{ gap: t.space.xs, paddingBottom: t.space.lg }}>

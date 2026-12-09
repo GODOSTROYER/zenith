@@ -54,14 +54,7 @@ function Settings({ detail }: { detail: ProjectDetail }) {
             {boot.data ? <KeyValue label="Workspace" value={boot.data.workspace.name} /> : null}
             <KeyValue label="Created" value={dateLabel(project.createdAt)} />
             <KeyValue label="Origin" value={originLabel(project.origin)} />
-            {role ? (
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: t.space.lg, paddingVertical: t.space.xs }}>
-                <Text variant="secondary" tone="mute">
-                  Your role
-                </Text>
-                <RoleChip role={role} />
-              </View>
-            ) : null}
+            {role ? <KeyValue label="Your role" trailing={<RoleChip role={role} />} /> : null}
           </View>
           <CopyField label="Project ID" value={project.id} />
         </Surface>

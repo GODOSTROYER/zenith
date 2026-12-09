@@ -36,7 +36,7 @@ export { Avatar } from "./avatar";
 export { ProgressBar, type ProgressBarProps } from "./progress-bar";
 
 export { Field, type FieldProps } from "./field";
-export { Input, type InputProps } from "./input";
+export { Input, type InputHandle, type InputProps } from "./input";
 export { SegmentedControl, type SegmentedControlProps } from "./segmented-control";
 export { Stepper, type StepperProps } from "./stepper";
 export { CopyField, type CopyFieldProps } from "./copy-field";

@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import type { ComponentRef, Ref } from "react";
 import { Text as RNText, type TextProps as RNTextProps, type TextStyle } from "react-native";
 
 import { useTheme, type TextVariant } from "@/theme";
@@ -11,7 +11,7 @@ export interface TextProps extends RNTextProps {
   align?: "left" | "center" | "right";
   /** tabular numerals — use for every metric, cost, count and id (on by default for `figure`) */
   tabular?: boolean;
-  ref?: Ref<RNText>;
+  ref?: Ref<ComponentRef<typeof RNText>>;
 }
 
 /** The only way text reaches the screen: a named style from the type scale in a theme tone. */

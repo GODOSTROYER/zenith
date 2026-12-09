@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { load } from "js-yaml";
-import { GITHUB_ANALYSIS_POSTGRES_REQUIREMENTS, OWNERSHIP_SNAPSHOT_CAS_POSTGRES_REQUIREMENTS, WORKFLOW_HISTORY_REPLAY_REQUIREMENTS, WORKFLOW_HISTORY_REPLAY_SUCCESSOR_REQUIREMENTS, AGENT_JOURNAL_POSTGRES_REQUIREMENTS, CRITICAL_SCHEDULE_TEMPORAL_REQUIREMENTS, LINUX_GUEST_SERVICE_CASES, LINUX_GUEST_RUNNER_UPDATE_CASES, LINUX_GUEST_PID1_CASES, INCIDENT_OWNERSHIP_HARDENING_POSTGRES_REQUIREMENTS, SAVED_PLAN_SETTLEMENT_POSTGRES_REQUIREMENTS, WORKFLOW_NATIVE_POSTGRES_FILES, CLEANUP_WRITER_BARRIER_POSTGRES_REQUIREMENTS, KUBERNETES_CONNECTION_LINK_POSTGRES_REQUIREMENTS, MIXED_CHILD_CUSTODY_POSTGRES_REQUIREMENTS, MIXED_RUN_STORE_POSTGRES_REQUIREMENTS, PLAN_RETENTION_POSTGRES_REQUIREMENTS, KUBERNETES_VAULT_TARGET_POSTGRES_REQUIREMENTS, packagedWorkerManifest, APPLY_CURRENT_AUTHORITY_POSTGRES_REQUIREMENTS, NATIVE_OAUTH_DISPATCH_POSTGRES_REQUIREMENTS, NATIVE_CREDENTIAL_FACTORY_POSTGRES_REQUIREMENTS, OAUTH_GRANT_POSTGRES_REQUIREMENTS, PLAN_PRODUCT_RETAINED_WAIT_POSTGRES_REQUIREMENTS, PLAN_PRODUCT_AUTHORITY_POSTGRES_REQUIREMENTS, EXECUTION_LEASE_TENANT_POSTGRES_REQUIREMENTS, MCP_START_SOURCE_AUTHORITY_POSTGRES_REQUIREMENTS, MCP_START_SOURCE_AUTHORITY_SDK_REQUIREMENTS, MCP_DURABLE_ADMISSION_POSTGRES_REQUIREMENTS, AWS_BOOTSTRAP_READINESS_POSTGRES_REQUIREMENTS, FIRST_SOURCE_LEASE_POSTGRES_REQUIREMENTS, APPROVED_SOURCE_POSTGRES_REQUIREMENTS, PLAN_SOURCE_AUTHORITY_POSTGRES_REQUIREMENTS, SOURCE_FIXTURE_POSTGRES_REQUIREMENTS, SOURCE_PLAN_EVIDENCE_POSTGRES_REQUIREMENTS, assertionMatches, canonicalSuite, EXTERNAL_ACCEPTANCE, GATE_LANES, linuxGuestManifest, manifestFor, requirementId, requirementsFor, WAVE5_CONTRACT_FILES, WAVE5_EXTERNAL_FILES } from "../../scripts/ci/gate-manifest.mjs";
+import { GITHUB_ANALYSIS_POSTGRES_REQUIREMENTS, PROD_INFRA_MIGRATION_POSTGRES_REQUIREMENTS, OWNERSHIP_SNAPSHOT_CAS_POSTGRES_REQUIREMENTS, WORKFLOW_HISTORY_REPLAY_REQUIREMENTS, WORKFLOW_HISTORY_REPLAY_SUCCESSOR_REQUIREMENTS, AGENT_JOURNAL_POSTGRES_REQUIREMENTS, CRITICAL_SCHEDULE_TEMPORAL_REQUIREMENTS, LINUX_GUEST_SERVICE_CASES, LINUX_GUEST_RUNNER_UPDATE_CASES, LINUX_GUEST_PID1_CASES, INCIDENT_OWNERSHIP_HARDENING_POSTGRES_REQUIREMENTS, SAVED_PLAN_SETTLEMENT_POSTGRES_REQUIREMENTS, WORKFLOW_NATIVE_POSTGRES_FILES, CLEANUP_WRITER_BARRIER_POSTGRES_REQUIREMENTS, KUBERNETES_CONNECTION_LINK_POSTGRES_REQUIREMENTS, MIXED_CHILD_CUSTODY_POSTGRES_REQUIREMENTS, MIXED_RUN_STORE_POSTGRES_REQUIREMENTS, PLAN_RETENTION_POSTGRES_REQUIREMENTS, KUBERNETES_VAULT_TARGET_POSTGRES_REQUIREMENTS, packagedWorkerManifest, APPLY_CURRENT_AUTHORITY_POSTGRES_REQUIREMENTS, NATIVE_OAUTH_DISPATCH_POSTGRES_REQUIREMENTS, NATIVE_CREDENTIAL_FACTORY_POSTGRES_REQUIREMENTS, OAUTH_GRANT_POSTGRES_REQUIREMENTS, PLAN_PRODUCT_RETAINED_WAIT_POSTGRES_REQUIREMENTS, PLAN_PRODUCT_AUTHORITY_POSTGRES_REQUIREMENTS, EXECUTION_LEASE_TENANT_POSTGRES_REQUIREMENTS, MCP_START_SOURCE_AUTHORITY_POSTGRES_REQUIREMENTS, MCP_START_SOURCE_AUTHORITY_SDK_REQUIREMENTS, MCP_DURABLE_ADMISSION_POSTGRES_REQUIREMENTS, AWS_BOOTSTRAP_READINESS_POSTGRES_REQUIREMENTS, FIRST_SOURCE_LEASE_POSTGRES_REQUIREMENTS, APPROVED_SOURCE_POSTGRES_REQUIREMENTS, PLAN_SOURCE_AUTHORITY_POSTGRES_REQUIREMENTS, SOURCE_FIXTURE_POSTGRES_REQUIREMENTS, SOURCE_PLAN_EVIDENCE_POSTGRES_REQUIREMENTS, assertionMatches, canonicalSuite, EXTERNAL_ACCEPTANCE, GATE_LANES, linuxGuestManifest, manifestFor, requirementId, requirementsFor, WAVE5_CONTRACT_FILES, WAVE5_EXTERNAL_FILES } from "../../scripts/ci/gate-manifest.mjs";
 import { reportFailures } from "./assert-lane-report.mjs";
 import { validateGoEvents } from "../../scripts/ci/run-guest-file-write-gate.mjs";
 
@@ -343,6 +343,11 @@ const ownershipSnapshotCasIds = new Set([
 ]);
 // Exact additive GitHub/analysis IDs leave predecessor comparisons only. New,
 // unknown requirements remain visible; the complete current lane requires these too.
+// Exact additive fix/prod-infra migration-runner suites (real PostgreSQL), handled like the GitHub/analysis cohort.
+const prodInfraPlatformIds = new Set([
+  "platform-postgres:tests/controlplane/db/migrations-prod-infra/concurrency.test.ts:deebd54fc959",
+  "platform-postgres:tests/controlplane/db/migrations-prod-infra/preflight-v61.test.ts:17cd606c418a",
+]);
 const githubAnalysisPlatformIds = new Set([
   "platform-postgres:tests/coding-agent/lifecycle.test.ts:5174391dfd2d",
   "platform-postgres:tests/sources/github-project-source.test.ts:d3fb4dc54173",
@@ -360,7 +365,7 @@ const githubAnalysisPlatformIds = new Set([
   "platform-postgres:tests/controlplane/mcp-start-source-authority.test.ts:b6ec1996b515",
 ]);
 function priorOwnershipSnapshotRequirements(requirements: Requirement[]): Requirement[] {
-  return requirements.filter(item => !ownershipSnapshotCasIds.has(item.id) && !destroyApplyLaneIds.has(item.id) && !githubAnalysisPlatformIds.has(item.id));
+  return requirements.filter(item => !ownershipSnapshotCasIds.has(item.id) && !destroyApplyLaneIds.has(item.id) && !githubAnalysisPlatformIds.has(item.id) && !prodInfraPlatformIds.has(item.id));
 }
 function withoutIncomingPlatform(requirements: Requirement[]): Requirement[] {
   return withoutIncomingPlatformCohort(priorOwnershipSnapshotRequirements(requirements));
@@ -2644,9 +2649,9 @@ describe("current platform discovery successors [report models]", () => {
       try {
         const after = requirementsFor("platform-postgres", sourceRoot);
         expect(after.some(value => value.id === id)).toBe(false);
-        expect(after).toHaveLength(1197);
-        expect(after.filter(value => !mixedRunStorePlatformIds.has(value.id))).toHaveLength(1192);
-        expect(after.filter(value => !mixedRunStorePlatformIds.has(value.id) && !wave5PlatformIds.has(value.id))).toHaveLength(1189);
+        expect(after).toHaveLength(1199);
+        expect(after.filter(value => !mixedRunStorePlatformIds.has(value.id))).toHaveLength(1194);
+        expect(after.filter(value => !mixedRunStorePlatformIds.has(value.id) && !wave5PlatformIds.has(value.id))).toHaveLength(1191);
         expect(priorCurrentSuccessorPlatformRequirements(sourceRoot)).toEqual(priorCurrentSuccessorPlatformRequirements());
       } finally {
         // Each deletion still begins with the complete tree; restore its exact
@@ -2671,7 +2676,7 @@ describe("registered incident and ownership hardening [report models]", () => {
     const current = requirementsFor("platform-postgres", root), previous = priorHardeningPlatformRequirements();
     const added = INCIDENT_OWNERSHIP_HARDENING_POSTGRES_REQUIREMENTS.map(item => ({ ...item, id: requirementId("platform-postgres", item) }));
     expect(previous).toHaveLength(1118); expect(new Set(previous.map(item => item.id)).size).toBe(1118);
-    expect(current).toHaveLength(1198); expect(new Set(current.map(item => item.id)).size).toBe(1198);
+    expect(current).toHaveLength(1200); expect(new Set(current.map(item => item.id)).size).toBe(1200);
     expect(current.filter(item => hardeningPlatformIds.includes(item.id))).toEqual(added);
     expect(withoutIncomingPlatform(current).map(item => item.id).sort()).toEqual([...previous, ...added].map(item => item.id).sort());
     expect(priorCurrentSuccessorPlatformRequirements()).toHaveLength(1112);
@@ -2981,7 +2986,7 @@ describe("mandatory owned critical scheduling [source/report models]", () => {
     expect(manifest.excludeFiles).not.toContain(file);
     expect(manifest.command).not.toContain("--passWithNoTests");
     expect(reportFailures(named(), contractReport(named()), root)).toEqual([]);
-    expect(requirementsFor("platform-postgres", root)).toHaveLength(1198);
+    expect(requirementsFor("platform-postgres", root)).toHaveLength(1200);
     expect(CLEANUP_WRITER_BARRIER_POSTGRES_REQUIREMENTS).toHaveLength(68);
     expect(SAVED_PLAN_SETTLEMENT_POSTGRES_REQUIREMENTS).toHaveLength(54);
     expect(requirementsFor("postgres", root)).toHaveLength(93);
@@ -2994,7 +2999,7 @@ describe("mandatory owned critical scheduling [source/report models]", () => {
 
   it("binds the accepted actual workflow source and required offline CLI admission without altering the eight models", () => {
     const source = fs.readFileSync(path.join(root, file), "utf8");
-    expect(createHash("sha256").update(source).digest("hex")).toBe("ca059bda3200b9ac56be008e9d76230c262ef9138ae2fd18b4afbaa72f583f65");
+    expect(createHash("sha256").update(source).digest("hex")).toBe("91ff20a959b2f95b0b7f02e09bb7d9bba5fce15fcc2ed8921ccba92dfc779eca"); // fix/prod-infra de-flaked the port helper (criticalFreePorts); the test names below are unchanged.
     expect([...source.matchAll(/\bactual\("([^"\n]+)"/g)].map(match => match[1])).toEqual(names);
     expect([...source.matchAll(/\bit\("([^"\n]+)"/g)]).toHaveLength(8);
     expect(source).toContain('const required = process.env.ZENITH_TEST_TEMPORAL === "1";');
@@ -3166,7 +3171,7 @@ describe("mandatory live agent journal PostgreSQL cases [report models]", () => 
 describe("incoming platform and workflow obligations", () => {
   it("requires every fixed additive native identity without losing historical obligations", () => {
     const current = requirementsFor("platform-postgres", root);
-    expect(current).toHaveLength(1198);
+    expect(current).toHaveLength(1200);
     const added = current.filter(item => incomingPlatformIds.has(item.id));
     expect(added).toHaveLength(23);
     expect(new Set(added.map(item => item.id))).toEqual(incomingPlatformIds);
@@ -3265,7 +3270,7 @@ describe("mixed run store application-boundary gate", () => {
     expect(new Set(required.map(item => item.id))).toEqual(mixedRunStorePlatformIds);
     const prior = priorOwnershipSnapshotRequirements(current).filter(item => !mixedRunStorePlatformIds.has(item.id) && !integrationPlatformIds.has(item.id));
     const verifierPrior = prior.filter(item => !wave5PlatformIds.has(item.id));
-    expect(current).toHaveLength(1198); expect(prior).toHaveLength(1143);
+    expect(current).toHaveLength(1200); expect(prior).toHaveLength(1143);
     expect(createHash("sha256").update(JSON.stringify(prior.map(item => item.id).sort())).digest("hex"))
       .toBe("35005913623966fb2520de4a69de2c172a289213a0911cd7691caf125cb0670a");
     expect(verifierPrior).toHaveLength(1140);
@@ -3447,8 +3452,8 @@ describe("ownership snapshot final-statement PostgreSQL requirements", () => {
   it("adds ten exact native cases and preserves the complete 1145 predecessor", () => {
     const current = requirementsFor("platform-postgres", root);
     const required = current.filter(item => ownershipSnapshotCasIds.has(item.id));
-    expect(current).toHaveLength(1198);
-    expect(new Set(current.map(item => item.id)).size).toBe(1198);
+    expect(current).toHaveLength(1200);
+    expect(new Set(current.map(item => item.id)).size).toBe(1200);
     expect(required).toEqual(OWNERSHIP_SNAPSHOT_CAS_POSTGRES_REQUIREMENTS.map(item => ({ ...item, id: requirementId("platform-postgres", item) })));
     expect(required).toHaveLength(10);
     expect(required.every(item => item.postgres === true && item.suite === "ownership transfer immutable service-role custody [postgres]")).toBe(true);
@@ -3490,8 +3495,8 @@ describe("mandatory GitHub repository and analysis native requirements", () => {
     const added = current.filter(item => githubAnalysisPlatformIds.has(item.id));
     expect(new Set(GITHUB_ANALYSIS_POSTGRES_REQUIREMENTS.map(item => requirementId("platform-postgres", item)))).toEqual(githubAnalysisPlatformIds);
     expect(added).toHaveLength(14);
-    expect(current.filter(item => !githubAnalysisPlatformIds.has(item.id))).toHaveLength(1184);
-    expect(current).toHaveLength(1198);
+    expect(current.filter(item => !githubAnalysisPlatformIds.has(item.id))).toHaveLength(1186);
+    expect(current).toHaveLength(1200);
     for (const item of added) {
       expect(item.postgres === true || item.backend === "postgres").toBe(true);
       if (item.test) expect(declaredLiteralTests(item.file)).toContain(item.test);
@@ -3519,5 +3524,28 @@ describe("mandatory GitHub repository and analysis native requirements", () => {
     const required = requirementsFor("platform-postgres", sourceRoot).filter(item => githubAnalysisPlatformIds.has(item.id));
     expect(new Set(required.map(item => item.id))).toEqual(githubAnalysisPlatformIds);
     expect(reportFailures(required, { success: true, testResults: [] }, sourceRoot)).toHaveLength(14);
+  });
+});
+
+describe("mandatory fix/prod-infra migration-runner native requirements", () => {
+  it("requires both real-PostgreSQL suites, exactly once, while every historical obligation is retained", () => {
+    const current = requirementsFor("platform-postgres", root);
+    expect(new Set(PROD_INFRA_MIGRATION_POSTGRES_REQUIREMENTS.map(item => requirementId("platform-postgres", item)))).toEqual(prodInfraPlatformIds);
+    const added = current.filter(item => prodInfraPlatformIds.has(item.id));
+    expect(added).toHaveLength(2);
+    expect(current.filter(item => !prodInfraPlatformIds.has(item.id) && !githubAnalysisPlatformIds.has(item.id))).toHaveLength(1184);
+    for (const item of added) {
+      expect(item.backend).toBe("postgres");
+      expect(fs.readFileSync(path.join(root, item.file), "utf8")).toContain(`describe.skipIf(!PG_URL)("${item.suite}"`);
+      expect(reportFailures([item], contractReport([item]), root)).toEqual([]);
+      expect(reportFailures([item], { success: true, testResults: [] }, root)).toHaveLength(1);
+    }
+  });
+  it("retains both obligations even when their test files disappear", () => {
+    const sourceRoot = modelRoot(path.join(scratch, "prod-infra-native-"));
+    copyDiscoverySources(sourceRoot);
+    for (const item of PROD_INFRA_MIGRATION_POSTGRES_REQUIREMENTS) fs.rmSync(path.join(sourceRoot, item.file), { force: true });
+    const required = requirementsFor("platform-postgres", sourceRoot).filter(item => prodInfraPlatformIds.has(item.id));
+    expect(new Set(required.map(item => item.id))).toEqual(prodInfraPlatformIds);
   });
 });

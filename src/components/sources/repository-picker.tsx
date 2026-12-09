@@ -276,8 +276,10 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
         const view = classifySourceError(failure, "inspect");
         // Readable GitHub outcomes are composed by the server from validated coordinates: keep their exact text.
         const serverText = failure instanceof ApiError && [403, 404, 413, 429, 503].includes(failure.status) && isGithubFailureMessage(failure.message) ? failure.message : undefined;
-        setError(serverText ?? (view.kind === "unknown" ? sourceError(failure) : view.message));
-        setErrorTitle(view.kind === "unknown" ? undefined : view.title);
+        // Only a finite server code selects the shared vocabulary; a bare status keeps this picker's own wording.
+        const coded = failure instanceof ApiError && failure.code !== undefined && view.kind !== "unknown";
+        setError(serverText ?? (coded ? view.message : sourceError(failure)));
+        setErrorTitle(coded ? view.title : undefined);
         setInspection(undefined);
       }
     } finally {

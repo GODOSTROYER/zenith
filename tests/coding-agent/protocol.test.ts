@@ -21,7 +21,8 @@ describe("Anthropic opaque thinking protocol", () => {
     const provider = anthropicProvider({ client: { messages: { create } } as unknown as Pick<Anthropic, "messages"> });
     const request: ModelRequest = { model: "claude-sonnet-5-5", maxTokens: 1000, system: "Fixed instructions", tools: [], messages: [{ role: "user", content: [say("Inspect source")] }] };
     const response = await provider.complete(request);
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({ thinking: { type: "adaptive", display: "omitted" }, output_config: { effort: "low" } }), undefined);
+    // Integration: analysis-ai's bounded retries pin per-request maxRetries 0 (every retry is ours and counted; anthropic-retry.test.ts).
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ thinking: { type: "adaptive", display: "omitted" }, output_config: { effort: "low" } }), { maxRetries: 0 });
     expect(response.content).toEqual(blocks);
   });
 

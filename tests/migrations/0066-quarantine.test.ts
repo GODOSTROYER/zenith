@@ -178,7 +178,7 @@ describe.each(lanes)("migration 66 bad legacy rows ($name)", lane => {
       const raw = new Map(runs.map(r => [r.id, r.row]));
       const preflight = await preflightMigration0066(db);
       await db.query("set zenith.migration_0066_bad_rows = 'quarantine'");
-      expect((await migratePlatformDb(db)).applied).toEqual([66, 67]);
+      expect((await migratePlatformDb(db)).applied).toEqual([66, 67, 68]);
       await db.query("reset zenith.migration_0066_bad_rows");
 
       const quarantined = await db.query<{ run_id: string; workspace_id: string; raw_row: Record<string, unknown>; problems: { field: string; problem: string; detail: string }[] }>(
@@ -219,7 +219,7 @@ describe.each(lanes)("migration 66 bad legacy rows ($name)", lane => {
       await seed(db);
       await db.query(`delete from platform.coding_agent_runs where id in (${BAD.map(id => `'${id}'`).join(",")})`);
       await db.query("set zenith.migration_0066_bad_rows = 'quarantine'");
-      expect((await migratePlatformDb(db)).applied).toEqual([66, 67]);
+      expect((await migratePlatformDb(db)).applied).toEqual([66, 67, 68]);
       expect(await quarantineExists(db)).toBe(false);
       expect((await readRuns(db)).map(r => r.id)).toEqual(GOOD);
     });
@@ -240,7 +240,7 @@ describe.each(lanes)("migration 66 bad legacy rows ($name)", lane => {
       expect(await db.query("select run_id from platform.zz_run_notes order by run_id")).toEqual([{ run_id: "r1-valid" }, { run_id: "r4-array" }]);
       // Once the dependant on the bad run is resolved, the FK alone does not block quarantine.
       await db.query("delete from platform.zz_run_notes where run_id='r4-array'");
-      expect((await migratePlatformDb(db)).applied).toEqual([66, 67]);
+      expect((await migratePlatformDb(db)).applied).toEqual([66, 67, 68]);
       expect(await db.query("select run_id from platform.zz_run_notes")).toEqual([{ run_id: "r1-valid" }]);
       expect((await readRuns(db)).map(r => r.id)).toEqual(GOOD);
     });
@@ -260,7 +260,7 @@ describe.skipIf(!PG_URL)("migration 66 quarantine opt-in through ALTER DATABASE 
       } finally { await first.close(); }
       const db = await openPlatformDb({ kind: "postgres", url, migrate: false, max: 3 });
       try {
-        expect((await migratePlatformDb(db)).applied).toEqual([66, 67]);
+        expect((await migratePlatformDb(db)).applied).toEqual([66, 67, 68]);
         await db.query(`alter database "${name}" reset zenith.migration_0066_bad_rows`);
         expect((await db.query<{ run_id: string }>(`select run_id from ${QUARANTINE} order by run_id`)).map(r => r.run_id)).toEqual(BAD);
         expect((await readRuns(db)).map(r => r.id)).toEqual(GOOD);

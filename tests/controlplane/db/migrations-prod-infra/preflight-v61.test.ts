@@ -19,7 +19,11 @@ const ROOT = process.cwd();
 const TSX = path.join(ROOT, "node_modules", ".bin", "tsx");
 const WS = "ws_pf61";
 const gen = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const ADMIT_61 = new Set([61]);
+// Applying from v60 to the latest schema also crosses PR #74's approved contract migrations 64, 66 and 67
+// (integration/prod-2026-12-09), so the drained-release confirmation names them too; 61 stays the subject here.
+const LATER_CONTRACTS = [64, 66, 67];
+const ADMIT_61 = new Set([61, ...LATER_CONTRACTS]);
+const ADMIT_61_ENV = [61, ...LATER_CONTRACTS].join(",");
 
 async function seedOperation(db: PlatformDbHandle, id: string, environmentId: string) {
   await db.query(`insert into platform.operations(id,workspace_id,project_id,environment_id,capability,principal,status,proposal,proposal_digest,input_digest,correlation_id,expires_at)
@@ -185,13 +189,13 @@ describe.skipIf(!PG_URL)("migrate.ts --dry-run reports the duplicates [postgres]
       );
       expect(dry.code).toBe(1);
       expect(dry.stdout).toContain("Contract gate: enforced, baseline 60");
-      expect(dry.stdout).toContain("ZENITH_ALLOW_CONTRACT_MIGRATIONS=61");
+      expect(dry.stdout).toContain(`ZENITH_ALLOW_CONTRACT_MIGRATIONS=${ADMIT_61_ENV}`);
       expect(dry.stdout).toContain("Pre-flight 61:cleanup_writer_hold_generations: 3 duplicate");
       expect(dry.stdout).toContain(`(workspace_id,operation_id,attempt_id)=(${WS},op_a,att_1)`);
       expect(dry.stdout).toContain("disable trigger immutable_cleanup_hold");
       expect(dry.stderr).toContain("Would REFUSE migration 61");
 
-      const refused = await run(TSX, ["scripts/platform/migrate.ts", "--url", url!], { cwd: ROOT, env: { ...env, ZENITH_ALLOW_CONTRACT_MIGRATIONS: "61" }, timeout: 60_000 }).then(
+      const refused = await run(TSX, ["scripts/platform/migrate.ts", "--url", url!], { cwd: ROOT, env: { ...env, ZENITH_ALLOW_CONTRACT_MIGRATIONS: ADMIT_61_ENV }, timeout: 60_000 }).then(
         () => { throw new Error("apply should refuse"); },
         (e: { code: number; stderr: string }) => e
       );
@@ -199,7 +203,7 @@ describe.skipIf(!PG_URL)("migrate.ts --dry-run reports the duplicates [postgres]
       expect(refused.stderr).toContain("ZENITH_MIGRATE_PREFLIGHT_REPAIRS=61");
       expect(refused.stderr).toContain("Reviewed repair SQL:");
 
-      const ok = await run(TSX, ["scripts/platform/migrate.ts", "--url", url!], { cwd: ROOT, env: { ...env, ZENITH_ALLOW_CONTRACT_MIGRATIONS: "61", ZENITH_MIGRATE_PREFLIGHT_REPAIRS: "61" }, timeout: 60_000 });
+      const ok = await run(TSX, ["scripts/platform/migrate.ts", "--url", url!], { cwd: ROOT, env: { ...env, ZENITH_ALLOW_CONTRACT_MIGRATIONS: ADMIT_61_ENV, ZENITH_MIGRATE_PREFLIGHT_REPAIRS: "61" }, timeout: 60_000 });
       expect(ok.stdout).toContain("Pre-flight 61:cleanup_writer_hold_generations: removed 2, renumbered 1 row(s)");
       expect(ok.stdout).toContain("Applied migrations: 61");
       await assertPlatformSchemaCurrent(db);

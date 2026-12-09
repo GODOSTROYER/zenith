@@ -540,6 +540,15 @@ export const GITHUB_ANALYSIS_POSTGRES_REQUIREMENTS = [
   {"file": "tests/controlplane/mcp-start-source-authority.test.ts", "suite": "MCP final start source authority [postgres; modeled external protocols]", "test": "retained public source start still refuses a historical revoked stable ID", "backend": "postgres"},
 ];
 
+// fix/prod-infra (2026-12-09): the migration runner's advisory-lock and v61
+// pre-flight suites on real PostgreSQL. Discovered under tests/controlplane,
+// declared here so they stay mandatory if a file is lost; historical admission
+// comparisons exclude only these IDs (tests/ci/gate-manifest.test.ts).
+export const PROD_INFRA_MIGRATION_POSTGRES_REQUIREMENTS = [
+  { file: "tests/controlplane/db/migrations-prod-infra/concurrency.test.ts", suite: "concurrent migrators [postgres]", backend: "postgres" },
+  { file: "tests/controlplane/db/migrations-prod-infra/preflight-v61.test.ts", suite: "migrate.ts --dry-run reports the duplicates [postgres]", backend: "postgres" },
+];
+
 // Committed source13 scenarios are mandatory even when a suite/source file is
 // missing. SQL/Tofu receipts do not establish live GitHub or cloud acceptance.
 // Exact owning fixture and stage evidence counterparts are separate reviewed prerequisites.
@@ -6698,7 +6707,7 @@ export function requirementsFor(lane, root) {
           file, suite: match[2].replace("$name", "postgres").replace("%s", "postgres"), postgres: true,
         }));
         const postgresOnly = [...source.matchAll(/describe\.skipIf\(!PG_URL\)\(\s*(["'])(.*?)\1/g)].map((match) => ({ file, suite: match[2], backend: "postgres" }));
-        return [...backendSuites, ...postgresOnly].filter(item => !GITHUB_ANALYSIS_POSTGRES_REQUIREMENTS.some(required => !required.test && required.file === item.file && required.suite === item.suite));
+        return [...backendSuites, ...postgresOnly].filter(item => ![...GITHUB_ANALYSIS_POSTGRES_REQUIREMENTS, ...PROD_INFRA_MIGRATION_POSTGRES_REQUIREMENTS].some(required => !required.test && required.file === item.file && required.suite === item.suite));
       }));
       requirements.push(
         {file:"tests/controlplane/mixed-follow-up.test.ts",suite:"mixed follow-up: producer outputs and ordering signals [postgres]",postgres:true},
@@ -6739,7 +6748,7 @@ export function requirementsFor(lane, root) {
         test: `${mode} canonical migrations keep permanent agent receipts select/insert-only`, postgres: true,
       })));
       requirements.push(...AGENT_EFFECT_POSTGRES_REQUIREMENTS);
-      requirements.push(...BUILD_SOURCE_POSTGRES_REQUIREMENTS, GITHUB_WEBHOOK_POSTGRES_REQUIREMENT, ...GITHUB_WEBHOOK_POSTGRES_CASES, ...GITHUB_ANALYSIS_POSTGRES_REQUIREMENTS);
+      requirements.push(...BUILD_SOURCE_POSTGRES_REQUIREMENTS, GITHUB_WEBHOOK_POSTGRES_REQUIREMENT, ...GITHUB_WEBHOOK_POSTGRES_CASES, ...GITHUB_ANALYSIS_POSTGRES_REQUIREMENTS, ...PROD_INFRA_MIGRATION_POSTGRES_REQUIREMENTS);
       // Discovery above remains; these named cases survive source deletion.
       requirements.push(...WORKFLOW_INTENT_POSTGRES_REQUIREMENTS,...DEFAULT_CURRENT_MEMBERSHIP_REQUIREMENTS,...APPROVED_SOURCE_POSTGRES_REQUIREMENTS,...PLAN_SOURCE_AUTHORITY_POSTGRES_REQUIREMENTS,...SOURCE_FIXTURE_POSTGRES_REQUIREMENTS,...SOURCE_PLAN_EVIDENCE_POSTGRES_REQUIREMENTS,...FIRST_SOURCE_LEASE_POSTGRES_REQUIREMENTS,...MCP_DURABLE_ADMISSION_POSTGRES_REQUIREMENTS,...AWS_BOOTSTRAP_READINESS_POSTGRES_REQUIREMENTS,...MCP_START_SOURCE_AUTHORITY_POSTGRES_REQUIREMENTS,...MCP_START_SOURCE_AUTHORITY_SDK_REQUIREMENTS,...EXECUTION_LEASE_TENANT_POSTGRES_REQUIREMENTS,...PLAN_PRODUCT_AUTHORITY_POSTGRES_REQUIREMENTS,...PLAN_PRODUCT_RETAINED_WAIT_POSTGRES_REQUIREMENTS,...NATIVE_OAUTH_DISPATCH_POSTGRES_REQUIREMENTS,...NATIVE_CREDENTIAL_FACTORY_POSTGRES_REQUIREMENTS, ...MIXED_CHILD_CUSTODY_POSTGRES_REQUIREMENTS, ...MIXED_RUN_STORE_POSTGRES_REQUIREMENTS, ...PLAN_RETENTION_POSTGRES_REQUIREMENTS, ...KUBERNETES_VAULT_TARGET_POSTGRES_REQUIREMENTS, ...KUBERNETES_CONNECTION_LINK_POSTGRES_REQUIREMENTS, ...CLEANUP_WRITER_BARRIER_POSTGRES_REQUIREMENTS, ...SAVED_PLAN_SETTLEMENT_POSTGRES_REQUIREMENTS, ...INCIDENT_OWNERSHIP_HARDENING_POSTGRES_REQUIREMENTS, ...OWNERSHIP_SNAPSHOT_CAS_POSTGRES_REQUIREMENTS);
       break;

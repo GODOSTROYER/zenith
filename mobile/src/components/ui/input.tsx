@@ -60,8 +60,8 @@ export function Input({ invalid, mono, icon: Glyph, leading, clearable, inputSty
     fontFamily: mono ? t.font.mono : t.font.ui,
     // 16px is the floor that stops iOS Safari zooming into a focused field; the type scale has no input step.
     fontSize: 16,
-    // the browser's own focus outline would sit on top of ours
-    outlineWidth: 0,
+    // the browser's own focus outline would sit on top of ours ("none" is web-only, hence the cast)
+    ...(process.env.EXPO_OS === "web" ? ({ outlineStyle: "none" } as object) : null),
   };
 
   const input = (

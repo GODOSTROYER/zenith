@@ -36,3 +36,6 @@ docs/**
 Dockerfile
 docker-compose.yml
 .dockerignore
+
+# The Expo mobile app is its own package (mobile/package.json); it is not part of the web build.
+mobile

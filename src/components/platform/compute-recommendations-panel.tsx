@@ -45,6 +45,11 @@ interface WireOffer {
 export interface WireComputeCandidate {
   offer: WireOffer;
   monthlyComputeUsd: string;
+  /** fix/cloud-catalog: compute plus requested egress, USD/month decimal string (preferred) */
+  monthlyComparedUsd?: string;
+  /** fix/cloud-catalog: price evidence and its capture date */
+  priceBasis?: string;
+  priceCapturedOn?: string;
   weightedLatencyP95Ms: number | null;
   requiresConnection?: boolean;
   costScope?: string;
@@ -53,7 +58,10 @@ export interface WireComputeCandidate {
 export interface WireComputeResponse {
   environmentId: string;
   policy?: { note?: string };
+  /** fix/cloud-catalog: which catalog answered (live, public snapshot, or both) */
+  catalog?: { source?: string; version?: string; generatedAt?: string; snapshot?: { capturedOn?: string } };
   result: {
+    latency?: { basis?: string; measured?: boolean; note?: string };
     catalogVersion: string;
     catalogGeneratedAt?: string;
     asOf?: string;
@@ -119,7 +127,12 @@ const day = (iso: string | undefined): string | undefined => (iso && /^\d{4}-\d{
 
 /** Price evidence date: when the rate took effect, else when it was retrieved. */
 export function evidenceDate(c: WireComputeCandidate): string | undefined {
-  return day(c.offer.price?.effectiveAt) ?? day(c.offer.price?.source?.retrievedAt);
+  return day(c.priceCapturedOn) ?? day(c.offer.price?.effectiveAt) ?? day(c.offer.price?.source?.retrievedAt);
+}
+
+/** The figure to show: the compared monthly price when the server sends it, else compute-only. */
+export function candidateMonthly(c: WireComputeCandidate): string {
+  return c.monthlyComparedUsd ?? c.monthlyComputeUsd;
 }
 
 export function computeCandidates(data: WireComputeResponse): WireComputeCandidate[] {
@@ -258,6 +271,7 @@ export function ComputeOutcomeView({ outcome, simulated, onUse }: { outcome: Com
   const generated = day(result.catalogGeneratedAt);
   return (
     <div className="space-y-3">
+      {result.latency?.note && <p className="text-[12px] text-ink-mute" data-testid="latency-note">{result.latency.note}</p>}
       {rows.length === 0 ? (
         <Callout tone="info" title="No VM in the catalog fits this request">
           <p>
@@ -290,7 +304,7 @@ export function ComputeOutcomeView({ outcome, simulated, onUse }: { outcome: Com
             <tbody>
               {rows.map((c, i) => {
                 const label = `${cloudName(c.offer.provider)} ${c.offer.region}`;
-                const monthly = usd(c.monthlyComputeUsd);
+                const monthly = usd(candidateMonthly(c));
                 const date = evidenceDate(c);
                 return (
                   <tr key={c.offer.id} className="border-t border-line align-top" data-offer-id={c.offer.id}>
@@ -312,7 +326,7 @@ export function ComputeOutcomeView({ outcome, simulated, onUse }: { outcome: Com
                       </div>
                     </td>
                     <td className="py-2 pr-4">
-                      <div className="tnum font-mono text-ink">{Number.isFinite(monthly) ? fmtUsd(monthly) : c.monthlyComputeUsd}</div>
+                      <div className="tnum font-mono text-ink">{Number.isFinite(monthly) ? fmtUsd(monthly) : candidateMonthly(c)}</div>
                       <div className="mt-0.5 flex flex-wrap gap-1">
                         <Chip>Estimate</Chip>
                         {simulated && <SimulatedChip />}
@@ -326,7 +340,8 @@ export function ComputeOutcomeView({ outcome, simulated, onUse }: { outcome: Com
                       )}
                     </td>
                     <td className="py-2 pr-4 text-[12px] text-ink-mute">
-                      <div>Catalog {result.catalogVersion}</div>
+                      <div>Catalog {result.catalogVersion}{outcome.data.catalog?.source === "public_price_snapshot" ? " (public price snapshot)" : ""}</div>
+                      {c.priceBasis && <div>{c.priceBasis}</div>}
                       <div>{date ? `Prices as of ${date}` : "Price date not recorded"}</div>
                     </td>
                     <td className="py-2 text-right">
@@ -342,7 +357,7 @@ export function ComputeOutcomeView({ outcome, simulated, onUse }: { outcome: Com
                               catalogVersion: result.catalogVersion,
                               ...(Number.isFinite(monthly) ? { monthlyUsd: monthly } : {}),
                               label,
-                              figureNote: `The VM comparison showed ${Number.isFinite(monthly) ? fmtUsd(monthly) : c.monthlyComputeUsd}/month for ${c.offer.instanceType} (compute only). The plan below prices your whole working manifest on ${label}.`,
+                              figureNote: `The VM comparison showed ${Number.isFinite(monthly) ? fmtUsd(monthly) : candidateMonthly(c)}/month for ${c.offer.instanceType} (${c.monthlyComparedUsd ? "compute plus requested egress" : "compute only"}). The plan below prices your whole working manifest on ${label}.`,
                             })
                           }
                         >

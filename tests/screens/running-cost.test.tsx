@@ -23,7 +23,9 @@ describe("deployedCostBreakdown", () => {
     expect(b.rows.map((r) => r.id).sort()).toEqual(["db", "web", "worker"]);
     expect(b.rows.find((r) => r.id === "web")!.usd).toBeCloseTo(changeset.cost!.perNodeMonthlyUsd.web - changeset.items.find((i) => i.nodeId === "web")!.costDeltaUsd, 2);
     expect(b.sumUsd).toBeCloseTo(b.totalUsd, 1);
-    expect(b.exact).toBe(false);
+    // The server now sends the deployed revision's own per-node figures, so the breakdown is exact.
+    expect(changeset.cost!.deployedPerNodeMonthlyUsd).toBeDefined();
+    expect(b.exact).toBe(true);
   });
 
   it("is exact when nothing is pending", () => {

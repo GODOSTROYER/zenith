@@ -246,16 +246,31 @@ describe("POST /api/agent/link/start", () => {
     expect((await body(response)).error).toMatchObject({ code: "link_unavailable" });
   });
 
-  it("throttles per client address, on two windows, with retry-after", async () => {
-    state.limited = true;
-    const response = await start(post(`${ORIGIN}/api/agent/link/start`, { clientName: "Codex" }));
-    expect(response.status).toBe(429);
-    expect(response.headers.get("retry-after")).toBe("60");
-    expect((await body(response)).error).toMatchObject({ code: "rate_limited" });
-    state.limited = false;
-    await start(post(`${ORIGIN}/api/agent/link/start`, { clientName: "Codex" }));
-    expect(state.limits).toContain("link.start");
-    expect(state.limits).toContain("link.start.hour");
+  // Per-address buckets need an address this server may believe. Before the
+  // C3 fix every caller off Vercel was keyed "shared" and still landed in the
+  // `link.start` scopes; now an untrusted caller is held by the anonymous
+  // ceiling instead, and the per-address scopes appear only with a trusted
+  // header configured. `agent-link-rate-limit.test.ts` covers the counts.
+  it("throttles per trusted client address, on two windows, with retry-after", async () => {
+    process.env.ZENITH_TRUSTED_IP_HEADER = "x-real-ip";
+    try {
+      state.limited = true;
+      const response = await start(post(`${ORIGIN}/api/agent/link/start`, { clientName: "Codex" }, { "x-real-ip": "203.0.113.9" }));
+      expect(response.status).toBe(429);
+      expect(response.headers.get("retry-after")).toBe("60");
+      expect((await body(response)).error).toMatchObject({ code: "rate_limited" });
+      state.limited = false;
+      await start(post(`${ORIGIN}/api/agent/link/start`, { clientName: "Codex" }, { "x-real-ip": "203.0.113.9" }));
+      expect(state.limits).toContain("link.start");
+      expect(state.limits).toContain("link.start.hour");
+    } finally {
+      delete process.env.ZENITH_TRUSTED_IP_HEADER;
+    }
+  });
+
+  it("falls back to the anonymous ceiling, not one shared five-a-minute bucket, with no trusted address", async () => {
+    await start(post(`${ORIGIN}/api/agent/link/start`, { clientName: "Codex" }, { "x-forwarded-for": "198.51.100.1" }));
+    expect(state.limits).toEqual(["link.start.anonymous", "link.start.anonymous.hour"]);
   });
 });
 
@@ -475,6 +490,23 @@ describe("POST /api/integrations/agent/link/approve", () => {
       browserPost(`${ORIGIN}/api/integrations/agent/link/approve`, { ...approval, scopes: ["read", "plan"] })
     );
     expect(allowed.status).toBe(200);
+  });
+
+  it("grants only what the program asked for: narrowing is allowed, widening is refused", async () => {
+    // Audit M2: the terminal asked for read,plan; the page used to issue write too.
+    state.link = { ...pending, requestedScopes: ["read", "plan"] };
+    for (const scopes of [["read", "plan", "write"], ["read", "logs"], ["read", "plan", "publish", "export"]]) {
+      const response = await browserLinkApprove(browserPost(`${ORIGIN}/api/integrations/agent/link/approve`, { ...approval, scopes }));
+      expect(response.status).toBe(403);
+      expect((await body(response)).error).toMatchObject({ code: "scope_denied" });
+    }
+    expect(state.approveInput).toBeUndefined();
+    const narrowed = await browserLinkApprove(browserPost(`${ORIGIN}/api/integrations/agent/link/approve`, { ...approval, scopes: ["read"] }));
+    expect(narrowed.status).toBe(200);
+    expect(state.approveInput).toMatchObject({ scopes: ["read"] });
+    // A request that named only `plan` still permits `read`, which every credential carries.
+    state.link = { ...pending, requestedScopes: ["plan"] };
+    expect((await browserLinkApprove(browserPost(`${ORIGIN}/api/integrations/agent/link/approve`, { ...approval, scopes: ["read", "plan"] }))).status).toBe(200);
   });
 
   it("refuses a cross-origin submission and an agent credential", async () => {

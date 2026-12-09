@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({ claims: vi.fn(), user: vi.fn(), approve: vi.fn
 vi.mock("@/lib/controlplane/db/open", async (original) => ({ ...await original<typeof import("@/lib/controlplane/db/open")>(), platformDb: async () => ({}) }));
 vi.mock("@/lib/controlplane/db/repos/workspace-mfa-controls", () => ({ getWorkspaceMfaControls: mocks.controls, putWorkspaceMfaControls: vi.fn() }));
 vi.mock("@supabase/ssr", () => ({ createServerClient: () => ({ auth: { getClaims: mocks.claims, getUser: mocks.user } }) }));
-vi.mock("@/lib/supabase/env", () => ({ SUPABASE_URL: "http://auth.test", SUPABASE_PUBLIC_KEY: "", isSupabaseConfigured: () => mocks.configured }));
+vi.mock("@/lib/supabase/env", () => ({ SUPABASE_URL: "http://auth.test", SUPABASE_PUBLIC_KEY: "", isSupabaseConfigured: () => mocks.configured, isDemoMode: () => true }));
 vi.mock("@/lib/supabase/route", () => ({ sessionUserFromRequest: async () => mocks.configured ? { id: mocks.id, email: `${mocks.id}@example.test`, name: mocks.id } : null }));
 vi.mock("@/lib/server/boot", () => ({ ensureBoot: async () => undefined }));
 vi.mock("@/lib/waitlist/enforcement", () => ({ requireProductRequestAccess: async () => undefined }));
@@ -168,6 +168,9 @@ describe("concrete approval, action and MFA routes", () => {
     expect(mocks.action).toHaveBeenCalledOnce();
   });
   it("does not mistake a bogus Authorization header for verified machine transport", async () => {
+    // With agent control off, D4 now refuses every bearer with 401 before this
+    // guard runs. Turn it on so the test still proves the guard itself refuses.
+    vi.stubEnv("ZENITH_AGENT_CONTROL", "1");
     mocks.claims.mockResolvedValue(answer("aal1"));
     expect((await actionRoute(request("/api/actions/deploy.cancel", { mode: "execute" }, "POST", { authorization: "Bearer invalid" }), ctx)).status).toBe(403);
     expect(mocks.action).not.toHaveBeenCalled();

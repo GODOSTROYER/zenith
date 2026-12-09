@@ -38,8 +38,21 @@ import {
  * Everything that makes `deploy.apply` refuse, decided once and rendered as
  * `plan.blocked` so no surface has to infer it from warning prose.
  */
+/**
+ * D3: in Manual mode Zenith never applies to a real cloud; the person runs the
+ * downloaded OpenTofu workspace. Sandbox and LocalStack stay available as a
+ * rehearsal because they change nothing real.
+ */
+function manualModeBlock(env: Environment): string | undefined {
+  if (env.managementMode !== "manual") return undefined;
+  const provider = q.connection(env.connectionId)?.provider ?? "sandbox";
+  if (provider === "sandbox" || provider === "localstack") return undefined;
+  return `${env.name} is in Manual mode, so Zenith does not deploy it. Download the OpenTofu workspace from the Deploys page and run it yourself, or switch the environment to Zenith-managed.`;
+}
+
 async function deployBlock(env: Environment, project: Project, cs: Changeset): Promise<string | undefined> {
   const reasons = [
+    manualModeBlock(env),
     await providerBlock(env),
     connectionBlock(env),
     await statefulDeletionBlock(env, cs),

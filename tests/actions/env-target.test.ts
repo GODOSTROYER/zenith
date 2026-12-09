@@ -114,3 +114,16 @@ describe("env.setTarget", () => {
     expect(db().environments[0].target).toBeUndefined();
   });
 });
+
+describe("Manual mode changes the deploy path", () => {
+  it("refuses a Zenith deploy to a real cloud but still allows a sandbox rehearsal", async () => {
+    seed("admin", true);
+    await run("env.setManagementMode", { environmentId: "e", mode: "manual" }, "execute");
+    const rehearsal = await runAction("deploy.plan", ctx, { environmentId: "e" }, { mode: "plan" });
+    expect(rehearsal.plan!.blocked ?? "").not.toMatch(/Manual mode/);
+    db().environments[0].connectionId = "c-aws";
+    const real = await runAction("deploy.plan", ctx, { environmentId: "e" }, { mode: "plan" });
+    expect(real.plan!.blocked).toMatch(/Manual mode, so Zenith does not deploy it/);
+    expect(real.plan!.blocked).toMatch(/OpenTofu workspace/);
+  });
+});

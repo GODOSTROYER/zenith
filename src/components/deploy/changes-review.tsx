@@ -328,9 +328,11 @@ export function ChangesReview({ changeset, onDeployed }: ChangesReviewProps) {
           onClick={deploy}
           className={cx(isProd && "ring-1 ring-prod/45")}
         >
-          {needsApproval
-            ? `Request approval for ${selectedEnv?.name ?? "this environment"}`
-            : `Deploy to ${selectedEnv?.name ?? "this environment"}`}
+          {selectedEnv?.managementMode === "manual" && simulated
+            ? `Rehearse in ${connectionProvider === "localstack" ? "LocalStack" : "sandbox"}`
+            : needsApproval
+              ? `Request approval for ${selectedEnv?.name ?? "this environment"}`
+              : `Deploy to ${selectedEnv?.name ?? "this environment"}`}
         </Button>
       </div>
     </div>

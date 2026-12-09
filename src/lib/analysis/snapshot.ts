@@ -22,7 +22,7 @@
  * decompressed archive is held in memory (up to `maxUncompressedBytes`).
  */
 import zlib from "node:zlib";
-import { redactEnvFile, isEnvFileName } from "./envfile";
+import { redactEnvFile, isEnvExampleName, isEnvFileName } from "./envfile";
 import { basename, displayPath } from "./text";
 import {
   AnalysisInputError,
@@ -145,6 +145,22 @@ const CONFIG_BASENAMES = new Set([
   "dockerfile",
 ]);
 
+/**
+ * Static-site generator layout directories. Their files are only evidence that the directory
+ * exists (a Jekyll `_posts/`, a Hugo `content/`), so one marker per directory is kept and its
+ * bytes are dropped: a site with ten thousand posts costs one slot, not ten thousand.
+ */
+const SITE_DIRS = new Set(["_layouts", "_posts", "_includes", "_data", "_sass", "content", "layouts", "archetypes", "themes"]);
+/** Site-generator config files, read only near the top of the tree. */
+const SITE_CONFIG = /^(?:_config\.ya?ml|hugo\.(?:toml|ya?ml|json)|config\.(?:toml|ya?ml)|\.eleventy\.c?js|eleventy\.config\.[cm]?[jt]s|astro\.config\.[cm]?[jt]s|mkdocs\.ya?ml)$/;
+
+/** `blog/_posts/2020-01-01-hello.md` → `blog/_posts`; undefined when the path is not under a site layout directory near the top. */
+export function siteMarkerDir(path: string): string | undefined {
+  const segments = path.split("/");
+  for (let i = 0; i < Math.min(segments.length - 1, 3); i++) if (SITE_DIRS.has(segments[i])) return segments.slice(0, i + 1).join("/");
+  return undefined;
+}
+
 const K8S_DIRS = new Set(["k8s", "kubernetes", "deploy", "deployment", "deployments", "manifests", "kustomize", "overlays", "base"]);
 
 /** What a path is for, or undefined when no analyser reads it. */
@@ -156,6 +172,7 @@ export function classifyPath(path: string): FileClass | undefined {
   if (CONFIG_BASENAMES.has(lower)) return "config";
   if (MARKER_BASENAMES.has(lower)) return "marker";
   if (lower === "index.html" && path.split("/").length <= 4) return "config";
+  if (SITE_CONFIG.test(lower) && path.split("/").length <= 3) return "config";
   if (lower.startsWith("dockerfile.") || lower.endsWith(".dockerfile")) return "config";
   if (/^(?:docker-)?compose(?:\.[a-z0-9_-]{1,30})?\.ya?ml$/.test(lower)) return "config";
   if (/^requirements(?:[-_.][a-z0-9_.-]{1,40})?\.txt$/.test(lower)) return "config";
@@ -168,6 +185,7 @@ export function classifyPath(path: string): FileClass | undefined {
   if ((ext === ".yml" || ext === ".yaml") && segments.slice(0, -1).some((s) => K8S_DIRS.has(s))) return "config";
   if (ext === ".sql" && segments.slice(0, -1).some((s) => /^(?:migrations?|migrate|db)$/.test(s))) return "marker";
   if (SOURCE_EXT.has(ext)) return "source";
+  if (siteMarkerDir(path) !== undefined) return "marker";
   return undefined;
 }
 
@@ -205,6 +223,21 @@ export function checkEntryPath(raw: string, limits: SnapshotLimits = DEFAULT_SNA
   return { ok: true, path: joined };
 }
 
+/**
+ * Why an entry whose path failed `checkEntryPath` is skipped. A name that is only unusual
+ * (`it's.png`, `a&b.svg`, an emoji) on a file no analyser would read anyway is irrelevant, not a
+ * security refusal: it can name nothing outside the repository. Traversal, absolute paths,
+ * backslashes and control characters stay refusals, as does an odd name on a file that matters.
+ */
+function refusalReason(raw: string, reason: SkipReason): SkipReason {
+  if (reason !== "bad_path" || raw.length === 0 || raw.includes("\\")) return reason;
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return reason;
+  }
+  return classifyPath(raw) === undefined ? "irrelevant" : reason;
+}
+
 /* ---------------------------------- builder ------------------------------ */
 
 const BINARY_SNIFF = 8_000;
@@ -222,6 +255,8 @@ function looksBinary(bytes: Uint8Array): boolean {
  */
 export class SnapshotBuilder {
   private readonly kept = new Map<string, string>();
+  /** Site layout directories that already have their one marker. */
+  private readonly siteDirs = new Set<string>();
   private keptBytes = 0;
   private readonly skips = new Map<SkipReason, { count: number; examples: string[] }>();
   truncated = false;
@@ -250,6 +285,12 @@ export class SnapshotBuilder {
     if (isSensitivePath(path)) return this.skip("sensitive", path);
     const cls = classifyPath(path);
     if (cls === undefined) return this.skip("irrelevant", path);
+    const lowerBase = basename(path).toLowerCase();
+    const siteDir = cls === "marker" && !MARKER_BASENAMES.has(lowerBase) && !lowerBase.endsWith(".sql") ? siteMarkerDir(path) : undefined;
+    if (siteDir !== undefined) {
+      if (this.siteDirs.has(siteDir)) return this.skip("irrelevant", path);
+      this.siteDirs.add(siteDir);
+    }
     // A marker's bytes are dropped, so its size and encoding do not matter.
     if (cls !== "marker" && bytes.length > this.limits.maxFileBytes) return this.skip("oversize", path);
     if (this.kept.size >= this.limits.maxKeptFiles) {
@@ -262,7 +303,7 @@ export class SnapshotBuilder {
     }
     if (cls !== "marker" && looksBinary(bytes)) return this.skip("binary", path);
     let text = cls === "marker" ? "" : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("utf8");
-    if (cls === "env") text = redactEnvFile(text);
+    if (cls === "env") text = redactEnvFile(text, { example: isEnvExampleName(basename(path).toLowerCase()) });
     this.keptBytes += text.length;
     this.kept.set(path, text);
   }
@@ -293,7 +334,7 @@ export function snapshotFromFiles(
   for (const f of [...list].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
     const check = checkEntryPath(f.path, limits);
     if (!check.ok) {
-      builder.skip(check.reason, f.path);
+      builder.skip(refusalReason(f.path, check.reason), f.path);
       continue;
     }
     builder.add(check.path, Buffer.from(f.content, "utf8"));
@@ -509,7 +550,7 @@ export function snapshotFromTarball(
     }
     const check = checkEntryPath(e.path, lim);
     if (!check.ok) {
-      builder.skip(check.reason, e.path);
+      builder.skip(refusalReason(e.path, check.reason), e.path);
       continue;
     }
     if (e.kind === "dir") continue;

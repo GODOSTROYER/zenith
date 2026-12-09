@@ -86,6 +86,24 @@ function defaultAt(re: RegExp, text: string, at: number): string | undefined {
 }
 
 const JS_DEFAULT = /\s{0,4}(?:,\s{0,4}\d{1,3}\s{0,4})?\)?\s{0,4}(?:\|\||\?\?)\s{0,4}(?:'([^'\n]{0,100})'|"([^"\n]{0,100})"|`([^`$\n]{0,100})`|(\d{1,10})\b|(true|false)\b)/y;
+/** `|| process.env.OTHER` / `?? process.env["OTHER"]` links of a fallback chain, skipped to reach its literal default. */
+const JS_CHAIN_LINK = /\s{0,4}(?:\|\||\?\?)\s{0,4}process\.env(?:\.[A-Za-z_][A-Za-z0-9_]{0,99}|\[\s{0,2}["'][A-Za-z_][A-Za-z0-9_]{0,99}["']\s{0,2}\])/y;
+const MAX_CHAIN_LINKS = 6;
+
+/** `process.env.PORT || process.env.OPENSHIFT_NODEJS_PORT || 8080`: the literal at the end of the chain. */
+function jsDefaultAt(text: string, at: number): string | undefined {
+  let pos = at;
+  for (let i = 0; i <= MAX_CHAIN_LINKS; i++) {
+    const direct = defaultAt(JS_DEFAULT, text, pos);
+    if (direct !== undefined) return direct;
+    JS_CHAIN_LINK.lastIndex = pos;
+    const link = JS_CHAIN_LINK.exec(text);
+    if (!link) return undefined;
+    pos = JS_CHAIN_LINK.lastIndex;
+  }
+  return undefined;
+}
+
 const PY_DEFAULT = /\s{0,4},\s{0,4}(?:default\s{0,4}=\s{0,4})?(?:"([^"\n]{0,100})"|'([^'\n]{0,100})'|(\d{1,10})\b|(True|False)\b)/y;
 const RB_DEFAULT = /\)?\s{0,4}(?:,\s{0,4}|\|\|\s{0,4}|\{\s{0,4})(?:"([^"\n]{0,100})"|'([^'\n]{0,100})'|(\d{1,10})\b)/y;
 const PHP_DEFAULT = /\s{0,4},\s{0,4}(?:'([^'\n]{0,100})'|"([^"\n]{0,100})"|(\d{1,10})\b|(true|false)\b)/y;
@@ -186,7 +204,7 @@ function scanJs(s: FileScan, ls: Line[], content: string): void {
   const hasKnex = s.f.deps.has("npm:knex");
   const hasDrizzle = s.f.deps.has("npm:drizzle-orm");
   for (const { n, text } of ls) {
-    for (const re of JS_ENV) for (const m of text.matchAll(re)) envRead(s, m[1], n, "env-read", defaultAt(JS_DEFAULT, text, m.index + m[0].length));
+    for (const re of JS_ENV) for (const m of text.matchAll(re)) envRead(s, m[1], n, "env-read", jsDefaultAt(text, m.index + m[0].length));
     const d = JS_DESTRUCTURE.exec(text);
     if (d) {
       for (const part of d[1].split(",")) {

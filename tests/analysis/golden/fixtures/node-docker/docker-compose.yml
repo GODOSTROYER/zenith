@@ -1,0 +1,20 @@
+services:
+  node:
+    build:
+      context: .
+      args:
+        - NODE_ENV=development
+    command: ../node_modules/.bin/nodemon --inspect=0.0.0.0:9229 ./bin/www
+    ports:
+      - "80:3000"
+      - "9229:9229"
+      - "9230:9230"
+    environment:
+      - NODE_ENV=development
+      - MONGO_USERNAME
+      - MONGO_PASSWORD
+      - MONGO_HOSTNAME=mongo
+    depends_on:
+      - mongo
+  mongo:
+    image: mongo:6

@@ -20,13 +20,15 @@ export interface DeploymentLogsProps {
   steps: DeploymentStep[];
   /** steps are still running: offer "Live", which follows the step doing work */
   moving: boolean;
+  /** the event stream is still open (it replays a finished deployment's lines too) */
+  streaming: boolean;
 }
 
 /**
  * One log view for the whole deployment. While it runs, "Live" follows the
  * current step; "All" and the per-step chips read the durable record.
  */
-export function DeploymentLogs({ logs, steps, moving }: DeploymentLogsProps) {
+export function DeploymentLogs({ logs, steps, moving, streaming }: DeploymentLogsProps) {
   const t = useTheme();
   // null = the default for the deployment's state: Live while moving, All afterwards.
   const [choice, setChoice] = useState<string | null>(null);
@@ -56,7 +58,7 @@ export function DeploymentLogs({ logs, steps, moving }: DeploymentLogsProps) {
           value={filter}
           onChange={setChoice}
         />
-        <LogView lines={lines} follow={moving} height={LOG_HEIGHT} emptyLabel={moving ? "Waiting for the first log line." : "No log lines were recorded."} />
+        <LogView lines={lines} follow={moving} height={LOG_HEIGHT} emptyLabel={moving ? "Waiting for the first log line." : streaming ? "Reading the log." : "No log lines were recorded."} />
         <Text variant="meta" tone="faint" tabular>
           {filter === LIVE ? (current ? `Following “${current.title}”. ${plural(lines.length, "line")} so far.` : "Following the deployment. Lines appear as steps start.") : `${plural(lines.length, "line")}${stepId ? " from this step" : " across every step"}.`}
         </Text>

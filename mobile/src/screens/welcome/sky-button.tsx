@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable } from "react-native";
-import Animated from "react-native-reanimated";
+import Animated, { useReducedMotion } from "react-native-reanimated";
 
 import { Text } from "@/components/ui";
 import { haptic } from "@/lib/haptics";
@@ -19,6 +19,7 @@ const HEIGHT = { md: 46, lg: 54 } as const;
  */
 export function SkyButton({ title, onPress, size = "lg", testID }: { title: string; onPress: () => void; size?: "md" | "lg"; testID?: string }) {
   const t = useTheme();
+  const reduced = useReducedMotion();
   const [pressed, setPressed] = useState(false);
   return (
     <Pressable
@@ -43,8 +44,9 @@ export function SkyButton({ title, onPress, size = "lg", testID }: { title: stri
           borderWidth: 1,
           borderColor: withAlpha(t.c.onSky, pressed ? 0.6 : 0.38),
           backgroundColor: withAlpha(t.c.onSky, pressed ? 0.16 : 0.08),
-          transform: [{ scale: pressed ? PRESS_SCALE : 1 }],
-          transitionProperty: ["transform", "backgroundColor", "borderColor"],
+          // the fill and the edge answer the press at once; only the scale travels, and not under reduced motion
+          transform: [{ scale: pressed && !reduced ? PRESS_SCALE : 1 }],
+          transitionProperty: "transform",
           transitionDuration: t.duration.press,
           transitionTimingFunction: ease.cssOut,
         }}>

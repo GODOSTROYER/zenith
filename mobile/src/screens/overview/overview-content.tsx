@@ -87,12 +87,14 @@ function Standing({ boot, staleError, readAt, onRetry, approvals, approvalsError
     <>
       <Enter index={SLOT.band} arriving={arriving}>
         <View style={{ gap: t.space.lg }}>
-          {/* A sentence built on stale data says how old its data is. */}
-          <StatusBand sentence={statusSentence(situation, boot.role)} facts={staleError ? [`last read ${timeAgo(new Date(readAt).toISOString())}`, ...facts] : facts} />
-          {demo || staleError ? (
-            <View style={{ paddingHorizontal: t.space.gutter, gap: t.space.md }}>
-              {demo ? <DemoBanner /> : null}
-              {staleError ? <ErrorNote title="Could not refresh" error={staleError} onRetry={onRetry} /> : null}
+          <View>
+            {demo ? <DemoBanner /> : null}
+            {/* A sentence built on stale data says how old its data is. */}
+            <StatusBand sentence={statusSentence(situation, boot.role)} facts={staleError ? [`last read ${timeAgo(new Date(readAt).toISOString())}`, ...facts] : facts} />
+          </View>
+          {staleError ? (
+            <View style={{ paddingHorizontal: t.space.gutter }}>
+              <ErrorNote title="Could not refresh" error={staleError} onRetry={onRetry} />
             </View>
           ) : null}
         </View>

@@ -406,9 +406,7 @@ export function buildSeed(now: number): DemoState {
     return dep;
   };
 
-  const ruleSeq: Record<string, number> = {};
   const addRule = (env: Environment, kind: AlertKind, hoursAgo: number, opts: { threshold?: number; enabled?: boolean; createdBy?: Actor } = {}): AlertRule => {
-    ruleSeq[env.id] = (ruleSeq[env.id] ?? 0) + 1;
     const rule: AlertRule = {
       id: `alr_${env.id.replace(/^env_/, "")}_${kind}`,
       projectId: env.projectId,

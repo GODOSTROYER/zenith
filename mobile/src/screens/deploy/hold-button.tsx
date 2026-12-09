@@ -40,6 +40,8 @@ export function HoldButton({ title, onConfirm, onAccessibleActivate, icon, loadi
   const t = useTheme();
   const progress = useSharedValue(0);
   const [holding, setHolding] = useState(false);
+  // The finger lifted before the bar filled: say that nothing happened.
+  const [releasedEarly, setReleasedEarly] = useState(false);
   const off = !!disabled || !!loading;
 
   // The fill stays full while the action runs; a failed attempt hands the button back empty.
@@ -55,6 +57,7 @@ export function HoldButton({ title, onConfirm, onAccessibleActivate, icon, loadi
 
   const begin = () => {
     setHolding(true);
+    setReleasedEarly(false);
     progress.set(
       // Never shortened by a reduce-motion setting: an instant "hold" would be a tap.
       withTiming(1, { duration: HOLD_MS, easing: Easing.linear, reduceMotion: ReduceMotion.Never }, (finished) => {
@@ -67,6 +70,7 @@ export function HoldButton({ title, onConfirm, onAccessibleActivate, icon, loadi
   const release = () => {
     setHolding(false);
     if (progress.get() >= 1) return;
+    setReleasedEarly(true);
     cancelAnimation(progress);
     progress.set(withTiming(0, { duration: t.duration.fast, easing: ease.out }));
   };
@@ -114,11 +118,10 @@ export function HoldButton({ title, onConfirm, onAccessibleActivate, icon, loadi
           </Text>
         </Animated.View>
       </Pressable>
-      {disabled && disabledReason ? (
-        <Text variant="meta" tone="faint" align="center">
-          {disabledReason}
-        </Text>
-      ) : null}
+      {/* Always one line under the button, so the footer never changes height mid-gesture. */}
+      <Text variant="meta" tone={releasedEarly && !off ? "mute" : "faint"} align="center" accessibilityLiveRegion="polite">
+        {disabled ? (disabledReason ?? "") : loading ? "Starting." : releasedEarly ? "Released early. Nothing was started." : "Press and hold until the bar fills."}
+      </Text>
     </View>
   );
 }

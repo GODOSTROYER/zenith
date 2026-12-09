@@ -1,4 +1,5 @@
 import { Lock } from "lucide-react-native";
+import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { Chip, ErrorNote, Icon, Section, Text } from "@/components/ui";
@@ -16,24 +17,34 @@ export interface AutonomyDialProps {
   role: ViewerRole;
   /** whose setting this is — it is workspace-wide, not per-project */
   workspaceName: string;
+  /** the shell payload that carries `level` is being re-read */
+  syncing: boolean;
 }
 
 /**
  * The autonomy dial: five notches, lit up to the current one. The line under
  * it is the rule the executor enforces at that notch.
  */
-export function AutonomyDial({ level, role, workspaceName }: AutonomyDialProps) {
+export function AutonomyDial({ level, role, workspaceName, syncing }: AutonomyDialProps) {
   const t = useTheme();
   const setAutonomy = useSetAutonomy();
+  const [requested, setRequested] = useState<AutonomyLevel>();
 
-  // Show the requested notch while it saves; fall back to the stored one if the server refuses.
-  const shown = setAutonomy.isPending && setAutonomy.variables ? setAutonomy.variables : level;
+  // Hold the requested notch while it saves and while the stored level is re-read,
+  // then show whatever the server recorded — the new level, or the old one if it refused.
+  const saving = setAutonomy.isPending;
+  useEffect(() => {
+    if (requested !== undefined && !saving && !syncing) setRequested(undefined);
+  }, [requested, saving, syncing]);
+
+  const shown = requested ?? level;
   const shownIndex = autonomyIndex(shown);
   const denied = role !== null && role !== "admin" ? `Only a workspace admin can move the autonomy dial, and you are ${role} in ${workspaceName}. Ask an admin to change it.` : undefined;
-  const locked = Boolean(denied) || setAutonomy.isPending;
+  const locked = Boolean(denied) || requested !== undefined;
 
   const commit = (next: AutonomyLevel) => {
     haptic.select();
+    setRequested(next);
     setAutonomy.mutate(next);
   };
 
@@ -115,7 +126,7 @@ export function AutonomyDial({ level, role, workspaceName }: AutonomyDialProps) 
         <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.sm }}>
           <Text variant="heading">{autonomyLabel(shown)}</Text>
           <Chip label={`L${shownIndex + 1}`} tone="nav" mono />
-          {setAutonomy.isPending ? (
+          {requested !== undefined ? (
             <Text variant="meta" tone="faint">
               Saving…
             </Text>

@@ -32,7 +32,7 @@ export function EnvironmentGroup({ environment, deployedRevision, connections, c
     <Surface padded={false}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.sm, paddingHorizontal: t.space.lg, paddingVertical: t.space.md }}>
         <EnvChip name={environment.name} envClass={environment.class} />
-        {classLabel.toLowerCase() !== environment.name.toLowerCase() ? (
+        {environment.class !== "production" && classLabel.toLowerCase() !== environment.name.toLowerCase() ? (
           <Text variant="meta" tone="faint">
             {classLabel}
           </Text>

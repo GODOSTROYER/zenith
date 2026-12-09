@@ -13,7 +13,7 @@ import { Keyboard, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
 import { gimbalStateForRun, type GimbalPresentation } from "@/components/gimbal";
-import { EmptyState, ErrorNote, Screen, Section, Skeleton, SkeletonRows } from "@/components/ui";
+import { Callout, EmptyState, ErrorNote, Screen, Section, Skeleton, SkeletonRows } from "@/components/ui";
 import { timeAgo } from "@/lib/format";
 import { useBootstrap, useNavigatorRun, useNavigatorRuns, useStartNavigatorRun } from "@/lib/queries";
 import { routes } from "@/lib/routes";
@@ -142,12 +142,15 @@ export function NavigatorScreen({ projectId: requestedProjectId }: { projectId?:
               </View>
 
               {activeRun ? (
-                <Animated.View key={activeRun.id} entering={runEnter}>
+                <Animated.View key={activeRun.id} entering={runEnter} style={{ gap: t.space.md }}>
                   <RunCard run={activeRun} access={access} />
+                  {activeQuery.error && isLive(activeRun) ? (
+                    <Callout tone="warn" title="Live updates are interrupted" body="The last recorded state is shown. Execution may still be continuing; pull down to read it again." />
+                  ) : null}
                 </Animated.View>
               ) : null}
 
-              <AutonomyDial level={boot.data.settings.autonomy} role={access.role} workspaceName={boot.data.workspace.name} />
+              <AutonomyDial level={boot.data.settings.autonomy} role={access.role} workspaceName={boot.data.workspace.name} syncing={boot.isFetching} />
 
               <Section title="Run history">
                 {runsQuery.isPending ? (

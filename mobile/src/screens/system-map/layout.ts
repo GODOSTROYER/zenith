@@ -222,7 +222,7 @@ function pathOf(segments: Segment[]): string {
 }
 
 /** Where along an edge a label may sit, in order of preference. */
-const LABEL_FRACTIONS = [0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78];
+const LABEL_FRACTIONS = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82, 0.1, 0.9];
 
 export function layoutSystemMap(nodes: LayoutNode[], edges: LayoutEdge[], width: number, m: MapMetrics): MapLayout {
   const known = new Map<string, LayoutNode>();
@@ -472,14 +472,11 @@ export function layoutSystemMap(nodes: LayoutNode[], edges: LayoutEdge[], width:
         const point = along(fraction);
         return { x: round(clamp(point.x - boxWidth / 2, 2, Math.max(2, width - boxWidth - 2))), y: round(point.y - m.label.height / 2), width: boxWidth, height: m.label.height };
       };
-      const candidates = LABEL_FRACTIONS.map(boxAt);
+      // Cheapest spot wins: a tile is the worst thing to cover, then another label, then a tier caption.
       const taken = labelBoxes.map((box) => inflate(box, 2));
-      const clear = (box: Rect, obstacles: Rect[]) => !obstacles.some((obstacle) => overlaps(box, obstacle));
-      // First choice: clear of tiles, captions and other labels. Then give up the captions, then just sit mid-edge.
-      const box =
-        candidates.find((candidate) => clear(candidate, [...tileBoxes, ...captionBoxes, ...taken])) ??
-        candidates.find((candidate) => clear(candidate, [...tileBoxes, ...taken])) ??
-        candidates[0];
+      const hits = (box: Rect, obstacles: Rect[]) => obstacles.filter((obstacle) => overlaps(box, obstacle)).length;
+      const cost = (box: Rect) => 4 * hits(box, tileBoxes) + 2 * hits(box, taken) + hits(box, captionBoxes);
+      const box = LABEL_FRACTIONS.map(boxAt).reduce((chosen, candidate) => (cost(candidate) < cost(chosen) ? candidate : chosen));
       labelBoxes.push(box);
       result.label = box;
     }

@@ -92,9 +92,7 @@ export function DeployScreen({ projectId, environmentId, rollbackTo }: DeployScr
     const blockedReason = plan.blockedReason ?? (boot.data?.role === "viewer" ? "Viewers can read plans. Ask an editor or an admin to start this." : undefined);
     const note = plan.approvalRequired
       ? `${titleCase(envName)} requires approval. This creates a deployment that waits for an approver.${boot.data?.role === "admin" ? " You can approve it on the next screen." : ""}`
-      : deliberate && holdAvailable
-        ? "Hold the button until it fills. Lifting early cancels."
-        : undefined;
+      : undefined;
 
     const start = (held: boolean) => {
       if (execute.isPending) return;

@@ -63,7 +63,11 @@ export function ApprovalSheet({ approvalId }: { approvalId: string }) {
           if (decision === "approve" && approval.kind === "deployment" && approval.deploymentId) leaveFor(routes.deployment(approval.deploymentId));
           else close();
         },
-        onError: () => haptic.error(),
+        onError: () => {
+          haptic.error();
+          // If it failed because someone else got there first, the list says so on its next read.
+          setDeciding(undefined);
+        },
       },
     );
   };
@@ -88,7 +92,8 @@ export function ApprovalSheet({ approvalId }: { approvalId: string }) {
   const environment = boot.data?.environments.find((candidate) => candidate.id === approval.environmentId);
   const projectName = boot.data ? (boot.data.projects.find((project) => project.id === approval.projectId)?.name ?? "Unknown project") : boot.error ? "Unknown project" : undefined;
   const lockedReason = decisionGate(boot.data?.role, neededRole(approval, boot.data?.catalog, stepRole), !boot.data && !!boot.error);
-  const pending = decide.isPending ? decide.variables?.decision : undefined;
+  // Stays "in flight" after success too: the sheet is on its way out, and a second tap must not land.
+  const pending = decide.isPending || decide.isSuccess ? decide.variables?.decision : undefined;
 
   return (
     <View style={{ flex: 1 }}>
@@ -97,6 +102,7 @@ export function ApprovalSheet({ approvalId }: { approvalId: string }) {
         style={{ flex: 1 }}
         bottomOffset={barHeight + t.space.lg}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={process.env.EXPO_OS === "ios" ? "interactive" : "on-drag"}
         contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.sm, paddingBottom: t.space.xl, gap: t.space.xl }}>
         <View style={{ gap: t.space.sm }}>
           <Text variant="heading" selectable>
@@ -129,7 +135,7 @@ export function ApprovalSheet({ approvalId }: { approvalId: string }) {
               placeholder="Why, for whoever reads this later"
               multiline
               maxLength={500}
-              editable={!decide.isPending}
+              editable={!pending}
               accessibilityLabel="Note for this decision"
               style={{ minHeight: 88, paddingVertical: t.space.md, textAlignVertical: "top" }}
             />
@@ -138,7 +144,7 @@ export function ApprovalSheet({ approvalId }: { approvalId: string }) {
       </KeyboardAwareScrollView>
 
       {/* Rides the keyboard, so the note never hides the two buttons. */}
-      <KeyboardStickyView onLayout={(event) => setBarHeight(event.nativeEvent.layout.height)}>
+      <KeyboardStickyView onLayout={(event) => setBarHeight(Math.round(event.nativeEvent.layout.height))}>
         <DecisionBar pending={pending} lockedReason={lockedReason} error={decide.error} onDecide={onDecide} />
       </KeyboardStickyView>
     </View>

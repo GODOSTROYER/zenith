@@ -1,7 +1,7 @@
 import { Stack, useRouter } from "expo-router";
 import { Boxes, Search } from "lucide-react-native";
-import { useState } from "react";
 import { View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DemoBanner } from "@/components/domain";
 import { EmptyState, ErrorNote, IconButton, Screen } from "@/components/ui";
@@ -27,16 +27,16 @@ export function OverviewScreen() {
   const boot = useBootstrap();
   const approvals = useApprovals();
   const audit = useAudit({ limit: ACTIVITY_ROWS });
-  // All three poll on a timer, so `isRefetching` would flash the spinner; this is true only for a pull the user made.
-  const [refreshing, setRefreshing] = useState(false);
+  const insets = useSafeAreaInsets();
 
   const demo = session.mode === "demo";
   const data = boot.data;
 
-  const refresh = () => {
-    setRefreshing(true);
-    void Promise.all([boot.refetch(), approvals.refetch(), audit.refetch()]).finally(() => setRefreshing(false));
-  };
+  // All three poll on a timer. `Screen` shows the spinner only for a pull the user made, and holds it until this settles.
+  const refresh = () => Promise.all([boot.refetch(), approvals.refetch(), audit.refetch()]);
+  const refetching = boot.isRefetching || approvals.isRefetching || audit.isRefetching;
+  // An unpadded `Screen` leaves the insets to its content: Android is edge to edge, iOS insets the scroll view itself.
+  const bottomInset = process.env.EXPO_OS === "android" ? insets.bottom : 0;
 
   const body = () => {
     if (!data) {
@@ -50,7 +50,7 @@ export function OverviewScreen() {
     if (data.projects.length === 0) {
       const mayCreate = data.role !== "viewer";
       return (
-        <View style={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.lg }}>
+        <View>
           {demo ? <DemoBanner /> : null}
           <EmptyState
             icon={Boxes}
@@ -92,7 +92,7 @@ export function OverviewScreen() {
           headerRight: () => <IconButton icon={Search} label="Search" onPress={() => router.push(routes.search())} />,
         }}
       />
-      <Screen padded={false} refreshing={refreshing} onRefresh={refresh} contentStyle={{ paddingBottom: t.space.xxxl, gap: t.space.xxl }}>
+      <Screen padded={false} refreshing={refetching} onRefresh={refresh} contentStyle={{ paddingBottom: t.space.xxxl + bottomInset, gap: t.space.xxl }}>
         {body()}
       </Screen>
     </>

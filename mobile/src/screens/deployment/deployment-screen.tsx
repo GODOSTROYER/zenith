@@ -84,7 +84,7 @@ export function DeploymentScreen({ deploymentId }: { deploymentId: string }) {
 
     const header = <DeploymentHeader deployment={deployment} projectName={projectName} environment={environment} revisionNumber={revisions.find((r) => r.id === deployment.revisionId)?.number} simulated={simulated} />;
     const stale = query.error ? <Callout tone="warn" body="The last refresh failed. This is the last record received. Pull down to try again." /> : null;
-    const logs = <DeploymentLogs logs={stream.logs} steps={deployment.steps} moving={moving} />;
+    const logs = <DeploymentLogs logs={stream.logs} steps={deployment.steps} moving={moving} streaming={stream.live} />;
 
     if (moving) {
       body = (

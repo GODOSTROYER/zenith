@@ -2,6 +2,7 @@ import { Stack, useRouter } from "expo-router";
 import { Inbox } from "lucide-react-native";
 import { useState } from "react";
 import { FlatList, RefreshControl, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { EmptyState, ErrorNote, Skeleton, Surface, Text } from "@/components/ui";
 import { useApprovals, useBootstrap } from "@/lib/queries";
@@ -19,6 +20,7 @@ import { ApprovalRow } from "./approval-row";
 export function ApprovalsScreen() {
   const t = useTheme();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const approvals = useApprovals();
   const boot = useBootstrap();
   const [pulling, setPulling] = useState(false);
@@ -49,7 +51,8 @@ export function ApprovalsScreen() {
       <FlatList
         contentInsetAdjustmentBehavior="automatic"
         style={{ flex: 1, backgroundColor: t.c.ground }}
-        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: t.space.gutter, paddingTop: t.space.lg, paddingBottom: t.space.xxxl }}
+        // iOS insets the list for the header and home indicator itself; Android is edge to edge.
+        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: t.space.gutter, paddingTop: t.space.lg, paddingBottom: t.space.xxxl + (process.env.EXPO_OS === "android" ? insets.bottom : 0) }}
         data={waiting}
         keyExtractor={(approval) => approval.id}
         renderItem={renderItem}

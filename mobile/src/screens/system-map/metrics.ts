@@ -28,7 +28,7 @@ export function mapMetrics(fontScale: number): MapMetrics {
     margin: space.gutter,
     top: space.lg,
     bottom: space.xxxl,
-    columnGap: space.lg,
+    columnGap: space.xl,
     rowGap: space.xxxl,
     tierGap: space.xxxl,
     captionHeight: scaled(type.label.lineHeight),

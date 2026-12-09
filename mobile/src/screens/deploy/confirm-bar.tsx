@@ -17,7 +17,7 @@ export interface ConfirmBarProps {
   holdAvailable: boolean;
   /** the question asked when a deliberate action cannot be confirmed by holding */
   question: ConfirmOptions;
-  /** one quiet line above the button: why approval is needed, or how to confirm */
+  /** one quiet line above the button: why this waits for an approver */
   note?: string;
   /** why this caller cannot execute; disables the button and says so */
   blockedReason?: string;

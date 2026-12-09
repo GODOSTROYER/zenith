@@ -34,13 +34,11 @@ export function NeedsYou({ needs, approvalsError, onRetryApprovals }: NeedsYouPr
   const listed = new Set(decisions.slice(0, APPROVAL_ROWS).map((need) => need.key));
   const rows = needs.filter((need) => (need.kind !== "approval" && need.kind !== "awaiting") || listed.has(need.key));
   const hidden = decisions.length - listed.size;
-  const showsCost = rows.some((need) => (need.kind === "approval" && need.approval.costDeltaUsd !== undefined) || need.kind === "awaiting");
 
   return (
     <Section
       title="Needs you"
       action={hidden > 0 ? { label: `All ${decisions.length}`, onPress: () => router.push(routes.approvals()) } : undefined}
-      footnote={showsCost ? "Cost changes are estimates." : undefined}
       style={{ paddingHorizontal: t.space.gutter }}>
       {rows.length > 0 ? (
         <Surface padded={false}>

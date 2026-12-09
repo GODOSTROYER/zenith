@@ -10,7 +10,7 @@ import { SimulatedChip } from "@/components/domain";
 import { gimbalStateForRun } from "@/components/gimbal";
 import { Button, Callout, Divider, EmptyState, ErrorNote, KeyValue, ProgressBar, Row, RowGroup, Screen, Section, Skeleton, SkeletonRows, Text } from "@/components/ui";
 import type { ZenithError } from "@/lib/client/contract";
-import { clock, dayLabel, duration, plural } from "@/lib/format";
+import { clock, dayLabel, duration, plural, timeAgo } from "@/lib/format";
 import { useBootstrap, useNavigatorRun } from "@/lib/queries";
 import { routes } from "@/lib/routes";
 import type { NavigatorRun } from "@/lib/types";
@@ -81,7 +81,11 @@ function RunDetail({ run, access, projectName, interrupted }: { run: NavigatorRu
 
   return (
     <>
-      <GimbalHero state={state} size={GIMBAL_SIZE} description={describeRun(state, run)}>
+      <GimbalHero
+        state={state}
+        size={GIMBAL_SIZE}
+        description={describeRun(state, run)}
+        caption={`Started ${timeAgo(run.createdAt)}${run.endedAt ? ` · ran ${duration(run.createdAt, run.endedAt)}` : ""}`}>
         <Text variant="title" align="center" selectable>
           {run.goal}
         </Text>

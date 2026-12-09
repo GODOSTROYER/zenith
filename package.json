@@ -180,7 +180,7 @@
       "fast-glob": "npm:glob@14.0.6"
     },
     "glob@13": "14.0.6",
-    "cross-spawn@7": "7.1.1",
+    "cross-spawn@7": "7.1.0",
     "minimatch@10": "11.0.10",
     "eslint": { "minimatch": "file:../../vendor/minimatch3-compat" },
     "eslint-plugin-react": { "minimatch": "file:../../vendor/minimatch3-compat" },

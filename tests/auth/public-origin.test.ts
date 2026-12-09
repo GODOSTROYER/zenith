@@ -12,7 +12,7 @@ vi.mock("@/lib/supabase/env", async (importOriginal) => ({
 }));
 vi.mock("@/lib/hosted/access", () => ({ terminateAppSessionsForSubject: vi.fn() }));
 vi.mock("@/lib/server/boot", () => ({ ensureBoot: vi.fn() }));
-vi.mock("@/lib/supabase/route", () => ({ sessionUserFromRequest: async () => null }));
+vi.mock("@/lib/supabase/route", () => ({ sessionUserFromRequest: async () => null, sessionFromRequest: async () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { signOut: vi.fn(), getUser: auth.getUser, linkIdentity: auth.linkIdentity } }) }));
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: auth.session }));
 vi.mock("@/lib/waitlist/access", () => ({ getWaitlistAccess: async () => ({ allowed: true }) }));

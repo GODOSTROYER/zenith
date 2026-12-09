@@ -23,6 +23,7 @@
 import { isPostgres, q, readEvents } from "@/lib/db/store";
 import { readEventsAsync } from "@/lib/db/pg/history";
 import type { DeploymentEvent, DeploymentStatus } from "@/lib/domain/types";
+import { followsStatus } from "@/lib/domain/deployment-status";
 import { intParam, membershipCheck, route, scopedDeployment } from "@/lib/server/context";
 import { sseResponse, type SseEvent } from "@/lib/server/sse";
 
@@ -50,7 +51,9 @@ export const GET = route<{ id: string }>(async (req, { id }) => {
       : readEvents(deployment.id, cursor);
     for (const e of events) {
       cursor = Math.max(cursor, e.seq);
-      if (e.type === "status") streamed = e.status;
+      // A stale status appended after a terminal one (a superseded writer)
+      // must not reopen the stream: it would never send `done`.
+      if (e.type === "status" && (!streamed || followsStatus(streamed, e.status))) streamed = e.status;
     }
 
     const status = streamed ?? q.deployment(deployment.id)?.status;

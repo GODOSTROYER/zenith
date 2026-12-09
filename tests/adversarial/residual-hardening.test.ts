@@ -31,8 +31,12 @@ vi.mock("@/lib/supabase/env", async (original) => ({ ...(await original<typeof i
 
 describe("F10: platform REST bearer surface", () => {
   const saved = { p: process.env.ZENITH_PLATFORM_ORIGIN, a: process.env.ZENITH_AGENT_ORIGIN };
-  beforeEach(() => { process.env.ZENITH_PLATFORM_ORIGIN = "https://zenith.test"; delete process.env.ZENITH_AGENT_ORIGIN; authState.kind = "postgres"; });
+  beforeEach(() => {
+    process.env.ZENITH_PLATFORM_ORIGIN = "https://zenith.test"; delete process.env.ZENITH_AGENT_ORIGIN; authState.kind = "postgres";
+    vi.stubEnv("ZENITH_AGENT_CONTROL", "1"); // D4 kill switch: za_ bearers authenticate only when agent control is on
+  });
   afterEach(() => {
+    vi.unstubAllEnvs();
     if (saved.p === undefined) delete process.env.ZENITH_PLATFORM_ORIGIN; else process.env.ZENITH_PLATFORM_ORIGIN = saved.p;
     if (saved.a === undefined) delete process.env.ZENITH_AGENT_ORIGIN; else process.env.ZENITH_AGENT_ORIGIN = saved.a;
   });

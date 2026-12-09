@@ -2,7 +2,7 @@
 import { membershipPolicy } from "@/lib/auth/policy";
 import { db, isPostgres } from "@/lib/db/store";
 import { pgClient } from "@/lib/db/postgres-store";
-import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
 import { productRoleResolver } from "./product-adapters";
 import { currentIntegrationGrant } from "./current-integration-grants";
 import { type ResolvedAccess, type RoleResolver, type WorkspaceRoleOrNone } from "./ports";
@@ -48,7 +48,8 @@ async function humanRole(humanId: string, workspaceId: string, signal: AbortSign
   const matches = members.filter(member => member.id === humanId);
   if (matches.length > 1) refuse();
   if (matches[0]) return roleOf(matches[0].role);
-  if (humanId === "local" && !isSupabaseConfigured()) return "admin";
+  // The auth-off local admin exists only under an explicit ZENITH_DEMO_MODE=1 (D1).
+  if (humanId === "local" && !isSupabaseConfigured() && isDemoMode()) return "admin";
   if (members.length === 0 && membershipPolicy().emptyWorkspaceGrantsAdmin) return "admin";
   return "none";
 }

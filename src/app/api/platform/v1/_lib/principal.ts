@@ -12,7 +12,8 @@
  *  2. An INTEGRATION (`Authorization: Bearer za_…`) → `integration` principal,
  *     bound to the credential's subject and workspace. The credential is
  *     verified against the authority on every request, so revocation is
- *     immediate.
+ *     immediate. Refused outright (401) unless ZENITH_AGENT_CONTROL=1: the
+ *     agent kill switch covers this API as it covers MCP and link.
  *  3. The NAVIGATOR's own in-process call (actor key header) → `navigator`.
  *
  * The workspace is the credential's for an integration; for a person it is
@@ -23,8 +24,9 @@
 import type { NextRequest } from "next/server";
 import type { Principal } from "@/lib/controlplane/types";
 import { requireCredentialAuthority } from "@/lib/agent-access/authority";
+import { requireAgentControlForBearer } from "@/lib/agent-access/control-switch";
 import { BrokerError, notFound } from "@/lib/capabilities/errors";
-import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { AUTH_NOT_CONFIGURED_FIX, AUTH_NOT_CONFIGURED_MESSAGE, isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
 import { currentRequest } from "@/lib/server/request";
 import { resolveActor } from "@/lib/server/actor";
 import { requireWorkspace } from "@/lib/server/workspace";
@@ -86,6 +88,10 @@ async function resolveCaller(req: NextRequest): Promise<CallerContext> {
   const authorization = req.headers.get("authorization");
   if (authorization) {
     assertBearerSurface(req, authorization);
+    // The agent kill switch (D4, audit H3): with ZENITH_AGENT_CONTROL unset every `za_` credential stops working here
+    // too, as it already does on MCP and link. Checked before the authority is opened so a disabled deployment never
+    // touches the credential store for a bearer; session-cookie callers below are untouched by the flag.
+    requireAgentControlForBearer();
     const authority = await requireCredentialAuthority();
     // Same authority-kind rule as the MCP endpoints: an operator-issued file credential is one host's loopback
     // development grant and is never accepted over a remote origin.
@@ -122,6 +128,8 @@ async function resolveCaller(req: NextRequest): Promise<CallerContext> {
   if (isSupabaseConfigured()) {
     throw new BrokerError("unauthenticated", "Sign in to use the platform API, or present an integration credential.", "Sign in, or send Authorization: Bearer <credential>.");
   }
+  // No keys and no ZENITH_DEMO_MODE=1: fail closed rather than serve the local admin (D1).
+  if (!isDemoMode()) throw new BrokerError("policy_unavailable", AUTH_NOT_CONFIGURED_MESSAGE, AUTH_NOT_CONFIGURED_FIX);
   // Local demo mode: the one local user.
   return { principal: { kind: "user", id: actor.id, name: actor.name }, workspaceId: named ?? requireWorkspace().id, via: "demo" };
 }

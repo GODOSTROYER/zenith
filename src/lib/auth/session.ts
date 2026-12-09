@@ -63,5 +63,8 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   const { createClient } = await import("@/lib/supabase/server");
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
-  return data?.claims ? userFromClaims(data.claims) : null;
+  if (!data?.claims) return null;
+  // A signed-out token still verifies by signature until `exp` (auth.md §3 H4).
+  const { isRevoked } = await import("@/lib/auth/session-revocation");
+  return (await isRevoked(data.claims)) ? null : userFromClaims(data.claims);
 }

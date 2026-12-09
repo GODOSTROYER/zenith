@@ -12,7 +12,7 @@ import { db, isPostgres } from "@/lib/db/store";
 import type { Workspace } from "@/lib/domain/types";
 import { postAuthDestination } from "@/lib/auth/destination";
 import { getSessionUser, type SessionUser } from "@/lib/auth/session";
-import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
 import { ApiError } from "@/lib/server/errors";
 import { ensureMember } from "@/lib/server/membership";
 import { currentRequest } from "@/lib/server/request";
@@ -22,18 +22,17 @@ export const WORKSPACE_COOKIE = "zenith-workspace";
 
 /**
  * Workspaces this caller may act in. Demo mode (no Supabase keys) is one local
- * user who is in all of them; a signed-in user is in the ones they belong to,
- * matched by id or by the email an invite named before they first signed in.
+ * user who is in all of them; a signed-in user is in the ones whose member
+ * rows carry their user id.
  */
 export function workspacesFor(user: SessionUser | null): Workspace[] {
   const d = db();
-  if (!user) return isSupabaseConfigured() ? [] : d.workspaces;
-  const email = user.email.toLowerCase();
-  const mine = new Set(
-    d.members
-      .filter((m) => m.id === user.id || m.email.toLowerCase() === email)
-      .map((m) => m.workspaceId)
-  );
+  // Only the explicit demo (ZENITH_DEMO_MODE=1) puts a session-less caller in every
+  // workspace; unconfigured auth without the flag is in none (D1).
+  if (!user) return isSupabaseConfigured() || !isDemoMode() ? [] : d.workspaces;
+  // By user id only (D5, auth audit H2): a row naming this email under another
+  // id belongs to someone else, or is a legacy offer (`rebindLegacyRows`).
+  const mine = new Set(d.members.filter((m) => m.id === user.id).map((m) => m.workspaceId));
   return d.workspaces.filter((w) => mine.has(w.id));
 }
 
@@ -76,7 +75,7 @@ export function requireWorkspace(): Workspace {
   // workspace, so the first one is the only answer there is; with auth
   // configured there is a real caller to resolve and guessing would leak.
   const w = db().workspaces[0];
-  if (!w || isSupabaseConfigured()) throw noWorkspace(null);
+  if (!w || isSupabaseConfigured() || !isDemoMode()) throw noWorkspace(null);
   return w;
 }
 

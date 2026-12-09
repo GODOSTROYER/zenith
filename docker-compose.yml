@@ -13,6 +13,19 @@
 # never starts more than LocalStack. `app` and `full` both publish 3400 by
 # default — run one or the other (or move one with ZENITH_PORT / ZENITH_FULL_PORT).
 #
+# `zenith` sits behind the `app` profile, so the bare `up` never starts it: the
+# common case is a host dev server talking to a containerised LocalStack.
+#
+# Auth (D1): the `app` and `full` API containers need Supabase keys in `.env` at build time, or
+# the explicit demo opt-in. Without either it refuses to start and says why.
+#
+#   ZENITH_DEMO_MODE=1 docker compose --profile app up --build
+#   ZENITH_DEMO_MODE=1 docker compose --profile full up -d --wait
+#
+# runs the keyless local demo: no sign-in, EVERY visitor who can reach the
+# port is an admin, a warning is logged and every page shows a banner. Never
+# for anything other people can reach.
+#
 # ── What `full` is and is not ─────────────────────────────────────────────────
 # It is the real topology on one machine: the same images the release workflows
 # build (ghcr.io/godostroyer/zenith-{api,execution-worker,platform-migrate}),
@@ -143,6 +156,12 @@ services:
       ZENITH_LOCALSTACK_ENDPOINT: http://localstack:4566
       PORT: "3400"
       HOSTNAME: 0.0.0.0
+      # D1 demo opt-in, interpolated from the shell or `.env` and empty
+      # otherwise. Empty means "not asked", so a keyless build fails closed
+      # instead of silently serving an open admin. This explicit entry beats
+      # env_file, so a value only in `.env.local` is ignored: opt in on the
+      # command line (`ZENITH_DEMO_MODE=1 docker compose …`) where it is seen.
+      ZENITH_DEMO_MODE: "${ZENITH_DEMO_MODE:-}"
     ports:
       # Override the host side when 3400 is already taken:
       #   ZENITH_PORT=3500 docker compose --profile app up
@@ -384,6 +403,8 @@ services:
         required: false
     environment:
       <<: *temporal-client-env
+      # D1: empty unless opted in on the command line; a keyless API refuses to boot.
+      ZENITH_DEMO_MODE: "${ZENITH_DEMO_MODE:-}"
       ZENITH_STORE: file
       ZENITH_DATA: /data
       ZENITH_PLATFORM_DB: postgres

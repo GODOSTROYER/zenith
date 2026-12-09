@@ -338,6 +338,7 @@ export const TABLES: Readonly<Record<string, TableSink>> = {
   "public.workspace_versions": { owner: "legacy product store", classification: "operational", retention: operational("version counter"), purpose: "workspace version counters", columns: { touched_projects: plain("project ids") } },
   "public.waitlist_entries": { owner: "waitlist", classification: "personal-data", retention: customer("until admitted and removed"), purpose: "waitlist signups (email, occupation, use case)", columns: {} },
   "public.waitlist_admission_batches": { owner: "waitlist", classification: "personal-data", retention: ledger(OPS07), purpose: "admission batches", columns: { entries: unreviewed("admitted email list", "personal-data") } },
+  "public.revoked_sessions": { owner: "auth", classification: "operational", retention: expiring("token expiry (expires_at)"), purpose: "sign-out revocations: a Supabase session id or a per-user cutoff, kept until the access token would have expired; no token material", columns: {} },
   "public.waitlist_rate_limits": { owner: "waitlist", classification: "operational", retention: expiring("window expiry"), purpose: "intake rate limits keyed by an HMAC (never the raw address)", columns: {} },
   "public.waitlist_admission_previews": { owner: "waitlist", classification: "operational", retention: expiring("preview expiry"), purpose: "admission previews", columns: {} },
 

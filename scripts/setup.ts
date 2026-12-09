@@ -71,7 +71,7 @@ function ensureEnvFile(): void {
   if (!fs.existsSync(ENV_EXAMPLE))
     return problem(
       ".env.local.example is missing, so there is nothing to copy from.",
-      "Restore it from git (`git checkout .env.local.example`) and run `npm run setup` again. Zenith still starts without .env.local — every variable in it is optional."
+      "Restore it from git (`git checkout .env.local.example`) and run `npm run setup` again. Without .env.local, `npm run dev:demo` runs the auth-off local demo."
     );
   fs.copyFileSync(ENV_EXAMPLE, ENV_FILE);
   ok("created .env.local from .env.local.example — every value in it is optional and blank by design.");
@@ -104,15 +104,19 @@ function seedIfEmpty(): void {
 /* --------------------------------- next steps ------------------------------- */
 
 function nextSteps(dockerUp: boolean): void {
-  const steps = [["npm run dev", "start Zenith on http://localhost:3400"]];
-
-  if (isSupabaseConfigured())
+  // D1: without keys `npm run dev` answers 503 everywhere; the keyless demo is
+  // an explicit opt-in, so the first command offered is the one that works.
+  const steps: string[][] = [];
+  if (isSupabaseConfigured()) {
+    steps.push(["npm run dev", "start Zenith on http://localhost:3400"]);
     steps.push(["npm run seed:users", "create the shared test accounts (Supabase keys are configured)"]);
-  else
+  } else {
+    steps.push(["npm run dev:demo", "start the auth-off local demo on http://localhost:3400 (no sign-in, you are admin)"]);
     steps.push([
-      "(optional) add Supabase keys to .env.local",
-      "sign-in and multi-user; without them Zenith runs as a single local admin",
+      "(or) add Supabase keys to .env.local, then npm run dev",
+      "sign-in and multi-user; plain `npm run dev` without keys or ZENITH_DEMO_MODE=1 answers 503",
     ]);
+  }
 
   if (dockerUp)
     steps.push(["npm run localstack:up", "start LocalStack, so S3 buckets and SQS queues provision for real"]);

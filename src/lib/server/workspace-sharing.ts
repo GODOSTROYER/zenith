@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/server/errors";
 import { isLastAdmin, isLiveInvite, readInvites, workspaceOwnerId } from "@/lib/server/membership";
 import { currentRequest } from "@/lib/server/request";
 import { requireWorkspace } from "@/lib/server/workspace";
-import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
 
 export const INVITE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 export type SharingOperation = "change-role" | "remove-member" | "leave" | "transfer" | "invite" | "revoke" | "resend" | "accept";
@@ -42,13 +42,14 @@ export function sharingWorkspace(expectedWorkspaceId?: string): Workspace {
 export function sharingActor(): Pick<SharingInput, "actorId" | "actorEmail" | "actorName"> {
   const user = currentRequest()?.user;
   if (user) return { actorId: user.id, actorEmail: user.email, actorName: user.name };
-  if (!isSupabaseConfigured()) return { actorId: "local", actorEmail: "", actorName: "You" };
+  // The auth-off local owner needs the explicit demo flag (D1).
+  if (!isSupabaseConfigured() && isDemoMode()) return { actorId: "local", actorEmail: "", actorName: "You" };
   throw new ApiError("Sign in to manage workspace access.", 401);
 }
 
 function permission(workspace: Workspace, actorId: string) {
   const member = db().members.find((row) => row.workspaceId === workspace.id && row.id === actorId);
-  const demo = actorId === "local" && !isSupabaseConfigured();
+  const demo = actorId === "local" && !isSupabaseConfigured() && isDemoMode();
   if (!member && !demo) throw new ApiError("You are not a member of this workspace.", 403);
   const isOwner = demo || workspaceOwnerId(workspace) === actorId;
   return { member, isOwner, role: member?.role ?? "admin" as Member["role"], canManageMembers: demo || member?.role === "admin" };
@@ -104,6 +105,12 @@ export async function mutateSharing(input: SharingInput): Promise<SharingResult>
       });
       if (!input.actorEmail || !input.actorId || input.actorId === "local")
         throw new ApiError("Sign in to accept this invitation.", 401);
+      // Same rule as the PostgreSQL RPC: a row under another id already holds
+      // this address, and an offer must not seat a second account beside it (D5).
+      if (!existing && data.members.some((row) => row.workspaceId === workspace.id && row.email.toLowerCase() === input.actorEmail.toLowerCase()))
+        throw new ApiError("This email already belongs to a workspace member.", 409, {
+          fix: "Ask a workspace admin to remove the old membership for this address, then accept again.",
+        });
       const member = existing ?? {
         id: input.actorId, workspaceId: workspace.id, email: input.actorEmail,
         name: input.actorName, role: invite.role,

@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { api, ApiError, useJson } from "@/lib/client/api";
 import type { Invite } from "@/lib/domain/types";
 import { fmtDate } from "@/lib/format";
+import { createClient } from "@/lib/supabase/client";
 
 interface WorkspaceInvitation extends Invite {
   workspaceName: string;
@@ -28,6 +29,68 @@ const ROLE_HELP: Record<Invite["role"], string> = {
   admin: "Manage workspace projects, settings, viewers, and editors. The owner controls admin access.",
 };
 
+/**
+ * Accepting an invitation is an access change, so the server may ask for an
+ * authenticator step-up first (403 "Verify your authenticator…"). Generic
+ * routes only carry `{ message, fix }` on the wire, not the `mfa_required`
+ * code, so this reads the refusal's own words: its fix names /account/mfa/.
+ */
+const needsAuthenticator = (error: ApiError): boolean =>
+  error.status === 403 && (/authenticator/i.test(error.message) || /\/account\/mfa\//.test(error.fix ?? ""));
+
+/**
+ * Whether this account already has a verified TOTP factor: decides between
+ * setting one up and verifying one. `undefined` when it cannot be told (no
+ * Supabase client, a provider error); the panel then offers both.
+ */
+async function hasVerifiedFactor(): Promise<boolean | undefined> {
+  try {
+    const answer = await createClient().auth.mfa.listFactors();
+    if (answer.error) return undefined;
+    return answer.data.totp.some((factor) => factor.status === "verified");
+  } catch {
+    return undefined;
+  }
+}
+
+interface AuthenticatorStep {
+  workspaceName: string;
+  /** Back to this exact invitation once the step-up is done. */
+  next: string;
+  hasFactor?: boolean;
+}
+
+/**
+ * The step-up refusal as something to click. A new invitee has no factor, so
+ * the challenge page alone (what the raw error names) is a dead end for them:
+ * they are sent to set one up, and come back here to accept.
+ */
+function AuthenticatorRequired({ step }: { step: AuthenticatorStep }) {
+  const next = encodeURIComponent(step.next);
+  const enrol = `/account/mfa/enrol?next=${next}`;
+  const challenge = `/account/mfa/challenge?next=${next}`;
+  const link = "text-[13px] text-signal underline underline-offset-4";
+  if (step.hasFactor)
+    return (
+      <Callout tone="warn" title={`Verify your authenticator to join ${step.workspaceName}`}>
+        <p>Joining a workspace changes who can reach its projects, so Zenith asks for a code from your authenticator app first. Verify it, then accept the invitation again.</p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <Link href={challenge} className={link}>Verify your authenticator</Link>
+        </div>
+      </Callout>
+    );
+  return (
+    <Callout tone="warn" title={`Set up an authenticator to join ${step.workspaceName}`}>
+      <p>To join, first set up an authenticator app. This protects the workspace: joining changes who can reach its projects, so Zenith checks a one-time code from your phone first.</p>
+      <p className="mt-2">It takes a minute. You will come back here to accept the invitation.</p>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <Link href={enrol} className={link}>Set up an authenticator</Link>
+        {step.hasFactor === undefined ? <Link href={challenge} className={link}>I already have one: verify it</Link> : null}
+      </div>
+    </Callout>
+  );
+}
+
 function unavailableReason(invite: WorkspaceInvitation): string | undefined {
   if (invite.revokedAt) return "This invitation was revoked. Ask a workspace admin for a new invitation.";
   if (invite.acceptedAt) return "This invitation has already been accepted.";
@@ -44,6 +107,7 @@ export function InvitationPanel({ inviteId }: { inviteId: string | null }) {
   const inbox = useJson<InvitationInbox>("/api/workspace/invitations");
   const [accepting, setAccepting] = useState<string>();
   const [acceptError, setAcceptError] = useState<ApiError>();
+  const [authenticator, setAuthenticator] = useState<AuthenticatorStep>();
   const submitting = useRef(false);
   const email = inbox.data?.email ?? shell.boot?.user?.email;
   const invitations = inbox.data?.invitations ?? [];
@@ -55,6 +119,7 @@ export function InvitationPanel({ inviteId }: { inviteId: string | null }) {
     submitting.current = true;
     setAccepting(invite.id);
     setAcceptError(undefined);
+    setAuthenticator(undefined);
     try {
       // The server checks the signed-in email, lifetime, and offered role,
       // then selects this workspace. No client-supplied role or email is sent.
@@ -63,6 +128,15 @@ export function InvitationPanel({ inviteId }: { inviteId: string | null }) {
       router.push("/overview");
       router.refresh();
     } catch (error) {
+      if (error instanceof ApiError && needsAuthenticator(error)) {
+        // Nothing changed server-side; the invitation is still there to accept.
+        setAuthenticator({
+          workspaceName: invite.workspaceName,
+          next: `/invite?invite=${encodeURIComponent(invite.id)}`,
+          hasFactor: await hasVerifiedFactor(),
+        });
+        return;
+      }
       setAcceptError(error instanceof ApiError ? error : new ApiError("The invitation could not be accepted. Please try again.", 0));
       inbox.refresh();
     } finally {
@@ -84,6 +158,8 @@ export function InvitationPanel({ inviteId }: { inviteId: string | null }) {
       </header>
 
       <div className="space-y-4 pb-16">
+        {authenticator ? <AuthenticatorRequired step={authenticator} /> : null}
+
         {acceptError ? (
           <Callout tone="err" title={acceptError.message}>
             {acceptError.fix}

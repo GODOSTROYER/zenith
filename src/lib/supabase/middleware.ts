@@ -8,11 +8,65 @@
 import { createServerClient } from "@supabase/ssr";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
-import { SUPABASE_PUBLIC_KEY, SUPABASE_URL, isPublicPath, isSupabaseConfigured } from "./env";
+import { sessionCookieOptions, sessionCookieWrite } from "./cookies";
+import {
+  AUTH_NOT_CONFIGURED_FIX,
+  AUTH_NOT_CONFIGURED_MESSAGE,
+  SUPABASE_PUBLIC_KEY,
+  SUPABASE_URL,
+  isDemoMode,
+  isPublicPath,
+  isSupabaseConfigured,
+} from "./env";
+
+/**
+ * Files a browser asks for on its own while showing the 503 page. They carry
+ * no data, and refusing them only adds console noise to an already-clear
+ * refusal. Everything else — every page, every API, `/api/me` (the container
+ * HEALTHCHECK) included — is refused, so an unconfigured container reads as
+ * unhealthy rather than as a working app.
+ */
+const UNCONFIGURED_PASSTHROUGH = new Set(["/favicon.ico", "/robots.txt"]);
+
+const escapeHtml = (text: string): string =>
+  text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/**
+ * D1: no Supabase keys and no `ZENITH_DEMO_MODE=1` → serve nobody. This used
+ * to fall through to `NextResponse.next()`, which made every caller the local
+ * admin; a production image built without keys was an open admin console.
+ */
+function refuseUnconfigured(request: NextRequest): NextResponse {
+  const { pathname } = request.nextUrl;
+  const headers = { "cache-control": "no-store", "retry-after": "3600" };
+  if (pathname.startsWith("/api/")) {
+    return NextResponse.json(
+      { error: { message: AUTH_NOT_CONFIGURED_MESSAGE, fix: AUTH_NOT_CONFIGURED_FIX } },
+      { status: 503, headers }
+    );
+  }
+  const body =
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Authentication is not configured · Zenith</title>` +
+    `<meta name="viewport" content="width=device-width,initial-scale=1"></head>` +
+    `<body style="font-family:system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem;line-height:1.5">` +
+    `<h1>Authentication is not configured</h1>` +
+    `<p>${escapeHtml(AUTH_NOT_CONFIGURED_MESSAGE)}</p>` +
+    `<p><strong>Fix:</strong> ${escapeHtml(AUTH_NOT_CONFIGURED_FIX)}</p>` +
+    `<p>See docs/RUNNING.md.</p></body></html>`;
+  return new NextResponse(body, {
+    status: 503,
+    headers: { ...headers, "content-type": "text/html; charset=utf-8" },
+  });
+}
 
 export async function updateSession(request: NextRequest): Promise<NextResponse> {
-  // Demo mode: no Supabase keys → no auth gate, app behaves as before.
-  if (!isSupabaseConfigured()) return NextResponse.next({ request });
+  if (!isSupabaseConfigured()) {
+    // Explicit demo (ZENITH_DEMO_MODE=1, or vitest's default — see isDemoMode):
+    // no auth gate, the single local admin. Anything else fails closed.
+    if (isDemoMode()) return NextResponse.next({ request });
+    if (UNCONFIGURED_PASSTHROUGH.has(request.nextUrl.pathname)) return NextResponse.next({ request });
+    return refuseUnconfigured(request);
+  }
 
   let supabaseResponse = NextResponse.next({ request });
   const withSessionCookies = (response: NextResponse): NextResponse => {
@@ -20,7 +74,11 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
     return response;
   };
 
+  // Flags and lifetime from ./cookies: this refresh is what re-issues the
+  // 7-day sliding max-age on activity (the library would write 400 days).
+  const cookieOptions = sessionCookieOptions(request.nextUrl.protocol);
   const supabase = createServerClient(SUPABASE_URL, SUPABASE_PUBLIC_KEY, {
+    cookieOptions,
     cookies: {
       getAll() {
         return request.cookies.getAll();
@@ -29,7 +87,7 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
         for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
         supabaseResponse = withSessionCookies(NextResponse.next({ request }));
         for (const { name, value, options } of cookiesToSet) {
-          supabaseResponse.cookies.set(name, value, options);
+          supabaseResponse.cookies.set(name, value, sessionCookieWrite(name, options, { secure: cookieOptions.secure, server: true }));
         }
       },
     },

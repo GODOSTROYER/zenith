@@ -228,7 +228,7 @@ export async function mcp(stack, token, method, params, allowError = false) {
 }
 export async function linkedAgent(page, stack, project, workspaceId) {
   const link = ok(await jsonRequest(stack.apiUrl + '/api/agent/link/start', {
-    method: 'POST', body: { clientName: 'Zenith J2 acceptance', clientVersion: '1.0.0' },
+    method: 'POST', body: { clientName: 'Zenith J2 acceptance', clientVersion: '1.0.0', requestedScopes: ['read', 'plan', 'write', 'logs'] },
   }));
   await page.goto(stack.apiUrl + '/agent/link?code=' + encodeURIComponent(link.userCode));
   // Role name, not label text: the required marker is aria-hidden but still in the label's text.

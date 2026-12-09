@@ -37,8 +37,14 @@ COPY . .
 
 # NEXT_PUBLIC_* are inlined into the client bundle at BUILD time, not read at
 # run time — passing them only via env_file leaves the browser with an
-# unconfigured Supabase client and the app silently in local demo mode. So they
-# are build args. Empty is a valid choice: it builds demo mode on purpose.
+# unconfigured Supabase client. So they are build args.
+#
+# Empty still BUILDS, but since D1 an image without keys does not SERVE: the
+# server refuses to start (src/instrumentation.ts → src/lib/server/auth-boot.ts)
+# unless it is run with ZENITH_DEMO_MODE=1, the explicit auth-off demo where
+# every visitor is an admin. That flag is read at RUN time (`docker run -e
+# ZENITH_DEMO_MODE=1 …`), never baked in here, so no image ships as an open
+# admin console by default.
 ARG NEXT_PUBLIC_SUPABASE_URL=""
 ARG NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=""
 ARG NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS=""
@@ -58,6 +64,8 @@ RUN mkdir -p public && npm run build
 # ---------------------------------- runner ----------------------------------
 FROM node:22.23.3-alpine@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS runner
 WORKDIR /app
+# No ZENITH_DEMO_MODE here on purpose (D1): a keyless image must be opted into
+# demo mode by whoever runs it, and then logs a loud warning and shows a banner.
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3400 \

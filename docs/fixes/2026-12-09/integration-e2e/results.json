@@ -1,0 +1,549 @@
+{
+  "base": "http://localhost:3400",
+  "run": "mxgj98b8",
+  "email": "int-mxgj98b8@example.test",
+  "finishedAt": "2026-12-09T19:44:17.349Z",
+  "browserEgress": [
+    {
+      "host": "github.com",
+      "path": "/apps/zenith-test/installations/new",
+      "handled": "stub"
+    },
+    {
+      "host": "github.com",
+      "path": "/login/oauth/authorize",
+      "handled": "stub"
+    },
+    {
+      "host": "github.com",
+      "path": "/login/oauth/authorize",
+      "handled": "stub"
+    }
+  ],
+  "steps": [
+    {
+      "id": "1",
+      "name": "Sign up, confirm email (Mailpit), onboarding, workspace",
+      "status": "pass",
+      "checks": [
+        {
+          "label": "confirmation mail delivered to Mailpit",
+          "ok": true,
+          "detail": "http://127.0.0.1:54321/auth/v1/verify?token=<redacted>&type=signup&redirect_to=http://localhost:3400/auth/callback"
+        },
+        {
+          "label": "confirmed and signed in -> /onboarding",
+          "ok": true,
+          "detail": "http://localhost:3400/onboarding"
+        },
+        {
+          "label": "workspace created, onboarding step 2",
+          "ok": true,
+          "detail": "http://localhost:3400/onboarding?step=2"
+        },
+        {
+          "label": "project created from onboarding",
+          "ok": true,
+          "detail": "http://localhost:3400/onboarding?step=4"
+        },
+        {
+          "label": "workspace + project visible in /api/bootstrap",
+          "ok": true,
+          "detail": {
+            "workspace": "mxgj9jb2oy192o",
+            "slug": "integration-mxgj98b8"
+          }
+        }
+      ],
+      "errors": [],
+      "shots": [
+        "01a-signup-desktop.png",
+        "01a-signup-mobile.png",
+        "01b-check-inbox-desktop.png",
+        "01b-check-inbox-mobile.png",
+        "01c-confirmed-onboarding-desktop.png",
+        "01c-confirmed-onboarding-mobile.png",
+        "01d-workspace-created-desktop.png",
+        "01d-workspace-created-mobile.png",
+        "01e-onboarding-project-desktop.png",
+        "01e-onboarding-project-mobile.png",
+        "01f-onboarding-oriented-desktop.png",
+        "01f-onboarding-oriented-mobile.png",
+        "01g-overview-desktop.png",
+        "01g-overview-mobile.png"
+      ],
+      "notes": [
+        "account int-mxgj98b8@example.test",
+        "environment sandbox (mxgj9p4qc9f4w2) class=sandbox"
+      ]
+    },
+    {
+      "id": "2",
+      "name": "API key: TOTP enrol, create in UI, curl 200, revoke in UI, curl 401",
+      "status": "pass",
+      "checks": [
+        {
+          "label": "\"Authenticator verified\" shown (session now AAL2)",
+          "ok": true,
+          "detail": "http://localhost:3400/account/mfa/enrol"
+        },
+        {
+          "label": "copy-once secret shown with zk_ shape",
+          "ok": true,
+          "detail": "zk_DFOXHRFQCIXKWI2C…"
+        },
+        {
+          "label": "curl /api/platform/v1/operations with the key -> 200",
+          "ok": true,
+          "detail": "{\"operations\":[]}\nHTTP 200"
+        },
+        {
+          "label": "row shows revoked",
+          "ok": true
+        },
+        {
+          "label": "same curl after revoke -> 401",
+          "ok": true,
+          "detail": "{\"error\":{\"code\":\"unauthenticated\",\"message\":\"The API key is invalid, expired or revoked.\",\"fix\":\"Create a new key under Account → API keys.\"}}\nHTTP 401"
+        }
+      ],
+      "errors": [],
+      "shots": [
+        "02a-mfa-enrol-desktop.png",
+        "02a-mfa-enrol-mobile.png",
+        "02b-mfa-enrolled-desktop.png",
+        "02b-mfa-enrolled-mobile.png",
+        "02c-api-key-create-desktop.png",
+        "02c-api-key-create-mobile.png",
+        "02d-api-key-secret-once-desktop.png",
+        "02d-api-key-secret-once-mobile.png",
+        "02e-api-key-listed-desktop.png",
+        "02e-api-key-listed-mobile.png",
+        "02f-api-key-revoke-confirm-desktop.png",
+        "02f-api-key-revoke-confirm-mobile.png",
+        "02g-api-key-revoked-desktop.png",
+        "02g-api-key-revoked-mobile.png"
+      ],
+      "notes": []
+    },
+    {
+      "id": "3",
+      "name": "Connect GitHub (mock App), list repos, pick a branch, attach to project",
+      "status": "pass",
+      "checks": [
+        {
+          "label": "Connect GitHub repositories enabled (App configured)",
+          "ok": true
+        },
+        {
+          "label": "install callback -> OAuth authorize with PKCE S256",
+          "ok": true,
+          "detail": "http://localhost:3400/api/platform/v1/github/callback"
+        },
+        {
+          "label": "installation repositories listed",
+          "ok": true,
+          "detail": [
+            "e2e-org/private-app",
+            "e2e-org/public-app"
+          ]
+        },
+        {
+          "label": "repository bound to the workspace",
+          "ok": true,
+          "detail": {
+            "status": 200,
+            "body": "{\"appConfigured\":true,\"bindings\":[{\"bindingId\":\"dbf6da23-04d3-4609-a76f-29dceb28096b\",\"owner\":\"e2e-org\",\"repo\":\"private-app\",\"version\":1,\"repositoryId\":900001,\"installationId\":4242,\"nameCurrent\":true,\"state\":\"connected\",\"manageUrl\":\"https://github.com/settings/installations\",\"affectedProjectCount\":0}],\"nextCursor\":null,\"binding\":{\"bindingId\":\"dbf6da23-04d3-4609-a76f-29dceb28096b\",\"owner\":\"e2e-org\""
+          }
+        },
+        {
+          "label": "branches listed",
+          "ok": true,
+          "detail": 200
+        },
+        {
+          "label": "branch 'develop' picked",
+          "ok": true,
+          "detail": "develop"
+        },
+        {
+          "label": "inspect private repo at develop",
+          "ok": true,
+          "detail": 200
+        },
+        {
+          "label": "attach repository to project",
+          "ok": true,
+          "detail": 200
+        }
+      ],
+      "errors": [],
+      "shots": [
+        "03a-source-app-configured-desktop.png",
+        "03a-source-app-configured-mobile.png",
+        "03b-github-install-stub-desktop.png",
+        "03b-github-install-stub-mobile.png",
+        "03c-github-authorize-stub-desktop.png",
+        "03c-github-authorize-stub-mobile.png",
+        "03d-repos-listed-desktop.png",
+        "03d-repos-listed-mobile.png",
+        "03e-repo-connected-desktop.png",
+        "03e-repo-connected-mobile.png",
+        "03f-branch-picked-desktop.png",
+        "03f-branch-picked-mobile.png",
+        "03g-project-attached-desktop.png",
+        "03g-project-attached-mobile.png"
+      ],
+      "notes": []
+    },
+    {
+      "id": "4",
+      "name": "Source analysis (no model key), deploy plan, Apply to project",
+      "status": "pass",
+      "checks": [
+        {
+          "label": "inspect 200",
+          "ok": true,
+          "detail": 200
+        },
+        {
+          "label": "deploy plan shown (services / proposed plan)",
+          "ok": true
+        },
+        {
+          "label": "plan applied to the project",
+          "ok": true,
+          "detail": "Plan applied Applied the analysed plan from e2e-org/private-app at 38238ab08079 to Integration mxgj98b8: 1 service, 1 route. Deploy to apply it. Open project Apply again"
+        }
+      ],
+      "errors": [],
+      "shots": [
+        "04a-analysis-plan-desktop.png",
+        "04a-analysis-plan-mobile.png",
+        "04b-apply-review-desktop.png",
+        "04b-apply-review-mobile.png",
+        "04c-applied-desktop.png",
+        "04c-applied-mobile.png"
+      ],
+      "notes": [
+        "plan text: Deploy plan How Zenith would deploy this commit: services, datastores, variable names and a ready-to-apply plan. Nothing from the repository is run. e2e-org/private-app at commit 38238ab08079 Services(1) web Web service Directory Repository root Port 3000 Health check /healthz Start command node ./b"
+      ]
+    },
+    {
+      "id": "5",
+      "name": "Placement compare across AWS/GCP/Azure/DigitalOcean/Hetzner/Fly, Use this cloud",
+      "status": "fail",
+      "checks": [
+        {
+          "label": "placement candidates offered",
+          "ok": true,
+          "detail": [
+            "Use this cloud: AWS eu-west-1",
+            "Use this cloud: AWS us-east-1",
+            "Use this cloud: AWS ap-south-1",
+            "Use this cloud: AWS ap-southeast-1"
+          ]
+        },
+        {
+          "label": "compute-recommendations 200",
+          "ok": true,
+          "detail": 200
+        },
+        {
+          "label": "API priced all six clouds from the snapshot (result.providers[*].best)",
+          "ok": true,
+          "detail": {
+            "aws": {
+              "considered": 90,
+              "eligible": 48,
+              "best": "ap-south-1 aws:ap-south-1:c6i.large $62.05"
+            },
+            "azure": {
+              "considered": 54,
+              "eligible": 36,
+              "best": "eastus azure:eastus:Standard_F2s_v2 $61.758"
+            },
+            "digitalocean": {
+              "considered": 243,
+              "eligible": 78,
+              "best": "ams3 digitalocean:ams3:c-2 $42"
+            },
+            "fly": {
+              "considered": 391,
+              "eligible": 170,
+              "best": "ewr fly:ewr:performance-1x@2048MB $33"
+            },
+            "gcp": {
+              "considered": 63,
+              "eligible": 42,
+              "best": "us-central1 gcp:us-central1:e2-standard-2 $48.9183366"
+            },
+            "hetzner": {
+              "considered": 78,
+              "eligible": 29,
+              "best": "hel1 hetzner:hel1:ccx13 $42.49"
+            }
+          }
+        },
+        {
+          "label": "catalog source is the public price snapshot",
+          "ok": true,
+          "detail": "public_price_snapshot"
+        },
+        {
+          "label": "UI table shows rows for all six clouds",
+          "ok": false,
+          "detail": {
+            "seenInTable": [
+              "Fly"
+            ]
+          }
+        },
+        {
+          "label": "labelled as public price snapshot",
+          "ok": true
+        },
+        {
+          "label": "environment target set",
+          "ok": true,
+          "detail": "Use this cloud: AWS eu-west-1"
+        }
+      ],
+      "errors": [],
+      "shots": [
+        "05a-placement-compare-desktop.png",
+        "05a-placement-compare-mobile.png",
+        "05b-vm-prices-six-clouds-desktop.png",
+        "05b-vm-prices-six-clouds-mobile.png",
+        "05c-use-this-cloud-review-desktop.png",
+        "05c-use-this-cloud-review-mobile.png",
+        "05d-target-set-desktop.png",
+        "05d-target-set-mobile.png"
+      ],
+      "notes": [
+        "environments: sandbox"
+      ]
+    },
+    {
+      "id": "6",
+      "name": "Management modes: manual (OpenTofu download), Zenith-managed (gaps), fully managed (requirements)",
+      "status": "pass",
+      "checks": [
+        {
+          "label": "mode stored: manual",
+          "ok": true,
+          "detail": "manual"
+        },
+        {
+          "label": "OpenTofu workspace archive downloaded",
+          "ok": true,
+          "detail": {
+            "file": "zenith-integration-mxgj98b8-sandbox.tar.gz",
+            "names": [
+              "zenith-integration-mxgj98b8-sandbox/",
+              "zenith-integration-mxgj98b8-sandbox/README.md",
+              "zenith-integration-mxgj98b8-sandbox/backend.tf.json",
+              "zenith-integration-mxgj98b8-sandbox/main.tf.json",
+              "zenith-integration-mxgj98b8-sandbox/providers.tf.json",
+              "zenith-integration-mxgj98b8-sandbox/versions.tf.json",
+              "zenith-integration-mxgj98b8-sandbox/.terraform.lock.hcl",
+              "zenith-integration-mxgj98b8-sandbox/.gitignore",
+              "zenith-integration-mxgj98b8-sandbox/zenith-workspace.json"
+            ]
+          }
+        },
+        {
+          "label": "archive has main.tf.json, providers.tf.json, README.md",
+          "ok": true
+        },
+        {
+          "label": "mode stored: fully_managed",
+          "ok": true,
+          "detail": "fully_managed"
+        },
+        {
+          "label": "fully managed explains its requirements",
+          "ok": true,
+          "detail": "The managed platform cannot be enabled yet. Zenith-managed hosting is not configured (missing: ZENITH_MANAGED_CLUSTER_SERVER, ZENITH_MANAGED_KUBECONFIG_REF, ZENITH_MANAGED_APP_DOMAIN). The operator sets these ZENITH_MANAGED_* settings on the server and restarts Zenith; nobody in the workspace can do it from here. sandbox still deploys through Zenith Sandbox (simulated, not billed). Once the manage"
+        },
+        {
+          "label": "mode stored: zenith_managed",
+          "ok": true,
+          "detail": "zenith_managed"
+        },
+        {
+          "label": "Zenith-managed shows readiness gaps",
+          "ok": true,
+          "detail": "No AWS connection yet. Create the observe and deploy IAM roles in your account, then verify them. sandbox still deploys through Zenith Sandbox (simulated, not billed). Once the AWS connection is verified, point the environment at it in Settings → Environments. The execution plane is not ready: 3 checks failing. Temporal: Temporal at localhost:7233 (namespace default) is not usable: unreachable. Fi"
+        }
+      ],
+      "errors": [],
+      "shots": [
+        "06a-manual-review-desktop.png",
+        "06a-manual-review-mobile.png",
+        "06b-manual-panel-desktop.png",
+        "06b-manual-panel-mobile.png",
+        "06c-manual-downloaded-desktop.png",
+        "06c-manual-downloaded-mobile.png",
+        "06d-fully-managed-review-desktop.png",
+        "06d-fully-managed-review-mobile.png",
+        "06e-fully-managed-panel-desktop.png",
+        "06e-fully-managed-panel-mobile.png",
+        "06f-zenith-managed-review-desktop.png",
+        "06f-zenith-managed-review-mobile.png",
+        "06g-zenith-managed-panel-desktop.png",
+        "06g-zenith-managed-panel-mobile.png"
+      ],
+      "notes": []
+    },
+    {
+      "id": "6b",
+      "name": "Setup for step 8 (AAL2): AWS preview connection + production environment",
+      "status": "pass",
+      "checks": [
+        {
+          "label": "connection.create aws (AAL2) ok",
+          "ok": true,
+          "detail": "mxgjceiurquryk"
+        },
+        {
+          "label": "env.create production on the AWS connection (AAL2) ok",
+          "ok": true,
+          "detail": "mxgjcekxx7trgk"
+        }
+      ],
+      "errors": [],
+      "shots": [],
+      "notes": []
+    },
+    {
+      "id": "7",
+      "name": "Sandbox deploy without MFA step-up (fresh AAL1 session), cost shown and labelled simulated",
+      "status": "fail",
+      "checks": [
+        {
+          "label": "session is AAL1 (access-token aal claim)",
+          "ok": true,
+          "detail": "aal1"
+        },
+        {
+          "label": "project header shows cost labelled simulated",
+          "ok": true
+        },
+        {
+          "label": "review shows cost (now -> after, /mo) labelled simulated",
+          "ok": true,
+          "detail": "Skip to content Integration Co mxgj98b8 Overview Apps Platform Integration mxgj98b8 System Infrastructure Repository Deploys Revisions Observe Security Activity Navigator Settings New project Guide Co"
+        },
+        {
+          "label": "deploy.apply at AAL1 accepted (Deploy to sandbox)",
+          "ok": true,
+          "detail": {
+            "status": 200,
+            "body": "{\"result\":{\"ok\":true,\"summary\":\"Deploying revision 1 to sandbox (4 added).\",\"data\":{\"deploymentId\":\"mxgjcmj0gpwerf\",\"status\":\"applying\",\"revisionId\":\"mxgjcmj0o8nudm\",\"revisionNumber\":1,\"changeset\":{\"items\":[{\"op\":\"create\",\"nodeType\":\"service\",\"nodeId\":\"svc-web\",\"nodeName\":\"web\",\"explanation\":\"Create"
+          }
+        },
+        {
+          "label": "success panel shows the deployed cost (not stuck on 'pricing this revision…')",
+          "ok": false,
+          "detail": "Simulation complete. 4 added on sandbox · simulated environment. web https://web.example.invalid Copy link simulated Open preview web 1/1 · simulated pricing this revision… Next Add a custom domain Watch the logs Estimated running cost Set a monthly budget"
+        },
+        {
+          "label": "header after reload: no pending changes left",
+          "ok": true,
+          "detail": "Integration mxgj98b8 Integration mxgj98b8 sandbox sandbox production Mode: Zenith-managed $92.49 /mo est. Simulated: not billed Search Ctrl K Notifications Share Ines Integration · , role admin"
+        },
+        {
+          "label": "running cost shown with no-billing disclaimer and simulated label",
+          "ok": true
+        }
+      ],
+      "errors": [],
+      "shots": [
+        "07a-signed-in-aal1-desktop.png",
+        "07a-signed-in-aal1-mobile.png",
+        "07b-project-header-cost-desktop.png",
+        "07b-project-header-cost-mobile.png",
+        "07c-review-cost-desktop.png",
+        "07c-review-cost-mobile.png",
+        "07d-deploy-streaming-desktop.png",
+        "07d-deploy-streaming-mobile.png",
+        "07e-deploy-success-desktop.png",
+        "07e-deploy-success-mobile.png",
+        "07f-running-cost-desktop.png",
+        "07f-running-cost-mobile.png"
+      ],
+      "notes": [
+        "Second browser context in the same browser: the same user signs in with email+password only; the TOTP challenge is never completed, so the session is AAL1."
+      ]
+    },
+    {
+      "id": "8",
+      "name": "Production-tier action asks for MFA (AAL1 session)",
+      "status": "pass",
+      "checks": [
+        {
+          "label": "invite refused at AAL1 with step-up (403 mfa)",
+          "ok": true,
+          "detail": {
+            "status": 403,
+            "body": "{\"error\":{\"message\":\"Verify your authenticator before continuing with this privileged action.\",\"fix\":\"Open /account/mfa/challenge, verify your authenticator, then review and submit the action again.\"}}"
+          }
+        },
+        {
+          "label": "step-up prompt shown in UI",
+          "ok": true,
+          "detail": "Verify your authenticator before continuing with this privileged action."
+        },
+        {
+          "label": "deploy.apply to the production environment at AAL1 -> 403 step-up",
+          "ok": true,
+          "detail": {
+            "status": 403,
+            "body": "{\"error\":{\"message\":\"Verify your authenticator before continuing with this privileged action.\",\"fix\":\"Open /account/mfa/challenge, verify your authenticator, then review and submit the action again.\"}}"
+          }
+        },
+        {
+          "label": "MFA challenge page reachable",
+          "ok": true
+        }
+      ],
+      "errors": [],
+      "shots": [
+        "08a-invite-needs-mfa-desktop.png",
+        "08a-invite-needs-mfa-mobile.png",
+        "08b-production-review-desktop.png",
+        "08b-production-review-mobile.png",
+        "08d-mfa-challenge-prompt-desktop.png",
+        "08d-mfa-challenge-prompt-mobile.png"
+      ],
+      "notes": [
+        "production review primary button: Request approval for production",
+        "UI: \"Request approval for production\" is disabled for production on an AWS *preview* connection (the review already says the deploy would be refused: This deploy would be refused Amazon Web Services is a Preview provider: Zenith plans this deployment and exports runnable Terraform for it, but it never applies changes to your account through this connection while these). The step-up evidence for production is the action-route 403 above; the review screen shows no MFA hint (known open item, changes-review.tsx)."
+      ]
+    },
+    {
+      "id": "egress",
+      "name": "No browser request left localhost",
+      "status": "pass",
+      "checks": [
+        {
+          "label": "every non-localhost browser request was stubbed (github.com) or aborted",
+          "ok": true,
+          "detail": {
+            "count": 3,
+            "hosts": [
+              "github.com"
+            ]
+          }
+        }
+      ],
+      "errors": [],
+      "shots": [],
+      "notes": [
+        "server-side GitHub calls answered by the mock: 150 (api.github.com, github.com, codeload.github.com)",
+        "browser console errors (main context): 1 e.g. Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    }
+  ]
+}

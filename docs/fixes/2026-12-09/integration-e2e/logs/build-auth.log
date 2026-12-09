@@ -91,3 +91,337 @@ Import trace for requested module:
 239:6  Warning: Unused eslint-disable directive (no problems were reported).
 
 info  - Need to disable some ESLint rules? Learn more here: https://nextjs.org/docs/app/api-reference/config/eslint#disabling-rules
+   Collecting page data ...
+(node:9926) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:9927) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:9930) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+   Generating static pages (0/21) ...
+   Generating static pages (5/21) 
+   Generating static pages (10/21) 
+   Generating static pages (15/21) 
+ ✓ Generating static pages (21/21)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (app)                                                               Size  First Load JS
+┌ ƒ /                                                                  45.7 kB         207 kB
+├ ƒ /_not-found                                                          667 B         104 kB
+├ ƒ /.well-known/oauth-protected-resource/api/agent/v2/mcp               667 B         104 kB
+├ ƒ /.well-known/oauth-protected-resource/api/agent/v3/mcp               667 B         104 kB
+├ ƒ /account                                                             12 kB         215 kB
+├ ƒ /account/mfa/challenge                                               139 B         183 kB
+├ ƒ /account/mfa/enrol                                                   139 B         183 kB
+├ ƒ /admin                                                              9.7 kB         193 kB
+├ ○ /admin/icon.svg                                                        0 B            0 B
+├ ƒ /admin/retention                                                   1.97 kB         185 kB
+├ ƒ /admin/slo                                                           441 B         107 kB
+├ ƒ /admin/waitlist                                                      667 B         104 kB
+├ ƒ /agent/link                                                        6.84 kB         116 kB
+├ ƒ /api/account                                                         667 B         104 kB
+├ ƒ /api/account/export                                                  667 B         104 kB
+├ ƒ /api/account/identities/link                                         667 B         104 kB
+├ ƒ /api/account/profile                                                 667 B         104 kB
+├ ƒ /api/account/sessions                                                667 B         104 kB
+├ ƒ /api/actions/[actionId]                                              667 B         104 kB
+├ ƒ /api/admin/billing/assignment                                        667 B         104 kB
+├ ƒ /api/admin/billing/invoices                                          667 B         104 kB
+├ ƒ /api/admin/billing/suspension                                        667 B         104 kB
+├ ƒ /api/admin/ops/maintenance                                           667 B         104 kB
+├ ƒ /api/admin/ops/quotas                                                667 B         104 kB
+├ ƒ /api/admin/ops/retention                                             667 B         104 kB
+├ ƒ /api/admin/ops/retention/archives                                    667 B         104 kB
+├ ƒ /api/admin/ops/retention/archives/[id]/restore                       667 B         104 kB
+├ ƒ /api/admin/ops/retention/archives/[id]/verify                        667 B         104 kB
+├ ƒ /api/admin/ops/retention/holds                                       667 B         104 kB
+├ ƒ /api/admin/ops/retention/preview                                     667 B         104 kB
+├ ƒ /api/admin/ops/slo                                                   667 B         104 kB
+├ ƒ /api/admin/waitlist                                                  667 B         104 kB
+├ ƒ /api/admin/waitlist/admit                                            667 B         104 kB
+├ ƒ /api/admin/waitlist/history                                          667 B         104 kB
+├ ƒ /api/admin/waitlist/history/[requestId]                              667 B         104 kB
+├ ƒ /api/admin/waitlist/preview                                          667 B         104 kB
+├ ƒ /api/agent/link/start                                                667 B         104 kB
+├ ƒ /api/agent/link/token                                                667 B         104 kB
+├ ƒ /api/agent/oauth/revoke                                              667 B         104 kB
+├ ƒ /api/agent/v1/mcp                                                    667 B         104 kB
+├ ƒ /api/agent/v2/mcp                                                    667 B         104 kB
+├ ƒ /api/agent/v2/source                                                 667 B         104 kB
+├ ƒ /api/agent/v2/tools                                                  667 B         104 kB
+├ ƒ /api/agent/v3/mcp                                                    667 B         104 kB
+├ ƒ /api/auth/mfa/verify                                                 667 B         104 kB
+├ ƒ /api/bootstrap                                                       667 B         104 kB
+├ ƒ /api/connections/[id]/discover                                       667 B         104 kB
+├ ƒ /api/deployments/[id]                                                667 B         104 kB
+├ ƒ /api/deployments/[id]/events                                         667 B         104 kB
+├ ƒ /api/environments/[id]/deployments                                   667 B         104 kB
+├ ƒ /api/environments/[id]/drift                                         667 B         104 kB
+├ ƒ /api/environments/[id]/export                                        667 B         104 kB
+├ ƒ /api/environments/[id]/plan-steps                                    667 B         104 kB
+├ ƒ /api/environments/[id]/workspace                                     667 B         104 kB
+├ ƒ /api/health/[envId]                                                  667 B         104 kB
+├ ƒ /api/healthz                                                         667 B         104 kB
+├ ƒ /api/hosted/apps                                                     667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]                                             667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/events                                      667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/export                                      667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/grants                                      667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/grants/[grantId]                            667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/health                                      667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/invites                                     667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/invites/[inviteId]                          667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/invites/[inviteId]/resend                   667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/jobs/[jobId]                                667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/launch                                      667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/publish                                     667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/releases                                    667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/resume                                      667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/rollback                                    667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/suspend                                     667 B         104 kB
+├ ƒ /api/hosted/apps/[appId]/usage                                       667 B         104 kB
+├ ƒ /api/hosted/invites/accept                                           667 B         104 kB
+├ ƒ /api/hosted/ops/spending                                             667 B         104 kB
+├ ƒ /api/hosted/policy/admit                                             667 B         104 kB
+├ ƒ /api/hosted/session/terminate                                        667 B         104 kB
+├ ƒ /api/integrations/agent                                              667 B         104 kB
+├ ƒ /api/integrations/agent/grants                                       667 B         104 kB
+├ ƒ /api/integrations/agent/link                                         667 B         104 kB
+├ ƒ /api/integrations/agent/link/approve                                 667 B         104 kB
+├ ƒ /api/integrations/agent/link/revoke                                  667 B         104 kB
+├ ƒ /api/integrations/agent/review                                       667 B         104 kB
+├ ƒ /api/integrations/plugins                                            667 B         104 kB
+├ ƒ /api/integrations/plugins/catalog                                    667 B         104 kB
+├ ƒ /api/integrations/plugins/launch/check                               667 B         104 kB
+├ ƒ /api/integrations/plugins/launch/tokens                              667 B         104 kB
+├ ƒ /api/integrations/plugins/review                                     667 B         104 kB
+├ ƒ /api/integrations/plugins/revoke                                     667 B         104 kB
+├ ƒ /api/integrations/plugins/tokens                                     667 B         104 kB
+├ ƒ /api/integrations/plugins/tokens/revoke                              667 B         104 kB
+├ ƒ /api/internal/keepalive                                              667 B         104 kB
+├ ƒ /api/internal/metrics                                                667 B         104 kB
+├ ƒ /api/internal/recovery/readiness                                     667 B         104 kB
+├ ƒ /api/internal/slo/measurements                                       667 B         104 kB
+├ ƒ /api/internal/tick/agent                                             667 B         104 kB
+├ ƒ /api/internal/tick/alerts                                            667 B         104 kB
+├ ƒ /api/internal/tick/billing                                           667 B         104 kB
+├ ƒ /api/internal/tick/engine                                            667 B         104 kB
+├ ƒ /api/internal/tick/jobs                                              667 B         104 kB
+├ ƒ /api/internal/tick/outbox                                            667 B         104 kB
+├ ƒ /api/internal/tick/reconcile                                         667 B         104 kB
+├ ƒ /api/internal/tick/runbooks                                          667 B         104 kB
+├ ƒ /api/internal/tick/status                                            667 B         104 kB
+├ ƒ /api/logs/[envId]/[serviceId]                                        667 B         104 kB
+├ ƒ /api/me                                                              667 B         104 kB
+├ ƒ /api/navigator/runs                                                  667 B         104 kB
+├ ƒ /api/navigator/runs/[id]                                             667 B         104 kB
+├ ƒ /api/oidc/.well-known/openid-configuration                           667 B         104 kB
+├ ƒ /api/oidc/jwks                                                       667 B         104 kB
+├ ƒ /api/platform/v1/api-keys                                            667 B         104 kB
+├ ƒ /api/platform/v1/api-keys/[id]/revoke                                667 B         104 kB
+├ ƒ /api/platform/v1/audit/exports                                       667 B         104 kB
+├ ƒ /api/platform/v1/billing                                             667 B         104 kB
+├ ƒ /api/platform/v1/billing/export                                      667 B         104 kB
+├ ƒ /api/platform/v1/billing/webhook                                     667 B         104 kB
+├ ƒ /api/platform/v1/capabilities/check                                  667 B         104 kB
+├ ƒ /api/platform/v1/capabilities/propose                                667 B         104 kB
+├ ƒ /api/platform/v1/capability-catalog                                  667 B         104 kB
+├ ƒ /api/platform/v1/coding-agent/runs                                   667 B         104 kB
+├ ƒ /api/platform/v1/coding-agent/runs/[id]                              667 B         104 kB
+├ ƒ /api/platform/v1/coding-agent/runs/[id]/adopt                        667 B         104 kB
+├ ƒ /api/platform/v1/coding-agent/runs/[id]/cancel                       667 B         104 kB
+├ ƒ /api/platform/v1/coding-agent/runs/[id]/handoff                      667 B         104 kB
+├ ƒ /api/platform/v1/coding-agent/runs/[id]/resume                       667 B         104 kB
+├ ƒ /api/platform/v1/connections                                         667 B         104 kB
+├ ƒ /api/platform/v1/connections/[id]                                    667 B         104 kB
+├ ƒ /api/platform/v1/connections/[id]/revoke                             667 B         104 kB
+├ ƒ /api/platform/v1/connections/[id]/rotate                             667 B         104 kB
+├ ƒ /api/platform/v1/connections/[id]/rotation/abort                     667 B         104 kB
+├ ƒ /api/platform/v1/connections/[id]/rotation/promote                   667 B         104 kB
+├ ƒ /api/platform/v1/connections/[id]/verify                             667 B         104 kB
+├ ƒ /api/platform/v1/effects                                             667 B         104 kB
+├ ƒ /api/platform/v1/effects/[id]                                        667 B         104 kB
+├ ƒ /api/platform/v1/effects/[id]/readback                               667 B         104 kB
+├ ƒ /api/platform/v1/effects/[id]/resolve                                667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/autonomy                          667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/compute-recommendations           667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/domains                           667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/domains/revoke                    667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/domains/verify                    667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/drift                             667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/incidents                         667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/optimizer                         667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/placement                         667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/portability                       667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/resources                         667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/spend                             667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/state-backend                     667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/state-backend/probe               667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/state-backend/restores            667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/state-backend/restores/approve    667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/state-backend/restores/execute    667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/state-backend/restores/reject     667 B         104 kB
+├ ƒ /api/platform/v1/environments/[id]/teardown-review                   667 B         104 kB
+├ ƒ /api/platform/v1/github/binding                                      667 B         104 kB
+├ ƒ /api/platform/v1/github/binding/sync                                 667 B         104 kB
+├ ƒ /api/platform/v1/github/binding/unbind                               667 B         104 kB
+├ ƒ /api/platform/v1/github/branches                                     667 B         104 kB
+├ ƒ /api/platform/v1/github/callback                                     667 B         104 kB
+├ ƒ /api/platform/v1/github/discovery                                    667 B         104 kB
+├ ƒ /api/platform/v1/github/inspect                                      667 B         104 kB
+├ ƒ /api/platform/v1/github/project-source                               667 B         104 kB
+├ ƒ /api/platform/v1/github/webhook                                      667 B         104 kB
+├ ƒ /api/platform/v1/machines                                            667 B         104 kB
+├ ƒ /api/platform/v1/machines/[id]/heartbeat                             667 B         104 kB
+├ ƒ /api/platform/v1/machines/[id]/jobs/[jti]/grant                      667 B         104 kB
+├ ƒ /api/platform/v1/machines/[id]/jobs/[jti]/logs                       667 B         104 kB
+├ ƒ /api/platform/v1/machines/[id]/jobs/[jti]/result                     667 B         104 kB
+├ ƒ /api/platform/v1/machines/[id]/poll                                  667 B         104 kB
+├ ƒ /api/platform/v1/machines/[id]/revoke                                667 B         104 kB
+├ ƒ /api/platform/v1/machines/[id]/update                                667 B         104 kB
+├ ƒ /api/platform/v1/machines/register                                   667 B         104 kB
+├ ƒ /api/platform/v1/managed-services                                    667 B         104 kB
+├ ƒ /api/platform/v1/mixed-output-preauthorizations                      667 B         104 kB
+├ ƒ /api/platform/v1/mixed-output-preauthorizations/[id]/revoke          667 B         104 kB
+├ ƒ /api/platform/v1/mixed/plans                                         667 B         104 kB
+├ ƒ /api/platform/v1/mixed/plans/[id]                                    667 B         104 kB
+├ ƒ /api/platform/v1/mixed/plans/[id]/children                           667 B         104 kB
+├ ƒ /api/platform/v1/mixed/plans/[id]/economics                          667 B         104 kB
+├ ƒ /api/platform/v1/mixed/plans/[id]/start                              667 B         104 kB
+├ ƒ /api/platform/v1/operations                                          667 B         104 kB
+├ ƒ /api/platform/v1/operations/[id]                                     667 B         104 kB
+├ ƒ /api/platform/v1/operations/[id]/approve                             667 B         104 kB
+├ ƒ /api/platform/v1/operations/[id]/cancel                              667 B         104 kB
+├ ƒ /api/platform/v1/operations/[id]/events                              667 B         104 kB
+├ ƒ /api/platform/v1/operations/[id]/mixed-run                           667 B         104 kB
+├ ƒ /api/platform/v1/operations/[id]/mixed-run/cancel                    667 B         104 kB
+├ ƒ /api/platform/v1/operations/[id]/mixed-run/reconcile                 667 B         104 kB
+├ ƒ /api/platform/v1/operations/[id]/mixed-run/teardown                  667 B         104 kB
+├ ƒ /api/platform/v1/operations/[id]/reject                              667 B         104 kB
+├ ƒ /api/platform/v1/operations/[id]/start-portability                   667 B         104 kB
+├ ƒ /api/platform/v1/recovery                                            667 B         104 kB
+├ ƒ /api/platform/v1/recovery/items/[id]/decide                          667 B         104 kB
+├ ƒ /api/platform/v1/releases                                            667 B         104 kB
+├ ƒ /api/platform/v1/releases/[id]                                       667 B         104 kB
+├ ƒ /api/platform/v1/releases/[id]/approve-migration                     667 B         104 kB
+├ ƒ /api/platform/v1/runbooks                                            667 B         104 kB
+├ ƒ /api/platform/v1/runbooks/[id]/runs                                  667 B         104 kB
+├ ƒ /api/platform/v1/runbooks/[id]/schedules                             667 B         104 kB
+├ ƒ /api/platform/v1/runbooks/runs                                       667 B         104 kB
+├ ƒ /api/platform/v1/runbooks/runs/[id]                                  667 B         104 kB
+├ ƒ /api/platform/v1/runbooks/runs/[id]/approve                          667 B         104 kB
+├ ƒ /api/platform/v1/runbooks/runs/[id]/cancel                           667 B         104 kB
+├ ƒ /api/platform/v1/runbooks/schedules                                  667 B         104 kB
+├ ƒ /api/platform/v1/runbooks/schedules/[id]/approve                     667 B         104 kB
+├ ƒ /api/platform/v1/runbooks/schedules/[id]/state                       667 B         104 kB
+├ ƒ /api/platform/v1/runners                                             667 B         104 kB
+├ ƒ /api/platform/v1/runners/[id]/heartbeat                              667 B         104 kB
+├ ƒ /api/platform/v1/runners/[id]/jobs/[jti]/grant                       667 B         104 kB
+├ ƒ /api/platform/v1/runners/[id]/jobs/[jti]/logs                        667 B         104 kB
+├ ƒ /api/platform/v1/runners/[id]/jobs/[jti]/result                      667 B         104 kB
+├ ƒ /api/platform/v1/runners/[id]/poll                                   667 B         104 kB
+├ ƒ /api/platform/v1/runners/[id]/revoke                                 667 B         104 kB
+├ ƒ /api/platform/v1/runners/[id]/update                                 667 B         104 kB
+├ ƒ /api/platform/v1/runners/register                                    667 B         104 kB
+├ ƒ /api/platform/v1/runners/tokens                                      667 B         104 kB
+├ ƒ /api/platform/v1/standing-grants                                     667 B         104 kB
+├ ƒ /api/platform/v1/standing-grants/[id]/revoke                         667 B         104 kB
+├ ƒ /api/platform/v1/workspace/policy                                    667 B         104 kB
+├ ƒ /api/projects/[id]                                                   667 B         104 kB
+├ ƒ /api/projects/[id]/alerts                                            667 B         104 kB
+├ ƒ /api/projects/[id]/alerts/events                                     667 B         104 kB
+├ ƒ /api/projects/[id]/audit                                             667 B         104 kB
+├ ƒ /api/projects/[id]/revisions                                         667 B         104 kB
+├ ƒ /api/projects/[id]/stream                                            667 B         104 kB
+├ ƒ /api/providers/[id]/health                                           667 B         104 kB
+├ ƒ /api/readyz                                                          667 B         104 kB
+├ ƒ /api/revisions/[id]                                                  667 B         104 kB
+├ ƒ /api/secrets                                                         667 B         104 kB
+├ ƒ /api/waitlist                                                        667 B         104 kB
+├ ƒ /api/workspace                                                       667 B         104 kB
+├ ƒ /api/workspace/invitations                                           667 B         104 kB
+├ ƒ /api/workspace/invites                                               667 B         104 kB
+├ ƒ /api/workspace/invites/[id]                                          667 B         104 kB
+├ ƒ /api/workspace/invites/[id]/accept                                   667 B         104 kB
+├ ƒ /api/workspace/invites/[id]/resend                                   667 B         104 kB
+├ ƒ /api/workspace/leave                                                 667 B         104 kB
+├ ƒ /api/workspace/members/[id]                                          667 B         104 kB
+├ ƒ /api/workspace/mfa                                                   667 B         104 kB
+├ ƒ /api/workspace/ownership                                             667 B         104 kB
+├ ƒ /api/workspace/retention-destination                                 667 B         104 kB
+├ ƒ /api/workspace/select                                                667 B         104 kB
+├ ƒ /api/workspace/sharing                                               667 B         104 kB
+├ ƒ /apps                                                              5.27 kB         131 kB
+├ ƒ /apps/[appId]                                                      18.3 kB         182 kB
+├ ƒ /apps/accept                                                       4.12 kB         126 kB
+├ ƒ /apps/new                                                          5.23 kB         156 kB
+├ ƒ /auth/callback                                                       667 B         104 kB
+├ ƒ /auth/continue                                                       667 B         104 kB
+├ ƒ /auth/signout                                                        667 B         104 kB
+├ ƒ /forgot-password                                                     190 B         191 kB
+├ ƒ /gimbal                                                            1.28 kB         110 kB
+├ ƒ /guide                                                             1.37 kB         131 kB
+├ ƒ /hosted-gateway/[host]/[[...path]]                                   667 B         104 kB
+├ ○ /icon.svg                                                              0 B            0 B
+├ ƒ /integrations                                                      11.5 kB         115 kB
+├ ƒ /invite                                                            7.13 kB         184 kB
+├ ƒ /login                                                               190 B         191 kB
+├ ○ /og.png                                                              667 B         104 kB
+├ ƒ /onboarding                                                        19.3 kB         182 kB
+├ ƒ /overview                                                          6.79 kB         129 kB
+├ ƒ /p/[slug]                                                          1.41 kB         107 kB
+├ ƒ /p/[slug]/activity                                                 12.2 kB         134 kB
+├ ƒ /p/[slug]/deploys                                                  17.8 kB         147 kB
+├ ƒ /p/[slug]/navigator                                                20.5 kB         135 kB
+├ ƒ /p/[slug]/observe                                                  19.5 kB         178 kB
+├ ƒ /p/[slug]/repository                                               5.78 kB         126 kB
+├ ƒ /p/[slug]/revisions                                                13.5 kB         173 kB
+├ ƒ /p/[slug]/security                                                 14.4 kB         137 kB
+├ ƒ /p/[slug]/settings                                                 20.7 kB         152 kB
+├ ƒ /p/[slug]/source                                                   14.7 kB         177 kB
+├ ƒ /platform                                                            178 B         107 kB
+├ ƒ /platform/coding-agent                                               187 B         129 kB
+├ ƒ /platform/coding-agent/[id]                                          186 B         129 kB
+├ ƒ /platform/connections                                              6.33 kB         150 kB
+├ ƒ /platform/connections/aws                                          13.2 kB         151 kB
+├ ƒ /platform/connections/aws/action                                     667 B         104 kB
+├ ƒ /platform/connections/confirm                                       3.9 kB         147 kB
+├ ƒ /platform/deployments/[id]                                         3.96 kB         119 kB
+├ ƒ /platform/environments                                               178 B         107 kB
+├ ƒ /platform/environments/[id]                                        17.6 kB         134 kB
+├ ƒ /platform/environments/[id]/incidents                              6.13 kB         116 kB
+├ ƒ /platform/operations/[id]                                          18.2 kB         143 kB
+├ ƒ /platform/placement                                                12.8 kB         140 kB
+├ ƒ /platform/plugins                                                  9.72 kB         113 kB
+├ ƒ /platform/readiness                                                  178 B         107 kB
+├ ƒ /platform/releases                                                   178 B         107 kB
+├ ƒ /platform/releases/[id]                                            5.78 kB         113 kB
+├ ƒ /platform/runbooks                                                 6.45 kB         113 kB
+├ ƒ /platform/runbooks/runs/[id]                                       4.35 kB         119 kB
+├ ƒ /platform/runners                                                    667 B         104 kB
+├ ƒ /platform/settings                                                 8.93 kB         116 kB
+├ ƒ /platform/source                                                   11.8 kB         135 kB
+├ ƒ /platform/standing-grants                                          7.68 kB         117 kB
+├ ƒ /preview/[deploymentId]/[serviceId]                                 3.2 kB         115 kB
+├ ƒ /privacy                                                           2.05 kB         109 kB
+├ ƒ /reset-password                                                      190 B         191 kB
+├ ƒ /signup                                                              199 B         191 kB
+├ ƒ /terms                                                             2.05 kB         109 kB
+├ ƒ /waitlist                                                            883 B         114 kB
+└ ƒ /workspace                                                         3.98 kB         141 kB
++ First Load JS shared by all                                           104 kB
+  ├ chunks/1255-d8a1861c775d9bcc.js                                    46.3 kB
+  ├ chunks/4bd1b696-100b9d70ed4e49c1.js                                54.2 kB
+  └ other shared chunks (total)                                        3.12 kB
+
+
+ƒ Middleware                                                            101 kB
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+
+real	12m51.546s
+user	13m11.730s
+sys	1m16.582s

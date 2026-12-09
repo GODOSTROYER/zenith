@@ -5,7 +5,8 @@
  * one sandbox deploy. Screens at 1440x900 and 390x844 (dsf 2) with a demo- prefix.
  * usage: BASE=http://localhost:3401 node demo.cjs   (data seeded with scripts/seed.ts: project atlas)
  */
-const { chromium } = require("playwright");
+// The preinstalled global Playwright (its browsers are in /opt/pw-browsers); the repo pins another version.
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const fs = require("node:fs");
 const path = require("node:path");
 const BASE = process.env.BASE || "http://localhost:3401";
@@ -46,7 +47,8 @@ const banner = (page) => page.locator("[data-demo-mode-banner]").first().isVisib
     await page.getByRole("button", { name: "Compare placement" }).click();
     await page.getByRole("button", { name: /^Use this cloud: / }).first().waitFor({ timeout: 120_000 });
     const n = await page.getByRole("button", { name: /^Use this cloud: / }).count();
-    check("candidates returned (no signer_unavailable)", n > 0 && !(await page.getByText(/signing key/i).first().isVisible().catch(() => false)), { candidates: n });
+    const signerNote = await page.getByText(/control-plane signing key is not configured/i).first().isVisible().catch(() => false);
+    check("candidates returned, no signer_unavailable note (ephemeral demo key)", n > 0 && !signerNote, { candidates: n, signerNote });
     await shot(page, "demo-03-placement-compare", true);
   });
   await attempt("vm prices", async () => {
@@ -60,6 +62,14 @@ const banner = (page) => page.locator("[data-demo-mode-banner]").first().isVisib
   });
   begin("C4", "Demo mode: one sandbox deploy");
   await attempt("deploy", async () => {
+    // The seed leaves staging deployed with no pending change: make one (web replicas +1) through the action API.
+    const upd = await page.evaluate(async () => {
+      const j = await (await fetch("/api/projects/atlas")).json();
+      const m = j.project.workingManifest; m.services[0].replicas = (m.services[0].replicas || 1) + 1;
+      const r = await fetch("/api/actions/project.updateManifest", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: { projectId: j.project.id, manifest: m }, mode: "execute", scope: { projectId: j.project.id } }) });
+      return { status: r.status, body: (await r.text()).slice(0, 300) };
+    }).catch((e) => ({ status: 0, body: String(e) }));
+    check("working-copy change (web replicas +1) saved", upd.status === 200 && /"ok":true/.test(upd.body), upd);
     await goto(page, "/p/atlas");
     await page.getByRole("button", { name: /pending changes?.*Review|Review pending changes/ }).first().click();
     const deploy = page.getByRole("button", { name: /^(Deploy to |Rehearse in )/ }).first();

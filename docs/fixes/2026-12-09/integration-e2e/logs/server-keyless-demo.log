@@ -1,0 +1,21 @@
+   ▲ Next.js 15.5.29
+   - Local:        http://localhost:3401
+   - Network:      http://192.0.2.2:3401
+
+ ✓ Starting...
+ ⚠ "next start" does not work with "output: standalone" configuration. Use "node .next/standalone/server.js" instead.
+==============================================================================
+WARNING: ZENITH IS RUNNING IN DEMO MODE UNDER NODE_ENV=production
+
+  ZENITH_DEMO_MODE=1 and no Supabase keys: there is NO SIGN-IN.
+  EVERY VISITOR who can reach this port is a workspace ADMIN, and can
+  read and change every workspace, credential reference and deployment.
+
+  This is for a local or throwaway demo only. NOT FOR PRODUCTION.
+  To turn sign-in on: rebuild with NEXT_PUBLIC_SUPABASE_URL and
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, and unset ZENITH_DEMO_MODE.
+==============================================================================
+ ✓ Ready in 659ms
+(node:21690) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+DEMO MODE: using an ephemeral, in-memory control-plane signing key; grants are invalid after restart; never use in production.

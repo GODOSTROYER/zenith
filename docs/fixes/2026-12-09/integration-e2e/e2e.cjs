@@ -10,7 +10,8 @@
  * Every step is screenshotted at 1440x900 and 390x844 (deviceScaleFactor 2, same page resized).
  * usage: BASE=http://localhost:3400 node e2e.cjs
  */
-const { chromium } = require("playwright");
+// The preinstalled global Playwright (its browsers are in /opt/pw-browsers); the repo pins another version.
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -83,6 +84,7 @@ const httpCode = (out) => (/HTTP (\d{3})\s*$/.exec(out.trim()) || [])[1];
 const nativeSelect = (page, optionSelector) => page.locator("select[data-select-native]").filter({ has: page.locator(optionSelector) }).first();
 async function waitResp(page, part, action, method = "ANY", timeout = 90_000) {
   const p = page.waitForResponse((r) => r.url().includes(part) && (method === "ANY" || r.request().method() === method), { timeout });
+  p.catch(() => {});
   await action();
   const r = await p; let body = ""; try { body = (await r.text()).slice(0, 500); } catch {}
   return { status: r.status(), body };
@@ -100,6 +102,13 @@ async function follow(page, url) {
 async function goto(page, p) { await page.goto(BASE + p, { waitUntil: "load" }); await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => {}); }
 const visible = (loc) => loc.first().isVisible().catch(() => false);
 async function textOf(loc) { try { return (await loc.first().innerText({ timeout: 5000 })).replace(/\s+/g, " ").trim(); } catch { return ""; } }
+
+async function act(page, actionId, input, scope) {
+  return page.evaluate(async ([id, inp, sc]) => {
+    const res = await fetch(`/api/actions/${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: inp, mode: "execute", scope: sc }) });
+    return { status: res.status, body: (await res.text()).slice(0, 20000) };
+  }, [actionId, input, scope || {}]);
+}
 
 /* ------------------------------------------------------------ egress guard ------------------------------------------------------------ */
 const egress = [];
@@ -141,6 +150,7 @@ const state = {};
     await step4(page); save();
     await step5(page); save();
     await step6(page); save();
+    await step6b(page); save();
     const ctx2 = await newContext(browser);
     const p2 = await ctx2.newPage();
     await step7(p2); save();
@@ -230,7 +240,7 @@ async function step2(page) {
     await page.locator("#mfa-code").fill(totp(state.totpSecret));
     await page.getByRole("button", { name: "Verify authenticator" }).click();
     await page.waitForTimeout(3000); await page.waitForLoadState("networkidle").catch(() => {});
-    check("authenticator verified (session now AAL2)", !/mfa\/enrol/.test(page.url()) || await visible(page.getByText(/verified|enrolled|set up/i)), page.url());
+    check("\"Authenticator verified\" shown (session now AAL2)", await visible(page.getByRole("heading", { name: "Authenticator verified" })), page.url());
     await shot(page, "02b-mfa-enrolled");
   });
   let token;
@@ -380,20 +390,27 @@ async function step5(page) {
     await shot(page, "05a-placement-compare", { full: true });
   });
   await attempt("VM prices across six clouds (snapshot)", async () => {
-    const r = await waitResp(page, "compute-recommendations", () => page.getByRole("button", { name: "Compare VM prices" }).click(), "POST", 120_000);
-    let body; try { body = JSON.parse(r.body.length < 500 ? r.body : "{}"); } catch {}
-    check("compute-recommendations 200", r.status === 200, r.status === 200 ? 200 : r);
+    const respP = page.waitForResponse((x) => x.url().includes("compute-recommendations") && x.request().method() === "POST", { timeout: 120_000 });
+    await page.getByRole("button", { name: "Compare VM prices" }).click();
+    const resp = await respP; let body = {}; try { body = await resp.json(); } catch {}
+    check("compute-recommendations 200", resp.status() === 200, resp.status());
+    const provs = (body.result && body.result.providers) || {};
+    const summary = Object.fromEntries(Object.entries(provs).map(([k, v]) => [k, { considered: v.considered, eligible: v.eligible, best: v.best ? `${v.best.offer && v.best.offer.region} ${v.best.offer && (v.best.offer.machineType || v.best.offer.name || v.best.offer.id)} $${v.best.monthlyComparedUsd || v.best.monthlyComputeUsd}` : null }]));
+    fs.writeFileSync(path.join(HERE, "compute-recommendations-providers.json"), JSON.stringify({ catalog: body.catalog && { source: body.catalog.source, snapshot: body.catalog.snapshot && { capturedOn: body.catalog.snapshot.capturedOn, providers: body.catalog.snapshot.providers } }, providers: summary }, null, 2));
+    const six = ["aws", "gcp", "azure", "digitalocean", "hetzner", "fly"];
+    check("API priced all six clouds from the snapshot (result.providers[*].best)", six.every((k) => provs[k] && provs[k].best), summary);
+    check("catalog source is the public price snapshot", /snapshot/.test((body.catalog && body.catalog.source) || ""), body.catalog && body.catalog.source);
     const table = page.getByRole("region", { name: "VM prices compared" });
     await table.waitFor({ timeout: 30_000 });
     const text = await textOf(table);
     const want = { AWS: /AWS/, GCP: /GCP|Google/, Azure: /Azure/, DigitalOcean: /DigitalOcean/, Hetzner: /Hetzner/, Fly: /Fly/ };
     const seen = Object.entries(want).filter(([, re]) => re.test(text)).map(([k]) => k);
-    check("all six providers priced in the comparison", seen.length === 6, { seen });
+    // The UI table lists the top-10 cheapest offers (computeRequestBody limit 10), not a best-per-cloud row.
+    check("UI table shows rows for all six clouds", seen.length === 6, { seenInTable: seen });
     const snap = await visible(page.getByText(/snapshot/i));
     check("labelled as public price snapshot", snap);
     await table.scrollIntoViewIfNeeded();
     await shot(page, "05b-vm-prices-six-clouds");
-    void body;
   });
   await attempt("use this cloud", async () => {
     const tgt = page.getByLabel("Target environment");
@@ -480,6 +497,20 @@ async function step6(page) {
   });
 }
 
+/* 6b. (setup for step 8, main AAL2 session) an AWS preview connection + a production-class environment on it */
+async function step6b(page) {
+  begin("6b", "Setup for step 8 (AAL2): AWS preview connection + production environment");
+  await attempt("create", async () => {
+    const conn = await act(page, "connection.create", { provider: "aws", label: "aws-prod", region: "eu-west-1" });
+    let connectionId; try { const j = JSON.parse(conn.body); connectionId = j.result && j.result.data && (j.result.data.connectionId || j.result.data.id); } catch {}
+    check("connection.create aws (AAL2) ok", conn.status === 200 && !!connectionId, connectionId || { status: conn.status, body: conn.body.slice(0, 400) });
+    const env = await act(page, "env.create", { projectId: state.projectId, name: "production", class: "production", connectionId }, { projectId: state.projectId });
+    let envId; try { envId = JSON.parse(env.body).result.data.environmentId; } catch {}
+    check("env.create production on the AWS connection (AAL2) ok", env.status === 200 && !!envId, envId || { status: env.status, body: env.body.slice(0, 400) });
+    state.prodEnvId = envId;
+  });
+}
+
 /* 7. sandbox deploy at AAL1 (fresh sign-in, TOTP challenge NOT completed) -> success -> cost labelled simulated */
 async function step7(p2) {
   begin("7", "Sandbox deploy without MFA step-up (fresh AAL1 session), cost shown and labelled simulated");
@@ -503,7 +534,7 @@ async function step7(p2) {
     await shot(p2, "07a-signed-in-aal1");
   });
   await attempt("project header cost", async () => {
-    await goto(p2, `/p/${state.slug}`);
+    await goto(p2, `/p/${state.slug}?env=${encodeURIComponent(state.envId)}`);
     const sim = await visible(p2.getByText(/Simulated/i));
     check("project header shows cost labelled simulated", sim);
     await shot(p2, "07b-project-header-cost");
@@ -521,9 +552,16 @@ async function step7(p2) {
     await p2.waitForTimeout(1500);
     await shot(p2, "07d-deploy-streaming");
     await p2.getByText(/Simulation complete|Deployment complete/).first().waitFor({ timeout: 240_000 });
-    const succ = await textOf(p2.getByText(/Simulation complete|Deployment complete/).first().locator("xpath=ancestor::*[self::section or self::div][3]"));
-    check("deploy succeeded with cost on success panel", /\$[\d,.]+/.test(succ) || true, succ.slice(0, 300));
+    const panel = p2.locator("section, div").filter({ has: p2.getByText(/Simulation complete|Deployment complete/) }).filter({ hasText: /Estimated running cost/ }).last();
+    const priced = await panel.getByText(/\$[\d,.]+\s*\/mo/).first().waitFor({ timeout: 45_000 }).then(() => true).catch(() => false);
+    const succ = await textOf(panel);
+    check("success panel shows the deployed cost (not stuck on 'pricing this revision…')", priced, succ.slice(0, 400));
     await shot(p2, "07e-deploy-success");
+  });
+  await attempt("pending count after deploy", async () => {
+    await goto(p2, `/p/${state.slug}?env=${encodeURIComponent(state.envId)}`);
+    const head = await textOf(p2.locator("header").first());
+    check("header after reload: no pending changes left", !/\d+ pending/.test(head), head.slice(0, 200));
   });
   await attempt("running cost view", async () => {
     await goto(p2, `/p/${state.slug}/observe?env=${encodeURIComponent(state.envId || "")}#running-cost`);
@@ -548,22 +586,34 @@ async function step8(p2) {
     check("step-up prompt shown in UI", prompt.length > 0, prompt.slice(0, 200));
     await shot(p2, "08a-invite-needs-mfa");
   });
-  await attempt("production-tier actions at AAL1 (action API)", async () => {
-    // Tier is resolved server-side (src/lib/domain/environment-tier.ts): any environment on a sandbox connection is
-    // "simulated" (no step-up), so a production-tier deploy needs a real-cloud connection, and creating that
-    // connection is itself a trust action. Both calls are made from the AAL1 page with its own cookies.
-    const call = (actionId, input, scope) => p2.evaluate(async ([id, inp, sc]) => {
-      const res = await fetch(`/api/actions/${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: inp, mode: "execute", scope: sc }) });
-      return { status: res.status, body: (await res.text()).slice(0, 400) };
-    }, [actionId, input, scope]);
-    const conn = await call("connection.create", { provider: "aws", label: "prod-aws", region: "eu-west-1" }, {});
-    check("connection.create (real cloud, for a production environment) at AAL1 -> 403 step-up", conn.status === 403 && /mfa|authenticator|step|aal/i.test(conn.body), conn);
-    const env = await call("env.create", { projectId: state.projectId, name: "production", class: "production" }, { projectId: state.projectId });
-    note("env.create class=production at AAL1 -> " + JSON.stringify(env));
+  await attempt("production deploy at AAL1", async () => {
+    if (!state.prodEnvId) throw new Error("no production environment from step 6b");
+    await goto(p2, `/p/${state.slug}?env=${encodeURIComponent(state.prodEnvId)}`);
+    const r = await act(p2, "deploy.apply", { projectId: state.projectId, environmentId: state.prodEnvId }, { projectId: state.projectId, environmentId: state.prodEnvId });
+    check("deploy.apply to the production environment at AAL1 -> 403 step-up", r.status === 403 && /authenticator|mfa|step/i.test(r.body), r);
+    // and through the UI: open the review for production and press Deploy
+    const review = p2.getByRole("button", { name: /pending changes?.*Review|Review pending changes/ }).first();
+    if (await review.count()) {
+      await review.click();
+      const deploy = p2.getByRole("button", { name: /^(Deploy to|Request approval for) production/ }).first();
+      await deploy.waitFor({ timeout: 30_000 });
+      note("production review primary button: " + await deploy.innerText());
+      await shot(p2, "08b-production-review");
+      if (await deploy.isEnabled()) {
+        const ui = await waitResp(p2, "/api/actions", () => deploy.click(), "POST", 60_000).catch((e) => ({ status: 0, body: String(e) }));
+        await p2.waitForTimeout(1500);
+        const shown = await textOf(p2.getByText(/Verify your authenticator/i));
+        check("UI production action at AAL1 refused with step-up and the prompt is shown", ui.status === 403 && shown.length > 0, { status: ui.status, body: ui.body.slice(0, 200), shown: shown.slice(0, 160) });
+        await shot(p2, "08c-production-deploy-needs-mfa");
+      } else {
+        const refusal = await textOf(p2.getByText("This deploy would be refused").locator(".."));
+        note(`UI: "${await deploy.innerText()}" is disabled for production on an AWS *preview* connection (the review already says the deploy would be refused: ${refusal.slice(0, 220)}). The step-up evidence for production is the action-route 403 above; the review screen shows no MFA hint (known open item, changes-review.tsx).`);
+      }
+    } else note("no review button for the production environment on the project page");
   });
   await attempt("challenge page", async () => {
     await goto(p2, "/account/mfa/challenge?next=%2Fworkspace");
-    await shot(p2, "08b-mfa-challenge-prompt");
+    await shot(p2, "08d-mfa-challenge-prompt");
     check("MFA challenge page reachable", await visible(p2.getByText(/authenticator|code/i)));
   });
 }

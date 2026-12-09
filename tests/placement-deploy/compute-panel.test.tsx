@@ -90,6 +90,21 @@ describe("rendering the comparison", () => {
     expect(html).toContain('aria-label="Use this cloud: AWS eu-west-1"');
     expect(evidenceDate(computeCandidates(ok)[1])).toBe("2026-12-01");
   });
+  it("lists the best fit of every cloud even when one provider holds every ranked slot (integration E2E step 5)", () => {
+    const flyOnly = [candidate("fly", "shared-cpu-1x", "3"), candidate("fly", "shared-cpu-2x", "4")];
+    const best = { aws: candidate("aws", "c6i.large", "62"), gcp: candidate("gcp", "e2-standard-2", "48"), azure: candidate("azure", "F2s_v2", "61"),
+      digitalocean: candidate("digitalocean", "c-2", "42"), hetzner: candidate("hetzner", "ccx13", "42.49"), fly: flyOnly[0] };
+    const data = { ...ok, result: { ...ok.result, chosen: flyOnly[0] as never, alternatives: flyOnly as never,
+      providers: Object.fromEntries(Object.entries(best).map(([p, c]) => [p, { considered: 10, eligible: 5, best: c }])) as never } };
+    const rows = computeCandidates(data as never);
+    expect(new Set(rows.map((c) => c.offer.provider))).toEqual(new Set(["fly", "aws", "gcp", "azure", "digitalocean", "hetzner"]));
+    expect(rows[0]).toBe(flyOnly[0]);
+    expect(rows.slice(1, 6).map((c) => c.offer.provider)).toEqual(["digitalocean", "hetzner", "gcp", "azure", "aws"]);
+    expect(rows).toHaveLength(7);
+    const html = renderToStaticMarkup(<ComputeOutcomeView outcome={{ kind: "ok", data: data as never }} simulated={false} />);
+    for (const name of ["ccx13", "c6i.large", "e2-standard-2", "F2s_v2", "c-2"]) expect(html).toContain(name);
+  });
+
   it("renders an unknown provider string as given", () => {
     const data = { ...ok, result: { ...ok.result, chosen: candidate("newcloud", "x-1", "5") as never, alternatives: [] } };
     expect(renderToStaticMarkup(<ComputeOutcomeView outcome={{ kind: "ok", data }} simulated={false} />)).toContain("newcloud");

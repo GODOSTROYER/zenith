@@ -67,6 +67,8 @@ export interface WireComputeResponse {
     asOf?: string;
     chosen: WireComputeCandidate | null;
     alternatives: WireComputeCandidate[];
+    /** Best fit per cloud (fix/cloud-catalog); any provider key may appear. */
+    providers?: Record<string, { considered?: number; eligible?: number; best?: WireComputeCandidate | null } | undefined>;
     consideredCount?: number;
     eligibleCount?: number;
     rejectedCount?: number;
@@ -135,10 +137,19 @@ export function candidateMonthly(c: WireComputeCandidate): string {
   return c.monthlyComparedUsd ?? c.monthlyComputeUsd;
 }
 
+const usd = (text: string): number => {
+  const n = Number(text);
+  return Number.isFinite(n) ? n : NaN;
+};
+
 export function computeCandidates(data: WireComputeResponse): WireComputeCandidate[] {
   const seen = new Set<string>();
   const out: WireComputeCandidate[] = [];
-  for (const c of [...(data.result.chosen ? [data.result.chosen] : []), ...(data.result.alternatives ?? [])]) {
+  // The overall pick, then the best fit of every cloud that has one (cheapest first) so the comparison spans
+  // clouds even when one provider holds every top-N slot, then the remaining ranked alternatives.
+  const perCloud = Object.values(data.result.providers ?? {}).map((p) => p?.best).filter((c): c is WireComputeCandidate => Boolean(c?.offer))
+    .sort((a, b) => usd(a.monthlyComparedUsd ?? a.monthlyComputeUsd) - usd(b.monthlyComparedUsd ?? b.monthlyComputeUsd));
+  for (const c of [...(data.result.chosen ? [data.result.chosen] : []), ...perCloud, ...(data.result.alternatives ?? [])]) {
     if (!c?.offer || seen.has(c.offer.id)) continue;
     seen.add(c.offer.id);
     out.push(c);
@@ -146,10 +157,6 @@ export function computeCandidates(data: WireComputeResponse): WireComputeCandida
   return out;
 }
 
-const usd = (text: string): number => {
-  const n = Number(text);
-  return Number.isFinite(n) ? n : NaN;
-};
 
 export interface CloudChoice {
   provider: string;

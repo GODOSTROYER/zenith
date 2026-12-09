@@ -9,7 +9,7 @@ import { haptic } from "@/lib/haptics";
 import { ease, PRESS_SCALE, useTheme } from "@/theme";
 
 /** How long the finger has to stay down. Long enough to be a decision, short enough not to be a chore. */
-export const HOLD_MS = 1200;
+const HOLD_MS = 1200;
 /** Matches the kit's large Button so the footer reads the same with either control. */
 const HEIGHT = 54;
 
@@ -43,6 +43,7 @@ export function HoldButton({ title, onConfirm, onAccessibleActivate, icon, loadi
   // The finger lifted before the bar filled: say that nothing happened.
   const [releasedEarly, setReleasedEarly] = useState(false);
   const off = !!disabled || !!loading;
+  const ink = disabled ? "ghost" : "onSignal";
 
   // The fill stays full while the action runs; a failed attempt hands the button back empty.
   useEffect(() => {
@@ -99,21 +100,21 @@ export function HoldButton({ title, onConfirm, onAccessibleActivate, icon, loadi
             paddingHorizontal: t.space.xl,
             borderRadius: t.radius.control,
             borderCurve: "continuous",
-            backgroundColor: t.c.signal,
+            // Disabled the way the kit's Button is: it keeps its shape and gives up its colour.
+            backgroundColor: disabled ? t.c.press : t.c.signal,
             overflow: "hidden",
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "center",
             gap: t.space.sm,
-            opacity: disabled ? 0.45 : 1,
             transform: [{ scale: holding ? PRESS_SCALE : 1 }],
             transitionProperty: "transform",
             transitionDuration: t.duration.press,
             transitionTimingFunction: ease.cssOut,
           }}>
           <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.fill, { backgroundColor: t.c.onSignal }, fillStyle]} />
-          {loading ? <ActivityIndicator color={t.c.onSignal} /> : icon ? <Icon icon={icon} tone="onSignal" size={18} strokeWidth={1.8} /> : null}
-          <Text variant="button" tone="onSignal" numberOfLines={1}>
+          {loading ? <ActivityIndicator size="small" color={t.c.onSignal} /> : icon ? <Icon icon={icon} tone={ink} size={18} strokeWidth={1.8} /> : null}
+          <Text variant="button" tone={ink} numberOfLines={1} style={{ flexShrink: 1 }}>
             {holding ? "Keep holding" : title}
           </Text>
         </Animated.View>

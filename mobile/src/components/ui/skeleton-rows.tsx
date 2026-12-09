@@ -2,6 +2,7 @@ import { View } from "react-native";
 
 import { useTheme } from "@/theme";
 
+import { a11yState } from "./a11y";
 import { Divider } from "./divider";
 import { Skeleton } from "./skeleton";
 import { Surface } from "./surface";
@@ -24,7 +25,7 @@ export interface SkeletonRowsProps {
 export function SkeletonRows({ count = 4, leading }: SkeletonRowsProps) {
   const t = useTheme();
   return (
-    <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading" accessibilityState={{ busy: true }}>
+    <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading" {...a11yState({ busy: true })}>
       <Surface padded={false}>
         {Array.from({ length: count }, (_, index) => {
           const [title, subtitle] = WIDTHS[index % WIDTHS.length];

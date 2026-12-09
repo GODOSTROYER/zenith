@@ -3,6 +3,7 @@ import { ActivityIndicator, Text as RNText, View, type StyleProp, type TextStyle
 
 import { useTheme, type Palette } from "@/theme";
 
+import { a11yState } from "./a11y";
 import { AnimatedPressable, fireHaptic, usePressScale, type PressHaptic } from "./press";
 import { Text } from "./text";
 
@@ -72,7 +73,7 @@ export function Button({ title, onPress, variant = "primary", size = "md", icon:
         accessibilityRole="button"
         accessibilityLabel={title}
         accessibilityHint={disabled && disabledReason ? disabledReason : accessibilityHint}
-        accessibilityState={{ disabled: off, busy: !!loading }}
+        {...a11yState({ disabled: off, busy: !!loading })}
         disabled={off}
         // 36pt buttons borrow the rest of the 44pt target from their surroundings.
         hitSlop={small ? { top: t.space.xs, bottom: t.space.xs } : undefined}

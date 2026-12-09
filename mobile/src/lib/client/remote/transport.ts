@@ -65,9 +65,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 export function errorFromBody(status: number, body: unknown): ZenithError {
   const envelope = isRecord(body) && isRecord(body.error) ? body.error : undefined;
   const message = typeof envelope?.message === "string" && envelope.message ? envelope.message : `Request failed (${status}).`;
-  const fix = typeof envelope?.fix === "string" && envelope.fix ? envelope.fix : undefined;
   // The server's own fix for a 401 is "Open /login", which a phone cannot do.
-  return new ZenithError(message, status, status === 401 ? SIGN_IN_FIX : fix);
+  if (status === 401) return new ZenithError(message, status, SIGN_IN_FIX);
+  const fix = typeof envelope?.fix === "string" && envelope.fix ? envelope.fix : undefined;
+  // No envelope at all means something other than Zenith's API answered (a proxy, a crashed process).
+  const fallback = envelope ? undefined : status >= 500 ? "The server, or a proxy in front of it, failed. Retry in a moment." : "Check that the address points at a Zenith server, then retry.";
+  return new ZenithError(message, status, fix ?? fallback);
 }
 
 export interface RequestOptions {

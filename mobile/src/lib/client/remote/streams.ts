@@ -38,7 +38,7 @@ type Connection = "done" | "gone" | "unstreamable" | "stalled" | "broken";
  */
 export function watchDeployment(http: Transport, deploymentId: string, onEvent: (event: DeploymentEvent) => void, onDone?: () => void): () => void {
   const path = `/api/deployments/${encodeURIComponent(deploymentId)}`;
-  const state = { closed: false, finished: false, cursor: -1, failures: 0 };
+  const state = { closed: false, finished: false, cursor: -1, failures: 0, stalls: 0 };
   let controller: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let wake: (() => void) | undefined;
@@ -107,6 +107,7 @@ export function watchDeployment(http: Transport, deploymentId: string, onEvent: 
       if (!event || event.seq <= state.cursor) return;
       state.cursor = event.seq;
       state.failures = 0;
+      state.stalls = 0;
       emit(event);
     });
     return seen.done ? "done" : "broken";
@@ -168,10 +169,11 @@ export function watchDeployment(http: Transport, deploymentId: string, onEvent: 
       if (!live()) return;
       if (outcome === "done" || outcome === "gone") return finish();
       if (outcome === "unstreamable") return poll();
-      if (outcome === "stalled") {
-        // No headers from the event route while the server answers everything
-        // else: a fetch (or a proxy) that holds the response until it is
-        // complete. Streaming will not work on this connection, so poll.
+      // One slow open can be a cold server (a dev build compiling the route). Twice in a row,
+      // with no headers from the event route while the server answers everything else, is a
+      // fetch (or a proxy) that holds a response until it is complete: streaming will not
+      // work on this connection, so poll.
+      if (outcome === "stalled" && ++state.stalls >= 2) {
         const current = await snapshot();
         if (!live()) return;
         if (current === "gone") return finish();

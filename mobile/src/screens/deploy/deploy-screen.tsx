@@ -1,5 +1,5 @@
 import { Stack, useRouter } from "expo-router";
-import { CircleCheck, Rocket, RotateCcw, SearchX, ShieldCheck } from "lucide-react-native";
+import { CircleCheck, Rocket, RotateCcw, SearchX, ShieldCheck, TriangleAlert } from "lucide-react-native";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 
@@ -115,7 +115,7 @@ export function DeployScreen({ projectId, environmentId, rollbackTo }: DeployScr
         {changeset.warnings.length > 0 ? (
           <View style={{ gap: t.space.sm }}>
             {changeset.warnings.map((warning, index) => (
-              <Callout key={`${index}:${warning}`} tone="warn" body={warning} />
+              <Callout key={`${index}:${warning}`} tone="warn" icon={TriangleAlert} body={warning} />
             ))}
           </View>
         ) : null}

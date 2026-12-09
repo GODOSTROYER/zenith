@@ -288,7 +288,7 @@ export function createRemoteClient(options: { baseUrl: string }): ZenithClient {
      */
     async revisions(projectId) {
       const { revisions } = await http.get<{ revisions: RevisionMeta[] }>(`/api/projects/${enc(projectId)}/revisions?limit=${REVISION_PAGE}`);
-      return hydrate(revisions);
+      return hydrate([...revisions].sort((a, b) => b.number - a.number));
     },
 
     /**

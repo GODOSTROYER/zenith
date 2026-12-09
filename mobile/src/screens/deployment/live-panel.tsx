@@ -76,7 +76,7 @@ export function LivePanel({ deployment, envName, sandbox, arrived }: LivePanelPr
             Live.
           </Text>
           <Text variant="secondary" tone="onSkyMute">
-            {`${deployment.changeSummary} on ${envName}${sandbox ? ", simulated by the sandbox provider" : ""}.`}
+            {`${deployment.changeSummary.replace(/\.$/, "")} on ${envName}${sandbox ? ", simulated by the sandbox provider" : ""}.`}
           </Text>
         </View>
         {primary ? (

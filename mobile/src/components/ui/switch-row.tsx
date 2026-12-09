@@ -44,7 +44,7 @@ export function SwitchRow({ title, subtitle, value, onValueChange, disabled, dis
       }}
       trailing={
         // Display only: the row takes the touch, so the two can never double-toggle.
-        <View style={{ pointerEvents: "none" }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <View style={{ pointerEvents: "none" }} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <Switch
             value={value}
             disabled={disabled}

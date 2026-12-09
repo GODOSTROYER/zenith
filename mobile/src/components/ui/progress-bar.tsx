@@ -4,6 +4,7 @@ import Animated, { useReducedMotion } from "react-native-reanimated";
 
 import { ease, useTheme } from "@/theme";
 
+import { a11yValue } from "./a11y";
 import { useStatusColors, type StatusTone } from "./tone";
 
 export interface ProgressBarProps {
@@ -27,7 +28,7 @@ export function ProgressBar({ value, tone = "signal", height = 4, label }: Progr
       accessible
       accessibilityRole="progressbar"
       accessibilityLabel={label}
-      accessibilityValue={{ min: 0, max: 100, now: Math.round(clamped * 100) }}
+      {...a11yValue({ min: 0, max: 100, now: Math.round(clamped * 100) })}
       onLayout={(event) => setTrack(event.nativeEvent.layout.width)}
       style={{ height, borderRadius: height / 2, backgroundColor: t.c.well, overflow: "hidden" }}>
       {/* Absolutely positioned and childless: `width` may animate here, and the rounded end survives. */}

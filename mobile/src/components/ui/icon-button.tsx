@@ -3,6 +3,7 @@ import type { StyleProp, ViewStyle } from "react-native";
 
 import { useTheme } from "@/theme";
 
+import { a11yState } from "./a11y";
 import { AnimatedPressable, fireHaptic, usePressScale, type PressHaptic } from "./press";
 import { toneColor, type Tone } from "./tone";
 
@@ -31,7 +32,7 @@ export function IconButton({ icon: Icon, label, onPress, tone = "ink", filled, d
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: !!disabled }}
+      {...a11yState({ disabled: !!disabled })}
       disabled={disabled}
       // the visible tile is 32–40pt; the slop completes the 44pt target
       hitSlop={(t.hit - box) / 2 + t.space.hair}

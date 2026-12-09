@@ -5,6 +5,7 @@ import Animated, { useReducedMotion } from "react-native-reanimated";
 import { haptic } from "@/lib/haptics";
 import { ease, useTheme } from "@/theme";
 
+import { a11yState } from "./a11y";
 import { StatusDot } from "./status-dot";
 import { Text } from "./text";
 import type { StatusTone } from "./tone";
@@ -80,7 +81,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, f
             key={option.value}
             accessibilityRole="radio"
             accessibilityLabel={option.label}
-            accessibilityState={{ checked: selected, disabled: !!disabled }}
+            {...a11yState({ checked: selected, disabled: !!disabled })}
             disabled={disabled}
             onLayout={measure(option.value)}
             // 40pt control: the slop completes the 44pt target without touching its neighbours sideways

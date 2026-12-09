@@ -4,6 +4,7 @@ import { Pressable, View, type AccessibilityRole, type AccessibilityState } from
 
 import { useTheme } from "@/theme";
 
+import { a11yState } from "./a11y";
 import { RowGroupItemContext } from "./row-context";
 import { Text } from "./text";
 import type { Tone } from "./tone";
@@ -111,7 +112,7 @@ export function Row({
   if (!pressable) {
     // Not a control: a plain view keeps the value selectable and nested controls reachable.
     return (
-      <View testID={testID} accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint} accessibilityRole={accessibilityRole} accessibilityState={accessibilityState} style={frame}>
+      <View testID={testID} accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint} accessibilityRole={accessibilityRole} {...(accessibilityState ? a11yState(accessibilityState) : null)} style={frame}>
         {content}
       </View>
     );
@@ -123,7 +124,7 @@ export function Row({
       accessibilityRole={accessibilityRole ?? "button"}
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={disabled && disabledReason ? disabledReason : accessibilityHint}
-      accessibilityState={{ ...accessibilityState, disabled: !!disabled }}
+      {...a11yState({ ...accessibilityState, disabled: !!disabled })}
       disabled={disabled}
       onPress={onPress}
       onLongPress={onLongPress}

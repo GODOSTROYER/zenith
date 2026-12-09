@@ -1,5 +1,5 @@
 import { Stack, useRouter } from "expo-router";
-import { SearchX } from "lucide-react-native";
+import { SearchX, TriangleAlert } from "lucide-react-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { isDeployInProgress } from "@/components/domain";
@@ -95,7 +95,7 @@ export function DeploymentScreen({ deploymentId }: { deploymentId: string }) {
         <>
           {header}
           {stale}
-          {deployment.error ? <Callout tone="warn" title="Needs attention" body={deployment.error} /> : null}
+          {deployment.error ? <Callout tone="warn" icon={TriangleAlert} title="Needs attention" body={deployment.error} /> : null}
           <ProgressBlock deployment={deployment} simulated={simulated} streaming={stream.live} selectedStepId={selectedStepId} onStepPress={pickStep} />
           {logs}
         </>

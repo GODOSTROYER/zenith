@@ -4,11 +4,10 @@
  * hooks, no React — the screen calls `buildMapModel` and hands the result to
  * the layout and the renderers, so the drawing can only say what the model says.
  */
-import type { BindingCapability, EnvironmentHealth, HealthState, Manifest, Ownership, ResourceKind, ServiceKind } from "@/lib/types";
+import type { NodeKind } from "@/components/domain";
+import type { BindingCapability, EnvironmentHealth, HealthState, Manifest, Ownership } from "@/lib/types";
 
 import type { Tier } from "./layout";
-
-export type NodeKind = ServiceKind | ResourceKind | "route";
 
 /**
  * The manifest an environment runs, to compare the working manifest against.
@@ -65,7 +64,8 @@ export interface MapModel {
   removed: string[];
 }
 
-export const KIND_LABEL: Record<NodeKind, string> = {
+/** The manifest's own word for a kind, for the tight meta line of a tile (prose uses `nodeKindLabel`). */
+const KIND_WORD: Record<NodeKind, string> = {
   web: "web",
   worker: "worker",
   cron: "cron",
@@ -170,13 +170,13 @@ export function buildMapModel({ manifest, baseline, health, deployed, runningTar
       tier: "service",
       kind: service.kind,
       name: service.name,
-      meta: `${KIND_LABEL[service.kind]} · ${service.size}`,
+      meta: `${KIND_WORD[service.kind]} · ${service.size}`,
       figure: `×${service.replicas}`,
       ownership: service.ownership,
       health: state,
       change,
       connections: [],
-      label: say([`service ${service.name}`, state && HEALTH_WORDS[state], `${KIND_LABEL[service.kind]}, ${service.size}, ${service.replicas} ${service.replicas === 1 ? "replica" : "replicas"}`, ownershipWord(service.ownership), changeWord(change)]),
+      label: say([`service ${service.name}`, state && HEALTH_WORDS[state], `${KIND_WORD[service.kind]}, ${service.size}, ${service.replicas} ${service.replicas === 1 ? "replica" : "replicas"}`, ownershipWord(service.ownership), changeWord(change)]),
     });
   }
 
@@ -187,11 +187,11 @@ export function buildMapModel({ manifest, baseline, health, deployed, runningTar
       tier: "resource",
       kind: resource.kind,
       name: resource.name,
-      meta: `${KIND_LABEL[resource.kind]} · ${resource.size}`,
+      meta: `${KIND_WORD[resource.kind]} · ${resource.size}`,
       ownership: resource.ownership,
       change,
       connections: [],
-      label: say([`resource ${resource.name}`, `${KIND_LABEL[resource.kind]}, ${resource.size}`, ownershipWord(resource.ownership), changeWord(change)]),
+      label: say([`resource ${resource.name}`, `${KIND_WORD[resource.kind]}, ${resource.size}`, ownershipWord(resource.ownership), changeWord(change)]),
     });
   }
 

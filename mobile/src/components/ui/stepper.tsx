@@ -4,6 +4,7 @@ import { View, type AccessibilityActionEvent } from "react-native";
 import { haptic } from "@/lib/haptics";
 import { useTheme } from "@/theme";
 
+import { a11yState, a11yValue } from "./a11y";
 import { IconButton } from "./icon-button";
 import { Text } from "./text";
 
@@ -43,8 +44,8 @@ export function Stepper({ value, min = 0, max = 10, step = 1, onChange, label, d
       accessible={process.env.EXPO_OS !== "web"}
       accessibilityRole="adjustable"
       accessibilityLabel={label}
-      accessibilityValue={{ min, max, now: value }}
-      accessibilityState={{ disabled: !!disabled }}
+      {...a11yValue({ min, max, now: value })}
+      {...a11yState({ disabled: !!disabled })}
       accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
       onAccessibilityAction={onAccessibilityAction}
       style={{ flexDirection: "row", alignItems: "center", gap: t.space.sm }}>

@@ -29,7 +29,7 @@ export function ApprovalBar({ deployment, envName }: { deployment: Deployment; e
     if (!approval) return;
     void confirmAction(
       next === "approve"
-        ? { title: `Approve and apply to ${envName}?`, message: `${deployment.changeSummary}. ${usdDelta(deployment.estCostDeltaUsd)} (estimate).`, confirmLabel: "Approve" }
+        ? { title: `Approve and apply to ${envName}?`, message: `${deployment.changeSummary.replace(/\.$/, "")}. ${usdDelta(deployment.estCostDeltaUsd)} (estimate).`, confirmLabel: "Approve" }
         : { title: "Reject this deployment?", message: "Nothing will be applied. The plan can be reviewed and requested again.", confirmLabel: "Reject", destructive: true },
     ).then((yes) => {
       if (!yes) return;

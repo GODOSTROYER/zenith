@@ -1,8 +1,10 @@
-import { RefreshControl, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 
-import { useTheme } from "@/theme";
+import { ListRefreshControl, usePullRefresh } from "@/components/ui";
 
 import type { MapViewportProps } from "./viewport-types";
+
+const noop = () => {};
 
 /**
  * The map's viewport where gestures are not the way in: on the web (wheel and
@@ -11,14 +13,14 @@ import type { MapViewportProps } from "./viewport-types";
  * down to show the whole map.
  */
 export function ScrollViewport({ contentWidth, contentHeight, width, view, fitScale, refreshing, onRefresh, children }: MapViewportProps) {
-  const t = useTheme();
+  const pull = usePullRefresh(onRefresh ?? noop, refreshing);
   const zoom = view === "fit" ? fitScale : 1;
   return (
     <ScrollView
       style={{ flex: 1 }}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={{ height: contentHeight * zoom }}
-      refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={t.c.inkMute} /> : undefined}>
+      refreshControl={onRefresh ? <ListRefreshControl {...pull} /> : undefined}>
       <View style={{ position: "absolute", left: (width - contentWidth * zoom) / 2, top: 0, width: contentWidth, height: contentHeight, transformOrigin: "left top", transform: [{ scale: zoom }] }}>{children}</View>
     </ScrollView>
   );

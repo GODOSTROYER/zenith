@@ -25,13 +25,15 @@ export interface MapNodeTileProps {
 export function MapNodeTile({ node, rect, selected, onPress }: MapNodeTileProps) {
   const t = useTheme();
   const operated = node.ownership === "managed";
-  const bound = node.connections.length > 0 ? `, bound to ${node.connections.join(", ")}` : "";
+  const bound = node.connections.length > 0 ? `Bound to ${node.connections.join(", ")}. ` : "";
 
   return (
     <View style={{ position: "absolute", left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
       <PressableScale
         onPress={onPress}
-        accessibilityLabel={`${node.label}${bound}`}
+        accessibilityLabel={node.label}
+        accessibilityHint={`${bound}Opens the inspector.`}
+        selected={selected}
         testID={`map-node-${node.id}`}
         style={{
           flex: 1,

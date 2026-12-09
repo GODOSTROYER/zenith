@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { AccessibilityRole, AccessibilityState, Insets, StyleProp, ViewStyle } from "react-native";
 
+import { a11yState } from "./a11y";
 import { AnimatedPressable, fireHaptic, usePressScale, type PressHaptic } from "./press";
 
 export interface PressableScaleProps {
@@ -34,7 +35,7 @@ export function PressableScale({ children, onPress, onLongPress, disabled, style
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
-      accessibilityState={state}
+      {...a11yState(state)}
       disabled={disabled}
       hitSlop={hitSlop}
       pressRetentionOffset={16}

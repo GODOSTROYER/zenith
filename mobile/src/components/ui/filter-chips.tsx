@@ -3,6 +3,7 @@ import { ScrollView, Text as RNText, type StyleProp, type TextStyle, type ViewSt
 import { haptic } from "@/lib/haptics";
 import { useTheme } from "@/theme";
 
+import { a11yState } from "./a11y";
 import { AnimatedPressable, usePressScale } from "./press";
 import { StatusDot } from "./status-dot";
 import { useStatusColors, type StatusTone } from "./tone";
@@ -66,7 +67,7 @@ function FilterChip<T extends string>({ option, selected, onPress }: { option: F
     <AnimatedPressable
       accessibilityRole="button"
       accessibilityLabel={option.count === undefined ? option.label : `${option.label}, ${option.count}`}
-      accessibilityState={{ selected }}
+      {...a11yState({ selected })}
       onPress={onPress}
       onPressIn={press.onPressIn}
       onPressOut={press.onPressOut}

@@ -11,15 +11,14 @@
  * session gate still sends a signed-out user to `/login?next=…`.
  */
 import { controlOrigin, failure, json } from "@/lib/agent-access/control/boundary";
-import { linkRateLimit, requireLinkAuthority } from "@/lib/agent-access/authority";
+import { requireLinkAuthority } from "@/lib/agent-access/authority";
+import { START_RULE, throttleLink } from "@/lib/agent-access/link/throttle";
 import {
   LINK_POLL_INTERVAL_S,
   LINK_PROTOCOL_VERSION,
   LINK_TTL_MS,
-  clientAddress,
   hashDeviceCode,
   hashUserCode,
-  limitKey,
   linkJson,
   mintDeviceCode,
   mintUserCode,
@@ -34,11 +33,11 @@ export const maxDuration = 30;
 export async function POST(request: Request): Promise<Response> {
   try {
     const authority = await requireLinkAuthority();
-    const key = limitKey(clientAddress(request));
-    // Two windows on one key: a burst ceiling and an hourly one, so a caller
-    // cannot mint codes all day long at five a minute.
-    await linkRateLimit("link.start", key, { limit: 5, windowMs: 60_000 });
-    await linkRateLimit("link.start.hour", key, { limit: 40, windowMs: 3_600_000 });
+    // Two windows per trusted client address: a burst ceiling and an hourly
+    // one, so a caller cannot mint codes all day long at five a minute. Callers
+    // with no trusted address share a far larger anonymous ceiling instead of
+    // one five-a-minute bucket for the whole world (`link/throttle.ts`).
+    await throttleLink(request, START_RULE);
 
     const input = parseStartRequest(await linkJson(request, 4096));
     const origin = controlOrigin();

@@ -174,6 +174,18 @@ npx vitest run tests/analysis tests/importers tests/coding-agent tests/actions t
 npx vitest run   # full suite
 ```
 
+## Full-suite result
+`npx vitest run`: 1337 files; 25,955 passed and 1,996 skipped.
+
+- **Our one failure is fixed.** `tests/capabilities/action-bridge.test.ts` requires every new mutating action to be mapped. `project.applyAnalysis` is now mapped as `local(MANIFEST_EDIT)`, like `project.importCompose` (`src/lib/capabilities/action-bridge.ts`).
+- **10 failures are env-only and fail the same way on untouched master `06b9c0f`:**
+  - `tests/acceptance/default-stack-shutdown-diagnostics.test.ts` (4)
+  - `tests/deploy/default-stack-j4.test.ts` (3)
+  - `tests/ci/guest-file-write-gate.test.ts` (1)
+  - `tests/machines/ssm-documents.test.ts` (1, getent)
+  - `tests/hosted/build/recipe-worker-child-compatibility.test.ts` (1, pins Node 22.23.3; the sandbox has 22.23.5)
+- The sandbox runs as root (uid 0).
+
 ## Screenshots
 Files are in `shots/analysis-ai/`. They are real Playwright captures of a local **production build** (`next build && next start`), unedited.
 
@@ -215,6 +227,7 @@ Files are in `shots/analysis-ai/`. They are real Playwright captures of a local 
 - `src/lib/client/api.ts`: additive `ApiError.code`.
 - `src/lib/domain/types.ts`: additive `Project["origin"]` member `github-analysis`.
 - `src/lib/actions/defs/index.ts`: one registration line.
+- `src/lib/capabilities/action-bridge.ts`: one mapping line (`project.applyAnalysis` → local manifest edit).
 - `src/lib/sources/github/inspect.ts`: one import and the additive `plan` field. This file is near `fix/github-connect`'s area, but no fetching changed.
 - `.env.local.example` and `docs/platform/operations/DEPLOYING.md`: model id / key docs.
 - **Not touched:** `next.config.ts`, `middleware.ts`, `package.json`, migrations, tsconfig and the eslint config.

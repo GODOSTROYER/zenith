@@ -97,6 +97,7 @@ export const ACTION_CAPABILITY_MAP: Readonly<Record<string, ActionMapping>> = {
   "project.updateManifest": local(MANIFEST_EDIT),
   "project.applyBlueprint": local(MANIFEST_EDIT),
   "project.importCompose": local(MANIFEST_EDIT),
+  "project.applyAnalysis": local(MANIFEST_EDIT),
   "project.importResources": local(MANIFEST_EDIT),
   /* findings and alert rules are Zenith's own state */
   "security.resolveFinding": local("Changes the state of a finding inside Zenith."),

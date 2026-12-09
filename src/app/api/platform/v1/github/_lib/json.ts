@@ -28,12 +28,17 @@ const FAILURE_STATUS = { not_found: 404, no_access: 403, rate_limited: 429, too_
  * limited with Retry-After, 413 too large); anything else goes through the shared opaque mapping.
  * Only the server-composed text is sent: never a provider body, header value or credential.
  */
+/** Machine-readable `error.code` for the Source page classifier (`source-errors.ts`). */
+export const GITHUB_FAILURE_CODE = { not_found: "repo_not_found", no_access: "repo_private", rate_limited: "rate_limited", too_large: "repo_too_large" } as const;
 export function githubErrorResponse(error: unknown): NextResponse {
   if (error instanceof GithubSourceError && error.failure && error.detail) {
     const { reason, retryAfterSeconds } = error.failure;
-    const out = jsonResponse({ error: { message: error.detail, reason, ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}) } }, { status: FAILURE_STATUS[reason] });
+    const out = jsonResponse({ error: { code: GITHUB_FAILURE_CODE[reason], message: error.detail, reason, ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}) } }, { status: FAILURE_STATUS[reason] });
     if (reason === "rate_limited") out.headers.set("retry-after", String(retryAfterSeconds ?? 60));
     return out;
   }
+  // GitHub could not be reached or answered unusably: same 503 and opaque text as before, plus a code.
+  if (error instanceof GithubSourceError && error.code === "unavailable" && !error.failure)
+    return jsonResponse({ error: { code: "github_unavailable", message: error.detail ?? error.message } }, { status: 503 });
   return safeFailure(error);
 }

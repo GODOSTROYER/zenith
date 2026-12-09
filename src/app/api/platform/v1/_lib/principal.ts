@@ -13,6 +13,9 @@
  *     bound to the credential's subject and workspace. The credential is
  *     verified against the authority on every request, so revocation is
  *     immediate.
+ *     A workspace API KEY (`Authorization: Bearer zk_…`) is the same
+ *     `integration` principal, bound to the key's owner and workspace; it is
+ *     verified by `src/lib/api-keys/auth.ts`.
  *  3. The NAVIGATOR's own in-process call (actor key header) → `navigator`.
  *
  * The workspace is the credential's for an integration; for a person it is
@@ -23,6 +26,7 @@
 import type { NextRequest } from "next/server";
 import type { Principal } from "@/lib/controlplane/types";
 import { requireCredentialAuthority } from "@/lib/agent-access/authority";
+import { authenticateApiKey, isApiKeyAuthorization } from "@/lib/api-keys/auth";
 import { BrokerError, notFound } from "@/lib/capabilities/errors";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { currentRequest } from "@/lib/server/request";
@@ -62,13 +66,18 @@ const isLoopbackHttp = (origin: string): boolean => /^http:\/\/(127\.0\.0\.1|loc
  * arrive as a bearer, so none of them can cross onto this API.
  */
 export function assertBearerSurface(req: NextRequest, authorization: string): void {
+  assertConfiguredHost(req);
+  if (!/^Bearer za_[^\s]+$/.test(authorization)) {
+    throw new BrokerError("unauthenticated", "This API accepts only a linked Zenith agent credential (za_...); plugin and OAuth tokens belong to their own endpoints.", "Send Authorization: Bearer <agent credential>.");
+  }
+}
+
+/** Bearer tokens of every kind are accepted only on the configured host. */
+function assertConfiguredHost(req: NextRequest): void {
   const expected = configuredHost();
   const host = req.headers.get("host") ?? new URL(req.url).host;
   if (expected !== undefined && host !== expected) {
     throw new BrokerError("unauthenticated", "Use the configured Zenith host. Forwarded host headers are not trusted.", "Call the platform API at the Zenith origin.");
-  }
-  if (!/^Bearer za_[^\s]+$/.test(authorization)) {
-    throw new BrokerError("unauthenticated", "This API accepts only a linked Zenith agent credential (za_...); plugin and OAuth tokens belong to their own endpoints.", "Send Authorization: Bearer <agent credential>.");
   }
 }
 
@@ -85,6 +94,12 @@ async function resolveCaller(req: NextRequest): Promise<CallerContext> {
 
   const authorization = req.headers.get("authorization");
   if (authorization) {
+    // Workspace API keys (`zk_…`) have their own authority: src/lib/api-keys/auth.ts.
+    if (isApiKeyAuthorization(authorization)) {
+      assertConfiguredHost(req);
+      const { principal, workspaceId, via } = await authenticateApiKey(req, authorization, named);
+      return { principal, workspaceId, via };
+    }
     assertBearerSurface(req, authorization);
     const authority = await requireCredentialAuthority();
     // Same authority-kind rule as the MCP endpoints: an operator-issued file credential is one host's loopback

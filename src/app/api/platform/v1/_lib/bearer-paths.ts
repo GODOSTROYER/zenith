@@ -15,6 +15,9 @@ export const PLATFORM_PATHS: readonly {
   methods: Readonly<Partial<Record<string, PlatformAccess>>>;
 }[] = [
   { path: new RegExp(`^${ROOT}/audit/exports$`), methods: { GET: "browser-only", POST: "browser-only" } },
+  // Workspace API keys: creating, listing and revoking keys is a person's act in the web app; a key never manages keys.
+  { path: new RegExp(`^${ROOT}/api-keys$`), methods: { GET: "browser-only", POST: "browser-only" } },
+  { path: new RegExp(`^${ROOT}/api-keys/${ID}/revoke$`), methods: { POST: "browser-only" } },
   { path: new RegExp(`^${ROOT}/capabilities/(?:propose|check)$`), methods: { POST: "bearer-capable" } },
   { path: new RegExp(`^${ROOT}/operations$`), methods: { GET: "bearer-capable" } },
   { path: new RegExp(`^${ROOT}/operations/${ID}$`), methods: { GET: "bearer-capable" } },

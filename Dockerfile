@@ -120,7 +120,8 @@ USER zenith
 EXPOSE 3400
 
 # node is guaranteed present; curl and wget are not worth an apk layer.
+# /api/healthz is liveness only (no boot, no store, no auth); readiness is /api/readyz.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
-  CMD node -e "fetch('http://127.0.0.1:3400/api/me').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3400)+'/api/healthz',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 CMD ["node", "server.js"]

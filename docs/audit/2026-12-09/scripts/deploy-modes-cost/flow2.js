@@ -1,0 +1,21 @@
+const { chromium } = require('playwright');
+const D='/home/user/zenith/docs/audit/2026-12-09/shots/deploy-modes-cost/';
+(async () => {
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+  p.on('console', m => { if (m.type()==='error') console.log('CONSOLE', m.text().slice(0,200)); });
+  await p.goto('http://localhost:3400/p/atlas', { waitUntil: 'networkidle' });
+  await p.waitForTimeout(1000);
+  await p.getByRole('combobox', { name: 'Environment' }).first().click();
+  await p.getByRole('option', { name: /production/ }).click();
+  await p.waitForTimeout(2500);
+  await p.screenshot({ path: D+'02-production-pending-dock.png' });
+  const pill = p.getByRole('button', { name: /pending/i }).first();
+  console.log('pill:', await pill.innerText().catch(e=>'none '+e.message));
+  await pill.click();
+  await p.waitForTimeout(2500);
+  await p.screenshot({ path: D+'03-review-plan-cost.png' });
+  const panel = p.getByLabel('Changes and deployment');
+  console.log('PANEL:', (await panel.innerText().catch(()=>'')).slice(0,3000));
+  await b.close();
+})();

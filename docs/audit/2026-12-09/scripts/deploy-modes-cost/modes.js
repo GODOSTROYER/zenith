@@ -1,0 +1,24 @@
+const { chromium } = require('playwright');
+const D='/home/user/zenith/docs/audit/2026-12-09/shots/deploy-modes-cost/';
+(async () => {
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 1440, height: 1000 } });
+  await p.goto('http://localhost:3400/p/atlas/settings', { waitUntil: 'networkidle' });
+  await p.waitForTimeout(1500);
+  await p.getByRole('button', { name: /Connect a cloud/ }).click();
+  await p.waitForTimeout(1200);
+  await p.screenshot({ path: D+'19-connect-a-cloud-form.png' });
+  console.log('CONNECT FORM:', (await p.locator('main').innerText()).match(/Connect a cloud[\s\S]{0,700}/)?.[0]);
+  await p.reload({ waitUntil: 'networkidle' }); await p.waitForTimeout(1500);
+  await p.getByRole('button', { name: /Use the managed platform/ }).click();
+  await p.waitForTimeout(2500);
+  await p.screenshot({ path: D+'20-use-managed-platform.png' });
+  console.log('MANAGED:', (await p.locator('main').innerText()).match(/Zenith managed platform[\s\S]{0,600}/)?.[0]);
+  await p.reload({ waitUntil: 'networkidle' }); await p.waitForTimeout(1500);
+  await p.getByRole('button', { name: /New environment/ }).click();
+  await p.waitForTimeout(1200);
+  await p.screenshot({ path: D+'21-new-environment-connection-select.png' });
+  const opts = await p.locator('select').evaluateAll(ss => ss.map(s => s.getAttribute('aria-label')+': '+[...s.options].map(o=>o.text).join(' | ')));
+  console.log('SELECTS', opts);
+  await b.close();
+})();

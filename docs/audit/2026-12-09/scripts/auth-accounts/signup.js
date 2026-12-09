@@ -1,0 +1,22 @@
+const { chromium, SHOTS, BASE, mailLink } = require('./lib');
+const [email, name, pw, prefix] = process.argv.slice(2);
+(async () => {
+  const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1280, height: 860 } });
+  const p = await ctx.newPage();
+  await p.goto(BASE + '/signup'); await p.waitForLoadState('networkidle');
+  await p.screenshot({ path: SHOTS + prefix + '-01-signup.png' });
+  const inputs = await p.locator('input').evaluateAll(els => els.map(e => [e.name, e.type, e.id, e.placeholder]));
+  console.log('inputs', JSON.stringify(inputs));
+  await p.getByLabel('Name').fill(name); await p.getByLabel('Email').fill(email); await p.getByLabel('Password', { exact: true }).fill(pw);
+  await p.locator('button[type=submit]').click();
+  await p.waitForTimeout(2500);
+  await p.screenshot({ path: SHOTS + prefix + '-02-check-inbox.png' });
+  console.log('after submit text:', (await p.locator('body').innerText()).slice(0, 300).replace(/\n/g, ' | '));
+  const mail = await mailLink(email); console.log('mail', mail.subject, mail.links.filter(l => /verify|callback|confirm/.test(l)));
+  const link = mail.links.find(l => /verify|token/.test(l));
+  await p.goto(link); await p.waitForLoadState('networkidle'); await p.waitForTimeout(1500);
+  console.log('after confirm url:', p.url());
+  await p.screenshot({ path: SHOTS + prefix + '-03-after-confirm.png' });
+  await ctx.storageState({ path: '/tmp/claude-0/s/360814980127/scratchpad/e2e/' + prefix + '-state.json' });
+  await b.close();
+})().catch(e => { console.error(e); process.exit(1); });

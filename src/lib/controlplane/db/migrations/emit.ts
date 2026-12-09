@@ -57,6 +57,11 @@ begin
       revoke all on table platform.workspace_mfa_controls from service_role;
       grant select, insert, update on table platform.workspace_mfa_controls to service_role;
     end if;
+    -- API keys are revoked, never deleted: the rows are the keys' audit history.
+    if to_regclass('platform.api_keys') is not null then
+      revoke all on table platform.api_keys from service_role;
+      grant select, insert, update on table platform.api_keys to service_role;
+    end if;
     -- Permanent agent receipts keep their narrower migration-specific grants.
     -- Guard absence for the exact legacy schema6 upgrade fixture.
     if to_regclass('platform.agent_effect_receipts') is not null then

@@ -16,12 +16,14 @@ import { Card } from "@/components/ui/card";
 import { DisplayNameCard, EmailCard, PasswordCard } from "./account-profile";
 import { IdentitiesCard } from "./account-identities";
 import { ExportCard, SessionsCard } from "./account-sessions";
+import { ApiKeysCard } from "./account-api-keys";
 import { DeleteAccountCard, ownershipBlock, soleAdminBlock } from "./account-delete";
 
 const SECTIONS = [
   { id: "profile", label: "Profile" },
   { id: "sign-in", label: "Sign-in" },
   { id: "sessions", label: "Sessions" },
+  { id: "api-keys", label: "API keys" },
   { id: "data", label: "Your data" },
   { id: "danger", label: "Danger zone" },
 ];
@@ -92,6 +94,10 @@ export default function AccountPage() {
 
         <section id="sessions" tabIndex={-1} className="space-y-4">
           <SessionsCard />
+        </section>
+
+        <section id="api-keys" tabIndex={-1} className="space-y-4">
+          <ApiKeysCard key={boot.workspace.id} />
         </section>
 
         <section id="data" tabIndex={-1} className="space-y-4">

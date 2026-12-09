@@ -61,6 +61,8 @@ const EXPECTED_TABLES = [
   "mixed_output_records", "slo_samples", "slo_measurements", "recovery_epochs", "recovery_items", "legal_holds", "retention_archives", "retention_destinations", "retention_restores", "audit_exports", "managed_domains", "managed_storage_keys", "billing_accounts", "billing_account_events", "billing_invoices", "billing_usage_events", "billing_webhook_events",
   // Wave 6 integration, schemas 53..58.
   "agent_update_controls", "isolation_plan_custody", "workspace_mfa_controls",
+  // Schema 64 (fix/api-keys): self-serve workspace API keys.
+  "api_keys",
   // Platform schemas 37 to 41 (wave 4).
   "actual_spend_snapshots", "ops_maintenance", "ops_maintenance_history", "tenant_quotas", "key_custody_keys", "key_rewrap_jobs", "mixed_parent_plans", "mixed_child_plans", "mixed_child_receipts", "mixed_addresses", "mixed_runs", "mixed_run_events", "mixed_output_preauthorizations",
 ];

@@ -31,7 +31,7 @@ export interface BridgeDeps {
   teardownSession(ctx: ActionContext): Promise<BrowserSessionProof | undefined>;
   connectionSql(): Promise<Sql>;
   credentialBroker(resolveConnection: ConnectionResolver): Promise<{
-    verifyConnection(id: string, opts: { workspaceId: string }): Promise<{ ok: boolean; detail: string }>;
+    verifyConnection(id: string, opts: { workspaceId: string; role?: "observe" | "deploy" }): Promise<{ ok: boolean; detail: string; accountId?: string }>;
   }>;
   /**
    * Observe-only verification for GCP, Azure, OCI and Kubernetes connections

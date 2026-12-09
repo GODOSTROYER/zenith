@@ -158,8 +158,9 @@ export class AwsCredentialBroker implements CredentialBroker {
 
   async verifyConnection(
     connectionId: string,
-    opts?: { workspaceId?: string }
+    opts?: { workspaceId?: string; role?: "observe" | "deploy" }
   ): Promise<{ ok: boolean; detail: string; accountId?: string }> {
+    const role = opts?.role ?? "observe";
     const operationId = `verify-${cryptoRandomId()}`;
     let connection: ProviderConnection | null;
     try {
@@ -170,10 +171,10 @@ export class AwsCredentialBroker implements CredentialBroker {
     if (!connection || (opts?.workspaceId !== undefined && connection.workspaceId !== opts.workspaceId)) {
       return { ok: false, detail: "Connection not found." };
     }
-    const base = { workspaceId: connection.workspaceId, operationId, connectionId, purpose: "observe" as const, capability: "connection.verify" };
+    const base = { workspaceId: connection.workspaceId, operationId, connectionId, purpose: role, capability: "connection.verify" };
     let plan: Plan;
     try {
-      plan = this.#planVerification(connection, operationId);
+      plan = this.#planVerification(connection, operationId, role);
     } catch (e) {
       const err = await this.#denied(e, base);
       return { ok: false, detail: err.message };
@@ -187,11 +188,11 @@ export class AwsCredentialBroker implements CredentialBroker {
       if (accountId !== plan.config.accountId) {
         return {
           ok: false,
-          detail: `The observe role belongs to account ${accountId ?? "unknown"}, but the connection is configured for ${plan.config.accountId}.`,
+          detail: `The ${role} role belongs to account ${accountId ?? "unknown"}, but the connection is configured for ${plan.config.accountId}.`,
           accountId,
         };
       }
-      return { ok: true, detail: `Assumed the observe role in account ${accountId}.`, accountId };
+      return { ok: true, detail: `Assumed the ${role} role in account ${accountId}.`, accountId };
     } catch (e) {
       if (e instanceof CredentialDeniedError) return { ok: false, detail: e.message };
       if (e instanceof RunnerTransportUnavailableError) {
@@ -270,17 +271,17 @@ export class AwsCredentialBroker implements CredentialBroker {
     };
   }
 
-  #planVerification(connection: ProviderConnection, operationId: string): Plan {
+  #planVerification(connection: ProviderConnection, operationId: string, role: "observe" | "deploy"): Plan {
     if (connection.status === "revoked") throw new Denial("connection_revoked", "The connection has been revoked.");
     if (connection.config.provider !== "aws") {
       throw new Denial("provider_unsupported", "This broker only verifies AWS connections.");
     }
     const config = connection.config;
-    const roleArn = this.#checkConfig(config, "observe");
+    const roleArn = this.#checkConfig(config, role);
     return {
       connection,
       config,
-      purpose: "observe",
+      purpose: role,
       roleArn,
       durationSec: MIN_SESSION_SEC,
       workspaceId: connection.workspaceId,

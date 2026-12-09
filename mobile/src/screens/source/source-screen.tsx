@@ -29,17 +29,10 @@ const VIEWS: { value: SourceView; label: string }[] = [
  */
 export function SourceScreen({ projectId }: { projectId: string }) {
   const project = useProject(projectId);
-  const [pulling, setPulling] = useState(false);
-
-  const refresh = () => {
-    setPulling(true);
-    void project.refetch().finally(() => setPulling(false));
-  };
-
   return (
     <>
       <Stack.Screen options={{ title: "Source" }} />
-      <Screen refreshing={pulling} onRefresh={refresh}>
+      <Screen refreshing={project.isRefetching} onRefresh={() => project.refetch()}>
         {project.data ? <Source detail={project.data} /> : project.error ? <ErrorNote error={project.error} onRetry={() => void project.refetch()} title="The manifest did not load" /> : <Loading />}
       </Screen>
     </>

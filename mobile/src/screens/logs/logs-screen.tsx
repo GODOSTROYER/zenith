@@ -46,7 +46,9 @@ export function LogsScreen({ projectId, environmentId, serviceId }: { projectId:
   const filtered = level !== "all" || query.trim() !== "";
   const simulated = lines.some((line) => line.simulated);
 
-  // The log's foot rests on the home indicator, and rides the keyboard's real frame when the filter is focused.
+  // The log's foot rests above the home indicator and rides the keyboard's real frame (UI thread) while the
+  // filter is focused, so its last line is never under the keyboard. Padding, because a list cannot be
+  // shortened with a transform — the same thing a keyboard-avoiding view does.
   const { height: keyboard } = useReanimatedKeyboardAnimation();
   const restingPad = Math.max(insets.bottom, t.space.lg);
   const keyboardPad = t.space.sm;
@@ -176,7 +178,7 @@ function LogSkeleton() {
   return (
     <Surface level="well" style={{ flex: 1, borderRadius: t.radius.control }}>
       {SKELETON_WIDTHS.map((width, index) => (
-        <Skeleton key={index} width={width} height={10} />
+        <Skeleton key={index} width={width} height={12} />
       ))}
     </Surface>
   );

@@ -66,8 +66,13 @@ export function describeRun(state: GimbalPresentation, run: NavigatorRun | undef
   switch (state) {
     case "ready":
       return "Give the Navigator an outcome and it prepares a plan. No run is active.";
-    case "planning":
-      return "Reviewing the system and preparing a typed plan. Nothing is being deployed.";
+    case "planning": {
+      // A run of read-only actions (planning, inspection) is still planning while it executes.
+      const index = run ? run.steps.findIndex((step) => step.status === "running") : -1;
+      return run && index >= 0
+        ? `Reviewing step ${index + 1} of ${run.steps.length}: ${run.steps[index].title}.`
+        : "Reviewing the system and preparing a typed plan. Nothing is being deployed.";
+    }
     case "awaiting_approval": {
       const next = run ? approvableSteps(run)[0] : undefined;
       return next ? `Waiting for your approval: ${next.title}.` : "The plan is ready for review. Execution waits for your approval.";

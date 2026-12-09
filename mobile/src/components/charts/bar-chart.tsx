@@ -45,8 +45,10 @@ export function BarChart({ data, height = 120, tone = "neutral", formatValue = d
   const valueSize = t.type.monoSmall.fontSize;
   const valueRow = t.type.monoSmall.lineHeight + t.space.hair;
   const labelRow = t.type.meta.lineHeight + t.space.xs;
+  // Bars below zero carry their value under the bar, so they get a value row of their own above the x labels.
+  const hasNegative = data.some((d) => Number.isFinite(d.value) && d.value < 0);
   const plotTop = valueRow;
-  const plotBottom = Math.max(plotTop + 1, height - labelRow);
+  const plotBottom = Math.max(plotTop + 1, height - labelRow - (hasNegative ? valueRow : 0));
 
   const rows = useMemo(() => data.map((d) => ({ ...d, value: Number.isFinite(d.value) ? d.value : 0, text: formatValue(Number.isFinite(d.value) ? d.value : 0) })), [data, formatValue]);
 

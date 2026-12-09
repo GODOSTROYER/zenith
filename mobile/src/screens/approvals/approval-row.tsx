@@ -61,14 +61,7 @@ export function ApprovalRow({ approval, projectName, environment, onPress }: App
           )}
           {environment ? <EnvChip name={environment.name} envClass={environment.class} /> : null}
           <RiskBadge risk={approval.risk} />
-          {approval.costDeltaUsd === undefined ? null : (
-            <View style={{ flexDirection: "row", alignItems: "baseline", gap: t.space.xs }}>
-              <CostDelta usd={approval.costDeltaUsd} size="mono" />
-              <Text variant="meta" tone="faint">
-                estimate
-              </Text>
-            </View>
-          )}
+          {approval.costDeltaUsd === undefined ? null : <CostDelta usd={approval.costDeltaUsd} size="mono" />}
         </View>
 
         <Divider />

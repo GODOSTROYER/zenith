@@ -8,17 +8,17 @@ import { useTheme } from "@/theme";
 
 export interface RollbackPointProps {
   envName: string;
-  /** the revision the environment ran before this deployment, if there was one */
-  hasPrevious: boolean;
+  /** number of the revision the environment ran before this deployment */
   previousNumber: number | undefined;
-  onRollBack: () => void;
+  /** opens the rollback plan; absent when this was the environment's first deployment */
+  onRollBack: (() => void) | undefined;
 }
 
 /** Every deployment leaves a way back: the revision the environment ran before it. */
-export function RollbackPoint({ envName, hasPrevious, previousNumber, onRollBack }: RollbackPointProps) {
+export function RollbackPoint({ envName, previousNumber, onRollBack }: RollbackPointProps) {
   const t = useTheme();
 
-  if (!hasPrevious)
+  if (!onRollBack)
     return (
       <Section title="Rollback point">
         <Text variant="secondary" tone="mute">

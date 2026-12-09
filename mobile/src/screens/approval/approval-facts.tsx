@@ -36,7 +36,7 @@ export function ApprovalFacts({ approval, projectName, environment }: ApprovalFa
       label: "Cost",
       value: (
         <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.sm }}>
-          <CostDelta usd={approval.costDeltaUsd} size="mono" />
+          <CostDelta usd={approval.costDeltaUsd} size="mono" bare />
           <EstimateChip />
         </View>
       ),

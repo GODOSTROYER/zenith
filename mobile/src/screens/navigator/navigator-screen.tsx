@@ -9,14 +9,12 @@
 import { Stack, useRouter } from "expo-router";
 import { FolderPlus } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { Keyboard, RefreshControl, View } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { Keyboard, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
 import { gimbalStateForRun, type GimbalPresentation } from "@/components/gimbal";
 import { EmptyState, ErrorNote, Screen, Section, Skeleton, SkeletonRows } from "@/components/ui";
 import { timeAgo } from "@/lib/format";
-import { haptic } from "@/lib/haptics";
 import { useBootstrap, useNavigatorRun, useNavigatorRuns, useStartNavigatorRun } from "@/lib/queries";
 import { routes } from "@/lib/routes";
 import { ease, useTheme } from "@/theme";
@@ -24,6 +22,7 @@ import { ease, useTheme } from "@/theme";
 import { AutonomyDial } from "./autonomy-dial";
 import { Composer } from "./composer";
 import { GimbalHero } from "./gimbal-hero";
+import { NavigatorScroll } from "./navigator-scroll";
 import { ProjectScope } from "./project-scope";
 import { RunCard } from "./run-card";
 import { RunHistory } from "./run-history";
@@ -93,7 +92,6 @@ export function NavigatorScreen({ projectId: requestedProjectId }: { projectId?:
     const text = goal.trim();
     if (!text || !projectId || start.isPending) return;
     Keyboard.dismiss();
-    haptic.tap();
     start.mutate(
       { projectId, goal: text },
       {
@@ -113,16 +111,7 @@ export function NavigatorScreen({ projectId: requestedProjectId }: { projectId?:
     <>
       <Stack.Screen options={{ title: "Navigator" }} />
       <Screen scroll={false} padded={false}>
-        {/* The composer is a text field in the middle of a scrolling page: the
-            scroller follows the keyboard's real frame so the field and its
-            Plan button stay above it. */}
-        <KeyboardAwareScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          bottomOffset={t.space.huge * 3}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.c.inkMute} />}
-          contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.lg, paddingBottom: t.space.xxxl, gap: t.space.xl }}>
+        <NavigatorScroll refreshing={refreshing} onRefresh={onRefresh}>
           {boot.isPending ? (
             <View style={{ gap: t.space.xl }}>
               <View style={{ alignItems: "center", gap: t.space.md }}>
@@ -171,7 +160,7 @@ export function NavigatorScreen({ projectId: requestedProjectId }: { projectId?:
               </Section>
             </>
           )}
-        </KeyboardAwareScrollView>
+        </NavigatorScroll>
       </Screen>
     </>
   );

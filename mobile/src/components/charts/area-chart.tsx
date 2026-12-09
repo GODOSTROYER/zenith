@@ -32,6 +32,8 @@ const STROKE = 2;
 const PAD_TOP = 8.5;
 const PAD_BOTTOM = 0.5;
 const INSET = STROKE / 2;
+/** radius of the dot drawn when the series has a single point */
+const LONE_DOT = STROKE * 2;
 
 /**
  * One series over time: a 2px line over a wash of its own colour, three quiet
@@ -70,7 +72,8 @@ export function AreaChart({ points, height = 160, tone = "neutral", formatValue 
     const kept = thinIndices(series.values, Math.max(3, Math.floor(plot.width / 2))).map((i) => series.clean[i]);
     const [lo, mid, hi] = series.ticks;
     const y = scaleLinear(lo, hi, plot.height - PAD_BOTTOM, PAD_TOP);
-    const xs = spreadX(kept.length, INSET, plot.width - INSET);
+    // A lone point is drawn as a dot at the latest edge, pulled in by its radius so it is not clipped.
+    const xs = kept.length === 1 ? [plot.width - LONE_DOT - INSET] : spreadX(kept.length, INSET, plot.width - INSET);
     const ys = kept.map((p) => y(p.v));
     const line = linePath(xs, ys);
     return {
@@ -112,7 +115,7 @@ export function AreaChart({ points, height = 160, tone = "neutral", formatValue 
               {geometry.line ? (
                 <Path d={geometry.line} fill="none" stroke={fg} strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round" />
               ) : (
-                <Circle cx={geometry.xs[0]} cy={geometry.ys[0]} r={STROKE * 2} fill={fg} />
+                <Circle cx={geometry.xs[0]} cy={geometry.ys[0]} r={LONE_DOT} fill={fg} />
               )}
             </Svg>
           ) : null}

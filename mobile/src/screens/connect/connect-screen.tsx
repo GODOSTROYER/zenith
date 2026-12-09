@@ -2,11 +2,9 @@ import { Stack, useRouter, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { Keyboard } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import Animated, { type CSSAnimationKeyframes } from "react-native-reanimated";
 
-import { Button, Field, Input, Row, RowGroup, Screen, Section } from "@/components/ui";
-import { haptic } from "@/lib/haptics";
+import { Button, Field, FooterBar, Input, Row, RowGroup, Screen, Section } from "@/components/ui";
 import { routes } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { ease, useTheme } from "@/theme";
@@ -72,7 +70,6 @@ export function ConnectScreen() {
   };
 
   const disconnect = () => {
-    haptic.tap();
     signOut();
     setLeaving("out");
   };
@@ -87,7 +84,18 @@ export function ConnectScreen() {
   const replaces = session.mode === "demo" ? "the demo workspace" : session.mode === "remote" && usable && usable.url !== session.serverUrl ? session.serverUrl : undefined;
 
   return (
-    <Screen scroll={false} padded={false}>
+    <Screen
+      // `Screen` keeps the focused field clear of the keyboard and rides its footer on the keyboard's real frame,
+      // so the one action of this form is never underneath it.
+      footer={
+        <FooterBar>
+          {usable ? (
+            <Button title="Use this server" size="lg" full onPress={adoptServer} testID="connect-use-server" />
+          ) : (
+            <Button title="Check connection" size="lg" full loading={probe.checking} onPress={check} testID="connect-check" />
+          )}
+        </FooterBar>
+      }>
       <Stack.Screen
         options={{
           title: "Connect a server",
@@ -96,64 +104,51 @@ export function ConnectScreen() {
       />
       {/* On iOS the sheet's status bar sits over the dimmed screen behind it; elsewhere it sits on the themed header. */}
       <StatusBar style={process.env.EXPO_OS === "ios" || t.dark ? "light" : "dark"} />
-      <KeyboardAwareScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
-        // keeps the hint and the action under the field clear of the keyboard, not just the caret
-        bottomOffset={t.space.huge * 3}
-        contentContainerStyle={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.lg, paddingBottom: t.space.xxxl, gap: t.space.xl }}>
-        {session.mode === "remote" ? (
-          <Section title="Connected" footnote="Disconnecting returns this app to the welcome screen. Nothing changes on the server.">
-            <RowGroup>
-              <Row title={session.serverUrl} subtitle="This app reads from this server" />
-              <Row title="Disconnect" destructive chevron={false} onPress={disconnect} testID="connect-disconnect" />
-            </RowGroup>
-          </Section>
-        ) : null}
 
-        <Field label={session.mode === "remote" ? "Another server" : "Server address"} hint={HINT} error={invalid}>
-          <Input
-            value={draft}
-            onChangeText={setDraft}
-            mono
-            invalid={!!invalid}
-            placeholder={SERVER_URL_EXAMPLE}
-            accessibilityLabel="Server address"
-            keyboardType="url"
-            inputMode="url"
-            textContentType="URL"
-            autoComplete="url"
-            autoCapitalize="none"
-            autoCorrect={false}
-            spellCheck={false}
-            clearButtonMode="while-editing"
-            returnKeyType="go"
-            onSubmitEditing={usable ? adoptServer : check}
-            testID="connect-address"
-          />
-        </Field>
+      {session.mode === "remote" ? (
+        <Section title="Connected" footnote="Disconnecting returns this app to the welcome screen. Nothing changes on the server.">
+          <RowGroup>
+            <Row title={session.serverUrl} subtitle="This app reads from this server" />
+            <Row title="Disconnect" destructive chevron={false} onPress={disconnect} testID="connect-disconnect" />
+          </RowGroup>
+        </Section>
+      ) : null}
 
-        {outcome ? (
-          <Animated.View key={`${outcome.kind}:${outcome.url}`} accessibilityLiveRegion="polite" style={{ animationName: appear, animationDuration: t.duration.base, animationTimingFunction: ease.cssOut }}>
-            <ProbeResult outcome={outcome} replaces={replaces} onExploreDemo={session.mode === "none" ? exploreDemo : undefined} />
-          </Animated.View>
-        ) : null}
+      <Field label={session.mode === "remote" ? "Another server" : "Server address"} hint={HINT} error={invalid}>
+        <Input
+          value={draft}
+          onChangeText={setDraft}
+          mono
+          invalid={!!invalid}
+          placeholder={SERVER_URL_EXAMPLE}
+          accessibilityLabel="Server address"
+          keyboardType="url"
+          inputMode="url"
+          textContentType="URL"
+          autoComplete="url"
+          autoCapitalize="none"
+          autoCorrect={false}
+          spellCheck={false}
+          clearButtonMode="while-editing"
+          returnKeyType="go"
+          onSubmitEditing={usable ? adoptServer : check}
+          testID="connect-address"
+        />
+      </Field>
 
-        {usable ? (
-          <Button title="Use this server" size="lg" full onPress={adoptServer} testID="connect-use-server" />
-        ) : (
-          <Button title="Check connection" size="lg" full loading={probe.checking} onPress={check} testID="connect-check" />
-        )}
+      {outcome ? (
+        <Animated.View key={`${outcome.kind}:${outcome.url}`} accessibilityLiveRegion="polite" style={{ animationName: appear, animationDuration: t.duration.base, animationTimingFunction: ease.cssOut }}>
+          <ProbeResult outcome={outcome} replaces={replaces} onExploreDemo={session.mode === "none" ? exploreDemo : undefined} />
+        </Animated.View>
+      ) : null}
 
-        {session.mode === "none" && outcome?.kind !== "sign-in" ? (
-          <Section title="Without a server">
-            <RowGroup>
-              <Row title="Explore the demo workspace" subtitle="Sample data with a simulated engine. Nothing is deployed." onPress={exploreDemo} testID="connect-demo-row" />
-            </RowGroup>
-          </Section>
-        ) : null}
-      </KeyboardAwareScrollView>
+      {session.mode === "none" && outcome?.kind !== "sign-in" ? (
+        <Section title="Without a server">
+          <RowGroup>
+            <Row title="Explore the demo workspace" subtitle="Sample data with a simulated engine. Nothing is deployed." onPress={exploreDemo} testID="connect-demo-row" />
+          </RowGroup>
+        </Section>
+      ) : null}
     </Screen>
   );
 }

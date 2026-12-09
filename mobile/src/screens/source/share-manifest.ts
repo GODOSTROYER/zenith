@@ -9,14 +9,14 @@ export type ShareOutcome = "shared" | "copied";
 /** True where a native share sheet exists; the web build copies instead. */
 export const canShareFile = process.env.EXPO_OS !== "web";
 
-const fileName = (slug: string) => `${slug.replace(/[^a-z0-9-]+/gi, "-") || "project"}.manifest.json`;
+export const manifestFileName = (slug: string) => `${slug.replace(/[^a-z0-9-]+/gi, "-") || "project"}.manifest.json`;
 
 /**
  * Hand the manifest to another app.
  *
  * Native: write `<slug>.manifest.json` to the cache and open the share sheet,
  * so it arrives as a real file. If the file route is unavailable, share the
- * text; if that fails too, copy it. Web: copy.
+ * text; if that fails too, copy it. Web has no share sheet for files: copy.
  */
 export async function shareManifest(json: string, slug: string): Promise<ShareOutcome> {
   if (!canShareFile) {
@@ -24,20 +24,26 @@ export async function shareManifest(json: string, slug: string): Promise<ShareOu
     return "copied";
   }
 
+  // Preparing the file may fail (no writable cache, no file share target);
+  // then the text is shared instead. Once the sheet is up, its outcome is final.
+  let uri: string | undefined;
   try {
     if (await Sharing.isAvailableAsync()) {
-      const file = new File(Paths.cache, fileName(slug));
+      const file = new File(Paths.cache, manifestFileName(slug));
       file.create({ overwrite: true });
       await file.write(json);
-      await Sharing.shareAsync(file.uri, { mimeType: "application/json", UTI: "public.json", dialogTitle: "Share manifest" });
-      return "shared";
+      uri = file.uri;
     }
   } catch {
-    // No writable cache or no file share target: fall through to plain text.
+    uri = undefined;
+  }
+  if (uri) {
+    await Sharing.shareAsync(uri, { mimeType: "application/json", UTI: "public.json", dialogTitle: "Share manifest" });
+    return "shared";
   }
 
   try {
-    await Share.share({ title: fileName(slug), message: json });
+    await Share.share({ title: manifestFileName(slug), message: json });
     return "shared";
   } catch {
     await Clipboard.setStringAsync(json);

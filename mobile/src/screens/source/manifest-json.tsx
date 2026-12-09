@@ -1,14 +1,12 @@
-import { Copy, Share as ShareIcon } from "lucide-react-native";
+import { Share as ShareIcon } from "lucide-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
 import { CodeBlock } from "@/components/domain";
 import { Button, Text, useToast } from "@/components/ui";
-import { plural } from "@/lib/format";
-import { haptic } from "@/lib/haptics";
 import { useTheme } from "@/theme";
 
-import { canShareFile, shareManifest } from "./share-manifest";
+import { canShareFile, manifestFileName, shareManifest } from "./share-manifest";
 
 /**
  * The manifest exactly as it is stored: plain values as written, secrets as
@@ -18,17 +16,16 @@ export function ManifestJson({ json, slug }: { json: string; slug: string }) {
   const t = useTheme();
   const toast = useToast();
   const [sharing, setSharing] = useState(false);
-  const lines = json.split("\n").length;
 
   const share = () => {
-    haptic.tap();
     setSharing(true);
     shareManifest(json, slug)
       .then((outcome) => {
-        if (outcome === "copied") toast.show({ title: "Manifest copied", body: `${plural(lines, "line")} of JSON on the clipboard.` });
+        // The share sheet is its own confirmation; only the fallback needs saying.
+        if (outcome === "copied") toast.show({ title: "Manifest copied", body: "Sharing was not available, so the JSON is on the clipboard." });
       })
       .catch(() => {
-        toast.show({ title: canShareFile ? "Could not share the manifest" : "Could not copy the manifest", body: "Select the text below and copy it instead.", tone: "err" });
+        toast.show({ title: "Could not share the manifest", body: "Use the copy button on the code block instead.", tone: "err" });
       })
       .finally(() => setSharing(false));
   };
@@ -36,13 +33,13 @@ export function ManifestJson({ json, slug }: { json: string; slug: string }) {
   return (
     <View style={{ gap: t.space.md }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.md }}>
-        <View style={{ flex: 1, gap: t.space.hair }}>
-          <Text variant="mono" numberOfLines={1} selectable>{`${slug}.manifest.json`}</Text>
-          <Text variant="meta" tone="faint" tabular>{`Working copy · ${plural(lines, "line")}`}</Text>
-        </View>
-        <Button title={canShareFile ? "Share" : "Copy JSON"} icon={canShareFile ? ShareIcon : Copy} variant="secondary" size="sm" loading={sharing} onPress={share} />
+        <Text variant="secondary" tone="mute" style={{ flex: 1 }}>
+          The working copy, exactly as a deploy would snapshot it.
+        </Text>
+        {/* On the web the code block's own copy button is the whole export. */}
+        {canShareFile ? <Button title="Share file" icon={ShareIcon} variant="secondary" size="sm" loading={sharing} onPress={share} /> : null}
       </View>
-      <CodeBlock code={json} language="json" copyable />
+      <CodeBlock code={json} language="json" copyable title={manifestFileName(slug)} />
       <Text variant="meta" tone="faint">
         Secrets appear as references by name. Their values stay on the server and are never part of the manifest.
       </Text>

@@ -108,7 +108,11 @@ export async function pumpSse(body: StreamBody, onFrame: (frame: SseFrame) => bo
     }
   } finally {
     // Not awaited: cancelling a stream that already errored can itself reject or hang.
-    void reader.cancel().catch(() => {});
+    try {
+      void reader.cancel().catch(() => {});
+    } catch {
+      /* already released */
+    }
   }
 }
 

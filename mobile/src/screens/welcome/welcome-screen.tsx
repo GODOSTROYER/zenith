@@ -51,15 +51,15 @@ export function WelcomeScreen() {
   const [heroMeasured, setHeroMeasured] = useState(0);
   const [groundMeasured, setGroundMeasured] = useState(0);
   const hero = heroMeasured || markSize + (compact ? 118 : 146);
-  const ground = groundMeasured || (compact ? 310 : 326) + insets.bottom;
+  const ground = groundMeasured || (compact ? 288 : 304) + insets.bottom;
 
-  // Where the horizon goes. The far ridge's summit stands about 0.42 of the land above the horizon and
-  // its ray a tenth of the screen above that (see the brand sky geometry); that much room is kept clear
-  // under the tagline. With room to spare the words settle in the middle of the open sky.
+  // Where the horizon goes. In the brand sky the far ridge's summit stands up to about half the land's
+  // depth above the horizon, and its ray a tenth of the screen above that; that much room is kept clear
+  // under the tagline. With room to spare, the words settle in the middle of the open sky.
   const heroTop = insets.top + (compact ? t.space.lg : t.space.xl);
   const groundTop = height - ground;
   const land = Math.min(ground + t.space.lg, width * 0.5);
-  const beaconRoom = land * 0.42 + Math.min(height * 0.1, 92) + t.space.xl;
+  const beaconRoom = land * 0.5 + Math.min(height * 0.1, 92) + t.space.lg;
   const heroDrop = Math.max(0, (groundTop - t.space.lg - beaconRoom - heroTop - hero) / 2);
   const horizonY = Math.max(groundTop - t.space.lg, heroTop + heroDrop + hero + beaconRoom);
   const horizon = clamp(horizonY / height, 0.4, 0.9);

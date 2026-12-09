@@ -1,5 +1,4 @@
 import { Stack, useRouter } from "expo-router";
-import { useState } from "react";
 import { View } from "react-native";
 
 import { RoleChip } from "@/components/domain";
@@ -23,17 +22,10 @@ export function ProjectSettingsScreen({ projectId }: { projectId: string }) {
   const project = useProject(projectId);
   const boot = useBootstrap();
   const alerts = useAlerts(projectId);
-  const [pulling, setPulling] = useState(false);
-
-  const refresh = () => {
-    setPulling(true);
-    void Promise.all([project.refetch(), boot.refetch(), alerts.refetch()]).finally(() => setPulling(false));
-  };
-
   return (
     <>
       <Stack.Screen options={{ title: "Settings" }} />
-      <Screen refreshing={pulling} onRefresh={refresh}>
+      <Screen refreshing={project.isRefetching || boot.isRefetching || alerts.isRefetching} onRefresh={() => Promise.all([project.refetch(), boot.refetch(), alerts.refetch()])}>
         {project.data ? <Settings detail={project.data} /> : project.error ? <ErrorNote error={project.error} onRetry={() => void project.refetch()} title="This project's settings did not load" /> : <Loading />}
       </Screen>
     </>

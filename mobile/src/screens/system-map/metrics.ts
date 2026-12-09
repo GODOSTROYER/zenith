@@ -1,0 +1,48 @@
+import { hit, space, type } from "@/theme/tokens";
+
+import type { MapMetrics } from "./layout";
+
+/** Tiles follow the system text size, but only this far: past it the diagram stops fitting a phone. */
+export const MAX_FONT_SCALE = 1.3;
+
+/** Zoom range of the canvas. */
+export const MIN_ZOOM = 0.6;
+export const MAX_ZOOM = 2;
+
+/** JetBrains Mono advances 0.6em per glyph; edge labels reserve their room from it. */
+const MONO_ADVANCE = 0.6;
+
+/** The node icon inside a tile. */
+export const TILE_ICON = space.xl + space.xs;
+
+/**
+ * The map's measurements, derived from the theme's 4-pt grid and type scale so
+ * the layout engine itself stays free of the theme.
+ */
+export function mapMetrics(fontScale: number): MapMetrics {
+  const scale = Math.min(MAX_FONT_SCALE, Math.max(1, fontScale));
+  const scaled = (value: number) => Math.round(value * scale);
+  // padding · icon row · gap · meta line · padding
+  const tileHeight = scaled(space.md + TILE_ICON + space.xs + type.meta.lineHeight + space.md);
+  return {
+    margin: space.gutter,
+    top: space.lg,
+    bottom: space.xxxl,
+    columnGap: space.lg,
+    rowGap: space.xxxl,
+    tierGap: space.xxxl,
+    captionHeight: scaled(type.label.lineHeight),
+    captionGap: space.sm,
+    tile: {
+      route: { min: space.huge * 4, max: space.huge * 6, height: tileHeight, maxColumns: 3 },
+      service: { min: hit * 3, max: space.huge * 4, height: tileHeight, maxColumns: 4 },
+      resource: { min: hit * 3, max: space.huge * 4, height: tileHeight, maxColumns: 4 },
+    },
+    tallExtra: scaled(type.meta.lineHeight + space.xs),
+    port: space.md,
+    lane: space.xs,
+    clearance: space.xs,
+    dip: space.gutter,
+    label: { char: Math.ceil(type.monoSmall.fontSize * MONO_ADVANCE * scale), pad: space.sm - space.hair, height: scaled(type.monoSmall.lineHeight + space.hair) },
+  };
+}

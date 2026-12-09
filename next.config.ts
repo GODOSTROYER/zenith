@@ -67,22 +67,34 @@ const nextConfig: NextConfig = {
     "**": [".data/**", ".data-smoke/**", ".data-shots/**"],
   },
 
-  // Pages where a click grants or changes access: sign-in, consent to an agent
-  // credential, invitations, MFA and account/admin settings. None is ever
-  // embedded, so refuse framing (clickjacking) on them. Scoped to these paths
-  // rather than "/:path*" because hosted customer apps are served by this same
-  // server and their framing policy is theirs to set.
+  // One headers config for the whole app (see docs/fixes/2026-12-09/auth-hardening.md).
+  //  - BASELINE on every path: anti-framing, nosniff and a restrictive
+  //    Permissions-Policy. Values are exactly the hosted gateway's
+  //    (src/lib/hosted/gateway/guard.ts), so a rewritten hosted-app response
+  //    can never carry two disagreeing values.
+  //  - SENSITIVE pages (sign-in, agent-credential consent, invites, MFA,
+  //    account/admin): additionally `frame-ancestors 'none'` and a referrer
+  //    policy. A framed /agent/link "Approve" is a one-click credential grant.
   async headers() {
-    return SENSITIVE_PAGES.map((source) => ({ source, headers: ANTI_FRAMING_HEADERS }));
+    return [
+      { source: "/:path*", headers: BASELINE_SECURITY_HEADERS },
+      ...SENSITIVE_PAGES.map((source) => ({ source, headers: ANTI_FRAMING_HEADERS })),
+    ];
   },
 };
 
-const SENSITIVE_PAGES = [
+export const BASELINE_SECURITY_HEADERS = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+];
+
+export const SENSITIVE_PAGES = [
   "/login", "/signup", "/forgot-password", "/reset-password",
   "/agent/link", "/invite", "/integrations", "/workspace",
   "/account", "/account/:path*", "/admin", "/admin/:path*", "/onboarding",
 ];
-const ANTI_FRAMING_HEADERS = [
+export const ANTI_FRAMING_HEADERS = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
   { key: "X-Content-Type-Options", value: "nosniff" },

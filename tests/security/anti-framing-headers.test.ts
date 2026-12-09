@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import nextConfig from "../../next.config";
+import { GATEWAY_SECURITY_HEADERS } from "@/lib/hosted/gateway/guard";
 
 describe("anti-framing headers", () => {
   it("deny framing on every page that grants or changes access", async () => {
@@ -19,8 +20,15 @@ describe("anti-framing headers", () => {
     }
   });
 
-  it("leaves other paths (hosted customer apps share this server) alone", async () => {
+  it("puts nothing on every path that a hosted customer app's gateway response would disagree with", async () => {
+    // Hosted apps share this server. The only catch-all rule is the baseline,
+    // whose values are byte-identical to the gateway's own; the stricter
+    // frame-ancestors CSP and referrer policy stay scoped to the pages above.
     const rules = await nextConfig.headers!();
-    expect(rules.some((r) => r.source === "/:path*" || r.source === "/(.*)")).toBe(false);
+    const catchAll = rules.filter((r) => r.source === "/:path*" || r.source === "/(.*)");
+    expect(catchAll).toHaveLength(1);
+    for (const { key, value } of catchAll[0].headers) {
+      expect(GATEWAY_SECURITY_HEADERS[key.toLowerCase()], key).toBe(value);
+    }
   });
 });

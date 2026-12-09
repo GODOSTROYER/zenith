@@ -292,6 +292,8 @@ export const TABLES: Readonly<Record<string, TableSink>> = {
     columns: { native_type: plain("provider type name"), claim: plain("ids and addresses"), field_owners: plain("field ownership map"), baseline: guarded("adoption baseline from guarded observations", "design"), baseline_digest: digestOnly() } },
   "platform.plugin_registrations": { owner: "plugins", classification: "operational", retention: ledger(OPS07), purpose: "plugin registrations (manifests, provenance)",
     columns: { manifest_digest: digestOnly(), manifest: plain("signed manifest; env must not carry credentials (manifest schema refuses secret-named keys)"), provenance: plain("publisher id, key id, digests"), approved_tools: plain("tool names"), approved_scopes: plain("scope names") } },
+  "platform.api_keys": { owner: "api-keys (fix/api-keys)", classification: "credential-derived", retention: operational("revoked and expired keys are kept as the key's audit history"), purpose: "self-serve workspace API keys; the token is shown once and stored as a hash",
+    columns: { secret_hash: digestOnly("sha-256 of the token; the token is shown once") } },
   "platform.plugin_grants": { owner: "plugins", classification: "credential-derived", retention: expiring("revocable, expiring grants"), purpose: "plugin grants; the token is shown once and stored as a hash",
     columns: { token_hash: digestOnly("sha-256 of the token"), credential_id: plain("credential id"), scopes: plain("scope names"), project_ids: plain("ids"), environment_ids: plain("ids") } },
   "platform.plugin_events": { owner: "plugins", classification: "operational", retention: ledger(OPS07), purpose: "plugin audit events", columns: { detail: plain("fixed event details") } },

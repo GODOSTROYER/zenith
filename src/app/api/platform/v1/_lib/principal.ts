@@ -14,6 +14,10 @@
  *     verified against the authority on every request, so revocation is
  *     immediate. Refused outright (401) unless ZENITH_AGENT_CONTROL=1: the
  *     agent kill switch covers this API as it covers MCP and link.
+ *     A workspace API KEY (`Authorization: Bearer zk_…`) is the same
+ *     `integration` principal, bound to the key's owner and workspace; it is
+ *     verified by `src/lib/api-keys/auth.ts` and is NOT governed by
+ *     ZENITH_AGENT_CONTROL (it is not an agent link).
  *  3. The NAVIGATOR's own in-process call (actor key header) → `navigator`.
  *
  * The workspace is the credential's for an integration; for a person it is
@@ -25,6 +29,7 @@ import type { NextRequest } from "next/server";
 import type { Principal } from "@/lib/controlplane/types";
 import { requireCredentialAuthority } from "@/lib/agent-access/authority";
 import { requireAgentControlForBearer } from "@/lib/agent-access/control-switch";
+import { authenticateApiKey, isApiKeyAuthorization } from "@/lib/api-keys/auth";
 import { BrokerError, notFound } from "@/lib/capabilities/errors";
 import { AUTH_NOT_CONFIGURED_FIX, AUTH_NOT_CONFIGURED_MESSAGE, isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
 import { currentRequest } from "@/lib/server/request";
@@ -64,13 +69,18 @@ const isLoopbackHttp = (origin: string): boolean => /^http:\/\/(127\.0\.0\.1|loc
  * arrive as a bearer, so none of them can cross onto this API.
  */
 export function assertBearerSurface(req: NextRequest, authorization: string): void {
+  assertConfiguredHost(req);
+  if (!/^Bearer za_[^\s]+$/.test(authorization)) {
+    throw new BrokerError("unauthenticated", "This API accepts only a linked Zenith agent credential (za_...); plugin and OAuth tokens belong to their own endpoints.", "Send Authorization: Bearer <agent credential>.");
+  }
+}
+
+/** Bearer tokens of every kind are accepted only on the configured host. */
+function assertConfiguredHost(req: NextRequest): void {
   const expected = configuredHost();
   const host = req.headers.get("host") ?? new URL(req.url).host;
   if (expected !== undefined && host !== expected) {
     throw new BrokerError("unauthenticated", "Use the configured Zenith host. Forwarded host headers are not trusted.", "Call the platform API at the Zenith origin.");
-  }
-  if (!/^Bearer za_[^\s]+$/.test(authorization)) {
-    throw new BrokerError("unauthenticated", "This API accepts only a linked Zenith agent credential (za_...); plugin and OAuth tokens belong to their own endpoints.", "Send Authorization: Bearer <agent credential>.");
   }
 }
 
@@ -87,6 +97,12 @@ async function resolveCaller(req: NextRequest): Promise<CallerContext> {
 
   const authorization = req.headers.get("authorization");
   if (authorization) {
+    // Workspace API keys (`zk_…`) have their own authority: src/lib/api-keys/auth.ts.
+    if (isApiKeyAuthorization(authorization)) {
+      assertConfiguredHost(req);
+      const { principal, workspaceId, via } = await authenticateApiKey(req, authorization, named);
+      return { principal, workspaceId, via };
+    }
     assertBearerSurface(req, authorization);
     // The agent kill switch (D4, audit H3): with ZENITH_AGENT_CONTROL unset every `za_` credential stops working here
     // too, as it already does on MCP and link. Checked before the authority is opened so a disabled deployment never

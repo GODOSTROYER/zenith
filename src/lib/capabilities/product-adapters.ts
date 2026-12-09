@@ -141,6 +141,8 @@ export type IntegrationDirectory = (principal: Principal, workspaceId: string) =
 export const credentialDirectory: IntegrationDirectory = async (principal, workspaceId) => {
   if (!principal.onBehalfOf || !principal.integrationId) return null;
   try {
+    const apiKeys = await import("@/lib/api-keys/grant");
+    if (apiKeys.isApiKeyPrincipal(principal)) return await apiKeys.apiKeyGrant(principal, workspaceId);
     const { credentialAuthority } = await import("@/lib/agent-access/authority");
     const rows = await credentialAuthority().listCredentials(principal.onBehalfOf, workspaceId);
     const now = Date.now();

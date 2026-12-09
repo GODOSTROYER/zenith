@@ -93,6 +93,13 @@ export async function currentIntegrationGrant(principal: Principal, workspaceId:
     || !id.safeParse(workspaceId).success || !id.safeParse(principal.integrationId).success) return null;
   try {
     checkSignal(signal);
+    // Workspace API keys (`zk_…` ids) have their own authority and never populate native dispatch provenance.
+    const apiKeys = await import("@/lib/api-keys/grant");
+    if (apiKeys.isApiKeyPrincipal(principal)) {
+      const grant = await apiKeys.apiKeyGrant(principal, workspaceId);
+      checkSignal(signal);
+      return grant ? projection(grant) : null;
+    }
     const { credentialAuthority } = await import("@/lib/agent-access/authority");
     const authority=credentialAuthority(),kind=Object.getOwnPropertyDescriptor(authority,"kind"),native=isDefaultPgCredentialAuthority(authority);
     if(wasDefaultPgCredentialAuthority(authority)&&!native||kind&&(!("value" in kind)||kind.value==="postgres"&&!native))refuse();

@@ -66,6 +66,8 @@ const EXPECTED_TABLES = [
   "agent_update_controls", "isolation_plan_custody", "workspace_mfa_controls",
   // Repository grants and bounded Gimbal analysis, schemas 64 and 65.
   "github_discovery_sessions", "github_project_sources", "coding_agent_workers", "coding_agent_workspace_limits",
+  // Schema 68 (fix/api-keys): self-serve workspace API keys.
+  "api_keys",
   // Platform schemas 37 to 41 (wave 4).
   "actual_spend_snapshots", "ops_maintenance", "ops_maintenance_history", "tenant_quotas", "key_custody_keys", "key_rewrap_jobs", "mixed_parent_plans", "mixed_child_plans", "mixed_child_receipts", "mixed_addresses", "mixed_runs", "mixed_run_events", "mixed_output_preauthorizations",
 ];

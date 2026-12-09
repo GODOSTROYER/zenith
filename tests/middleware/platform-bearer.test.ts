@@ -177,7 +177,8 @@ describe("platform route inventory", () => {
         expect(isAgentSignedPath(normalized), normalized).toBe(access === "agent-signed");
       }
     }
-    expect(seen.size).toBe(127);
+    // +3 for fix/api-keys: GET/POST api-keys, POST api-keys/{id}/revoke.
+    expect(seen.size).toBe(130);
     for (const entry of PLATFORM_PATHS) {
       expect(entry.path.source.startsWith("^")).toBe(true);
       expect(entry.path.source.endsWith("$")).toBe(true);

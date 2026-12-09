@@ -4,10 +4,10 @@ import { assessPlatformMigration, assertPendingMigrationsCompatible } from "@/li
 
 describe("Wave 5 migration admission", () => {
   it("keeps the verifier baseline and the complete contiguous assembly", () => {
-    expect(PLATFORM_MIGRATIONS.map(m => m.version)).toEqual(Array.from({ length: 67 }, (_, i) => i + 1));
+    expect(PLATFORM_MIGRATIONS.map(m => m.version)).toEqual(Array.from({ length: 68 }, (_, i) => i + 1));
     expect(PLATFORM_MIGRATIONS[41].name).toBe("external_effect_key_bounds");
     expect(PLATFORM_MIGRATIONS[42].name).toBe("mcp_stream_events_tenant_index");
-    expect(PLATFORM_MIGRATIONS.slice(63).map(m => m.name)).toEqual(["github_repository_grants", "coding_agent_lifecycle", "coding_agent_jsonb_shapes", "github_repository_name_history"]);
+    expect(PLATFORM_MIGRATIONS.slice(63).map(m => m.name)).toEqual(["github_repository_grants", "coding_agent_lifecycle", "coding_agent_jsonb_shapes", "github_repository_name_history", "api_keys"]);
   });
 
   it.each([44, 45, 46, 47, 48, 50, 52, 54, 55, 56])("admits only the exact additive migration %i", version => {

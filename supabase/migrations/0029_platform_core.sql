@@ -5625,6 +5625,32 @@ insert into platform.schema_migrations (version, name, checksum)
 values (67, 'github_repository_name_history', '780ab138a5fb8aa53885e785d391ecbe39b9ce4b3667a6756cc7f2a8507267eb')
 on conflict (version) do nothing;
 
+-- ============================ migration 68: api_keys ============================
+
+create table if not exists platform.api_keys (
+  id text primary key check (id ~ '^zk_[A-Z2-7]{16}$'),
+  workspace_id text not null check (length(workspace_id) between 1 and 128),
+  owner_id text not null check (length(owner_id) between 1 and 128),
+  name text not null check (length(name) between 1 and 64),
+  scopes text[] not null check (cardinality(scopes) between 1 and 3 and scopes <@ array['read','write','deploy']::text[] and 'read' = any(scopes)),
+  secret_hash text not null unique check (secret_hash ~ '^[0-9a-f]{64}$'),
+  created_at timestamptz not null default clock_timestamp(),
+  expires_at timestamptz,
+  last_used_at timestamptz,
+  last_used_ip text check (last_used_ip is null or length(last_used_ip) <= 64),
+  revoked_at timestamptz,
+  revoked_by text,
+  check (expires_at is null or expires_at > created_at),
+  check ((revoked_at is null) = (revoked_by is null))
+);
+create index if not exists api_keys_owner on platform.api_keys (workspace_id, owner_id, created_at desc);
+create index if not exists api_keys_workspace on platform.api_keys (workspace_id, created_at desc);
+alter table platform.api_keys enable row level security;
+
+insert into platform.schema_migrations (version, name, checksum)
+values (68, 'api_keys', '4c78ea2e0cba320b0432aeac4dc5c52b2189ab5898ed4b961161b4c5dcc53faf')
+on conflict (version) do nothing;
+
 -- ============================ hardening (Supabase roles) ============================
 
 do $$
@@ -5658,6 +5684,11 @@ begin
     if to_regclass('platform.workspace_mfa_controls') is not null then
       revoke all on table platform.workspace_mfa_controls from service_role;
       grant select, insert, update on table platform.workspace_mfa_controls to service_role;
+    end if;
+    -- API keys are revoked, never deleted: the rows are the keys' audit history.
+    if to_regclass('platform.api_keys') is not null then
+      revoke all on table platform.api_keys from service_role;
+      grant select, insert, update on table platform.api_keys to service_role;
     end if;
     -- Permanent agent receipts keep their narrower migration-specific grants.
     -- Guard absence for the exact legacy schema6 upgrade fixture.

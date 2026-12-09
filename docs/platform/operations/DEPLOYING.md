@@ -674,7 +674,7 @@ current aggregate emitter output, including additive cleanup writer barrier migr
 function, then verifies every row, the count and highest version. A new migration
 requires a regenerated inventory; changing a literal count alone does not pass.
 
-Registered migrations: **67**; highest version: **67**.
+Registered migrations: **68**; highest version: **68**.
 
 <!-- platform-migrations:start -->
 | Version | Name | SQL SHA-256 |
@@ -746,6 +746,7 @@ Registered migrations: **67**; highest version: **67**.
 | 65 | `coding_agent_lifecycle` | `e0025723544654360d9f8fe8abd324097e85e69b952f4e11730e8477196f62f3` |
 | 66 | `coding_agent_jsonb_shapes` | `d2b942472bd3727aa9c0220e8fe29c6b56aab22ff6e4c65dbb151ba220ff244e` |
 | 67 | `github_repository_name_history` | `780ab138a5fb8aa53885e785d391ecbe39b9ce4b3667a6756cc7f2a8507267eb` |
+| 68 | `api_keys` | `4c78ea2e0cba320b0432aeac4dc5c52b2189ab5898ed4b961161b4c5dcc53faf` |
 <!-- platform-migrations:end -->
 
 For the actual target, `npm run migrate:platform -- --status` calls the canonical
@@ -1159,3 +1160,8 @@ Schema 64 preserves existing bindings and historical events while adding indepen
 Schema 66 repairs valid legacy string-encoded run JSON, validates durable budget counters, and refuses malformed rows atomically. Schema 67 retains revoked stable repository identities when an owner/name is reused. For an existing schema-63 database, drain all previous web, worker and controller writers and explicitly admit the reviewed contract migrations (64, 66 and 67) before rolling out new code.
 
 Follow [GITHUB-ANALYSIS.md](GITHUB-ANALYSIS.md) for App configuration, rollout order, revocation checks and staging acceptance. No live GitHub, production-database or cloud deployment verification is implied by the migration contract tests.
+
+## Workspace API keys (schema 68)
+
+Schema 68 (`api_keys`) is a plain expand: it creates `platform.api_keys` (RLS on; the emitted Supabase SQL gives `service_role` select/insert/update only, never delete) and changes no existing table. It was written as 64 on `fix/api-keys` and renumbered to 68 so it follows PR #74's 64–67; its SQL text and checksum did not change. It is included in the cumulative `0029_platform_core.sql`. Apply it with the same `npm run migrate:platform` run as 64–67; it needs no drain of its own.
+

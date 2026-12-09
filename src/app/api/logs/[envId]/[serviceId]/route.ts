@@ -6,6 +6,7 @@
  * The client no longer has to hardcode that chip.
  */
 import { q } from "@/lib/db/store";
+import { withLogLevel } from "@/lib/observability/log-level";
 import { getProvider, providerRegistry } from "@/lib/providers/types";
 import { logsimModule } from "@/lib/server/boot";
 import { intParam, membershipCheck, route, scopedEnvironment } from "@/lib/server/context";
@@ -33,6 +34,6 @@ export const GET = route<{ envId: string; serviceId: string }>(async (req, { env
   return sseResponse(req.signal, membershipCheck(), () => {
     const lines = logsim.getServiceLogs?.(env.id, serviceId, cursor) ?? [];
     for (const l of lines) cursor = Math.max(cursor, l.seq);
-    return lines.map((l): SseEvent => ({ event: "log", id: l.seq, data: { ...l, ...source } }));
+    return lines.map((l): SseEvent => ({ event: "log", id: l.seq, data: { ...withLogLevel(l), ...source } }));
   });
 });

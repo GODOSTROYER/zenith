@@ -38,6 +38,9 @@ export interface LogLine {
   ts: string;
   line: string;
   stream?: string;
+  /** see observability/log-level.ts; absent = unknown */
+  level?: "debug" | "info" | "warn" | "error";
+  levelSource?: "parsed" | "simulated";
 }
 
 export interface LogsimModule {

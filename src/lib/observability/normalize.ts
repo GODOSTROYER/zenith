@@ -87,6 +87,14 @@ export interface SeverityGuess {
  * none applies — never a default of `info`.
  */
 export function inferSeverity(message: string): SeverityGuess {
+  const explicit = inferExplicitSeverity(message);
+  if (explicit.severity !== "unknown") return explicit;
+  if (FAILURE_WORDS.test(message.slice(0, 2000))) return { severity: "error", heuristic: "keyword" };
+  return { severity: "unknown" };
+}
+
+/** Like `inferSeverity` but only when the line itself names a level (JSON field, `level=…`, uppercase token); never from failure vocabulary. */
+export function inferExplicitSeverity(message: string): SeverityGuess {
   const trimmed = message.trimStart();
   if (trimmed.startsWith("{") && trimmed.length <= 65_536) {
     const parsed = tryParseObject(trimmed);
@@ -108,7 +116,6 @@ export function inferSeverity(message: string): SeverityGuess {
     const sev = levelWord(kw[1]);
     if (sev) return { severity: sev, heuristic: "keyword" };
   }
-  if (FAILURE_WORDS.test(message.slice(0, 2000))) return { severity: "error", heuristic: "keyword" };
   return { severity: "unknown" };
 }
 

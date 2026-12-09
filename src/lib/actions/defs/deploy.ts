@@ -19,6 +19,7 @@ import {
 } from "@/lib/domain/types";
 import { getEngine } from "./_engine";
 import { isV2 } from "@/lib/resources/manifest-v2";
+import { environmentPricer } from "@/lib/cost/environment";
 import { fmtUsd } from "@/lib/format";
 import { executionRoute, addWorkflowCheck, startWorkflowDeployment, startWorkflowRollback } from "@/lib/bridge/deploy";
 import { approveWorkflowDeployment, cancelWorkflowDeployment, workflowApprovalPlan } from "@/lib/bridge/lifecycle";
@@ -62,11 +63,11 @@ export async function deployedManifestAsync(env: Environment): Promise<AnyManife
 }
 
 export function changesetFor(env: Environment, project: Project): Changeset {
-  return diffManifests(deployedManifest(env), project.workingManifest);
+  return diffManifests(deployedManifest(env), project.workingManifest, environmentPricer(env));
 }
 
 export async function changesetForAsync(env: Environment, project: Project): Promise<Changeset> {
-  return diffManifests(await deployedManifestAsync(env), project.workingManifest);
+  return diffManifests(await deployedManifestAsync(env), project.workingManifest, environmentPricer(env));
 }
 
 function tally(cs: Changeset): string {
@@ -107,7 +108,8 @@ async function deployPlan(ctx: ActionContext, env: Environment, project: Project
     details: [
       ...(blocked ? [blocked] : []),
       ...cs.items.map((i) => i.explanation),
-      `Projected monthly cost after this deploy: ${fmtUsd(cs.projectedMonthlyUsd)} (estimate).`,
+      `Projected monthly cost after this deploy: ${fmtUsd(cs.projectedMonthlyUsd)} (estimate${cs.cost?.simulated ? "; simulated: not billed" : ""}).`,
+      ...(cs.cost ? [`Priced from: ${cs.cost.label}`] : []),
       env.policies.approvalRequired
         ? `${env.name} requires approval: the deployment will wait at "awaiting approval" until someone approves it.`
         : `${env.name} applies without an approval step.`,
@@ -502,7 +504,7 @@ defineAction<RollbackInput>({
         blocked: resolved.refusal,
       };
     const target = resolved.revision;
-    const cs = diffManifests(current?.manifest ?? emptyManifest(), target.manifest);
+    const cs = diffManifests(current?.manifest ?? emptyManifest(), target.manifest, environmentPricer(env));
     const blocked =
       [(await providerBlock(env)) ?? connectionBlock(env), await statefulDeletionBlock(env, cs, "rollback")]
         .filter((r): r is string => Boolean(r))
@@ -564,7 +566,7 @@ defineAction<RollbackInput>({
     const current = env.deployedRevisionId ? q.revision(env.deployedRevisionId) : undefined;
     const statefulRefusal = await statefulDeletionBlock(
       env,
-      diffManifests(current?.manifest ?? emptyManifest(), resolved.revision.manifest),
+      diffManifests(current?.manifest ?? emptyManifest(), resolved.revision.manifest, environmentPricer(env)),
       "rollback"
     );
     if (statefulRefusal)
@@ -574,7 +576,7 @@ defineAction<RollbackInput>({
         error: statefulRefusal,
       };
 
-    if (route.kind === "workflow") return startWorkflowRollback({ ctx, env, revision: resolved.revision, changeset: diffManifests(current?.manifest ?? emptyManifest(), resolved.revision.manifest) });
+    if (route.kind === "workflow") return startWorkflowRollback({ ctx, env, revision: resolved.revision, changeset: diffManifests(current?.manifest ?? emptyManifest(), resolved.revision.manifest, environmentPricer(env)) });
     const engine = await getEngine();
     // The resolved id, never the caller's string: `engine.rollback` deploys
     // whatever revision it is handed straight into this environment.

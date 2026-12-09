@@ -46,11 +46,13 @@ export async function guardPrivilegedRoute(req: NextRequest, adminMutation = fal
   if (workspaceId && !/^[A-Za-z0-9_-]{1,100}$/.test(workspaceId)) throw new ApiError("Workspace not found.", 404);
   if (adminMutation) boundary = "human";
   const action = /^\/api\/actions\/([^/]+)$/.exec(req.nextUrl.pathname);
+  let stepUpExempt = false;
   if (action) {
     const body: unknown = await req.clone().json().catch(() => null);
     if (body && typeof body === "object" && "mode" in body && body.mode === "execute") {
       const def = (await import("@/lib/actions/core")).actionRegistry().get(decodeURIComponent(action[1]));
       if (def && privilegedAction(def)) boundary = "human-or-machine";
+      if (def?.category === "deploy") stepUpExempt = await deployStepUpExempt(body, workspaceId);
       // Human approval and trust changes never acquire a machine exception.
       if (def && (def.id === "deploy.approve" || def.category === "connection" || def.category === "secrets" || def.requiredRole === "admin")) boundary = "human";
     }
@@ -70,6 +72,27 @@ export async function guardPrivilegedRoute(req: NextRequest, adminMutation = fal
       throw new ApiError("Workspace not found.", 404);
     }
   }
-  if (!boundary && !(await workspaceMfaControl(workspaceId)).requireForAllMutations) return;
+  if ((!boundary || stepUpExempt) && !(await workspaceMfaControl(workspaceId)).requireForAllMutations) return;
   await requireStepUp(req, { subject: state?.user?.id ?? "", workspaceId });
+}
+
+/**
+ * D2: a deploy action on a simulated or non-production environment needs no
+ * step-up. Only the environment named in the request scope counts, and only
+ * inside the caller's workspace; anything unresolvable keeps step-up.
+ */
+async function deployStepUpExempt(body: object, workspaceId: string | undefined): Promise<boolean> {
+  const scope = "scope" in body && body.scope && typeof body.scope === "object" ? body.scope as Record<string, unknown> : {};
+  const input = "input" in body && body.input && typeof body.input === "object" ? body.input as Record<string, unknown> : {};
+  const environmentId = typeof scope.environmentId === "string" ? scope.environmentId : typeof input.environmentId === "string" ? input.environmentId : undefined;
+  if (!environmentId || !workspaceId) return false;
+  try {
+    const [{ q }, { environmentTier, deployNeedsStepUp }] = await Promise.all([import("@/lib/db/store"), import("@/lib/domain/environment-tier")]);
+    const env = q.environment(environmentId);
+    if (!env || q.project(env.projectId)?.workspaceId !== workspaceId) return false;
+    if (typeof input.environmentId === "string" && input.environmentId !== environmentId) return false;
+    return !deployNeedsStepUp(environmentTier(env, q.connection(env.connectionId)?.provider));
+  } catch {
+    return false;
+  }
 }

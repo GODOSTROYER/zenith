@@ -78,7 +78,7 @@ describe("Gimbal immutable source adapter", () => {
     const input = { ...request, expected: identity, signal: controller.signal };
     const use = vi.fn(async (snapshot: RepoSnapshot) => snapshot.files[0].content);
     expect(await adapter.read(input, use)).not.toContain("private-source-canary");
-    expect(await adapter.read(input, use)).toContain("[REDACTED]");
+    expect(await adapter.read(input, use)).toMatch(/\[REDACTED(?::[a-z_]+)?\]/); // kinded markers from redact.ts run first (integration)
     expect(hooks.access).toHaveBeenCalledTimes(4);
     expect(hooks.snapshot).toHaveBeenCalledTimes(1);
     expect(hooks.access.mock.calls[0][0]).toMatchObject({ signal: controller.signal, accessKind: "installed", expected: identity });

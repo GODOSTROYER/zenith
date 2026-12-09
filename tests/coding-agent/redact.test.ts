@@ -323,7 +323,8 @@ describe("tool results are masked before they are fenced", () => {
 
   it("read_file masking keeps line numbers: a masked file has as many lines as the original", () => {
     const out = runTool("read_file", { path: "deploy/id_rsa" }, toolState());
-    const body = out.text.split("\n").slice(1, -1);
+    // Fence line, then PR #74's "Lines a-b of n" paging header, then the file lines, then the closing fence.
+    const body = out.text.split("\n").slice(2, -1);
     expect(body).toHaveLength(PEMS.rsa.split("\n").length);
   });
 
@@ -335,7 +336,7 @@ describe("tool results are masked before they are fenced", () => {
     // Searching for a fragment of a secret finds nothing: the search runs over masked text.
     for (const probe of [S.awsId.slice(0, 10), S.pgPass, S.ghp.slice(0, 12), S.constSecret]) {
       const out = runTool("search_files", { query: probe }, state);
-      expect(out.text).toContain("(no matches)");
+      expect(out.text).toContain('"hits":[]'); // PR #74's paged JSON search result
     }
     const marker = runTool("search_files", { query: "REDACTED:aws_access_key_id" }, state);
     expect(marker.text).toContain("server.js:4:");

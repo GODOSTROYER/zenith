@@ -1,0 +1,93 @@
+   ▲ Next.js 15.5.29
+   - Environments: .env.local
+
+   Creating an optimized production build ...
+ ⚠ Compiled with warnings in 6.7min
+
+./src/lib/hosted/build/recipe.ts
+module.createRequire failed parsing argument.
+
+Import trace for requested module:
+./src/lib/hosted/build/recipe.ts
+./src/lib/hosted/build/index.ts
+./src/lib/actions/defs/hosted.ts
+./src/lib/actions/defs/index.ts
+./src/lib/server/boot.ts
+./src/lib/navigator/server-actions.ts
+
+./src/lib/hosted/build/recipe.ts
+module.createRequire failed parsing argument.
+
+Import trace for requested module:
+./src/lib/hosted/build/recipe.ts
+./src/lib/hosted/build/index.ts
+./src/lib/actions/defs/hosted.ts
+./src/lib/actions/defs/index.ts
+./src/lib/server/boot.ts
+./src/lib/navigator/server-actions.ts
+
+./src/lib/hosted/build/recipe.ts
+module.createRequire failed parsing argument.
+
+Import trace for requested module:
+./src/lib/hosted/build/recipe.ts
+./src/lib/hosted/build/index.ts
+./src/lib/actions/defs/hosted.ts
+./src/lib/actions/defs/index.ts
+./src/lib/server/boot.ts
+./src/lib/navigator/server-actions.ts
+
+./src/lib/hosted/build/recipe.ts
+module.createRequire failed parsing argument.
+
+Import trace for requested module:
+./src/lib/hosted/build/recipe.ts
+./src/lib/hosted/build/index.ts
+./src/lib/actions/defs/hosted.ts
+./src/lib/actions/defs/index.ts
+./src/lib/server/boot.ts
+./src/lib/navigator/server-actions.ts
+
+./src/lib/hosted/build/recipe.ts
+module.createRequire failed parsing argument.
+
+Import trace for requested module:
+./src/lib/hosted/build/recipe.ts
+./src/lib/hosted/build/index.ts
+./src/app/api/hosted/apps/route.ts
+
+./src/lib/hosted/build/recipe.ts
+module.createRequire failed parsing argument.
+
+Import trace for requested module:
+./src/lib/hosted/build/recipe.ts
+./src/lib/hosted/build/index.ts
+./src/app/api/hosted/apps/route.ts
+
+./src/lib/hosted/build/recipe.ts
+module.createRequire failed parsing argument.
+
+Import trace for requested module:
+./src/lib/hosted/build/recipe.ts
+./src/lib/hosted/build/index.ts
+./src/app/api/hosted/apps/route.ts
+
+./src/lib/hosted/build/recipe.ts
+module.createRequire failed parsing argument.
+
+Import trace for requested module:
+./src/lib/hosted/build/recipe.ts
+./src/lib/hosted/build/index.ts
+./src/app/api/hosted/apps/route.ts
+
+<w> [webpack.cache.PackFileCacheStrategy] Serializing big strings (107kiB) impacts deserialization performance (consider using Buffer instead and decode when needed)
+<w> [webpack.cache.PackFileCacheStrategy] Serializing big strings (259kiB) impacts deserialization performance (consider using Buffer instead and decode when needed)
+ ✓ Compiled successfully in 7.0min
+   Linting and checking validity of types ...
+
+./src/lib/policy/vendor/opa-wasm/builtins/sprintf.js
+3:1  Warning: Expected an assignment or function call and instead saw an expression.  @typescript-eslint/no-unused-expressions
+220:5  Warning: Unused eslint-disable directive (no problems were reported from 'quote-props').
+239:6  Warning: Unused eslint-disable directive (no problems were reported).
+
+info  - Need to disable some ESLint rules? Learn more here: https://nextjs.org/docs/app/api-reference/config/eslint#disabling-rules

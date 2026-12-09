@@ -63,6 +63,7 @@ const request = (id = "env-a", body: unknown = baseRequest, headers: Record<stri
 );
 
 beforeEach(() => {
+  vi.stubEnv("ZENITH_AGENT_CONTROL", "1"); // D4 kill switch (fix/auth-hardening): za_ bearers authenticate only when agent control is on
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(NOW));
   auth.verify.mockResolvedValue({ id: "int-a", label: "Test", subject: "bob", workspaceId: "ws-a" });

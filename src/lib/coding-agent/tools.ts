@@ -18,7 +18,7 @@ import type { AnyManifest } from "@/lib/domain/types";
 import type { AgentSourceRef, ProposalArtifact, ToolSpec } from "./types";
 import { RefinementArgs, refineRequirements, requirementsForRoot } from "./refinements";
 import { buildProposalArtifact } from "./proposal";
-import { redactSourceText } from "./redaction";
+import { redactSourceFile, redactSourceText } from "./redaction";
 import { redactSecrets, type RedactionTally } from "./redact";
 import { fence as fenceRaw, scanInjection } from "./untrusted";
 
@@ -87,7 +87,7 @@ const MASKED = new WeakMap<RepoSnapshot, Map<string, string>>();
 function maskedFiles(snapshot: RepoSnapshot): Map<string, string> {
   let files = MASKED.get(snapshot);
   if (!files) {
-    files = new Map(snapshot.files.map((f) => [f.path, redactSecrets(redactSourceText(f.content)).text] as const));
+    files = new Map(snapshot.files.map((f) => [f.path, redactSourceFile(f.content)] as const));
     MASKED.set(snapshot, files);
   }
   return files;

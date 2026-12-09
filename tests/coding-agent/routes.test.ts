@@ -125,7 +125,7 @@ describe("web process without a model key", () => {
 
   it("the page says honestly that the key is configured on the execution worker, not the web app", () => {
     const list = page("page.tsx");
-    expect(list).toContain("execution worker, not on this web app");
+    expect(list).toContain("on the execution worker, never on this web app");
     expect(list).toContain("ANTHROPIC_API_KEY");
   });
 
@@ -158,8 +158,10 @@ describe("web process without a model key", () => {
 
   it("the run controls read the error code and reason and use the distinct messages before the generic fallback", () => {
     const controls = page("run-controls.tsx");
-    expect(controls).toContain("runCallErrorText(failure.failure)");
-    expect(controls).toContain("e.details.reason");
-    expect(controls).toMatch(/\?\? mutationError\(failure\)/);
+    // Integration: PR #74's api() call is kept; the shared ApiError now carries details.reason (src/lib/client/api.ts).
+    expect(controls).toContain("runCallErrorText(specific)");
+    expect(readFileSync(path.resolve("src/lib/client/api.ts"), "utf8")).toContain("e.details.reason");
+    expect(controls).toMatch(/known \?\? /);
+    expect(controls).toContain("mutationError(failure)");
   });
 });

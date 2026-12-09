@@ -114,8 +114,7 @@ echo "== row counts"
 psql -X -At -v ON_ERROR_STOP=1 -F $'\t' -v schemas="$schema_array" <<'SQL'
 select table_schema || '.' || table_name,
        (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text
-  from information_schema.tables
- where table_schema = any(:'schemas'::text[]) and table_type = 'BASE TABLE'
+  from information_schema.tables where table_schema = any(:'schemas'::text[]) and table_type = 'BASE TABLE'
  order by 1;
 SQL
 echo "restore_seconds=$((t1 - t0))"

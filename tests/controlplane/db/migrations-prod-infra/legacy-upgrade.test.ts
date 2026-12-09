@@ -97,7 +97,8 @@ describe.each(FRESH_LANES)("legacy upgrade path [$name]", (lane) => {
       expect(plan.enforced).toBe(true);
       expect(plan.baseline).toBe(seed);
       expect(plan.violations).toEqual([]);
-      const expected = [...LEGACY, 42, 49, 51, 57, 58, 61].filter((v) => v > seed);
+      // 64, 66 and 67: PR #74's approved contract migrations (fix/github-connect), merged on integration/prod-2026-12-09.
+      const expected = [...LEGACY, 42, 49, 51, 57, 58, 61, 64, 66, 67].filter((v) => v > seed);
       expect(plan.required).toEqual(expected);
 
       const error = await withEnv({ ZENITH_ALLOW_CONTRACT_MIGRATIONS: undefined }, () => migratePlatformDb(db).catch((e: unknown) => e));

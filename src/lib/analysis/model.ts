@@ -155,6 +155,8 @@ export interface WorkerSignal {
   command?: string;
   /** file that starts the worker, when it is one */
   file?: string;
+  /** For a compose service without ports: its compose name, so another compose file that gives it ports can claim it. */
+  composeService?: string;
 }
 
 export interface CronSignal {
@@ -196,6 +198,17 @@ export interface CommandCandidate {
   evidence: Evidence;
 }
 
+/** A static-site generator detected at a root, with how to build it (`ssg.ts`). */
+export interface StaticSiteFacts {
+  name: string;
+  language?: import("./types").Language;
+  installCommand?: string;
+  buildCommand: string;
+  outputDir: string;
+  confidence: Confidence;
+  evidence: Evidence;
+}
+
 export interface RootFacts {
   root: Root;
   deps: Map<string, Dep>;
@@ -228,6 +241,9 @@ export interface RootFacts {
   fileSet: Set<string>;
   /** Build hints from a hosting config (vercel.json, netlify.toml). */
   hosting?: { buildCommand?: string; outputDir?: string; installCommand?: string; evidence: Evidence };
+  staticSite?: StaticSiteFacts;
+  /** Compose services built from this root that publish or expose a port (in any compose file). */
+  composeWeb: Set<string>;
 }
 
 export const newFacts = (root: Root): RootFacts => ({
@@ -246,6 +262,7 @@ export const newFacts = (root: Root): RootFacts => ({
   hasMainGo: false,
   goMainDirs: [],
   fileSet: new Set(),
+  composeWeb: new Set(),
 });
 
 /* --------------------------------- context ------------------------------- */

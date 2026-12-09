@@ -16,13 +16,15 @@
 import { detectMigrations, readFrameworkConfigs } from "./frameworks";
 import { readRepoConfigs } from "./configs";
 import { readDependencies } from "./deps";
-import { isDockerfileName, readDockerfile, readProcfile } from "./dockerfile";
+import { isDockerfileName, isTestDockerfileName, readDockerfile, readProcfile } from "./dockerfile";
 import { Bucket, RepoIndex, mergeEvidence, newFacts, ownerOf, rootBase, rootLabel, rootWhere, type Ctx, type Root, type RootFacts } from "./model";
 import { addDatastore, ev } from "./record";
 import { discoverRoots } from "./roots";
 import { classifyPath } from "./snapshot";
 import { applyDependencyRules } from "./rules";
 import { buildPlanFor, draftsForRoot, type Draft } from "./services";
+import { readStaticSite } from "./ssg";
+import { multiAppUnknown } from "./apps";
 import { langOf, scanConfigSecrets, scanSourceFile } from "./sources";
 import { basename, compareStrings, joinPath, lowerConfidence } from "./text";
 import { slugify, uniqueName } from "@/lib/importers/types";
@@ -52,11 +54,26 @@ function newCtx(idx: RepoIndex, roots: Root[]): Ctx {
   };
 }
 
-function pickDockerfiles(f: RootFacts): string[] {
+const PROD_DOCKERFILE = /^(?:dockerfile\.(?:prod|production|release)|(?:prod|production|release)\.dockerfile)$/;
+const DEV_DOCKERFILE = /^(?:dockerfile\.(?:dev|develop|development|local|debug)|(?:dev|development|local|debug)\.dockerfile)$/;
+
+/** Production variant first, then the plain Dockerfile, then other variants, then dev ones. */
+const dockerfileRank = (base: string): number => {
+  const lower = base.toLowerCase();
+  if (PROD_DOCKERFILE.test(lower)) return 0;
+  if (lower === "dockerfile" || lower === "containerfile") return 1;
+  return DEV_DOCKERFILE.test(lower) ? 3 : 2;
+};
+
+/** Dockerfiles under a root in the order they would be chosen; test-only ones are never candidates. */
+function pickDockerfiles(f: RootFacts): { candidates: string[]; testOnly: string[] } {
   const depth = (p: string): number => p.slice(f.root.dir === "" ? 0 : f.root.dir.length + 1).split("/").length;
-  return [...f.fileSet]
-    .filter((p) => isDockerfileName(basename(p)))
-    .sort((a, b) => depth(a) - depth(b) || (basename(a).toLowerCase() === "dockerfile" ? 0 : 1) - (basename(b).toLowerCase() === "dockerfile" ? 0 : 1) || compareStrings(a, b));
+  const all = [...f.fileSet].filter((p) => isDockerfileName(basename(p)));
+  const testOnly = all.filter((p) => isTestDockerfileName(basename(p))).sort(compareStrings);
+  const candidates = all
+    .filter((p) => !testOnly.includes(p))
+    .sort((a, b) => depth(a) - depth(b) || dockerfileRank(basename(a)) - dockerfileRank(basename(b)) || compareStrings(a, b));
+  return { candidates, testOnly };
 }
 
 /** Datastores, migrations and env names of a workspace library flow to the services that depend on it. */
@@ -130,15 +147,17 @@ export function analyzeRepository(snapshot: RepoSnapshot): AppRequirements {
   }
   /* Dockerfile, Procfile, framework configs */
   for (const f of ordered) {
-    const dockerfiles = pickDockerfiles(f);
+    const { candidates: dockerfiles, testOnly } = pickDockerfiles(f);
     if (dockerfiles.length > 0) {
       readDockerfile(ctx, f, dockerfiles[0]);
       f.otherDockerfiles = dockerfiles.slice(1);
       for (const other of f.otherDockerfiles) ctx.infrastructure.add(`dockerfile\u0000${other}`, { kind: "dockerfile", path: other }, "high", ev(other, "file:Dockerfile"));
     }
+    for (const t of testOnly) ctx.infrastructure.add(`dockerfile\u0000${t}`, { kind: "dockerfile", path: t, detail: "test-only Dockerfile; not used to build the service" }, "high", ev(t, "file:Dockerfile"));
     const procfile = joinPath(f.root.dir, "Procfile");
     if (idx.has(procfile)) readProcfile(ctx, f, procfile);
     readFrameworkConfigs(ctx, f);
+    readStaticSite(ctx, f);
   }
   /* source scan under a byte budget */
   let scanned = 0;
@@ -278,6 +297,9 @@ export function analyzeRepository(snapshot: RepoSnapshot): AppRequirements {
     unknowns: [...ctx.unknowns].sort(compareStrings),
     risks: [...ctx.risks].sort(compareStrings),
   };
+  // A course or examples collection is N separate deployments, not one system of N services.
+  const multiApp = multiAppUnknown(out);
+  if (multiApp) out.unknowns = [...out.unknowns, multiApp].sort(compareStrings);
   return out;
 }
 

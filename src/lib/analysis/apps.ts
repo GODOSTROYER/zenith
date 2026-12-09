@@ -51,20 +51,62 @@ export function listApps(req: AppRequirements): DetectedApp[] {
   });
 }
 
-/**
- * True when the repository holds several independently deployable apps that are not wired
- * together (no compose stack spanning them), e.g. a course or examples monorepo.
- */
-export function isMultiAppRepository(req: AppRequirements): boolean {
-  const apps = listApps(req).filter(a => a.root !== "");
-  if (apps.length < 3) return false;
-  const composeAtRoot = req.infrastructure.some(i => i.value.kind === "docker-compose");
-  return !composeAtRoot;
+/** Path segments that mark a tutorial, course or example collection rather than parts of one system. */
+const COLLECTION_SEGMENT =
+  /^(?:examples?|samples?|demos?|starters?|templates?|tutorials?|lessons?|chapters?|exercises?|courses?|workshops?|steps?|solutions?|basics|final|finished|complete|completed)$|(?:^|[-_.])(?:example|sample|demo|starter|template|tutorial|lesson|chapter|exercise|step|final|solution|finished|complete|begin|start)(?:$|[-_.\d])/i;
+
+/** The sentence `analyzeRepository` adds to `unknowns` for a multi-app repository; stripped again by `scopeRequirements`. */
+export const MULTI_APP_UNKNOWN_PREFIX = "This repository holds ";
+
+/** Roots that would deploy something of their own: a service built from the repository (not only a prebuilt image). */
+function deployableRoots(req: AppRequirements): string[] {
+  return [...new Set(req.services.filter((s) => !s.value.image && !s.value.inProcess).map((s) => s.value.root))].sort();
 }
 
-/** Requirements restricted to one app root (and its children); repository-wide findings are kept. */
+/**
+ * True when the repository holds several independently deployable apps that are not wired
+ * together, e.g. a course or examples monorepo (vercel/next-learn: `basics/*-starter`,
+ * `dashboard/final-example` …), so callers offer a per-app choice instead of one combined proposal.
+ *
+ * Not multi-app: a docker-compose stack (it wires its services into one system), and an ordinary
+ * monorepo (`apps/web` + `apps/worker` + `packages/*`), whose roots do not read as a collection.
+ */
+export function isMultiAppRepository(req: AppRequirements): boolean {
+  const roots = deployableRoots(req).filter((r) => r !== "");
+  if (roots.length < 3) return false;
+  const composeStack = req.infrastructure.some((i) => i.value.kind === "docker-compose" && !(i.value.detail ?? "").startsWith("test/CI compose file"));
+  if (composeStack) return false;
+  // Most app roots read as members of a collection (starter / final / example / lesson …) ...
+  const collection = roots.filter((r) => r.split("/").some((seg) => COLLECTION_SEGMENT.test(seg)));
+  if (collection.length * 2 >= roots.length) return true;
+  // ... or every root is a site of the same framework with no worker or scheduler beside it: several
+  // copies of one kind of app (three Next.js apps), not the web/api/worker parts of one system.
+  if (req.services.some((s) => roots.includes(s.value.root) && (s.value.kind === "worker" || s.value.kind === "cron"))) return false;
+  const frameworkOf = (root: string): string | undefined => {
+    const own = req.frameworks.filter((f) => f.value.root === root && f.value.role !== "worker").map((f) => f.value.name).sort();
+    return own.length > 0 ? own.join("+") : undefined;
+  };
+  const frameworks = roots.map(frameworkOf);
+  return frameworks.every((f) => f !== undefined && f === frameworks[0]);
+}
+
+/** The unknown that tells a caller to pick one app, or undefined when the repository is one system. */
+export function multiAppUnknown(req: AppRequirements): string | undefined {
+  if (!isMultiAppRepository(req)) return undefined;
+  const roots = listApps(req).filter((a) => a.serviceCount > 0).map((a) => (a.root === "" ? "." : a.root));
+  const shown = roots.slice(0, 6).join(", ");
+  return `${MULTI_APP_UNKNOWN_PREFIX}${roots.length} independent apps (${shown}${roots.length > 6 ? `, +${roots.length - 6} more` : ""}); choose one to deploy rather than deploying them together as one system.`;
+}
+
+/**
+ * Requirements restricted to one app root; repository-wide findings are kept. An item belongs to
+ * the deepest app root that contains it, so scoping to `seo` does not pull in `seo/demo`, and
+ * scoping to `""` in a multi-app repository keeps only what lives at the top level.
+ */
 export function scopeRequirements(req: AppRequirements, root: string): AppRequirements {
-  const keep = <T extends { root: string }>(items: Inference<T>[]) => items.filter(i => inside(root, i.value.root));
+  const appRoots = [...new Set([...listApps(req).map((a) => a.root), root])];
+  const mine = (dir: string): boolean => inside(root, dir) && ownerOf(appRoots, dir) === root;
+  const keep = <T extends { root: string }>(items: Inference<T>[]) => items.filter((i) => mine(i.value.root));
   return {
     ...req,
     runtimes: keep(req.runtimes),
@@ -74,6 +116,7 @@ export function scopeRequirements(req: AppRequirements, root: string): AppRequir
     datastores: keep(req.datastores),
     migrations: keep(req.migrations),
     healthEndpoints: keep(req.healthEndpoints),
-    envVars: req.envVars.filter(e => e.value.roots.some(r => inside(root, r))),
+    envVars: req.envVars.filter((e) => e.value.roots.some(mine)),
+    unknowns: req.unknowns.filter((u) => !u.startsWith(MULTI_APP_UNKNOWN_PREFIX)),
   };
 }

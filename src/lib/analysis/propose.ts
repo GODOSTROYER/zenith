@@ -17,6 +17,7 @@
  */
 import { Manifest, type Binding, type BindingCapability, type EnvVar, type Resource, type ResourceKind, type Route, type Service, type ServiceSize } from "@/lib/domain/types";
 import { slugify, uniqueName } from "@/lib/importers/types";
+import { isMultiAppRepository } from "./apps";
 import { confidenceRank, minConfidence, sanitizeInline } from "./text";
 import type { AppRequirements, ArchitectureProposal, BuildPlan, Confidence, DatastoreRequirement, Evidence, Inference, MigrationRequirement, PlacementHints, ProposalIntent, ServiceCandidate } from "./types";
 
@@ -155,6 +156,8 @@ export function proposeArchitecture(req: AppRequirements, intent: ProposalIntent
     addUnresolved(`A scheduler runs inside a service process (${cite(s.evidence[0])}); with ${high ? "2 replicas" : "more than one replica"} each job fires once per replica. Move it to a cron service or add leader election.`);
     explanations.push(`In-process scheduler at ${cite(s.evidence[0])} was not made a separate service: it lives inside another service's process.`);
   }
+  // N independent apps proposed as one system is a guess; the unknown from analysis asks the user to pick one.
+  if (isMultiAppRepository(req)) lower("low");
   if (services.length === 0) {
     lower("low");
     addUnresolved("No deployable service was detected, so the manifest is empty.");

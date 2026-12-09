@@ -1,0 +1,4 @@
+const passport = require('passport');
+
+module.exports = { github: process.env.GITHUB_ID, secret: process.env.GITHUB_SECRET, cf: process.env.CF_AUTH_TOKEN };
+module.exports.passport = passport;

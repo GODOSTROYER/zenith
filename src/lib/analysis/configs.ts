@@ -10,9 +10,10 @@
  * would mistype). No file here is evaluated: YAML/JSON/TOML are parsed as data
  * with size caps, everything else is line-scanned.
  */
-import { load } from "js-yaml";
+import { dump, load } from "js-yaml";
 import { importCompose, importTerraform } from "@/lib/importers";
 import { slugify } from "@/lib/importers/types";
+import { isTestDockerfileName } from "./dockerfile";
 import { isEnvExampleName, parseEnvFile } from "./envfile";
 import { ownerOf, type Ctx } from "./model";
 import { addDatastore, addEnv, addFinding, ev } from "./record";
@@ -77,9 +78,24 @@ function readCompose(ctx: Ctx, path: string): void {
     ctx.unknowns.add(`${path} is too large to analyse (more than ${MAX_COMPOSE_SERVICES} services or ${MAX_COMPOSE_ENV_ENTRIES} environment entries).`);
     return;
   }
+  // `image:` next to `build:` only names the tag the build produces: the repository builds it.
+  // (A datastore image with a custom build stays a datastore.) A service that builds a test-only
+  // Dockerfile (`Dockerfile.playwright`) or is named for a test runner is not part of the deployment.
+  const testServices = new Set<string>();
+  let rewritten = false;
+  for (const key of keys) {
+    const svc = rawServices[key];
+    if (!isRecord(svc) || svc.build === undefined) continue;
+    const dockerfile = isRecord(svc.build) && typeof svc.build.dockerfile === "string" ? basename(svc.build.dockerfile).toLowerCase() : "";
+    if (isTestDockerfileName(dockerfile) || TEST_SERVICE.test(key)) testServices.add(slugify(key, "service"));
+    if (typeof svc.image === "string" && !IMAGE_KINDS.some((k) => k.re.test(svc.image as string)) && !UNMODELED_IMAGE.test(svc.image)) {
+      delete svc.image;
+      rewritten = true;
+    }
+  }
   let imported: ReturnType<typeof importCompose>;
   try {
-    imported = importCompose(content);
+    imported = importCompose(rewritten ? dump(doc, { lineWidth: -1 }) : content);
   } catch {
     ctx.unknowns.add(`${path} could not be parsed as a docker-compose file.`);
     return;
@@ -140,11 +156,12 @@ function readCompose(ctx: Ctx, path: string): void {
   // onto the base file by Docker Compose; on its own it is not a service. Same for profile-gated services.
   for (const name of [...fragments].sort()) if (!dataStoreNames.has(name)) ctx.unknowns.add(`${path}: compose service "${displayPath(name, 40)}" declares no image or build (an override fragment); it was not treated as a separate service.`);
   for (const name of [...optIn].sort()) if (!fragments.has(name) && !dataStoreNames.has(name)) ctx.unknowns.add(`${path}: compose service "${displayPath(name, 40)}" only runs under a compose profile; it was not treated as a deployed service.`);
+  for (const name of [...testServices].sort()) if (!optIn.has(name)) ctx.unknowns.add(`${path}: compose service "${displayPath(name, 40)}" runs tests (a test-only image); it was not treated as a deployed service.`);
 
   const serviceRoot = new Map<string, string>(); // importer service name → root dir
   for (const s of imported.manifest.services) {
     if (dataStoreNames.has(s.name) || unmodeled.has(s.name)) continue;
-    if (fragments.has(s.name) || optIn.has(s.name)) {
+    if (fragments.has(s.name) || optIn.has(s.name) || testServices.has(s.name)) {
       // still evidence of what the app reads, attributed to the compose file's project
       for (const e of s.env) addEnv(ctx, e.key, composeRoot, "medium", ev(path, "compose:environment", lineOfService(s.name)));
       continue;
@@ -158,8 +175,11 @@ function readCompose(ctx: Ctx, path: string): void {
         if (s.port !== undefined) f.ports.push({ port: s.port, rank: 4, source: "compose ports", evidence: ev(path, "compose:ports", line) });
         if (s.healthPath) f.healths.push({ path: s.healthPath, declared: true, evidence: ev(path, "compose:healthcheck", line) });
         const cmd = commands.get(s.name);
-        if (s.kind === "worker") f.workers.push({ tech: "compose-service", confidence: "high", evidence: ev(path, "compose:service", line), ...(cmd ? { command: cmd } : {}) });
-        else if (cmd) f.starts.push({ command: cmd, confidence: "medium", evidence: ev(path, "compose:command", line) });
+        if (s.kind === "worker") f.workers.push({ tech: "compose-service", confidence: "high", evidence: ev(path, "compose:service", line), composeService: s.name, ...(cmd ? { command: cmd } : {}) });
+        else {
+          f.composeWeb.add(s.name);
+          if (cmd) f.starts.push({ command: cmd, confidence: "medium", evidence: ev(path, "compose:command", line) });
+        }
       }
       for (const e of s.env) addEnv(ctx, e.key, root, "medium", ev(path, "compose:environment", line));
     } else if (s.source.type === "image") {
@@ -387,8 +407,8 @@ function readNetlify(ctx: Ctx, path: string): void {
 function readEnvFile(ctx: Ctx, path: string): void {
   const base = basename(path).toLowerCase();
   const root = ownerOf(ctx.roots, path).dir;
-  const assignments = parseEnvFile(ctx.idx.get(path) ?? "");
   const example = isEnvExampleName(base);
+  const assignments = parseEnvFile(ctx.idx.get(path) ?? "", { example });
   for (const a of assignments) addEnv(ctx, a.name, root, "medium", ev(path, example ? "env-example" : "committed-env", a.line));
   if (example) {
     for (const a of assignments.filter((x) => x.hasValue && x.secretLike)) {
@@ -408,6 +428,9 @@ function readEnvFile(ctx: Ctx, path: string): void {
 }
 
 /* ------------------------------------ driver -------------------------------- */
+
+/** Compose services that run a test suite rather than the application. */
+const TEST_SERVICE = /^(?:tests?|e2e|playwright|cypress|integration-tests?|selenium)$/i;
 
 const COMPOSE_FILE = /^(?:docker-)?compose(?:\.[a-z0-9_-]{1,30})?\.ya?ml$/;
 /** Compose files that describe a test or CI run, not the deployment. */

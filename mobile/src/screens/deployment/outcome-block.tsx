@@ -27,23 +27,22 @@ export function OutcomeBlock({ deployment, envName, previousNumber, onRollBack, 
   const t = useTheme();
   const failedStep = deployment.steps.find((step) => step.status === "failed");
   const applied = appliedCount(deployment.steps);
-  const message = deployment.error ?? failedStep?.error ?? "A step failed and the deployment stopped. The log for that step says why.";
-  const rollBackTitle = previousNumber === undefined ? "Roll back" : `Roll back to ${rev(previousNumber)}`;
+  const canRollBack = !!onRollBack;
 
-  if (deployment.status === "rolled_back")
-    return <Callout tone="neutral" title="Rolled back" body={`${titleCase(envName)} runs an earlier revision again. The timeline and logs below are the record of what happened.`} />;
-
-  const stayed =
-    applied === 0
-      ? "No step reported completion."
-      : `${plural(applied, "step")} had already finished and stayed applied.`;
-  const wayBack = onRollBack
+  const stayed = applied === 0 ? "No step reported completion." : `${plural(applied, "step")} had already finished and stayed applied.`;
+  const wayBack = canRollBack
     ? `Rolling back returns ${envName} to ${previousNumber === undefined ? "the revision it ran before" : rev(previousNumber)}.`
     : `This was the first deployment to ${envName}, so there is no earlier revision to return to. Fix the working manifest and deploy again.`;
 
   // The error and its way out travel together: `fix` is the line ErrorNote prints in ink.
+  const message = deployment.error ?? failedStep?.error ?? "A step failed and the deployment stopped. The log for that step says why.";
   const fix = `${stayed} ${wayBack}`;
   const error = useMemo(() => Object.assign(new Error(message), { fix }), [message, fix]);
+
+  const rollBackTitle = previousNumber === undefined ? "Roll back" : `Roll back to ${rev(previousNumber)}`;
+
+  if (deployment.status === "rolled_back")
+    return <Callout tone="neutral" title="Rolled back" body={`${titleCase(envName)} runs an earlier revision again. The timeline and logs below are the record of what happened.`} />;
 
   if (deployment.status === "cancelled")
     return (

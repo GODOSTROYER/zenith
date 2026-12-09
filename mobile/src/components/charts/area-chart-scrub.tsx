@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { GestureDetector, PointerType, useHoverGesture, usePanGesture, useSimultaneousGestures } from "react-native-gesture-handler";
+import { GestureDetector, PointerType, useHoverGesture, usePanGesture, useSimultaneousGestures, type HoverGestureConfig, type PanGestureConfig } from "react-native-gesture-handler";
 import Animated, { ReduceMotion, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
@@ -35,9 +35,11 @@ const READOUT_GAP = 8;
  * Web only. Gesture Handler 3.3 drops a detector-level `touchAction` every time a gesture's config
  * is re-applied, which leaves `touch-action: none` on the plot — a page could not be scrolled by a
  * swipe that starts on the chart. The same setting carried in the gesture config survives; the
- * handler accepts it at runtime although the public config type leaves it out, hence `object`.
+ * handler accepts it at runtime although the public config type leaves it out.
  */
-const WEB_TOUCH: object = process.env.EXPO_OS === "web" ? { touchAction: "pan-y", userSelect: "none" } : {};
+function withWebTouch<T extends object>(config: T): T {
+  return process.env.EXPO_OS === "web" ? { ...config, touchAction: "pan-y", userSelect: "none" } : config;
+}
 
 function selectTick() {
   haptic.select();
@@ -69,8 +71,7 @@ export function AreaChartScrub({ width, height, xs, ys, points, tone, formatValu
     return Math.min(last, Math.max(0, Math.round((x - x0) / step)));
   };
 
-  const pan = usePanGesture({
-    ...WEB_TOUCH,
+  const panConfig: PanGestureConfig = {
     // Horizontal intent scrubs; vertical intent is left to the screen's scroll view.
     activeOffsetX: [-6, 6],
     failOffsetY: [-14, 14],
@@ -97,11 +98,11 @@ export function AreaChartScrub({ width, height, xs, ys, points, tone, formatValu
       pressed.set(false);
       if (!hovering.get()) opacity.set(withTiming(0, FADE));
     },
-  });
+  };
+  const pan = usePanGesture(withWebTouch(panConfig));
 
   // A mouse or trackpad reads values without pressing. Touch never hovers.
-  const hover = useHoverGesture({
-    ...WEB_TOUCH,
+  const hoverConfig: HoverGestureConfig = {
     onBegin: (event) => {
       "worklet";
       if (event.pointerType === TOUCH) return;
@@ -119,7 +120,8 @@ export function AreaChartScrub({ width, height, xs, ys, points, tone, formatValu
       hovering.set(false);
       if (!pressed.get()) opacity.set(withTiming(0, FADE));
     },
-  });
+  };
+  const hover = useHoverGesture(withWebTouch(hoverConfig));
 
   const gesture = useSimultaneousGestures(pan, hover);
 

@@ -211,7 +211,7 @@ export function useApprovals() {
 
 export function useNavigatorRuns(projectId: string | undefined) {
   const client = useClient();
-  return useQuery({ queryKey: keys.navigatorRuns(projectId ?? ""), queryFn: () => client.navigatorRuns(projectId!), enabled: !!projectId });
+  return useQuery({ queryKey: keys.navigatorRuns(projectId ?? ""), queryFn: () => client.navigatorRuns(projectId!), enabled: !!projectId, refetchInterval: 15_000 });
 }
 
 export function useNavigatorRun(runId: string | undefined) {

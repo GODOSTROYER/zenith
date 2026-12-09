@@ -8,13 +8,13 @@ import Animated, { FadeIn, FadeInDown, ReduceMotion, useReducedMotion } from "re
 import { SkyBackdrop } from "@/components/brand";
 import { SimulatedChip } from "@/components/domain";
 import { Button, Text, useToast } from "@/components/ui";
-import { haptic } from "@/lib/haptics";
 import type { Deployment, Output } from "@/lib/types";
 import { ease, useTheme } from "@/theme";
 
 /** How far the panel rises as it arrives. */
 const RISE = 12;
 
+/** `web — https://web--staging.atlas.zenith.app` → `web`. */
 const outputName = (output: Output) => (output.label.includes(" — ") ? output.label.slice(0, output.label.indexOf(" — ")) : output.label);
 
 export interface LivePanelProps {
@@ -26,7 +26,8 @@ export interface LivePanelProps {
 
 /**
  * "Live." — the third and last place the sky appears: the moment of arrival.
- * The primary URL, large and copyable. A sandbox address says it is simulated
+ * The word and the primary URL sit on the sky, clear of the horizon; the
+ * actions sit on the ground beneath it. A sandbox address says it is simulated
  * and is never offered as something to open.
  *
  * Motion: rare tier, purpose delight. One entrance (opacity + 12px rise,
@@ -44,9 +45,8 @@ export function LivePanel({ deployment, envName, arrived }: LivePanelProps) {
 
   const copy = () => {
     if (!primary) return;
-    haptic.tap();
     Clipboard.setStringAsync(primary.value)
-      .then(() => toast.show({ title: "Copied", body: primary.value }))
+      .then((ok) => toast.show(ok ? { title: "Copied", body: primary.value } : { title: "Could not copy", body: "Select the address and copy it by hand.", tone: "warn" }))
       .catch(() => toast.show({ title: "Could not copy", body: "Select the address and copy it by hand.", tone: "warn" }));
   };
 
@@ -67,7 +67,8 @@ export function LivePanel({ deployment, envName, arrived }: LivePanelProps) {
 
   return (
     <Animated.View entering={entering} style={{ gap: t.space.md }}>
-      <SkyBackdrop variant="panel" style={{ padding: t.space.xl, gap: t.space.lg }}>
+      {/* The bottom padding keeps the words above the horizon: the glow is the landing, not a backdrop for text. */}
+      <SkyBackdrop variant="panel" style={{ paddingHorizontal: t.space.xl, paddingTop: t.space.xl, paddingBottom: t.space.huge, gap: t.space.lg }}>
         <View style={{ gap: t.space.xs }}>
           <Text variant="display" tone="onSky" accessibilityRole="header">
             Live.
@@ -77,19 +78,13 @@ export function LivePanel({ deployment, envName, arrived }: LivePanelProps) {
           </Text>
         </View>
         {primary ? (
-          <View style={{ gap: t.space.md }}>
-            <View style={{ gap: t.space.xs }}>
-              <Text variant="label" tone="onSkyMute">
-                {outputName(primary)}
-              </Text>
-              <Text variant="heading" tone="onSky" selectable>
-                {primary.value}
-              </Text>
-            </View>
-            <View style={{ flexDirection: "row", gap: t.space.sm }}>
-              <Button title="Copy" icon={Copy} variant="secondary" onPress={copy} style={{ flex: 1 }} />
-              {openable ? <Button title="Open" iconRight={ArrowUpRight} onPress={open} style={{ flex: 1 }} /> : null}
-            </View>
+          <View style={{ gap: t.space.xs }}>
+            <Text variant="label" tone="onSkyMute">
+              {outputName(primary)}
+            </Text>
+            <Text variant="heading" tone="onSky" selectable>
+              {primary.value}
+            </Text>
           </View>
         ) : (
           <Text variant="secondary" tone="onSkyMute">
@@ -97,6 +92,14 @@ export function LivePanel({ deployment, envName, arrived }: LivePanelProps) {
           </Text>
         )}
       </SkyBackdrop>
+
+      {primary ? (
+        <View style={{ flexDirection: "row", gap: t.space.sm }}>
+          <Button title="Copy" icon={Copy} variant="secondary" onPress={copy} style={{ flex: 1 }} />
+          {openable ? <Button title="Open" iconRight={ArrowUpRight} onPress={open} style={{ flex: 1 }} /> : null}
+        </View>
+      ) : null}
+
       {simulated ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.sm }}>
           <SimulatedChip />

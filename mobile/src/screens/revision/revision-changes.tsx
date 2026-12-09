@@ -62,7 +62,7 @@ export function RevisionChanges({ changeset, previous, onOpenPrevious }: Revisio
           </Surface>
 
           <View>
-            <LedgerRow label={plural(changeset.items.length, "change")} detail="cost estimate" first>
+            <LedgerRow label={plural(changeset.items.length, "change")} detail="monthly cost" first>
               <CostDelta usd={changeset.totalCostDeltaUsd} size="mono" />
             </LedgerRow>
             <LedgerRow label="Projected monthly" detail="estimate">

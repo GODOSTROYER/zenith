@@ -4,7 +4,6 @@ import { View } from "react-native";
 
 import { CodeBlock } from "@/components/domain";
 import { Button, Text, useToast } from "@/components/ui";
-import type { ZenithError } from "@/lib/client/contract";
 import { plural } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
 import { useTheme } from "@/theme";
@@ -21,18 +20,17 @@ export function ManifestJson({ json, slug }: { json: string; slug: string }) {
   const [sharing, setSharing] = useState(false);
   const lines = json.split("\n").length;
 
-  const share = async () => {
+  const share = () => {
     haptic.tap();
     setSharing(true);
-    try {
-      const outcome = await shareManifest(json, slug);
-      if (outcome === "copied") toast.show({ title: "Manifest copied", body: `${plural(lines, "line")} of JSON on the clipboard.` });
-    } catch (error) {
-      const fix = (error as ZenithError).fix;
-      toast.show({ title: canShareFile ? "Could not share the manifest" : "Could not copy the manifest", body: fix ?? "Select the text below and copy it instead.", tone: "err" });
-    } finally {
-      setSharing(false);
-    }
+    shareManifest(json, slug)
+      .then((outcome) => {
+        if (outcome === "copied") toast.show({ title: "Manifest copied", body: `${plural(lines, "line")} of JSON on the clipboard.` });
+      })
+      .catch(() => {
+        toast.show({ title: canShareFile ? "Could not share the manifest" : "Could not copy the manifest", body: "Select the text below and copy it instead.", tone: "err" });
+      })
+      .finally(() => setSharing(false));
   };
 
   return (

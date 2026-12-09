@@ -9,7 +9,7 @@ import { Button, Chip, Icon, Input, Text, useToast } from "@/components/ui";
 import type { ZenithError } from "@/lib/client/contract";
 import { titleCase } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
-import { useAcknowledgeAlert } from "@/lib/queries";
+import { useAcknowledgeAlert, useAlerts } from "@/lib/queries";
 import { routes } from "@/lib/routes";
 import type { AlertEvent, Environment } from "@/lib/types";
 import { ease, useTheme } from "@/theme";
@@ -35,13 +35,15 @@ export function AlertRow({ event, projectName, environment, blockedReason }: Ale
   const router = useRouter();
   const toast = useToast();
   const acknowledge = useAcknowledgeAlert(event.projectId);
+  // Same cached query the list reads; here only to know when the feed has caught up.
+  const feed = useAlerts(event.projectId);
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState("");
 
   const resolved = !!event.resolvedAt;
   const firing = !resolved && !event.acknowledgedAt;
-  // Stays busy after success until the refreshed feed moves this event to "Acknowledged".
-  const busy = acknowledge.isPending || acknowledge.isSuccess;
+  // Stays busy after success while the refreshed feed moves this event to "Acknowledged".
+  const busy = acknowledge.isPending || (acknowledge.isSuccess && feed.isFetching);
   const fix = (acknowledge.error as ZenithError | null)?.fix;
 
   const submit = () => {

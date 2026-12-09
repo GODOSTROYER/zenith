@@ -10,7 +10,7 @@ export interface ConfirmOptions {
 
 /**
  * A native confirmation. `Alert.alert` renders nothing on web, so the browser's
- * own confirm dialog stands in there — the action never runs unconfirmed.
+ * own confirm dialog stands in there.
  */
 export function confirm({ title, message, confirmLabel, destructive, onConfirm }: ConfirmOptions) {
   if (process.env.EXPO_OS === "web") {

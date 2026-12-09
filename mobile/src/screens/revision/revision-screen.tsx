@@ -40,7 +40,17 @@ export function RevisionScreen({ revisionId }: { revisionId: string }) {
     void Promise.all([detail.refetch(), revision ? project.refetch() : undefined]).finally(() => setRefreshing(false));
   };
 
+  const notFound = (
+    <EmptyState
+      icon={FileQuestion}
+      title="Revision not found"
+      body="It may belong to another workspace, or the link is out of date. A project's Revisions screen lists every revision that exists."
+      action={router.canGoBack() ? { label: "Go back", onPress: () => router.back() } : { label: "Go to projects", onPress: () => router.replace(routes.projects()) }}
+    />
+  );
+
   const body = () => {
+    if (!revisionId) return notFound;
     if (detail.isPending)
       return (
         <>
@@ -54,15 +64,7 @@ export function RevisionScreen({ revisionId }: { revisionId: string }) {
       );
 
     if (!detail.data || !revision) {
-      if (!detail.error || isNotFound(detail.error))
-        return (
-          <EmptyState
-            icon={FileQuestion}
-            title="Revision not found"
-            body="It may belong to another workspace, or the link is out of date. The project's revision history lists every one that exists."
-            action={{ label: "Go to projects", onPress: () => router.replace(routes.projects()) }}
-          />
-        );
+      if (!detail.error || isNotFound(detail.error)) return notFound;
       return <ErrorNote error={detail.error} title="Could not load this revision" onRetry={() => void detail.refetch()} />;
     }
 
@@ -131,7 +133,7 @@ export function RevisionScreen({ revisionId }: { revisionId: string }) {
         options={{
           title: revision ? rev(revision.number) : "Revision",
           // Revisions are written in mono everywhere, the header included.
-          headerTitleStyle: revision ? { fontFamily: t.font.monoMedium, fontSize: t.type.heading.fontSize, color: t.c.ink } : undefined,
+          ...(revision ? { headerTitleStyle: { fontFamily: t.font.monoMedium, fontSize: t.type.heading.fontSize, color: t.c.ink } } : null),
         }}
       />
       <Screen refreshing={refreshing} onRefresh={refresh}>

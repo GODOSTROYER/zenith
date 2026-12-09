@@ -40,7 +40,7 @@ export function RevisionsScreen({ projectId }: { projectId: string }) {
     void Promise.all([revisions.refetch(), project.refetch()]).finally(() => setRefreshing(false));
   };
 
-  const header = loading ? null : (
+  const header = loading ? undefined : (
     <View>
       {revisions.error && revisions.data ? (
         <View style={{ paddingHorizontal: t.space.gutter, paddingBottom: t.space.md }}>
@@ -106,7 +106,7 @@ export function RevisionsScreen({ projectId }: { projectId: string }) {
             <Text variant="meta" tone="faint" style={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.lg }}>
               {`${plural(list.length, "revision")}. Each is an immutable snapshot of the manifest.`}
             </Text>
-          ) : null
+          ) : undefined
         }
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.c.inkMute} />}
       />

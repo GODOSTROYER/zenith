@@ -22,6 +22,12 @@ export interface Loadable<T> {
   failed: boolean;
 }
 
+/** `stale` marks data kept from a previous key (another environment) — it must not be shown as this one's. */
+export function toLoadable<T>(query: { data: T | undefined; isPending: boolean; isError: boolean }, stale = false): Loadable<T> {
+  if (stale) return { data: undefined, loading: true, failed: false };
+  return { data: query.data, loading: query.isPending, failed: query.isError && query.data === undefined };
+}
+
 /**
  * Typed state → one phase. A cancelled or rolled-back deployment leaves the
  * environment on whatever it served before, so it reads as live (or not
@@ -61,6 +67,17 @@ export function describeEnvironment(environment: Environment, latest: Deployment
     targetRevision,
     busy: phase === "deploying" || phase === "rolling_back" || phase === "awaiting_approval",
   };
+}
+
+/**
+ * The deployment whose outputs describe what the environment serves now: the
+ * latest one when it succeeded, otherwise the newest success in its history.
+ */
+export function servingDeployment(environment: Environment, latest: Deployment | undefined, history: Deployment[] | undefined): Deployment | undefined {
+  if (latest?.status === "succeeded") return latest;
+  if (!environment.deployedRevisionId) return undefined;
+  const succeeded = (history ?? []).filter((deployment) => deployment.status === "succeeded").sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return succeeded.find((deployment) => deployment.revisionId === environment.deployedRevisionId) ?? succeeded[0];
 }
 
 /** The addresses a deployment published, in the order it published them. */

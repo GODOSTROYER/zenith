@@ -134,9 +134,9 @@ export function DeploysScreen({ projectId, environmentId }: { projectId: string;
         ListFooterComponent={
           items.length > 0 ? (
             <Text variant="meta" tone="faint" style={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.xl }}>
-              {`${status === "all" ? plural(all.length, "deployment") : `${shown.length} of ${plural(all.length, "deployment")}`} to ${env?.name ?? "this environment"}. Cost changes are estimates.`}
+              {`${status === "all" ? plural(all.length, "deployment") : `${shown.length} of ${plural(all.length, "deployment")}`} to ${env?.name ?? "this environment"}.`}
             </Text>
-          ) : null
+          ) : undefined
         }
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.c.inkMute} />}
       />

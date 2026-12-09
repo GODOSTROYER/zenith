@@ -7,6 +7,7 @@ import { View } from "react-native";
 import { deployLabel, EnvChip, ProviderBadge, RevisionTag, SimulatedChip } from "@/components/domain";
 import { Button, CopyField, IconButton, StatusDot, Text, useToast, type StatusTone } from "@/components/ui";
 import { plural, rev, timeAgo } from "@/lib/format";
+import { useApprovals } from "@/lib/queries";
 import { routes } from "@/lib/routes";
 import type { CloudConnection, Environment, Output, ProviderInfo } from "@/lib/types";
 import { useTheme } from "@/theme";
@@ -51,8 +52,14 @@ export interface EnvironmentHeroProps {
   provider?: ProviderInfo;
   /** addresses of what the environment serves now */
   urls: Output[];
-  /** the open approval for the waiting deployment, when one is listed */
-  approvalId?: string;
+}
+
+/** The decision this deployment waits on: straight to its approval when one is listed, otherwise to the record. */
+function ApprovalAction({ deploymentId }: { deploymentId: string }) {
+  const router = useRouter();
+  const approvals = useApprovals();
+  const approval = approvals.data?.find((item) => item.deploymentId === deploymentId);
+  return <Button title="Review approval" full onPress={() => router.push(approval ? routes.approval(approval.id) : routes.deployment(deploymentId))} />;
 }
 
 /**
@@ -60,7 +67,7 @@ export interface EnvironmentHeroProps {
  * it serves and where, and — when a deployment is moving, waiting or failed —
  * the one way into it.
  */
-export function EnvironmentHero({ environment, status, connection, provider, urls, approvalId }: EnvironmentHeroProps) {
+export function EnvironmentHero({ environment, status, connection, provider, urls }: EnvironmentHeroProps) {
   const t = useTheme();
   const router = useRouter();
   const toast = useToast();
@@ -170,9 +177,7 @@ export function EnvironmentHero({ environment, status, connection, provider, url
       {deployment && (phase === "deploying" || phase === "rolling_back") ? (
         <Button title="Watch progress" variant="secondary" size="sm" style={{ alignSelf: "flex-start" }} onPress={() => router.push(routes.deployment(deployment.id))} />
       ) : null}
-      {deployment && phase === "awaiting_approval" ? (
-        <Button title="Review approval" full onPress={() => router.push(approvalId ? routes.approval(approvalId) : routes.deployment(deployment.id))} />
-      ) : null}
+      {deployment && phase === "awaiting_approval" ? <ApprovalAction deploymentId={deployment.id} /> : null}
       {deployment && phase === "failed" ? (
         <Button title="View deployment" variant="secondary" size="sm" style={{ alignSelf: "flex-start" }} onPress={() => router.push(routes.deployment(deployment.id))} />
       ) : null}

@@ -742,7 +742,7 @@ Registered migrations: **67**; highest version: **67**.
 | 63 | `cleanup_plan_use_settlement` | `c0cdd08456b80c1a962443a0ba50be89eb34bdf3ec6e0655093934fce192326f` |
 | 64 | `github_repository_grants` | `b0707a6ac9a251f7515ab0f5f36bd057410ab7f8b66eaf5003a9024048fd8a39` |
 | 65 | `coding_agent_lifecycle` | `e0025723544654360d9f8fe8abd324097e85e69b952f4e11730e8477196f62f3` |
-| 66 | `coding_agent_jsonb_shapes` | `2b277e6b00f1f0ebb00d3c874b713fea0cc225491f1ecc659c29370f80755eb7` |
+| 66 | `coding_agent_jsonb_shapes` | `d2b942472bd3727aa9c0220e8fe29c6b56aab22ff6e4c65dbb151ba220ff244e` |
 | 67 | `github_repository_name_history` | `780ab138a5fb8aa53885e785d391ecbe39b9ce4b3667a6756cc7f2a8507267eb` |
 <!-- platform-migrations:end -->
 

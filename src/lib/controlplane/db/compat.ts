@@ -104,9 +104,9 @@ export const CONTRACT_MIGRATION_APPROVALS: readonly ContractMigrationApproval[] 
   rationale: "The authorized verification repair gates the already published repository-grant primary-key replacement: previous ON CONFLICT(workspace_id) writers break. Drain previous writers and explicitly admit version 64; its historical SQL remains unchanged.",
 }, {
   version: 66,
-  sqlSha256: "2b277e6b00f1f0ebb00d3c874b713fea0cc225491f1ecc659c29370f80755eb7",
+  sqlSha256: "d2b942472bd3727aa9c0220e8fe29c6b56aab22ff6e4c65dbb151ba220ff244e",
   approvalRef: "user-2026-11-03-fix-verification-findings",
-  rationale: "The authorized repair preserves valid legacy coding-agent JSON and rejects unknown budget data. Validated JSONB/spend guards reject the previous double-encoding writers, which must be drained before explicit admission.",
+  rationale: "The authorized repair preserves valid legacy coding-agent JSON and rejects unknown budget data. Validated JSONB/spend guards reject the previous double-encoding writers, which must be drained before explicit admission. Unrepairable rows abort with a pre-flight report unless the operator explicitly opts in to quarantine (zenith.migration_0066_bad_rows); see GITHUB-SOURCE-MIGRATIONS.md.",
 }, {
   version: 67,
   sqlSha256: "780ab138a5fb8aa53885e785d391ecbe39b9ce4b3667a6756cc7f2a8507267eb",

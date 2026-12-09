@@ -45,6 +45,7 @@ const SOURCE_SNAPSHOTS: Record<string, { branch: string; commit: string }> = {
   "MIXED-PARTITIONS.md": { branch: "ws/prod-default-accepted-20261003", commit: "3755d4d8eae0b3f6b681dfd5a33c6eeac4694d31" },
   "GITHUB-WEBHOOKS.md": { branch: "ws/prod-default-integrated-20261003", commit: "e64d00fc3a6f4ae305925059e441628f57a37ddc" },
   "GITHUB-APP-SETUP.md": { branch: "fix/github-connect", commit: "170211c" },
+  "GITHUB-SOURCE-MIGRATIONS.md": { branch: "fix/github-connect", commit: "170211c" },
   "RECONCILE-SCHEDULING.md": { branch: "ws/prod-reconcile-worker-wiring-20261003", commit: "b9eea30f7b68fc67bc9b7f62857141fd60b6cbd6" },
   "RECONCILE-WORKER.md": { branch: "ws/prod-reconcile-worker-wiring-20261003", commit: "b9eea30f7b68fc67bc9b7f62857141fd60b6cbd6" },
   "WORKFLOW-START-INTENTS.md": { branch: "codex/workflow-start-outbox-r4-20261003", commit: "15ce74f81a4919d1d12780d1e7c95445595bbceb" },

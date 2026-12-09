@@ -29,7 +29,7 @@ async function context(browser, mobile) {
 }
 
 const shot = async (page, name, full = false) => {
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(1500);
   await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: full });
   log("shot", name);
 };
@@ -40,11 +40,11 @@ async function desktop(browser) {
   const P = "d";
 
   // 1. Project: env header shows mode badge + catalog cost with simulated chip.
-  await page.goto(`${BASE}/p/atlas`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE}/p/atlas`, { waitUntil: "load" });
   await shot(page, `${P}01-project-header`);
 
   // 2. Placement compare (unconnected clouds included: no real accounts here).
-  await page.goto(`${BASE}/platform/placement`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE}/platform/placement`, { waitUntil: "load" });
   await page.getByLabel("User region").selectOption("europe");
   await page.getByText("Also explore unconnected clouds").click();
   await page.getByRole("button", { name: "Compare placement" }).click();
@@ -73,13 +73,12 @@ async function desktop(browser) {
   await shot(page, `${P}05-target-set`);
 
   // 4. Deploys page: mode panel with readiness gaps; env header badge.
-  await page.goto(`${BASE}/p/atlas/deploys`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE}/p/atlas/deploys`, { waitUntil: "load" });
   await shot(page, `${P}06-deploys-mode-panel`, true);
 
   // 5. Review the plan with cost per resource and total, then sandbox deploy.
-  await page.goto(`${BASE}/p/atlas`, { waitUntil: "networkidle" });
-  const review = page.getByRole("button", { name: /Review|pending/i }).first();
-  if (await review.count()) await review.click().catch(() => undefined);
+  await page.goto(`${BASE}/p/atlas`, { waitUntil: "load" });
+  await page.getByRole("button", { name: "Review", exact: true }).first().click();
   const deploy = page.getByRole("button", { name: /^Deploy to staging$/ });
   await deploy.waitFor({ timeout: 30000 });
   await shot(page, `${P}07-review-plan-cost`);
@@ -92,24 +91,24 @@ async function desktop(browser) {
   await shot(page, `${P}09-deploy-success`);
 
   // 6. Status stream on the deployment detail.
-  await page.goto(`${BASE}/p/atlas/deploys`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE}/p/atlas/deploys`, { waitUntil: "load" });
   await shot(page, `${P}10-deploys-after`, true);
 
   // 7. Post-deploy estimated running cost.
-  await page.goto(`${BASE}/p/atlas/observe?env=env-staging#running-cost`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE}/p/atlas/observe?env=env-staging#running-cost`, { waitUntil: "load" });
   await page.getByText(/no billing integration/).first().scrollIntoViewIfNeeded().catch(() => undefined);
   await shot(page, `${P}11-running-cost`);
   await shot(page, `${P}11b-observe-full`, true);
 
   // 8. Manual mode: choose it, then download the real OpenTofu workspace.
-  await page.goto(`${BASE}/p/atlas/deploys`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE}/p/atlas/deploys`, { waitUntil: "load" });
   await page.getByRole("radio", { name: /^Manual/ }).first().click();
   const mdialog = page.getByRole("dialog");
   await mdialog.waitFor();
   await shot(page, `${P}12-manual-mode-review`);
   await mdialog.getByRole("button").filter({ hasText: /Run|Confirm|Choose|Use|Set/ }).last().click();
   await page.waitForTimeout(1500);
-  await page.reload({ waitUntil: "networkidle" });
+  await page.reload({ waitUntil: "load" });
   const dlButton = page.getByRole("button", { name: /Download OpenTofu workspace/ }).first();
   await dlButton.scrollIntoViewIfNeeded();
   await shot(page, `${P}13-manual-mode-panel`);
@@ -125,17 +124,17 @@ async function mobile(browser) {
   const ctx = await context(browser, true);
   const page = await ctx.newPage();
   const P = "m";
-  await page.goto(`${BASE}/p/atlas`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE}/p/atlas`, { waitUntil: "load" });
   await shot(page, `${P}01-project`);
-  await page.goto(`${BASE}/platform/placement`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE}/platform/placement`, { waitUntil: "load" });
   await page.getByLabel("User region").selectOption("europe");
   await page.getByText("Also explore unconnected clouds").click();
   await page.getByRole("button", { name: "Compare placement" }).click();
   await page.getByText(/Use this cloud: AWS eu-west-1/).first().waitFor({ timeout: 60000 });
   await shot(page, `${P}02-placement`, true);
-  await page.goto(`${BASE}/p/atlas/deploys`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE}/p/atlas/deploys`, { waitUntil: "load" });
   await shot(page, `${P}03-deploys-mode`, true);
-  await page.goto(`${BASE}/p/atlas/observe?env=env-staging#running-cost`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE}/p/atlas/observe?env=env-staging#running-cost`, { waitUntil: "load" });
   await shot(page, `${P}04-running-cost`, true);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   log("mobile horizontal overflow px:", overflow);
@@ -143,7 +142,7 @@ async function mobile(browser) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {});
   try {
     if (!process.env.ONLY || process.env.ONLY === "desktop") await desktop(browser);
     if (!process.env.ONLY || process.env.ONLY === "mobile") await mobile(browser);

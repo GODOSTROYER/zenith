@@ -34,3 +34,18 @@ describe("removed map bindings", () => {
     expect(graph.allRaw).toHaveLength(1);
   });
 });
+
+describe("map node costs", () => {
+  const web = Service.parse({ id: "web", name: "web", kind: "web", source: { type: "image", image: "nginx:latest" } });
+  const db = Resource.parse({ id: "db", name: "db", kind: "postgres" });
+  const manifest = { ...emptyManifest(), services: [web], resources: [db] };
+  it("use the environment's catalog figures from the priced changeset", () => {
+    const graph = buildGraph({ manifest, changeset: { items: [], cost: { perNodeMonthlyUsd: { web: 41.17, db: 52.32 } } }, health: undefined, deployed: false, liveTargets: [] });
+    expect(graph.allRaw.find((n) => n.id === "web")?.data.costUsd).toBe(41.17);
+    expect(graph.allRaw.find((n) => n.id === "db")?.data.costUsd).toBe(52.32);
+  });
+  it("fall back to the flat table only for nodes the server has not priced", () => {
+    const graph = buildGraph({ manifest, changeset: { items: [], cost: { perNodeMonthlyUsd: { web: 41.17 } } }, health: undefined, deployed: false, liveTargets: [] });
+    expect(graph.allRaw.find((n) => n.id === "db")?.data.costUsd).toBeGreaterThan(0);
+  });
+});

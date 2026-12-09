@@ -54,15 +54,18 @@ Turn it on in any of these ways:
 Before this change, a missing key silently meant "everyone is admin", which is
 how a production image built without keys became an open admin console.
 
-Demo mode is an explicit opt-in: set `ZENITH_DEMO_MODE=1` (or `true`) alongside
-the usual local settings, for example
+The flag takes exactly `1` (`true`, `yes` and the like are not an opt-in). One
+helper reads it (`demoModeFlag()` in `src/lib/supabase/env.ts`) for the boot
+check, the request path, the ephemeral signing key below and the compute
+snapshot fallback. A typical full local demo:
 `ZENITH_DEMO_MODE=1 ZENITH_STORE=file ZENITH_FAST=1 ZENITH_AGENT_CONTROL=0 ZENITH_PLATFORM_DB=pglite npm run dev`
-with `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` empty.
+with every `NEXT_PUBLIC_SUPABASE_*` variable empty.
 
 **Capability-grant signing key in demo mode.** Placement Compare, deploys and
 other approved actions sign capability grants with `ZENITH_CONTROL_SIGNING_JWK`.
 If that variable (and `ZENITH_CONTROL_KMS_KEY_ID`) is unset, `ZENITH_DEMO_MODE=1`
-is set and Supabase is not configured, Zenith generates an **ephemeral Ed25519
+is set and no Supabase variable is set at all (URL, publishable or anon key),
+Zenith generates an **ephemeral Ed25519
 key in memory** on first use. It is never written to disk or logged. Limits:
 
 - grants it signed stop verifying after a restart;

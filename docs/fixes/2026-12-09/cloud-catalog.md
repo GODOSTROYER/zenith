@@ -144,7 +144,13 @@ New tests:
 | `npx vitest run tests/compute-catalog` | 31 files, **419 passed** (368 at start) |
 | `npx vitest run tests/placement tests/actions/placement.test.ts tests/cost` | 36 files passed / 5 skipped; 436 passed |
 | `npx vitest run tests/capabilities tests/credentials tests/docs/operator-docs.test.ts` | 1240 passed / 46 skipped |
-| `core --step unit` shards 1–3 | in progress at the time of this commit; results follow in the next commit |
+| `core --step unit --shard 1/3` | 8775 passed, 4 failed: all in `acceptance/default-stack-shutdown-diagnostics` (env-only) |
+| `core --step unit --shard 2/3` | 8895 passed, 4 failed: `ci/guest-file-write-gate` (1) and `deploy/default-stack-j4` (3) (env-only) |
+| `core --step unit --shard 3/3` | 8528 passed, 2 failed: `hosted/build/recipe-worker-child-compatibility` and `machines/ssm-documents` PortCheck (env-only) |
+
+**Env-only failures.** All 10 are the same tests the audit reproduced on `origin/master` in this container, from the root user, Node 22.23.5 instead of the pinned 22.23.3, and the missing `getent`. None of them touches the files changed here.
+
+The first shard-1 run also failed 2 compute-catalog tests: `bundled-snapshot` and `platform-prices` read fields as `undefined`. That run was loading modules while I edited `price-book.ts`/`money.ts`. Both tests pass on the committed code, and the re-run of shard 1 shown above has no compute-catalog failures.
 
 
 

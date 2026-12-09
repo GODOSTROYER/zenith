@@ -14,7 +14,8 @@ export interface AlertRulesProps {
   projectId: string;
   rules: AlertRule[];
   environments: Environment[];
-  channels: PublicAlertChannel[];
+  /** undefined until the workspace's channels are known; delivery is not guessed */
+  channels: PublicAlertChannel[] | undefined;
   /** why this member cannot switch a rule; undefined when they can */
   lockedReason: string | undefined;
   /** re-read the rules after a change, so the switch settles on what the server holds */
@@ -71,7 +72,7 @@ export function AlertRules({ projectId, rules, environments, channels, lockedRea
               <SwitchRow
                 key={rule.id}
                 title={ruleLabel(rule)}
-                subtitle={ruleDelivery(rule, channels)}
+                subtitle={channels ? ruleDelivery(rule, channels) : undefined}
                 value={asked[rule.id] ?? rule.enabled}
                 disabled={!!lockedReason}
                 onValueChange={(next) => toggle(rule, next)}

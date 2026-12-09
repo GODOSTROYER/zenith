@@ -36,6 +36,15 @@ function show(value: unknown): string {
   }
 }
 
+/** "replicas: 1 becomes 3" — a field change as a sentence, for screen readers. */
+function say(field: NonNullable<ChangeItem["fields"]>[number]): string {
+  const before = isSet(field.before);
+  const after = isSet(field.after);
+  if (before && after) return `${field.field}: ${show(field.before)} becomes ${show(field.after)}`;
+  if (after) return `${field.field}: set to ${show(field.after)}`;
+  return before ? `${field.field}: ${show(field.before)} removed` : field.field;
+}
+
 /** The before → after table of an expanded change. Before is struck and faint; after is ink. */
 function FieldTable({ fields }: { fields: NonNullable<ChangeItem["fields"]> }) {
   const t = useTheme();
@@ -47,11 +56,7 @@ function FieldTable({ fields }: { fields: NonNullable<ChangeItem["fields"]> }) {
         const before = isSet(field.before);
         const after = isSet(field.after);
         return (
-          <View
-            key={field.field}
-            accessible
-            accessibilityLabel={`${field.field}: ${before ? `${show(field.before)} ` : ""}${after ? `${before ? "becomes" : "set to"} ${show(field.after)}` : "removed"}`}
-            style={{ flexDirection: "row", gap: t.space.md }}>
+          <View key={field.field} style={{ flexDirection: "row", gap: t.space.md }}>
             <Text variant="monoSmall" tone="faint" style={{ width: "36%" }}>
               {field.field}
             </Text>
@@ -106,7 +111,7 @@ export function ChangeRow({
     item.explanation,
     costs ? `Estimated ${item.costDeltaUsd > 0 ? "increase" : "saving"} of ${usd(item.costDeltaUsd)} per month.` : "",
     `${item.risk} risk.`,
-    discloses ? `${plural(fields.length, "field")} ${expanded ? "shown" : "hidden"}.` : "",
+    expanded && hasFields ? `${fields.map(say).join(". ")}.` : "",
   ]
     .filter(Boolean)
     .join(" ");

@@ -130,7 +130,7 @@ export function ActivityFeed({ projectId, header, onRefresh }: ActivityFeedProps
           <Text variant="meta" tone="faint" align="center" style={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.xl }}>
             {`Showing the latest ${LIMIT} actions. The full trail is on the web.`}
           </Text>
-        ) : null
+        ) : undefined
       }
     />
   );

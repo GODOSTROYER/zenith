@@ -16,7 +16,8 @@ import { ManifestLedger } from "./manifest-ledger";
 import { RevisionActions } from "./revision-actions";
 import { RevisionChanges } from "./revision-changes";
 
-const isNotFound = (error: unknown) => (error as { status?: number } | null)?.status === 404;
+/** A client reports an unknown id as a 404 `ZenithError`; a bare "not found" message counts too. */
+const isNotFound = (error: Error) => (error as { status?: number }).status === 404 || /not found/i.test(error.message);
 
 /**
  * One revision: what it said, where it runs, what it changed, and the way to

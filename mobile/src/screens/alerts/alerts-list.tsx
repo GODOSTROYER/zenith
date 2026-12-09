@@ -1,11 +1,12 @@
 import { Bell } from "lucide-react-native";
+import type { ReactNode } from "react";
 import { RefreshControl, SectionList, View } from "react-native";
 
 import { Divider, EmptyState, ErrorNote, Text } from "@/components/ui";
 import { plural } from "@/lib/format";
 import { useBootstrap } from "@/lib/queries";
-import { usePullRefresh } from "@/screens/activity/use-pull-refresh";
 import type { AlertEvent } from "@/lib/types";
+import { usePullRefresh } from "@/screens/activity/use-pull-refresh";
 import { useTheme } from "@/theme";
 
 import { groupAlerts, RESOLVED_LIMIT, watchedEnvironments } from "./alert-model";
@@ -76,11 +77,23 @@ export function AlertsList({ results }: { results: ProjectAlerts[] }) {
 
   const body = () => {
     // Never the empty state while the first load is still resolving.
-    if (boot.error && !boot.data) return <Padded><ErrorNote error={boot.error} title="Couldn't load your projects" onRetry={() => void boot.refetch()} /></Padded>;
+    if (boot.error && !boot.data) {
+      return (
+        <Padded>
+          <ErrorNote error={boot.error} title="Couldn't load your projects" onRetry={() => void boot.refetch()} />
+        </Padded>
+      );
+    }
     if (loading) return <AlertsSkeleton />;
-    if (allFailed) return <Padded><ErrorNote error={failed[0]?.error} title="Couldn't load alerts" onRetry={() => void refreshAlerts()} /></Padded>;
+    if (allFailed) {
+      return (
+        <Padded>
+          <ErrorNote error={failed[0]?.error} title="Couldn't load alerts" onRetry={() => void refreshAlerts()} />
+        </Padded>
+      );
+    }
     // Some projects did not answer: the note above says so, and "No alerts" would overclaim.
-    if (failed.length > 0) return null;
+    if (failed.length > 0) return undefined;
     return <EmptyState icon={Bell} title="No alerts" body={watching} />;
   };
 
@@ -115,7 +128,7 @@ export function AlertsList({ results }: { results: ProjectAlerts[] }) {
               />
             ) : null}
           </View>
-        ) : null
+        ) : undefined
       }
       renderSectionHeader={({ section }) => (
         <View
@@ -167,7 +180,7 @@ function Separator() {
   return <Divider inset={t.space.gutter} />;
 }
 
-function Padded({ children }: { children: React.ReactNode }) {
+function Padded({ children }: { children: ReactNode }) {
   const t = useTheme();
   return <View style={{ paddingHorizontal: t.space.gutter, paddingTop: t.space.xl }}>{children}</View>;
 }

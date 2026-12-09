@@ -4,6 +4,12 @@ import { Chip, Text } from "@/components/ui";
 import { usd } from "@/lib/format";
 import { useTheme } from "@/theme";
 
+/** The radio mark: a ring the height of the title's first line, with a dot when chosen. */
+const RADIO = 20;
+const RADIO_DOT = 8;
+/** The proposed rail, as everywhere a planned-but-not-applied thing is marked. */
+const RAIL = 3;
+
 export interface StartingPointRowProps {
   title: string;
   summary: string;
@@ -36,20 +42,19 @@ export function StartingPointRow({ title, summary, counts, estMonthlyUsd, tags =
       onPress={onPress}
       style={({ pressed }) => ({ backgroundColor: selected ? t.c.signalDim : pressed ? t.c.press : "transparent", opacity: disabled ? 0.5 : 1 })}>
       {/* The rail keeps its width when unselected so nothing shifts on selection. */}
-      <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 3, backgroundColor: selected ? t.c.signal : "transparent" }} />
+      <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: RAIL, backgroundColor: selected ? t.c.signal : "transparent" }} />
       <View style={{ marginHorizontal: t.space.gutter, paddingVertical: t.space.lg, flexDirection: "row", gap: t.space.md, borderTopWidth: first ? 0 : 1, borderTopColor: selected ? "transparent" : t.c.rule }}>
         <View
           style={{
-            width: t.space.gutter,
-            height: t.space.gutter,
-            marginTop: 1,
+            width: RADIO,
+            height: RADIO,
             borderRadius: t.radius.pill,
             borderWidth: selected ? 2 : 1,
             borderColor: selected ? t.c.signal : t.c.controlRule,
             alignItems: "center",
             justifyContent: "center",
           }}>
-          {selected ? <View style={{ width: t.space.sm, height: t.space.sm, borderRadius: t.radius.pill, backgroundColor: t.c.signal }} /> : null}
+          {selected ? <View style={{ width: RADIO_DOT, height: RADIO_DOT, borderRadius: t.radius.pill, backgroundColor: t.c.signal }} /> : null}
         </View>
 
         <View style={{ flex: 1, gap: t.space.sm }}>

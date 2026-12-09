@@ -143,7 +143,7 @@ export function VitalsLedger({ projectId, environmentId, health, metrics, cost }
                   <Figure value={usd(estimate.monthlyUsd)} unit="/mo" />
                 </View>
                 {budget ? (
-                  <View style={{ width: METER_WIDTH }}>
+                  <View accessibilityLabel="Estimated monthly cost against the budget" style={{ width: METER_WIDTH }}>
                     <Meter value={estimate.monthlyUsd} max={overBudget ? estimate.monthlyUsd : budget} marker={overBudget ? budget : undefined} tone={overBudget ? "warn" : "neutral"} />
                   </View>
                 ) : null}

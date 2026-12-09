@@ -77,7 +77,8 @@ export function paddedDomain(values: readonly number[]): Domain {
   return { min: min >= 0 ? Math.max(0, min - pad) : min - pad, max: max + pad };
 }
 
-const NICE = [1, 2, 2.5, 5, 10];
+/** Step mantissas that still read as round on a three-rule axis (0 / 75 / 150). */
+const NICE = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5, 8, 10];
 
 function niceStep(raw: number): number {
   if (!(raw > 0) || !Number.isFinite(raw)) return 1;

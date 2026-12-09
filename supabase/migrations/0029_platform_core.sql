@@ -5321,52 +5321,261 @@ on conflict (version) do nothing;
 
 do $coding_agent_jsonb_shapes$
 declare
-  existing record;
-  repaired jsonb;
-  candidate jsonb;
-  field text;
-  spend numeric;
-  changed boolean;
+  mode text;
+  bad_rows bigint;
+  bad_ids text[];
+  first_rows text;
+  example text;
+  msg text;
+  fk record;
+  dep_column text;
+  has_dependants boolean;
+  quarantined record;
 begin
   -- Cumulative Supabase snapshots replay historical DDL. The validated guards
   -- prevent recurrence, so a recorded repair must not relock/rescan every run.
   if exists(select 1 from platform.schema_migrations where version=66) then return; end if;
-  for existing in select id,source,limits,usage,checkpoint,result from platform.coding_agent_runs for update loop
-    repaired := jsonb_build_object('source',existing.source,'limits',existing.limits,'usage',existing.usage,'checkpoint',existing.checkpoint,'result',existing.result);
-    changed := false;
-    foreach field in array array['source','limits','usage','checkpoint','result'] loop
-      if field='result' and existing.result is null then continue; end if;
-      candidate := repaired->field;
-      if jsonb_typeof(candidate)='string' then
-        begin
-          candidate := (candidate #>> '{}')::jsonb;
-        exception when invalid_text_representation then
-          raise exception using errcode='23514', constraint='coding_agent_runs_jsonb_objects_check', message=format('Coding-agent runs contain malformed legacy %s JSON; repair retained records before retrying migration 62.',field);
-        end;
-        changed := true;
-      end if;
-      if jsonb_typeof(candidate) is distinct from 'object' then
-        raise exception using errcode='23514', constraint='coding_agent_runs_jsonb_objects_check', message=format('Coding-agent runs require an object for %s; migration 62 will not discard or invent retained data.',field);
-      end if;
-      repaired := jsonb_set(repaired,array[field],candidate);
+  mode := coalesce(nullif(btrim(current_setting('zenith.migration_0066_bad_rows', true)),''),'abort');
+  if mode not in ('abort','quarantine') then
+    raise exception using errcode='22023', message=format('Migration 66: zenith.migration_0066_bad_rows must be ''abort'' or ''quarantine'' (got %L). Nothing was changed.',left(mode,40));
+  end if;
+  -- Writers are drained (contract admission); also hold them off while classifying.
+  lock table platform.coding_agent_runs in share row exclusive mode;
+  select count(*), array_agg(run_id order by run_id) into bad_rows, bad_ids
+  from (select distinct run_id from (select run_id, workspace_id, field, action, problem, detail, ord from (
+  with fields as (
+    select r.id as run_id, r.workspace_id, f.ord, f.field, f.value
+    from platform.coding_agent_runs r
+    cross join lateral (values (1,'source',r.source),(2,'limits',r.limits),(3,'usage',r.usage),(4,'checkpoint',r.checkpoint),(5,'result',r.result)) as f(ord,field,value)
+    where f.value is not null
+  ), parsed as (
+    select fields.*, jsonb_typeof(value)='string' as encoded,
+      case when jsonb_typeof(value)='string' then pg_input_is_valid(value #>> '{}','jsonb') else true end as parses
+    from fields
+  ), shaped as (
+    select parsed.*, case when not parses then null when encoded then (value #>> '{}')::jsonb else value end as candidate
+    from parsed
+  )
+  select run_id, workspace_id, ord, field, 'repair' as action, 'double_encoded' as problem,
+    'double-encoded JSON string; migration 66 decodes it in place' as detail
+  from shaped where encoded and parses and jsonb_typeof(candidate)='object'
+  union all
+  select run_id, workspace_id, ord, field, 'refuse', 'malformed_json', 'malformed legacy JSON string'
+  from shaped where not parses
+  union all
+  select run_id, workspace_id, ord, field, 'refuse', 'not_object',
+    format('%s value; runs require an object', jsonb_typeof(candidate))
+  from shaped where parses and jsonb_typeof(candidate) is distinct from 'object'
+  union all
+  select run_id, workspace_id, ord, field, 'refuse',
+    case when jsonb_typeof(candidate->'spendMicroUsd')='number' then 'spend_invalid' else 'spend_missing' end,
+    case when jsonb_typeof(candidate->'spendMicroUsd')='number'
+      then format('%s.spendMicroUsd is not a nonnegative safe integer', field)
+      else format('%s.spendMicroUsd is %s; will not assume a zero budget', field, coalesce('a JSON '||jsonb_typeof(candidate->'spendMicroUsd'),'missing'))
+    end
+  from shaped
+  where field in ('limits','usage') and jsonb_typeof(candidate)='object'
+    and not case when jsonb_typeof(candidate->'spendMicroUsd')='number' then
+      (candidate->>'spendMicroUsd')::numeric between 0 and 9007199254740991
+      and (candidate->>'spendMicroUsd')::numeric=trunc((candidate->>'spendMicroUsd')::numeric)
+    else false end
+) as findings
+order by run_id, ord, action, problem) as preflight where action='refuse') as bad;
+  if bad_rows>0 and mode='abort' then
+    select string_agg(format('%s (%s)',left(run_id,80),problems),'; ' order by run_id) into first_rows
+    from (
+      select run_id, string_agg(field||': '||detail,', ' order by ord,problem) as problems
+      from (select run_id, workspace_id, field, action, problem, detail, ord from (
+  with fields as (
+    select r.id as run_id, r.workspace_id, f.ord, f.field, f.value
+    from platform.coding_agent_runs r
+    cross join lateral (values (1,'source',r.source),(2,'limits',r.limits),(3,'usage',r.usage),(4,'checkpoint',r.checkpoint),(5,'result',r.result)) as f(ord,field,value)
+    where f.value is not null
+  ), parsed as (
+    select fields.*, jsonb_typeof(value)='string' as encoded,
+      case when jsonb_typeof(value)='string' then pg_input_is_valid(value #>> '{}','jsonb') else true end as parses
+    from fields
+  ), shaped as (
+    select parsed.*, case when not parses then null when encoded then (value #>> '{}')::jsonb else value end as candidate
+    from parsed
+  )
+  select run_id, workspace_id, ord, field, 'repair' as action, 'double_encoded' as problem,
+    'double-encoded JSON string; migration 66 decodes it in place' as detail
+  from shaped where encoded and parses and jsonb_typeof(candidate)='object'
+  union all
+  select run_id, workspace_id, ord, field, 'refuse', 'malformed_json', 'malformed legacy JSON string'
+  from shaped where not parses
+  union all
+  select run_id, workspace_id, ord, field, 'refuse', 'not_object',
+    format('%s value; runs require an object', jsonb_typeof(candidate))
+  from shaped where parses and jsonb_typeof(candidate) is distinct from 'object'
+  union all
+  select run_id, workspace_id, ord, field, 'refuse',
+    case when jsonb_typeof(candidate->'spendMicroUsd')='number' then 'spend_invalid' else 'spend_missing' end,
+    case when jsonb_typeof(candidate->'spendMicroUsd')='number'
+      then format('%s.spendMicroUsd is not a nonnegative safe integer', field)
+      else format('%s.spendMicroUsd is %s; will not assume a zero budget', field, coalesce('a JSON '||jsonb_typeof(candidate->'spendMicroUsd'),'missing'))
+    end
+  from shaped
+  where field in ('limits','usage') and jsonb_typeof(candidate)='object'
+    and not case when jsonb_typeof(candidate->'spendMicroUsd')='number' then
+      (candidate->>'spendMicroUsd')::numeric between 0 and 9007199254740991
+      and (candidate->>'spendMicroUsd')::numeric=trunc((candidate->>'spendMicroUsd')::numeric)
+    else false end
+) as findings
+order by run_id, ord, action, problem) as preflight
+      where action='refuse' group by run_id order by run_id limit 20
+    ) as bad;
+    select field||': '||detail into example from (select run_id, workspace_id, field, action, problem, detail, ord from (
+  with fields as (
+    select r.id as run_id, r.workspace_id, f.ord, f.field, f.value
+    from platform.coding_agent_runs r
+    cross join lateral (values (1,'source',r.source),(2,'limits',r.limits),(3,'usage',r.usage),(4,'checkpoint',r.checkpoint),(5,'result',r.result)) as f(ord,field,value)
+    where f.value is not null
+  ), parsed as (
+    select fields.*, jsonb_typeof(value)='string' as encoded,
+      case when jsonb_typeof(value)='string' then pg_input_is_valid(value #>> '{}','jsonb') else true end as parses
+    from fields
+  ), shaped as (
+    select parsed.*, case when not parses then null when encoded then (value #>> '{}')::jsonb else value end as candidate
+    from parsed
+  )
+  select run_id, workspace_id, ord, field, 'repair' as action, 'double_encoded' as problem,
+    'double-encoded JSON string; migration 66 decodes it in place' as detail
+  from shaped where encoded and parses and jsonb_typeof(candidate)='object'
+  union all
+  select run_id, workspace_id, ord, field, 'refuse', 'malformed_json', 'malformed legacy JSON string'
+  from shaped where not parses
+  union all
+  select run_id, workspace_id, ord, field, 'refuse', 'not_object',
+    format('%s value; runs require an object', jsonb_typeof(candidate))
+  from shaped where parses and jsonb_typeof(candidate) is distinct from 'object'
+  union all
+  select run_id, workspace_id, ord, field, 'refuse',
+    case when jsonb_typeof(candidate->'spendMicroUsd')='number' then 'spend_invalid' else 'spend_missing' end,
+    case when jsonb_typeof(candidate->'spendMicroUsd')='number'
+      then format('%s.spendMicroUsd is not a nonnegative safe integer', field)
+      else format('%s.spendMicroUsd is %s; will not assume a zero budget', field, coalesce('a JSON '||jsonb_typeof(candidate->'spendMicroUsd'),'missing'))
+    end
+  from shaped
+  where field in ('limits','usage') and jsonb_typeof(candidate)='object'
+    and not case when jsonb_typeof(candidate->'spendMicroUsd')='number' then
+      (candidate->>'spendMicroUsd')::numeric between 0 and 9007199254740991
+      and (candidate->>'spendMicroUsd')::numeric=trunc((candidate->>'spendMicroUsd')::numeric)
+    else false end
+) as findings
+order by run_id, ord, action, problem) as preflight
+    where action='refuse' and run_id=bad_ids[1] order by ord,problem limit 1;
+    -- The application surfaces at most 300 characters of a database error, so the
+    -- message leads with the count, one example and the way forward; the run ids
+    -- follow while they fit. DETAIL and HINT carry the rest (psql, server log).
+    msg := format('Migration 66 changed nothing: %s coding-agent run(s) are unrepairable, e.g. %s %s. See npx tsx scripts/platform/preflight-0066.ts; or opt in: SET zenith.migration_0066_bad_rows = ''quarantine''. Ids:',
+      bad_rows,left(bad_ids[1],32),example);
+    for i in 1..least(cardinality(bad_ids),5) loop
+      exit when length(msg)+length(bad_ids[i])+2>300;
+      msg := msg||case when i=1 then ' ' else ', ' end||bad_ids[i];
     end loop;
-    foreach field in array array['limits','usage'] loop
-      candidate := repaired->field->'spendMicroUsd';
-      if jsonb_typeof(candidate) is distinct from 'number' then
-        raise exception using errcode='23514', constraint='coding_agent_runs_spend_metadata_check', message=format('Coding-agent runs contain missing or invalid %s.spendMicroUsd; migration 62 will not assume a zero budget.',field);
+    raise exception using errcode='23514', constraint='coding_agent_runs_spend_metadata_check', message=msg,
+      detail=format('First %s refused run(s): %s.',least(bad_rows,20),first_rows),
+      hint=format('Back up first. List every row with `npx tsx scripts/platform/preflight-0066.ts [--json]`. Repair the rows from authoritative evidence, '
+        || 'or explicitly quarantine them: ALTER DATABASE %I SET zenith.migration_0066_bad_rows = ''quarantine'', re-run the migration, '
+        || 'then ALTER DATABASE %I RESET zenith.migration_0066_bad_rows. See docs/platform/operations/GITHUB-SOURCE-MIGRATIONS.md.',
+        current_database(),current_database());
+  end if;
+  if bad_rows>0 then
+    -- Never cascade: a dependant row referencing a bad run refuses the quarantine.
+    for fk in select c.conname,c.conrelid,c.conkey,c.confkey from pg_constraint c
+      where c.contype='f' and c.confrelid='platform.coding_agent_runs'::regclass loop
+      if cardinality(fk.confkey)<>1 or fk.confkey[1] is distinct from
+        (select attnum from pg_attribute where attrelid='platform.coding_agent_runs'::regclass and attname='id') then
+        raise exception using errcode='23503', message=format('Migration 66 will not quarantine coding-agent runs: foreign key %I on %s references them by a key it cannot check. Nothing was changed.',fk.conname,fk.conrelid::regclass);
       end if;
-      spend := (candidate #>> '{}')::numeric;
-      if spend<0 or spend>9007199254740991 or spend<>trunc(spend) then
-        raise exception using errcode='23514', constraint='coding_agent_runs_spend_metadata_check', message=format('Coding-agent runs require nonnegative safe integer %s.spendMicroUsd before migration 62.',field);
+      select attname into dep_column from pg_attribute where attrelid=fk.conrelid and attnum=fk.conkey[1];
+      execute format('select exists(select 1 from %s d where d.%I = any($1))',fk.conrelid::regclass,dep_column) into has_dependants using bad_ids;
+      if has_dependants then
+        raise exception using errcode='23503', message=format('Migration 66 will not quarantine coding-agent runs that %s still references (foreign key %I); it never cascades. Resolve the dependants first. Nothing was changed.',fk.conrelid::regclass,fk.conname);
       end if;
     end loop;
-    if changed then
-      update platform.coding_agent_runs set
-        source=repaired->'source',limits=repaired->'limits',usage=repaired->'usage',checkpoint=repaired->'checkpoint',
-        result=case when existing.result is null then null else repaired->'result' end
-      where id=existing.id;
+    create table if not exists platform.coding_agent_runs_quarantine_0066 (
+      id             bigint generated always as identity primary key,
+      workspace_id   text not null,
+      run_id         text not null,
+      raw_row        jsonb not null,
+      problems       jsonb not null,
+      quarantined_at timestamptz not null default clock_timestamp()
+    );
+    create index if not exists coding_agent_runs_quarantine_0066_ws on platform.coding_agent_runs_quarantine_0066(workspace_id, run_id);
+    alter table platform.coding_agent_runs_quarantine_0066 enable row level security;
+    if exists(select 1 from pg_roles where rolname='anon') then revoke all on table platform.coding_agent_runs_quarantine_0066 from anon; end if;
+    if exists(select 1 from pg_roles where rolname='authenticated') then revoke all on table platform.coding_agent_runs_quarantine_0066 from authenticated; end if;
+    if exists(select 1 from pg_roles where rolname='service_role') then
+      revoke all on table platform.coding_agent_runs_quarantine_0066 from service_role;
+      grant select on table platform.coding_agent_runs_quarantine_0066 to service_role;
     end if;
-  end loop;
+    for quarantined in
+      select r.id, r.workspace_id, to_jsonb(r) as raw_row, b.problems
+      from platform.coding_agent_runs r
+      join (
+        select run_id, jsonb_agg(jsonb_build_object('field',field,'problem',problem,'detail',detail) order by ord,problem) as problems
+        from (select run_id, workspace_id, field, action, problem, detail, ord from (
+  with fields as (
+    select r.id as run_id, r.workspace_id, f.ord, f.field, f.value
+    from platform.coding_agent_runs r
+    cross join lateral (values (1,'source',r.source),(2,'limits',r.limits),(3,'usage',r.usage),(4,'checkpoint',r.checkpoint),(5,'result',r.result)) as f(ord,field,value)
+    where f.value is not null
+  ), parsed as (
+    select fields.*, jsonb_typeof(value)='string' as encoded,
+      case when jsonb_typeof(value)='string' then pg_input_is_valid(value #>> '{}','jsonb') else true end as parses
+    from fields
+  ), shaped as (
+    select parsed.*, case when not parses then null when encoded then (value #>> '{}')::jsonb else value end as candidate
+    from parsed
+  )
+  select run_id, workspace_id, ord, field, 'repair' as action, 'double_encoded' as problem,
+    'double-encoded JSON string; migration 66 decodes it in place' as detail
+  from shaped where encoded and parses and jsonb_typeof(candidate)='object'
+  union all
+  select run_id, workspace_id, ord, field, 'refuse', 'malformed_json', 'malformed legacy JSON string'
+  from shaped where not parses
+  union all
+  select run_id, workspace_id, ord, field, 'refuse', 'not_object',
+    format('%s value; runs require an object', jsonb_typeof(candidate))
+  from shaped where parses and jsonb_typeof(candidate) is distinct from 'object'
+  union all
+  select run_id, workspace_id, ord, field, 'refuse',
+    case when jsonb_typeof(candidate->'spendMicroUsd')='number' then 'spend_invalid' else 'spend_missing' end,
+    case when jsonb_typeof(candidate->'spendMicroUsd')='number'
+      then format('%s.spendMicroUsd is not a nonnegative safe integer', field)
+      else format('%s.spendMicroUsd is %s; will not assume a zero budget', field, coalesce('a JSON '||jsonb_typeof(candidate->'spendMicroUsd'),'missing'))
+    end
+  from shaped
+  where field in ('limits','usage') and jsonb_typeof(candidate)='object'
+    and not case when jsonb_typeof(candidate->'spendMicroUsd')='number' then
+      (candidate->>'spendMicroUsd')::numeric between 0 and 9007199254740991
+      and (candidate->>'spendMicroUsd')::numeric=trunc((candidate->>'spendMicroUsd')::numeric)
+    else false end
+) as findings
+order by run_id, ord, action, problem) as preflight
+        where action='refuse'
+        group by run_id
+      ) as b on b.run_id=r.id
+      order by r.id
+    loop
+      insert into platform.coding_agent_runs_quarantine_0066(workspace_id,run_id,raw_row,problems)
+        values (quarantined.workspace_id,quarantined.id,quarantined.raw_row,quarantined.problems);
+      delete from platform.coding_agent_runs where id=quarantined.id;
+    end loop;
+    raise notice 'Migration 66 quarantined % coding-agent run(s) into platform.coding_agent_runs_quarantine_0066.', bad_rows;
+  end if;
+  -- Every remaining row is recoverable: decode exactly the double-encoded fields.
+  update platform.coding_agent_runs set
+    source=case when jsonb_typeof(source)='string' then (source #>> '{}')::jsonb else source end,
+    limits=case when jsonb_typeof(limits)='string' then (limits #>> '{}')::jsonb else limits end,
+    usage=case when jsonb_typeof(usage)='string' then (usage #>> '{}')::jsonb else usage end,
+    checkpoint=case when jsonb_typeof(checkpoint)='string' then (checkpoint #>> '{}')::jsonb else checkpoint end,
+    result=case when jsonb_typeof(result)='string' then (result #>> '{}')::jsonb else result end
+  where jsonb_typeof(source)='string' or jsonb_typeof(limits)='string' or jsonb_typeof(usage)='string'
+    or jsonb_typeof(checkpoint)='string' or jsonb_typeof(result)='string';
   if not exists(select 1 from pg_constraint where conrelid='platform.coding_agent_runs'::regclass and conname='coding_agent_runs_jsonb_objects_check') then
     alter table platform.coding_agent_runs add constraint coding_agent_runs_jsonb_objects_check check (
       jsonb_typeof(source)='object' and jsonb_typeof(limits)='object' and jsonb_typeof(usage)='object' and jsonb_typeof(checkpoint)='object'
@@ -5389,7 +5598,7 @@ end
 $coding_agent_jsonb_shapes$;
 
 insert into platform.schema_migrations (version, name, checksum)
-values (66, 'coding_agent_jsonb_shapes', '2b277e6b00f1f0ebb00d3c874b713fea0cc225491f1ecc659c29370f80755eb7')
+values (66, 'coding_agent_jsonb_shapes', 'd2b942472bd3727aa9c0220e8fe29c6b56aab22ff6e4c65dbb151ba220ff244e')
 on conflict (version) do nothing;
 
 -- ============================ migration 67: github_repository_name_history ============================

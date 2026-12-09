@@ -10,7 +10,7 @@ import { useTheme } from "@/theme";
  * A deployment waiting on a human. Planned, not applied — so it carries the
  * proposed rail. The decision itself lives in the pinned footer.
  */
-export function ApprovalBlock({ deployment, envName, canApprove }: { deployment: Deployment; envName: string; /** the caller's role may approve */ canApprove: boolean }) {
+export function ApprovalBlock({ deployment, envName, canApprove }: { deployment: Deployment; envName: string; /** the caller's role may approve; undefined while the role is still loading */ canApprove: boolean | undefined }) {
   const t = useTheme();
   return (
     <Surface proposed>
@@ -22,7 +22,9 @@ export function ApprovalBlock({ deployment, envName, canApprove }: { deployment:
         <ActorDot actor={deployment.actor} />
         <TimeAgo iso={deployment.createdAt} prefix="asked" />
       </View>
-      <Text variant="secondary">{canApprove ? "You can approve or reject it below. Read the timeline first: it is what will run." : "Waiting for an approver. Only an admin can approve a deployment."}</Text>
+      {canApprove === undefined ? null : (
+        <Text variant="secondary">{canApprove ? "You can approve or reject it below. Read the timeline first: it is what will run." : "Waiting for an approver. Only an admin can approve a deployment."}</Text>
+      )}
     </Surface>
   );
 }

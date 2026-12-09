@@ -102,7 +102,8 @@ export function DeploymentScreen({ deploymentId }: { deploymentId: string }) {
       );
       footer = <CancelBar deploymentId={deployment.id} />;
     } else if (status === "awaiting_approval") {
-      const canApprove = boot.data?.role === "admin";
+      // Unknown until the workspace payload lands: no approve or cancel control is offered on a guess.
+      const canApprove = boot.data ? boot.data.role === "admin" : undefined;
       body = (
         <>
           {header}
@@ -112,7 +113,7 @@ export function DeploymentScreen({ deploymentId }: { deploymentId: string }) {
           {stream.logs.length > 0 ? logs : null}
         </>
       );
-      footer = canApprove ? <ApprovalBar deployment={deployment} envName={envName} /> : <CancelBar deploymentId={deployment.id} waiting />;
+      footer = canApprove === undefined ? null : canApprove ? <ApprovalBar deployment={deployment} envName={envName} /> : <CancelBar deploymentId={deployment.id} waiting />;
     } else if (status === "succeeded") {
       body = (
         <>

@@ -61,7 +61,7 @@ function ProjectRow({ project, boot, probedIds, onPress }: { project: Project; b
           {project.name}
         </Text>
         {environments.length > 0 ? (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: t.space.md, rowGap: t.space.xs }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: t.space.lg, rowGap: t.space.xs }}>
             {environments.map(({ environment, deployment }) => (
               <EnvironmentMark key={environment.id} environment={environment} deployment={deployment} probed={probedIds.includes(environment.id)} />
             ))}

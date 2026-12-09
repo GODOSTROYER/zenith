@@ -394,7 +394,6 @@ export function buildSeed(now: number): DemoState {
       if (recent) log(endedHoursAgo, SYSTEM, "deploy.finish", `Revision ${revision.number} is live in ${env.name} (simulated).`, { ...scope, input: { deploymentId: id } });
     } else {
       dep.error = spec.error;
-      dep.outputs = [];
       if (recent)
         log(endedHoursAgo, SYSTEM, "deploy.finish", outcome === "rolled_back" ? `Deployment of r${revision.number} to ${env.name} failed and was rolled back.` : `Deployment of r${revision.number} to ${env.name} failed.`, {
           ...scope,

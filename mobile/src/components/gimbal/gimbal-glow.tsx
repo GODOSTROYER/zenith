@@ -62,9 +62,10 @@ export function GimbalGlow({ sim, ack, geometry, accent, strength }: GimbalGlowP
   });
   const pulseStyle = useAnimatedStyle(() => {
     const progress = ack.get();
+    const opened = 1 - (1 - progress) * (1 - progress) * (1 - progress);
     return {
       opacity: progress <= 0 || progress >= 1 ? 0 : 0.6 * (1 - progress),
-      transform: [{ scale: 0.6 + 0.56 * progress }],
+      transform: [{ scale: 0.6 + 0.56 * opened }],
     };
   });
 

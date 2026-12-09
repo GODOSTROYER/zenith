@@ -10,7 +10,7 @@
 import { IsFocusedContext } from "expo-router/build/react-navigation/core/useIsFocused";
 import { use, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
-import { useFrameCallback, useReducedMotion, useSharedValue, withDelay, withSequence, withTiming, type FrameInfo, type SharedValue } from "react-native-reanimated";
+import { Easing, useFrameCallback, useReducedMotion, useSharedValue, withDelay, withSequence, withTiming, type FrameInfo, type SharedValue } from "react-native-reanimated";
 
 import { ease } from "@/theme";
 
@@ -124,7 +124,8 @@ export function useGimbalMotion(state: GimbalPresentation, still: boolean, pause
     }
     if (before === null || before === "verified" || !running) return;
     ack.set(0);
-    ack.set(withTiming(1, { duration: ACK_MS, easing: ease.out }));
+    // A plain clock: the glow shapes it (the ring opens quickly, then fades at an even pace).
+    ack.set(withTiming(1, { duration: ACK_MS, easing: Easing.linear }));
   }, [state, running, ack]);
 
   return { sim, blink, ack };

@@ -179,6 +179,7 @@ async function proposeAs(who: string, body: unknown, workspace = "ws-a") {
 
 beforeEach(async () => {
   vi.unstubAllEnvs();
+  vi.stubEnv("ZENITH_AGENT_CONTROL", "1"); // D4 kill switch: za_ bearers authenticate only when agent control is on
   process.env.ZENITH_PLATFORM_BROKER_MEMORY = "1";
   state.supabase = true;
   state.identity.mode = "ok";
@@ -362,6 +363,72 @@ describe("authentication", () => {
   });
 });
 
+/*
+ * D4 / audit auth.md §3 H3: unsetting ZENITH_AGENT_CONTROL must stop every issued `za_` credential on this REST API,
+ * as it already does on MCP (`control_disabled`) and link (`link_unavailable`). Before the fix a live credential still
+ * got 200 here. The switch governs agent credentials only: a signed-in person is never affected by it.
+ */
+describe("agent kill switch (ZENITH_AGENT_CONTROL) on the REST API", () => {
+  const bearer = () => ({ authorization: `Bearer ${state.token}` });
+
+  it.each(["", "0", "true"])("refuses a valid za_ credential with 401 on reads and mutations when the flag is %j", async (value) => {
+    vi.stubEnv("ZENITH_AGENT_CONTROL", value);
+    signIn(null);
+    const read = await call(operations.GET as Handler, "GET", "operations", { headers: bearer() });
+    expect(read.status).toBe(401);
+    expect(read.body.error.code).toBe("unauthenticated");
+    expect(read.body.error.message).toContain("ZENITH_AGENT_CONTROL");
+
+    const mutation = await call(propose.POST as Handler, "POST", "capabilities/propose", { body: restart("env-sbx"), headers: bearer() });
+    expect(mutation.status).toBe(401);
+    expect(mutation.body.error.code).toBe("unauthenticated");
+    expect(mutation.body.error.message).toContain("ZENITH_AGENT_CONTROL");
+
+    // the refusal came before the broker: nothing was proposed on the credential's behalf
+    signIn("eve");
+    const after = await call(operations.GET as Handler, "GET", "operations");
+    expect(after.status).toBe(200);
+    expect(after.body.operations).toHaveLength(0);
+  });
+
+  it("refuses a za_ credential on a privileged machine-capable mutation (cancel) when the flag is off", async () => {
+    signIn(null);
+    const proposed = await call(propose.POST as Handler, "POST", "capabilities/propose", { body: restart("env-prod"), headers: bearer() });
+    expect(proposed.status).toBe(201);
+    const id = proposed.body.operation.id as string;
+
+    vi.stubEnv("ZENITH_AGENT_CONTROL", "");
+    const refused = await call(cancel.POST as Handler, "POST", `operations/${id}/cancel`, { id, body: {}, headers: bearer() });
+    expect(refused.status).toBe(401);
+    expect(refused.text).toContain("ZENITH_AGENT_CONTROL");
+
+    // the same credential works again the moment the switch is back on: the flag is read per request
+    vi.stubEnv("ZENITH_AGENT_CONTROL", "1");
+    const done = await call(cancel.POST as Handler, "POST", `operations/${id}/cancel`, { id, body: {}, headers: bearer() });
+    expect(done.status).toBe(200);
+    expect(done.body.operation.status).toBe("cancelled");
+  });
+
+  it("serves the same za_ credential when the flag is 1", async () => {
+    signIn(null);
+    const read = await call(operations.GET as Handler, "GET", "operations", { headers: bearer() });
+    expect(read.status).toBe(200);
+    const mutation = await call(propose.POST as Handler, "POST", "capabilities/propose", { body: restart("env-sbx"), headers: bearer() });
+    expect(mutation.status).toBe(201);
+    expect(mutation.body.operation.principal).toMatchObject({ kind: "integration", id: "cred-rw", onBehalfOf: "eve" });
+  });
+
+  it("leaves a session-cookie caller unaffected when the flag is off", async () => {
+    vi.stubEnv("ZENITH_AGENT_CONTROL", "");
+    signIn("eve");
+    const read = await call(operations.GET as Handler, "GET", "operations");
+    expect(read.status).toBe(200);
+    const mutation = await call(propose.POST as Handler, "POST", "capabilities/propose", { body: restart("env-sbx") });
+    expect(mutation.status).toBe(201);
+    expect(mutation.body.operation.principal).toMatchObject({ kind: "user", id: "eve" });
+  });
+});
+
 /* -------------------------------- approve / reject ------------------------- */
 
 async function awaiting(requester = "eve") {
@@ -433,7 +500,9 @@ describe.each([
     state.identity.mode = "down";
     const down = await go(op);
     expect(down.status).toBe(503);
-    expect(down.body.error.message).toContain("MFA could not be verified");
+    // route() now confirms the session with GoTrue before the MFA guard runs
+    // (auth.md §3 H4), so an unreachable provider is refused there first.
+    expect(down.body.error.message).toContain("Your session could not be verified");
     state.identity.mode = "ok";
     signIn(null);
     expect((await go(op)).status).toBe(401);

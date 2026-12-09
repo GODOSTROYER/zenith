@@ -79,8 +79,9 @@ beforeEach(() => {
   resetPlatformBrokerForTests();
   signIn("eve");
   configure({});
+  vi.stubEnv("ZENITH_AGENT_CONTROL", "1"); // D4 kill switch: za_ bearers authenticate only when agent control is on
 });
-afterEach(() => { configure({}); for (const [k, v] of Object.entries(SAVED)) if (k.startsWith("ZENITH_MANAGED_") && v !== undefined) process.env[k] = v; });
+afterEach(() => { configure({}); vi.unstubAllEnvs(); for (const [k, v] of Object.entries(SAVED)) if (k.startsWith("ZENITH_MANAGED_") && v !== undefined) process.env[k] = v; });
 
 describe("GET /api/platform/v1/managed-services", () => {
   it("requires authentication", async () => {

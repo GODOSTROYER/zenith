@@ -66,6 +66,27 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: {
     "**": [".data/**", ".data-smoke/**", ".data-shots/**"],
   },
+
+  // Pages where a click grants or changes access: sign-in, consent to an agent
+  // credential, invitations, MFA and account/admin settings. None is ever
+  // embedded, so refuse framing (clickjacking) on them. Scoped to these paths
+  // rather than "/:path*" because hosted customer apps are served by this same
+  // server and their framing policy is theirs to set.
+  async headers() {
+    return SENSITIVE_PAGES.map((source) => ({ source, headers: ANTI_FRAMING_HEADERS }));
+  },
 };
+
+const SENSITIVE_PAGES = [
+  "/login", "/signup", "/forgot-password", "/reset-password",
+  "/agent/link", "/invite", "/integrations", "/workspace",
+  "/account", "/account/:path*", "/admin", "/admin/:path*", "/onboarding",
+];
+const ANTI_FRAMING_HEADERS = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+];
 
 export default nextConfig;

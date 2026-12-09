@@ -29,7 +29,7 @@
  *  R5  Go (go/**): os.Getenv("NAME"), os.LookupEnv("NAME"), getenv("NAME").
  *  R6  Dockerfiles: `process.env.NAME` inside HEALTHCHECK one-liners (docker/*).
  *
- * Template-literal names (`ZENITH_LIVE_${P}`) cannot be resolved statically;
+ * Template-literal names (a per-provider name built as a template literal, e.g. the live-cloud gate family) cannot be resolved statically;
  * they are reported as `dynamic` patterns and listed in the doc as families.
  *
  * Process attribution ("Read by") is an IMPORT GRAPH walk from entrypoints:

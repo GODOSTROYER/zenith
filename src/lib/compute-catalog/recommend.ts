@@ -5,7 +5,7 @@ import { BASE_PLATFORM, type VmPlatform } from "./platform";
 import { legacyOfferingSources, matchesOfferingRegion } from "./offering-evidence";
 import { ScenarioSchema, indexBook, scenarioQuote, type PriceBook, type ScenarioQuote } from "./price-book";
 import { z } from "zod";
-import { addDecimal as addUsd, compareUsd, computePeriodUsd, decimalFromNumber, usdForScore } from "./money";
+import { addDecimal as addUsd, compareUsd, computePeriodUsd, decimalFromNumber, listPeriodUsd, usdForScore } from "./money";
 import { COMPUTE_PROVIDERS, type ComputeCatalog, type ComputeCatalogCoverage, type ComputeOffer, type ComputeProvider } from "./types";
 
 const ProviderSchema = z.enum(["aws", "gcp", "azure", "digitalocean", "hetzner", "fly"]);
@@ -121,7 +121,7 @@ export interface ComputeRecommendationContext {
   estimateLatencyMs?: (offer: ComputeOffer, audienceId: string) => number | undefined;
 }
 
-export type ComputeLatencyBasis = "measured" | "estimated_distance" | "not_measured";
+export type ComputeLatencyBasis = "not_requested" | "measured" | "estimated_distance" | "not_measured";
 export interface ComputeLatencyStatus {
   /** Only "measured" comes from probe evidence. */
   basis: ComputeLatencyBasis;
@@ -314,7 +314,8 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
   // count keep the strict latency_missing behaviour.
   const unmeasurable = wantsLatency && context.registeredProbeCount === 0;
   const estimates = unmeasurable && context.estimateLatencyMs ? context.estimateLatencyMs : undefined;
-  const latencyBasis: ComputeLatencyBasis = !unmeasurable ? "measured" : estimates ? "estimated_distance" : "not_measured";
+  const latencyBasis: ComputeLatencyBasis = !wantsLatency ? "not_requested" : !unmeasurable ? "measured" : estimates ? "estimated_distance" : "not_measured";
+  const evidenceLatency = latencyBasis === "measured" || latencyBasis === "not_requested";
   let estimatedAny = false;
   const needsLatency = wantsLatency && !unmeasurable;
   const projectionEnd = accountProjectionEnd(now, request.hoursPerMonth);
@@ -425,12 +426,8 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
       }
       try {
         hourlyComputeUsd = computePeriodUsd(offer.price.hourlyUsd, 1, request.instanceCount);
-        monthlyComputeUsd = computePeriodUsd(offer.price.hourlyUsd, request.hoursPerMonth, request.instanceCount);
         // Providers that publish a monthly price cap hourly billing at it.
-        if (offer.price.monthlyUsd !== undefined) {
-          const cap = computePeriodUsd(offer.price.monthlyUsd, 1, request.instanceCount);
-          if (compareUsd(cap, monthlyComputeUsd) < 0) monthlyComputeUsd = cap;
-        }
+        monthlyComputeUsd = listPeriodUsd(offer.price, request.hoursPerMonth, request.instanceCount);
         usdForScore(monthlyComputeUsd);
 
       } catch {
@@ -528,8 +525,8 @@ export function recommendCompute(catalog: ComputeCatalog, input: unknown, contex
       monthlyComputeUsd,
       monthlyComparedUsd,
       ...(quote ? { pricing: quote } : {}),
-      weightedRttP95Ms: latencyBasis !== "measured" || request.latencyMetric === "tcp_connect_p95_ms" ? null : latency.valueMs,
-      weightedLatencyP95Ms: latencyBasis === "measured" ? latency.valueMs : latencyValueMs,
+      weightedRttP95Ms: !evidenceLatency || request.latencyMetric === "tcp_connect_p95_ms" ? null : latency.valueMs,
+      weightedLatencyP95Ms: evidenceLatency ? latency.valueMs : latencyValueMs,
       latencyMetric: request.latencyMetric ?? "rtt_p95_ms",
       latencyObservations: latency.observations,
       score,
@@ -601,9 +598,11 @@ function estimatedLatency(offer: ComputeOffer, request: ComputeRecommendationReq
 
 function latencyStatus(wanted: boolean, basis: ComputeLatencyBasis, probes: number | undefined): ComputeLatencyStatus {
   const probesRegistered = probes ?? null;
+  if (basis === "not_requested" || !wanted) {
+    return { basis: "not_requested", measured: false, probesRegistered, limitEnforced: false, note: "No latency preference or limit was requested; latency was not scored." };
+  }
   if (basis === "measured") {
-    return { basis, measured: wanted, probesRegistered, limitEnforced: wanted,
-      note: wanted ? "Latency uses fresh probe measurements." : "No latency preference was requested; latency was not scored." };
+    return { basis, measured: true, probesRegistered, limitEnforced: true, note: "Latency uses fresh probe measurements; offers without them are rejected." };
   }
   return basis === "estimated_distance"
     ? { basis, measured: false, probesRegistered, limitEnforced: true,

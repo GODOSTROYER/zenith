@@ -96,6 +96,19 @@ describe("recommendations on a snapshot catalog", () => {
     expect(result.warnings.join(" ")).toContain("dated public list-price snapshot");
   });
 
+  it("reports latency as not requested when no latency preference is given", () => {
+    const result = recommendCompute(catalog, { minimumVcpus: 2 }, { now: LATER, registeredProbeCount: 0 });
+    expect(result.latency).toMatchObject({ basis: "not_requested", measured: false, limitEnforced: false });
+    expect(result.chosen?.latencyBasis).toBe("not_requested");
+  });
+
+  it("applies the monthly cap on the price-book / account-pricing path too", () => {
+    const none = { reason: "no_verified_target_account" } as const;
+    const accountPricing = { aws: none, gcp: none, azure: none, digitalocean: none, hetzner: none, fly: none };
+    const result = recommendCompute(catalog, { minimumVcpus: 2, minimumMemoryMiB: 8192, allowedProviders: ["hetzner"] }, { now: LATER, accountPricing });
+    expect(result.chosen).toMatchObject({ offer: { id: "hetzner:fsn1:ccx13" }, monthlyComputeUsd: "14.99" });
+  });
+
   it("caps hourly billing at the published monthly price", () => {
     const result = recommendCompute(catalog, { minimumVcpus: 2, minimumMemoryMiB: 8192, allowedProviders: ["hetzner"] }, { now: LATER });
     // 0.024 × 730 = 17.52 exceeds the 14.99 monthly cap.

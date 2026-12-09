@@ -73,6 +73,13 @@ zb_log "archive decrypts; tables in schema(s): ${schemas[*]}"
 zb_pg_env_from_url "$URL"
 unset URL ZENITH_RESTORE_DB_URL
 psql -X -At -v ON_ERROR_STOP=1 -c "select 1" >/dev/null || zb_die "Cannot connect to the restore target $(zb_pg_label)." 1
+# pg_dump/pg_restore here are major 17; a dump made by them emits settings (e.g. transaction_timeout)
+# an older server rejects mid-restore. Refuse up front instead of failing half-way.
+target_major=$(psql -X -At -c "select current_setting('server_version_num')::int / 10000")
+client_major=$(pg_restore --version | sed -E 's/.* ([0-9]+)(\.[0-9]+)*.*/\1/')
+if [[ -n "$target_major" && -n "$client_major" && "$target_major" -lt "$client_major" ]]; then
+  zb_die "The restore target runs PostgreSQL $target_major but backups are written by pg_dump $client_major; restore into a PostgreSQL $client_major (or newer) server." 2
+fi
 schema_array="{$(IFS=,; echo "${schemas[*]}")}"
 busy=$(psql -X -At -v ON_ERROR_STOP=1 -v schemas="$schema_array" <<'SQL'
 select count(*) from information_schema.tables where table_schema = any(:'schemas'::text[]);

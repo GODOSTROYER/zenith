@@ -2,6 +2,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../_support/data-dir";
+import type { CloudConnection, Environment } from "@/lib/domain/types";
 
 tempDataDir("zenith-mfa-tier-", { fast: true });
 const mocks = vi.hoisted(() => ({ claims: vi.fn(), user: vi.fn(), approve: vi.fn(), signal: vi.fn(), action: vi.fn(), controls: vi.fn(), role: "admin", id: "operator", configured: true }));
@@ -25,8 +26,8 @@ const { z } = await import("zod");
 const { POST: actionRoute } = await import("@/app/api/actions/[actionId]/route");
 
 const now = new Date().toISOString();
-const conn = (id: string, provider: string) => ({ id, workspaceId: "ws-a", provider, label: provider, region: "us-east-1", status: "healthy", grantedPermissions: [], createdAt: now }) as never;
-const env = (id: string, connectionId: string, klass: "staging" | "production", approvalRequired: boolean) => ({ id, projectId: "p-a", name: id, class: klass, connectionId, region: "us-east-1", baseDomain: "a.test", policies: { approvalRequired, allowStatefulDeletion: false }, createdAt: now }) as never;
+const conn = (id: string, provider: CloudConnection["provider"]): CloudConnection => ({ id, workspaceId: "ws-a", provider, label: provider, region: "us-east-1", status: "healthy", grantedPermissions: [], createdAt: now });
+const env = (id: string, connectionId: string, klass: "staging" | "production", approvalRequired: boolean): Environment => ({ id, projectId: "p-a", name: id, class: klass, connectionId, region: "us-east-1", baseDomain: "a.test", policies: { approvalRequired, allowStatefulDeletion: false }, createdAt: now });
 const changed = vi.fn(async () => ({ changed: true }));
 const mutation = route(changed);
 const ctx = { params: Promise.resolve({ id: "op", actionId: "deploy.cancel" }) };

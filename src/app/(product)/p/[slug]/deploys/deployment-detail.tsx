@@ -8,7 +8,8 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { GitCompare } from "lucide-react";
 import { useEventStream } from "@/lib/client/api";
-import type { Deployment, DeploymentEvent } from "@/lib/domain/types";
+import type { Deployment, DeploymentEvent, StepStatus } from "@/lib/domain/types";
+import { followsStatus } from "@/lib/domain/deployment-status";
 import { fmtDuration } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -28,6 +29,7 @@ import { useOperationApprovalRoute } from "@/components/deploy/operation-review"
 
 /** A long deployment must not grow the tab's memory without bound. */
 const MAX_BUFFERED_LINES = 2000;
+const FINISHED_STEP = new Set<StepStatus>(["done", "failed", "skipped"]);
 
 export interface DeploymentDetailProps {
   snapshot: Deployment;
@@ -83,12 +85,17 @@ export function DeploymentDetail({
     }
     setDep((prev) => {
       if (prev.id !== e.deploymentId) return prev;
-      if (type === "status" && e.type === "status") return { ...prev, status: e.status };
+      // A replayed or superseded event must not rewind the deployment: the
+      // snapshot may already be `succeeded` when an old `verifying` arrives.
+      if (type === "status" && e.type === "status")
+        return followsStatus(prev.status, e.status) ? { ...prev, status: e.status } : prev;
       if (type === "step" && e.type === "step")
         return {
           ...prev,
           steps: prev.steps.map((s) =>
-            s.id === e.stepId ? { ...s, status: e.status, error: e.error ?? s.error } : s
+            s.id === e.stepId && !(FINISHED_STEP.has(s.status) && !FINISHED_STEP.has(e.status))
+              ? { ...s, status: e.status, error: e.error ?? s.error }
+              : s
           ),
         };
       if (type === "output" && e.type === "output")

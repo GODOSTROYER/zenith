@@ -6,7 +6,7 @@
  * keep each file focused.
  */
 import type { PortableKind } from "@/lib/resources/types";
-import type { CostLine, CostUsage, ExtendedUsageAssumptions, PriceCatalog, PriceEntry, PriceTier, PriceVerification, UsageAssumptions } from "@/lib/placement/types";
+import { GB_PER_GIB, type CostLine, type CostUsage, type ExtendedUsageAssumptions, type PriceCatalog, type PriceEntry, type PriceTier, type PriceVerification, type UsageAssumptions } from "@/lib/placement/types";
 import { buildPriceBook, MissingPriceError, type PriceBook } from "@/lib/placement/pricebook";
 import { skuFor, type SkuRole } from "@/lib/placement/capabilities";
 import { containerShape, isPlacementSize, vmClass, type PlacementSize } from "@/lib/placement/sizes";
@@ -235,6 +235,7 @@ export class Ledger {
       this.tiersUsed = true;
       basis += `; volume tiers applied (${e.tiers!.map((x) => `from ${fmt(x.fromGb)} GB at USD ${fmt(x.usd)}/GB`).join(", ")}), blended unit price shown`;
     }
+    if (e.listed) basis += `; ${e.provider} lists USD ${fmt(e.listed.usd)} per ${e.listed.per}, shown per GB (1 GiB = ${GB_PER_GIB} GB)`;
     this.lines.push({
       line: {
         ...(args.address !== undefined ? { address: args.address } : {}),

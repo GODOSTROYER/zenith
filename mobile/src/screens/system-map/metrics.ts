@@ -25,8 +25,10 @@ export const TILE_ICON = space.xl + space.xs;
 export function mapMetrics(fontScale: number): MapMetrics {
   const scale = Math.min(MAX_FONT_SCALE, Math.max(1, fontScale));
   const scaled = (value: number) => Math.round(value * scale);
-  // padding · icon row · gap · meta line · padding
-  const tileHeight = scaled(space.md + TILE_ICON + space.xs + type.meta.lineHeight + space.md);
+  // A route's host sits beside its icon; a service or resource gives its name a line of its own,
+  // because two-up on a phone there is no room for "process-worker" next to anything.
+  const inline = scaled(space.md + TILE_ICON + space.xs + type.meta.lineHeight + space.md);
+  const stacked = scaled(space.md + TILE_ICON + space.sm + type.bodyStrong.lineHeight + space.hair + type.meta.lineHeight + space.md);
   return {
     margin: space.gutter,
     top: space.lg,
@@ -37,11 +39,10 @@ export function mapMetrics(fontScale: number): MapMetrics {
     captionHeight: scaled(type.label.lineHeight),
     captionGap: space.sm,
     tile: {
-      route: { min: space.huge * 4, max: space.huge * 6, height: tileHeight, maxColumns: 3 },
-      service: { min: hit * 3, max: space.huge * 4, height: tileHeight, maxColumns: 4 },
-      resource: { min: hit * 3, max: space.huge * 4, height: tileHeight, maxColumns: 4 },
+      route: { min: space.huge * 4, max: space.huge * 6, height: inline, maxColumns: 3 },
+      service: { min: hit * 3, max: space.huge * 4, height: stacked, maxColumns: 4 },
+      resource: { min: hit * 3, max: space.huge * 4, height: stacked, maxColumns: 4 },
     },
-    tallExtra: scaled(type.meta.lineHeight + space.xs),
     port: space.md,
     lane: space.xs,
     clearance: space.xs,

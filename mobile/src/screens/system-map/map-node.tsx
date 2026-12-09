@@ -27,6 +27,24 @@ export function MapNodeTile({ node, rect, selected, onPress }: MapNodeTileProps)
   const operated = node.ownership === "managed";
   const bound = node.connections.length > 0 ? `Bound to ${node.connections.join(", ")}. ` : "";
 
+  const name = (
+    <Text variant="bodyStrong" numberOfLines={1} ellipsizeMode={node.tier === "route" ? "middle" : "tail"} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+      {node.name}
+    </Text>
+  );
+  const meta = (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.sm }}>
+      <Text variant="meta" tone="mute" numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1 }}>
+        {node.meta}
+      </Text>
+      {node.figure ? (
+        <Text variant="monoSmall" tone="mute" tabular numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+          {node.figure}
+        </Text>
+      ) : null}
+    </View>
+  );
+
   return (
     <View style={{ position: "absolute", left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
       <PressableScale
@@ -46,30 +64,29 @@ export function MapNodeTile({ node, rect, selected, onPress }: MapNodeTileProps)
           overflow: "hidden",
         }}>
         {node.change ? <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: RAIL, backgroundColor: t.c.signal }} /> : null}
-        <View style={{ flex: 1, padding: t.space.md, gap: t.space.xs }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.sm }}>
-            <NodeIcon kind={node.kind} size={TILE_ICON} />
-            <Text variant="bodyStrong" numberOfLines={1} ellipsizeMode={node.tier === "route" ? "middle" : "tail"} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1 }}>
-              {node.name}
-            </Text>
-            {node.health ? <HealthDot state={node.health} /> : null}
+        {node.tier === "route" ? (
+          <View style={{ flex: 1, padding: t.space.md, gap: t.space.xs }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.sm }}>
+              <NodeIcon kind={node.kind} size={TILE_ICON} />
+              <View style={{ flex: 1 }}>{name}</View>
+            </View>
+            {meta}
           </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.sm }}>
-            <Text variant="meta" tone="mute" numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1 }}>
-              {node.meta}
-            </Text>
-            {node.figure ? (
-              <Text variant="monoSmall" tone="mute" tabular numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE}>
-                {node.figure}
+        ) : (
+          <View style={{ flex: 1, padding: t.space.md, gap: t.space.sm }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: t.space.sm }}>
+              <NodeIcon kind={node.kind} size={TILE_ICON} />
+              <Text variant="meta" tone="faint" numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE} style={{ flex: 1 }}>
+                {operated ? "" : OWNERSHIP_LABEL[node.ownership]}
               </Text>
-            ) : null}
+              {node.health ? <HealthDot state={node.health} /> : null}
+            </View>
+            <View style={{ gap: t.space.hair }}>
+              {name}
+              {meta}
+            </View>
           </View>
-          {operated ? null : (
-            <Text variant="meta" tone="faint" numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE}>
-              {OWNERSHIP_LABEL[node.ownership]}
-            </Text>
-          )}
-        </View>
+        )}
       </PressableScale>
     </View>
   );

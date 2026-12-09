@@ -10,8 +10,8 @@ import { rev } from "@/lib/format";
 import { useBootstrap, useHealth, useProject } from "@/lib/queries";
 import { routes } from "@/lib/routes";
 import { findNode, pickEnvironment, sortEnvironments } from "@/lib/selection";
-import type { HealthState, Ownership } from "@/lib/types";
-import { baselineOf, nodeChange, OWNERSHIP_LABEL } from "@/screens/system-map/graph-model";
+import type { Ownership } from "@/lib/types";
+import { baselineOf, nodeChange, OWNERSHIP_LABEL, serviceHealthState } from "@/screens/system-map/graph-model";
 import { clearInspectedNode, setInspectedNode } from "@/screens/system-map/inspected-node";
 import { useTheme } from "@/theme";
 
@@ -70,8 +70,7 @@ export function NodeInspectorScreen({ projectId, nodeId, environmentId }: NodeIn
       const change = nodeChange(manifest, baselineOf(environment, project.data.revisions), nodeId);
       const difference = !change || !environment ? undefined : change.kind === "new" ? `Not deployed to ${environment.name} yet. The next deploy there creates it.` : `Differs from ${rev(deployedRevision?.number)} on ${environment.name}: ${change.fields.join(", ")}. Nothing is applied until you deploy.`;
 
-      const reported = node.nodeType === "service" ? health.data?.services.find((service) => service.serviceId === node.id)?.state : undefined;
-      const state: HealthState | undefined = node.nodeType !== "service" || !health.data || !environment ? undefined : !environment.deployedRevisionId ? "not_deployed" : (reported ?? "unknown");
+      const state = node.nodeType === "service" && environment ? serviceHealthState(node.id, health.data, !!environment.deployedRevisionId, change?.kind === "new") : undefined;
 
       const summary = node.nodeType === "service" ? serviceSummary(node) : node.nodeType === "resource" ? resourceSummary(node) : routeSummary(manifest, node);
       const reviewPlan = environment ? () => router.push(routes.deploy(projectId, environment.id)) : undefined;
@@ -108,6 +107,7 @@ export function NodeInspectorScreen({ projectId, nodeId, environmentId }: NodeIn
               environment={environment}
               health={{ data: health.data, loading: health.isPending, error: health.error, retry: () => void health.refetch() }}
               role={boot.data?.role}
+              isNew={change?.kind === "new"}
               difference={difference}
               onReviewPlan={reviewPlan}
               onOpenLogs={environment ? () => router.push(routes.logs(projectId, environment.id, node.id)) : undefined}

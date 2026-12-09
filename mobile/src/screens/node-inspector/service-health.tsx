@@ -3,12 +3,15 @@ import { View } from "react-native";
 import { HealthDot, SimulatedChip } from "@/components/domain";
 import { ErrorNote, KeyValue, Section, Skeleton, Surface, Text } from "@/components/ui";
 import { timeAgo } from "@/lib/format";
-import type { Environment, EnvironmentHealth, HealthState } from "@/lib/types";
+import type { Environment, EnvironmentHealth } from "@/lib/types";
+import { serviceHealthState } from "@/screens/system-map/graph-model";
 import { useTheme } from "@/theme";
 
 export interface ServiceHealthProps {
   serviceId: string;
   environment: Environment | undefined;
+  /** the service is not in the revision the environment runs */
+  isNew: boolean;
   health: EnvironmentHealth | undefined;
   loading: boolean;
   error: Error | null;
@@ -16,7 +19,7 @@ export interface ServiceHealthProps {
 }
 
 /** How one service is doing in the chosen environment: state, replicas ready, latency of the last check. */
-export function ServiceHealth({ serviceId, environment, health, loading, error, onRetry }: ServiceHealthProps) {
+export function ServiceHealth({ serviceId, environment, isNew, health, loading, error, onRetry }: ServiceHealthProps) {
   const t = useTheme();
 
   if (!environment) {
@@ -32,7 +35,7 @@ export function ServiceHealth({ serviceId, environment, health, loading, error, 
   let body;
   if (health) {
     const entry = health.services.find((service) => service.serviceId === serviceId);
-    const state: HealthState = !environment.deployedRevisionId ? "not_deployed" : (entry?.state ?? "unknown");
+    const state = serviceHealthState(serviceId, health, !!environment.deployedRevisionId, isNew) ?? "unknown";
     body = (
       <Surface>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: t.space.md }}>
@@ -41,7 +44,7 @@ export function ServiceHealth({ serviceId, environment, health, loading, error, 
         </View>
         {state === "not_deployed" ? (
           <Text variant="secondary" tone="mute">
-            {`Nothing is deployed to ${environment.name} yet, so this service is not running there.`}
+            {environment.deployedRevisionId ? `This service is not in the revision ${environment.name} runs. The next deploy there creates it.` : `Nothing is deployed to ${environment.name} yet, so this service is not running there.`}
           </Text>
         ) : entry ? (
           <View>

@@ -25,8 +25,6 @@ export const TIERS: readonly Tier[] = ["route", "service", "resource"];
 export interface LayoutNode {
   id: string;
   tier: Tier;
-  /** the tile carries an extra line (the ownership marker) */
-  tall?: boolean;
 }
 
 export interface LayoutEdge {
@@ -52,8 +50,6 @@ export interface MapMetrics {
   /** between a tier caption and its first row */
   captionGap: number;
   tile: Record<Tier, { min: number; max: number; height: number; maxColumns: number }>;
-  /** added to a row that holds a `tall` tile */
-  tallExtra: number;
   /** widest spacing between two ports on one side of a tile */
   port: number;
   /** widest spacing between two edges sharing a gap */
@@ -270,9 +266,8 @@ export function layoutSystemMap(nodes: LayoutNode[], edges: LayoutEdge[], width:
     for (let r = 0; r < rowCount; r++) {
       const slice = ranked.slice(r * perRow, (r + 1) * perRow);
       if (r > 0) y += m.rowGap;
-      const height = spec.height + (slice.some((node) => node.tall) ? m.tallExtra : 0);
-      rows.push({ tier, ids: slice.map((node) => node.id), y, height, tileWidth });
-      y += height;
+      rows.push({ tier, ids: slice.map((node) => node.id), y, height: spec.height, tileWidth });
+      y += spec.height;
     }
   }
   const height = y + m.bottom;

@@ -1,3 +1,5 @@
+import { View } from "react-native";
+
 import { nodeKindLabel } from "@/components/domain";
 import { CopyField, KeyValue, Section, Surface, Text } from "@/components/ui";
 import type { Resource } from "@/lib/types";
@@ -11,11 +13,13 @@ export function ResourceInspector({ resource }: { resource: Resource }) {
     <>
       <Section title="Configuration">
         <Surface>
-          <KeyValue label="Kind" value={nodeKindLabel(resource.kind)} />
+          <View>
+            <KeyValue label="Kind" value={nodeKindLabel(resource.kind)} />
           <KeyValue label="Size" value={resource.size} mono />
           {config.map(([key, value]) => (
             <KeyValue key={key} label={key} value={configValue(value)} mono />
           ))}
+          </View>
         </Surface>
       </Section>
 

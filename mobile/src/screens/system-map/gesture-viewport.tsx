@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { View } from "react-native";
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures } from "react-native-gesture-handler";
 import Animated, { cancelAnimation, ReduceMotion, useAnimatedStyle, useSharedValue, withDecay, withSpring, withTiming } from "react-native-reanimated";
@@ -60,24 +60,30 @@ export function GestureViewport({ contentWidth, contentHeight, width, height, vi
   const pad = focus ? obstructed : 0;
   const geometry = useSharedValue<Geometry>({ contentWidth, contentHeight, width, height, pad });
 
-  // The view the screen asked for. No finger is involved, so this is timed, not sprung.
+  // Geometry changed under a hand-placed view (rotation, a node added, the sheet closing): pull it back inside its limits.
+  const keepInside = useEffectEvent((next: Geometry) => {
+    if (view !== "free") return;
+    const bounds = limits(scale.get(), next);
+    const timing = { duration: t.duration.base, easing: ease.out };
+    tx.set(withTiming(clampTo(tx.get(), bounds.minX, bounds.maxX), timing));
+    ty.set(withTiming(clampTo(ty.get(), bounds.minY, bounds.maxY), timing));
+  });
   useEffect(() => {
     const next: Geometry = { contentWidth, contentHeight, width, height, pad };
     geometry.set(next);
-    const timing = { duration: t.duration.base, easing: ease.out };
-    if (view === "free") {
-      // Geometry changed under a hand-placed view (rotation, a node added): pull it back inside its limits.
-      const bounds = limits(scale.get(), next);
-      tx.set(withTiming(clampTo(tx.get(), bounds.minX, bounds.maxX), timing));
-      ty.set(withTiming(clampTo(ty.get(), bounds.minY, bounds.maxY), timing));
-      return;
-    }
+    keepInside(next);
+  }, [contentWidth, contentHeight, width, height, pad, geometry]);
+
+  // The view the screen asked for. No finger is involved, so this is timed, not sprung.
+  useEffect(() => {
+    if (view === "free") return;
     const target = view === "fit" ? fitScale : 1;
-    const bounds = limits(target, next);
+    const bounds = limits(target, { contentWidth, contentHeight, width, height, pad });
+    const timing = { duration: t.duration.base, easing: ease.out };
     scale.set(withTiming(target, timing));
     tx.set(withTiming(bounds.maxX, timing));
     ty.set(withTiming(clampTo(ty.get(), bounds.minY, bounds.maxY), timing));
-  }, [view, fitScale, contentWidth, contentHeight, width, height, pad, geometry, scale, tx, ty, t.duration.base]);
+  }, [view, fitScale, contentWidth, contentHeight, width, height, pad, scale, tx, ty, t.duration.base]);
 
   // The inspector sheet covers the lower part of the map: bring the node it is about into the part still in sight.
   const focusTop = focus?.y;

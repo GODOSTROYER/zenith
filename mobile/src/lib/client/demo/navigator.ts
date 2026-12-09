@@ -34,6 +34,8 @@ const AUTONOMY_STOP: Partial<Record<AutonomyLevel, string>> = {
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const approvedSteps = new Map<string, Set<string>>();
 const costAtStart = new Map<string, number>();
+/** what the planner could not turn into a change, said in the run's summary */
+const notes = new Map<string, string>();
 
 const usd = (n: number): string => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 const delta = (n: number): string => (Math.abs(n) < 0.005 ? "no cost change" : `${n > 0 ? "+" : "−"}${usd(Math.abs(n))}/mo, estimate`);
@@ -71,14 +73,14 @@ function deployStep(env: Environment): Draft {
 
 const clarify = (title: string, rationale: string): Draft => ({ title, rationale, actionId: "_clarify", input: {}, risk: "low" });
 
-function planGoal(project: Project, goal: string): Draft[] {
+function planGoal(project: Project, goal: string, meta: { note?: string } = {}): Draft[] {
   const m = project.workingManifest;
   const text = goal.toLowerCase();
   const env = targetEnvironment(project, goal);
   const named = m.services.find((s) => text.includes(s.name.toLowerCase()));
   const drafts: Draft[] = [];
 
-  if (/\broll\s?back\b|\brevert\b|\bundo\b/.test(text)) {
+  if (/\broll(?:ing|ed)?\b.*\bback\b|\brollback\b|\brevert\b|\bundo\b/.test(text)) {
     if (!env) return [clarify("Needs an environment", `${project.name} has no environment to roll back. Create one first.`)];
     const history = deploymentsOf(env.id).filter((d) => d.status === "succeeded");
     const previous = history.find((d) => d.revisionId !== env.deployedRevisionId);
@@ -183,7 +185,9 @@ function planGoal(project: Project, goal: string): Draft[] {
     ];
   }
 
-  // Anything else: look first, suggest second, and say plainly what was not understood.
+  // Anything else: look first, suggest second. Both steps only read, so the run ends as a
+  // completed inspection; what was not understood is said in the run's summary instead of
+  // as a step that could never run.
   drafts.push({
     title: `Inspect ${project.name} and its environments`,
     rationale: "Reads what each environment runs, its health and what the working copy would change. Read-only.",
@@ -204,12 +208,7 @@ function planGoal(project: Project, goal: string): Draft[] {
       env: behind,
     });
   const example = m.services[0]?.name ?? "web";
-  drafts.push(
-    clarify(
-      "Needs clarification",
-      `I did not understand: "${goal.trim()}". Try something like "scale ${example} to 2 replicas", "add a redis cache and deploy to staging" or "roll staging back" — every Navigator step is an action you can also run yourself.`,
-    ),
-  );
+  meta.note = `I looked rather than changed anything, because I did not find a change I know how to make in "${goal.trim()}". Try "scale ${example} to 2 replicas", "add a redis cache and deploy to staging" or "roll staging back" — every Navigator step is an action you can also run yourself.`;
   return drafts;
 }
 
@@ -236,7 +235,10 @@ export function startRun(project: Project, goal: string): NavigatorRun {
       timers.delete(run.id);
       if (run.status !== "planning") return;
       const level = db().autonomy;
-      run.steps = planGoal(project, run.goal).map(
+      const meta: { note?: string } = {};
+      const drafts = planGoal(project, run.goal, meta);
+      if (meta.note) notes.set(run.id, meta.note);
+      run.steps = drafts.map(
         ({ env: _env, ...draft }, i): NavigatorStep => ({ id: `${run.id}_s${i + 1}`, seq: i + 1, ...draft, needsApproval: needsApproval(level, { ...draft, env: _env }), status: "proposed" }),
       );
       audit({
@@ -263,6 +265,9 @@ function advance(run: NavigatorRun): void {
     run.status = "done";
     run.endedAt = nowIso();
     run.summary = executable.length ? `Plan complete: ${executable.length} step${executable.length === 1 ? "" : "s"} proposed, none executed. ${stop}` : "Plan complete: nothing here can be executed. Read the steps for what to try instead.";
+    const note = notes.get(run.id);
+    if (note) run.summary = `${run.summary} ${note}`;
+    notes.delete(run.id);
     return;
   }
 
@@ -415,7 +420,8 @@ function finalize(run: NavigatorRun): void {
     parts.push(done.length ? `${done.length} earlier step(s) did complete and are still applied; nothing was rolled back automatically.` : "Nothing was changed.");
   } else {
     run.status = "done";
-    if (done.length === 0) parts.push("Nothing to run — this plan has no executable steps. Read the steps for what to try instead.");
+    const unmet = run.steps.find((s) => !isExecutable(s.actionId));
+    if (done.length === 0) parts.push(unmet ? `Nothing ran. ${unmet.title}: ${unmet.rationale}` : "Nothing to run — this plan has no executable steps.");
     else {
       if (done.length > 1) parts.push(`Completed ${done.length} steps for "${run.goal}".`);
       parts.push(...done.map((s) => (s.resultSummary ?? s.title).replace(/\s*Deploy to apply it\.\s*$/, "")));
@@ -423,6 +429,9 @@ function finalize(run: NavigatorRun): void {
       if (!deployed && done.some((s) => s.actionId.startsWith("system.") || s.actionId === "ops.scaleService")) parts.push("These edits are in the working copy — deploy to apply them to an environment.");
     }
   }
+  const note = notes.get(run.id);
+  if (note && !failure) parts.push(note);
+  notes.delete(run.id);
   if (Math.abs(costAfter - costBefore) >= 0.005) parts.push(`Estimated monthly cost of the working system: ${usd(costBefore)} → ${usd(costAfter)} (${delta(round2(costAfter - costBefore)).replace(", estimate", "")}).`);
   run.summary = parts.join(" ");
 
@@ -488,6 +497,7 @@ export function cancelRun(runId: string, why: "cancelled" | "rejected" = "cancel
   timers.delete(run.id);
   approvedSteps.delete(run.id);
   costAtStart.delete(run.id);
+  notes.delete(run.id);
 
   const done = run.steps.filter((s) => s.status === "done").length;
   run.status = "cancelled";

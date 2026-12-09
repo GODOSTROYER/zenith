@@ -100,7 +100,7 @@ export function SystemMapScreen({ projectId, environmentId }: SystemMapScreenPro
 
       const width = box?.width ?? window.width;
       const layout = layoutSystemMap(
-        model.nodes.map((node) => ({ id: node.id, tier: node.tier, tall: node.ownership !== "managed" })),
+        model.nodes.map((node) => ({ id: node.id, tier: node.tier })),
         model.edges.map((edge) => ({ id: edge.id, from: edge.from, to: edge.to, label: edge.label })),
         width,
         mapMetrics(window.fontScale),
@@ -164,7 +164,7 @@ export function SystemMapScreen({ projectId, environmentId }: SystemMapScreenPro
                 fitScale={fitScale}
                 onFree={() => setView("free")}
                 focus={selectedId ? layout.byId[selectedId] : null}
-                obstructed={Math.min(window.height * SHEET_DETENT, box.height - t.hit * 2)}
+                obstructed={Math.max(0, Math.min(window.height * SHEET_DETENT, box.height - t.hit * 2))}
                 refreshing={project.isRefetching}
                 onRefresh={refresh}>
                 <MapCanvas model={model} layout={layout} selectedId={selectedId} onSelect={open} />

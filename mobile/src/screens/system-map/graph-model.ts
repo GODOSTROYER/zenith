@@ -136,6 +136,18 @@ export function nodeChange(working: Manifest, baseline: Baseline, nodeId: string
   return undefined;
 }
 
+/**
+ * A service's health as the map and the inspector state it. Undefined while
+ * health has not been read. A service the environment has never been given is
+ * "not deployed", not "unknown": we know exactly why nothing reports for it.
+ */
+export function serviceHealthState(serviceId: string, health: EnvironmentHealth | undefined, deployed: boolean, isNew: boolean): HealthState | undefined {
+  if (!health) return undefined;
+  if (!deployed) return "not_deployed";
+  const reported = health.services.find((entry) => entry.serviceId === serviceId)?.state;
+  return reported ?? (isNew ? "not_deployed" : "unknown");
+}
+
 export interface BuildMapInput {
   manifest: Manifest;
   baseline: Baseline;
@@ -171,8 +183,7 @@ export function buildMapModel({ manifest, baseline, health, deployed, runningTar
 
   for (const service of manifest.services) {
     const change = nodeChange(manifest, baseline, service.id);
-    const reported = health?.services.find((h) => h.serviceId === service.id)?.state;
-    const state: HealthState | undefined = !health ? undefined : !deployed ? "not_deployed" : (reported ?? "unknown");
+    const state = serviceHealthState(service.id, health, deployed, change?.kind === "new");
     nodes.push({
       id: service.id,
       tier: "service",

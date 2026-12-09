@@ -3,11 +3,7 @@
  * live view and the record describe a deployment the same way.
  * Voice: a calm staff engineer. Says what is happening and why, never more.
  */
-import type { Deployment, DeploymentPhase, DeploymentStatus, DeploymentStep } from "@/lib/types";
-
-const MOVING: DeploymentStatus[] = ["planning", "applying", "verifying", "rolling_back"];
-/** Work is in flight: steps are running or about to. */
-export const isMoving = (status: DeploymentStatus) => MOVING.includes(status);
+import type { Deployment, DeploymentPhase, DeploymentStep } from "@/lib/types";
 
 const PHASE_LINE: Record<DeploymentPhase, string> = {
   prepare: "Preparing. The manifest is validated and images are built before anything is provisioned.",

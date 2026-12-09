@@ -4,9 +4,9 @@ import { useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { TimeAgo } from "@/components/domain";
-import { GimbalStatus, gimbalStateForRun } from "@/components/gimbal";
+import { GIMBAL_PRESENTATION, GimbalStatus, gimbalStateForRun } from "@/components/gimbal";
 import { Button, Divider, EmptyState, Icon, Surface, Text } from "@/components/ui";
-import { plural, titleCase } from "@/lib/format";
+import { plural } from "@/lib/format";
 import { routes } from "@/lib/routes";
 import type { NavigatorRun } from "@/lib/types";
 import { useTheme } from "@/theme";
@@ -33,6 +33,7 @@ export function RunHistory({ runs, hasActiveRun }: RunHistoryProps) {
       </Text>
     ) : (
       <EmptyState
+        compact
         icon={Compass}
         title="A plan before every change"
         body="Describe an outcome and the Navigator turns it into a sequence of registered actions, with scope, risk and approval visible before anything runs. It can do nothing you could not do yourself, and every step is recorded in the audit trail."
@@ -53,7 +54,7 @@ export function RunHistory({ runs, hasActiveRun }: RunHistoryProps) {
               {index > 0 ? <Divider inset={t.space.lg} /> : null}
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`${run.goal}. ${titleCase(state)}.`}
+                accessibilityLabel={`${run.goal}. ${GIMBAL_PRESENTATION[state].label}.`}
                 accessibilityHint="Opens the recorded run"
                 onPress={() => router.push(routes.navigatorRun(run.id))}
                 style={({ pressed }) => ({

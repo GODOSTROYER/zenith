@@ -27,9 +27,9 @@ export function useRunActions(run: NavigatorRun | undefined): RunActions {
   const approveMine = approveStep.variables?.runId === runId;
   const cancelMine = cancelRun.variables === runId;
 
+  // No haptic here: the Approve button fires its own `commit` with the press.
   const send = (stepId: string) => {
     if (!runId) return;
-    haptic.commit();
     approveStep.mutate({ runId, stepId });
   };
 

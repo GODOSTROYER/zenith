@@ -138,7 +138,7 @@ export function StepCard({ run, step, last, detailed, approval }: StepCardProps)
 
         {approval ? (
           <View style={{ gap: t.space.xs, paddingTop: t.space.xs }}>
-            <Button title="Approve step" variant="nav" full loading={approval.busy} disabled={Boolean(approval.blockedReason)} disabledReason={approval.blockedReason} onPress={approval.onApprove} testID={`navigator-approve-${step.id}`} />
+            <Button title="Approve step" variant="nav" haptic="commit" full loading={approval.busy} disabled={Boolean(approval.blockedReason)} disabledReason={approval.blockedReason} onPress={approval.onApprove} testID={`navigator-approve-${step.id}`} />
             {approval.blockedReason ? null : (
               <Text variant="meta" tone="faint" align="center">
                 {`${titleCase(step.risk)} risk. It runs with your permissions and is recorded in the audit trail.`}

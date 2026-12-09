@@ -72,9 +72,6 @@ export function DeploymentHeader({ deployment, projectName, environment, revisio
         <Divider />
         <Fact label="Cost change">
           <CostDelta usd={deployment.estCostDeltaUsd} size="mono" />
-          <Text variant="meta" tone="faint">
-            estimate
-          </Text>
         </Fact>
         <Divider />
       </View>

@@ -2,7 +2,7 @@ import { RotateCcw } from "lucide-react-native";
 import { useMemo } from "react";
 import { View } from "react-native";
 
-import { Button, Callout, ErrorNote, Text } from "@/components/ui";
+import { Button, Callout, ErrorNote } from "@/components/ui";
 import { plural, rev, titleCase } from "@/lib/format";
 import type { Deployment } from "@/lib/types";
 import { useTheme } from "@/theme";
@@ -28,7 +28,6 @@ export function OutcomeBlock({ deployment, envName, previousNumber, onRollBack, 
   const failedStep = deployment.steps.find((step) => step.status === "failed");
   const applied = appliedCount(deployment.steps);
   const message = deployment.error ?? failedStep?.error ?? "A step failed and the deployment stopped. The log for that step says why.";
-  const error = useMemo(() => new Error(message), [message]);
   const rollBackTitle = previousNumber === undefined ? "Roll back" : `Roll back to ${rev(previousNumber)}`;
 
   if (deployment.status === "rolled_back")
@@ -42,6 +41,10 @@ export function OutcomeBlock({ deployment, envName, previousNumber, onRollBack, 
     ? `Rolling back returns ${envName} to ${previousNumber === undefined ? "the revision it ran before" : rev(previousNumber)}.`
     : `This was the first deployment to ${envName}, so there is no earlier revision to return to. Fix the working manifest and deploy again.`;
 
+  // The error and its way out travel together: `fix` is the line ErrorNote prints in ink.
+  const fix = `${stayed} ${wayBack}`;
+  const error = useMemo(() => Object.assign(new Error(message), { fix }), [message, fix]);
+
   if (deployment.status === "cancelled")
     return (
       <View style={{ gap: t.space.md }}>
@@ -54,9 +57,6 @@ export function OutcomeBlock({ deployment, envName, previousNumber, onRollBack, 
   return (
     <View style={{ gap: t.space.md }}>
       <ErrorNote error={error} title={failedStep ? `Stopped at “${failedStep.title}”` : "The deployment failed"} />
-      <Text variant="secondary" tone="mute">
-        {`${stayed} ${wayBack}`}
-      </Text>
       {onRollBack ? <Button title={rollBackTitle} icon={RotateCcw} full onPress={onRollBack} /> : null}
       <Button title="Review plan again" variant="secondary" full onPress={onReview} />
     </View>

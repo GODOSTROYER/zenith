@@ -75,11 +75,7 @@ function Source({ detail }: { detail: ProjectDetail }) {
         </Section>
       ) : null}
 
-      <SegmentedControl
-        options={VIEWS}
-        value={view}
-        onChange={setView}
-      />
+      <SegmentedControl options={VIEWS} value={view} onChange={setView} />
 
       {view === "json" ? (
         <ManifestJson json={json} slug={project.slug} />

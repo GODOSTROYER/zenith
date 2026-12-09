@@ -19,8 +19,8 @@ export interface GimbalHeroProps {
 }
 
 /**
- * The character with its status label. The canvas is decorative; the label and
- * the sentence carry the meaning, and are announced when they change.
+ * The character with its status label. The drawing is decorative; the label
+ * (announced by `GimbalStatus` when it changes) and the sentence carry the meaning.
  */
 export function GimbalHero({ state, size, description, children, caption, loading }: GimbalHeroProps) {
   const t = useTheme();
@@ -33,7 +33,7 @@ export function GimbalHero({ state, size, description, children, caption, loadin
           <Skeleton width="70%" height={12} />
         </View>
       ) : (
-        <View accessibilityLiveRegion="polite" style={{ alignItems: "center", gap: t.space.sm, alignSelf: "stretch" }}>
+        <View style={{ alignItems: "center", gap: t.space.sm, alignSelf: "stretch" }}>
           {/* the wrapper centres the label whatever the chip's own alignment is */}
           <View style={{ alignSelf: "center" }}>
             <GimbalStatus state={state} />

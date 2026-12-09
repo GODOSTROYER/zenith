@@ -27,7 +27,7 @@ export function HorizonRule({ glow = false, fade: fadeEnds = false, style }: Hor
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden style={[{ height: 1, backgroundColor: fadeEnds ? undefined : line }, style]}>
       {glow ? (
         <LinearGradient
-          colors={[clear, fade(line, 0.05), fade(line, 0.2)]}
+          colors={[clear, fade(line, 0.04), fade(line, 0.16)]}
           locations={[0, 0.55, 1]}
           style={{ position: "absolute", left: 0, right: 0, bottom: 1, height: GLOW_HEIGHT, pointerEvents: "none" }}
         />

@@ -23,17 +23,18 @@ export function pendingChanges(project: Project, env: Environment): number {
 interface Block {
   reason: string;
   fix: string;
+  status: number;
 }
 
 /** Why a deployment to this environment cannot start right now, and what to do about it. */
 function deployBlock(env: Environment, from: Manifest | undefined, target: Manifest, what: string): Block | undefined {
   const role = roleBlock("editor", what);
-  if (role) return { reason: role, fix: "Ask a workspace admin for the editor role, or switch to a workspace where you have it." };
+  if (role) return { reason: role, fix: "Ask a workspace admin for the editor role, or switch to a workspace where you have it.", status: 403 };
 
   const active = env.activeDeploymentId ? db().deployments.find((d) => d.id === env.activeDeploymentId) : undefined;
   if (active?.status === "awaiting_approval")
-    return { reason: `A deployment to ${env.name} is already waiting for approval.`, fix: "Decide it in Approvals, or cancel it, before starting another." };
-  if (active) return { reason: `A deployment to ${env.name} is running right now.`, fix: "Wait for it to finish, or cancel it, then plan again." };
+    return { reason: `A deployment to ${env.name} is already waiting for approval.`, fix: "Decide it in Approvals, or cancel it, before starting another.", status: 409 };
+  if (active) return { reason: `A deployment to ${env.name} is running right now.`, fix: "Wait for it to finish, or cancel it, then plan again.", status: 409 };
 
   const connection = db().connections.find((c) => c.id === env.connectionId);
   const provider = connection ? providerInfo(connection.provider) : undefined;
@@ -41,6 +42,7 @@ function deployBlock(env: Environment, from: Manifest | undefined, target: Manif
     return {
       reason: `${provider.displayName} is a ${provider.availability === "preview" ? "Preview" : "Planned"} provider, so nothing deploys to it from here yet.`,
       fix: "Point the environment at a Sandbox connection to deploy now.",
+      status: 409,
     };
 
   if (!env.policies.allowStatefulDeletion && from) {
@@ -49,6 +51,7 @@ function deployBlock(env: Environment, from: Manifest | undefined, target: Manif
       return {
         reason: `${env.name} does not allow removing a resource that holds data, and this plan removes ${doomed.map((r) => r.name).join(", ")}.`,
         fix: "Keep the resource in the working copy, or have an admin allow stateful deletion for this environment.",
+        status: 409,
       };
   }
   return undefined;
@@ -88,7 +91,7 @@ export function deployWorkingCopy(project: Project, env: Environment, actor: Act
   const scope = { projectId: project.id, environmentId: env.id };
   if (block) {
     audit({ actor, actionId: "deploy.apply", summary: block.reason, result: "denied", error: block.fix, input: { environmentId: env.id }, ...scope });
-    throw new ZenithError(block.reason, block.reason.includes("role") ? 403 : 409, block.fix);
+    throw new ZenithError(block.reason, block.status, block.fix);
   }
   const changeset = diffManifests(from ?? EMPTY_MANIFEST, project.workingManifest, { production: env.class === "production" });
   if (changeset.items.length === 0)
@@ -137,7 +140,7 @@ export function rollbackTo(project: Project, env: Environment, target: Revision,
   const block = deployBlock(env, from, target.manifest, "Rolling back");
   if (block) {
     audit({ actor, actionId: "deploy.rollback", summary: block.reason, result: "denied", error: block.fix, input: { environmentId: env.id, revisionId: target.id }, ...scope });
-    throw new ZenithError(block.reason, block.reason.includes("role") ? 403 : 409, block.fix);
+    throw new ZenithError(block.reason, block.status, block.fix);
   }
   const changeset = diffManifests(from ?? EMPTY_MANIFEST, target.manifest, { production: env.class === "production" });
   const awaitingApproval = env.policies.approvalRequired;

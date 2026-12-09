@@ -2,7 +2,6 @@ import { Stack, useRouter } from "expo-router";
 import { CircleCheck, Rocket, RotateCcw, SearchX, ShieldCheck } from "lucide-react-native";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
-import { KeyboardStickyView } from "react-native-keyboard-controller";
 
 import { Callout, EmptyState, ErrorNote, Screen } from "@/components/ui";
 import { plural, rev, titleCase, usdDelta } from "@/lib/format";
@@ -44,13 +43,10 @@ export function DeployScreen({ projectId, environmentId, rollbackTo }: DeployScr
   // The plan the person confirmed. Held while the deployment starts so a
   // background re-plan cannot swap the screen under a decision already made.
   const [committed, setCommitted] = useState<DeployPlan | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
 
   const close = () => (router.canGoBack() ? router.back() : router.replace(routes.project(projectId)));
-  const refresh = () => {
-    setRefreshing(true);
-    void Promise.all([planQuery.refetch(), projectQuery.refetch()]).finally(() => setRefreshing(false));
-  };
+  // Returns the promise: the kit's pull-to-refresh spins for exactly the fetch the pull started.
+  const refresh = () => Promise.all([planQuery.refetch(), projectQuery.refetch()]);
 
   const environment = projectQuery.data?.environments.find((e) => e.id === environmentId) ?? boot.data?.environments.find((e) => e.id === environmentId);
   const project = projectQuery.data?.project ?? boot.data?.projects.find((p) => p.id === projectId);
@@ -129,33 +125,30 @@ export function DeployScreen({ projectId, environmentId, rollbackTo }: DeployScr
     );
 
     footer = (
-      // The footer holds a text field, so it rides above the keyboard.
-      <KeyboardStickyView>
-        <ConfirmBar
-          title={title}
-          holdTitle={`Hold to ${title.charAt(0).toLowerCase()}${title.slice(1)}`}
-          icon={plan.approvalRequired ? ShieldCheck : rollback ? RotateCcw : Rocket}
-          deliberate={deliberate}
-          holdAvailable={holdAvailable}
-          question={{
-            title: plan.approvalRequired ? `Request approval for ${envName}?` : rollback ? `Roll back ${envName}${rollbackNumber === undefined ? "" : ` to ${rev(rollbackNumber)}`}?` : `Deploy to ${envName}?`,
-            message: `${plural(changeset.items.length, "change")}, ${usdDelta(changeset.totalCostDeltaUsd)} (estimate).${plan.approvalRequired ? " Nothing applies until an approver agrees." : ""}`,
-            confirmLabel: verb,
-          }}
-          note={note}
-          blockedReason={blockedReason}
-          loading={busy}
-          error={execute.error}
-          message={rollback ? undefined : { value: message, onChange: setMessage }}
-          onConfirm={start}
-        />
-      </KeyboardStickyView>
+      <ConfirmBar
+        title={title}
+        holdTitle={`Hold to ${title.charAt(0).toLowerCase()}${title.slice(1)}`}
+        icon={plan.approvalRequired ? ShieldCheck : rollback ? RotateCcw : Rocket}
+        deliberate={deliberate}
+        holdAvailable={holdAvailable}
+        question={{
+          title: plan.approvalRequired ? `Request approval for ${envName}?` : rollback ? `Roll back ${envName}${rollbackNumber === undefined ? "" : ` to ${rev(rollbackNumber)}`}?` : `Deploy to ${envName}?`,
+          message: `${plural(changeset.items.length, "change")}, ${usdDelta(changeset.totalCostDeltaUsd)} (estimate).${plan.approvalRequired ? " Nothing applies until an approver agrees." : ""}`,
+          confirmLabel: verb,
+        }}
+        note={note}
+        blockedReason={blockedReason}
+        loading={busy}
+        error={execute.error}
+        message={rollback ? undefined : { value: message, onChange: setMessage }}
+        onConfirm={start}
+      />
     );
   }
 
   return (
     <>
-      <Screen refreshing={refreshing} onRefresh={busy ? undefined : refresh} footer={footer}>
+      <Screen onRefresh={busy ? undefined : refresh} footer={footer}>
         {body}
       </Screen>
       <Stack.Screen options={{ title: "Review plan", headerLeft: () => <HeaderCancel onPress={close} /> }} />

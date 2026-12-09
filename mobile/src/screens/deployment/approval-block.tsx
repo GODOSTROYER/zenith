@@ -20,10 +20,7 @@ export function ApprovalBlock({ deployment, envName, canApprove }: { deployment:
       </Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: t.space.sm }}>
         <ActorDot actor={deployment.actor} />
-        <Text variant="meta" tone="faint">
-          asked
-        </Text>
-        <TimeAgo iso={deployment.createdAt} />
+        <TimeAgo iso={deployment.createdAt} prefix="asked" />
       </View>
       <Text variant="secondary">{canApprove ? "You can approve or reject it below. Read the timeline first: it is what will run." : "Waiting for an approver. Only an admin can approve a deployment."}</Text>
     </Surface>

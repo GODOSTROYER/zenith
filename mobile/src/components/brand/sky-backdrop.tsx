@@ -70,7 +70,7 @@ export function SkyBackdrop({ children, variant = "band", horizon = DEFAULT_HORI
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden style={styles.art}>
         <LinearGradient colors={wash.map((stop) => stop.color) as unknown as Stops} locations={wash.map((stop) => stop.at) as unknown as Locations} style={StyleSheet.absoluteFill} />
         {scene ? (
-          <Animated.View key={`${scene.width}x${scene.height}`} entering={FadeIn.duration(t.duration.slow).easing(ease.out)} style={StyleSheet.absoluteFill}>
+          <Animated.View entering={FadeIn.duration(t.duration.slow).easing(ease.out)} style={StyleSheet.absoluteFill}>
             <SkyArt scene={scene} uid={uid} palette={palette} />
             {scene.stars.twinklers.map((star) => (
               <Animated.View

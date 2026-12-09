@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
-import { RefreshControl, ScrollView, type ScrollViewProps } from "react-native";
+import { ScrollView, type ScrollViewProps } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ListRefreshControl } from "@/components/ui";
 import { useTheme } from "@/theme";
 
 export interface NavigatorScrollProps {
@@ -30,7 +31,7 @@ export function NavigatorScroll({ children, refreshing, onRefresh }: NavigatorSc
     contentInsetAdjustmentBehavior: "automatic",
     keyboardShouldPersistTaps: "handled",
     keyboardDismissMode: process.env.EXPO_OS === "ios" ? "interactive" : "on-drag",
-    refreshControl: <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.c.inkMute} colors={[t.c.nav]} progressBackgroundColor={t.c.overlay} />,
+    refreshControl: <ListRefreshControl refreshing={refreshing} onRefresh={onRefresh} />,
     contentContainerStyle: { paddingHorizontal: t.space.gutter, paddingTop: t.space.lg, paddingBottom: t.space.xxxl + bottomInset, gap: t.space.xl },
   };
 

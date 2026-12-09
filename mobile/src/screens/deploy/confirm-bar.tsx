@@ -62,7 +62,8 @@ export function ConfirmBar({ title, holdTitle, icon, deliberate, holdAvailable, 
       {deliberate && holdAvailable ? (
         <HoldButton title={holdTitle} icon={icon} loading={loading} disabled={blocked} disabledReason={blockedReason} onConfirm={() => onConfirm(true)} onAccessibleActivate={ask} testID="deploy-confirm" />
       ) : (
-        <Button title={title} icon={icon} size="lg" full loading={loading} disabled={blocked} disabledReason={blockedReason} onPress={deliberate ? ask : () => onConfirm(false)} testID="deploy-confirm" />
+        // No haptic on the press itself: the one haptic for this action lands when the deployment starts.
+        <Button title={title} icon={icon} size="lg" full haptic="none" loading={loading} disabled={blocked} disabledReason={blockedReason} onPress={deliberate ? ask : () => onConfirm(false)} testID="deploy-confirm" />
       )}
     </FooterBar>
   );

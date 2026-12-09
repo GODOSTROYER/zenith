@@ -12,6 +12,9 @@ export const MAX_ZOOM = 2;
 /** JetBrains Mono advances 0.6em per glyph; edge labels reserve their room from it. */
 const MONO_ADVANCE = 0.6;
 
+/** The proposed rail: 3px of vermilion on the left edge, the same mark `Surface proposed` carries. */
+export const RAIL = space.xs - 1;
+
 /** The node icon inside a tile. */
 export const TILE_ICON = space.xl + space.xs;
 

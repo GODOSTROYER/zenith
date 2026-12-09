@@ -9,7 +9,7 @@
 // in a layout or a header, so it reads the same context directly and treats "no route" as focused.
 import { IsFocusedContext } from "expo-router/build/react-navigation/core/useIsFocused";
 import { use, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AppState, type AppStateStatus } from "react-native";
+import { AppState } from "react-native";
 import { useFrameCallback, useReducedMotion, useSharedValue, withDelay, withSequence, withTiming, type FrameInfo, type SharedValue } from "react-native-reanimated";
 
 import { ease } from "@/theme";
@@ -34,14 +34,14 @@ function subscribeToAppState(notify: () => void) {
   const subscription = AppState.addEventListener("change", notify);
   return () => subscription.remove();
 }
-const readAppState = (): AppStateStatus => AppState.currentState;
-const serverAppState = (): AppStateStatus => "active";
+const appInFront = () => AppState.currentState !== "background" && AppState.currentState !== "inactive";
+const appInFrontOnServer = () => true;
 
 /** True while the character can actually be seen: its screen is focused and the app is in front. */
 function useGimbalVisible(): boolean {
   const focused = use(IsFocusedContext) ?? true;
-  const app = useSyncExternalStore(subscribeToAppState, readAppState, serverAppState);
-  return focused && app !== "background" && app !== "inactive";
+  const inFront = useSyncExternalStore(subscribeToAppState, appInFront, appInFrontOnServer);
+  return focused && inFront;
 }
 
 const shut = () => withTiming(1, { duration: 90, easing: ease.out });

@@ -28,7 +28,7 @@ export function CancelBar({ deploymentId, waiting }: { deploymentId: string; /**
     <FooterBar>
       {cancel.error ? <ErrorNote error={cancel.error} title="The deployment could not be cancelled" /> : null}
       {/* Stays busy after the request lands: the record says "cancelled" a moment later. */}
-      <Button title="Cancel deployment" variant="ghost" full loading={cancel.isPending || cancel.isSuccess} onPress={run} />
+      <Button title="Cancel deployment" variant="ghost" full haptic="none" loading={cancel.isPending || cancel.isSuccess} onPress={run} />
     </FooterBar>
   );
 }

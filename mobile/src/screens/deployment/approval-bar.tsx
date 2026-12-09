@@ -52,12 +52,14 @@ export function ApprovalBar({ deployment, envName }: { deployment: Deployment; e
         icon={ShieldCheck}
         size="lg"
         full
+        // The press opens a question; the haptic belongs to the answer.
+        haptic="none"
         loading={settling && decision === "approve"}
         disabled={settling ? decision !== "approve" : !approval}
         disabledReason={settling ? undefined : missing}
         onPress={() => run("approve")}
       />
-      <Button title="Reject" variant="secondary" full loading={settling && decision === "reject"} disabled={settling ? decision !== "reject" : !approval} onPress={() => run("reject")} />
+      <Button title="Reject" variant="secondary" full haptic="none" loading={settling && decision === "reject"} disabled={settling ? decision !== "reject" : !approval} onPress={() => run("reject")} />
     </FooterBar>
   );
 }

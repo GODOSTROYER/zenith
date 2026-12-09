@@ -2,7 +2,6 @@ import { ArrowUp } from "lucide-react-native";
 import { ScrollView, View } from "react-native";
 
 import { Button, Input, PressableScale, Text } from "@/components/ui";
-import { haptic } from "@/lib/haptics";
 import { useTheme } from "@/theme";
 
 /** Real goals the planner understands; tapping one fills the composer. */
@@ -50,10 +49,8 @@ export function Composer({ value, onChange, onSubmit, busy, blockedReason }: Com
             <PressableScale
               key={goal}
               accessibilityLabel={`Use the goal: ${goal}`}
-              onPress={() => {
-                haptic.tap();
-                onChange(goal);
-              }}
+              haptic="tap"
+              onPress={() => onChange(goal)}
               style={{
                 minHeight: t.hit,
                 justifyContent: "center",

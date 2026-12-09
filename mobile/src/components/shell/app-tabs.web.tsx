@@ -88,7 +88,8 @@ function TabItem({ label, icon: Icon, badge = 0, isFocused = false, style: _trig
       aria-label={badge > 0 ? `${label}, ${badge} pending ${badge === 1 ? "approval" : "approvals"}` : label}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
-      style={{ flex: 1, minWidth: t.hit, height: BAR_HEIGHT, alignItems: "center", justifyContent: "center" }}
+      // the radius and inset offset only shape the keyboard focus ring
+      style={{ flex: 1, minWidth: t.hit, height: BAR_HEIGHT, alignItems: "center", justifyContent: "center", borderRadius: t.radius.control, outlineOffset: -t.space.hair }}
     >
       {({ pressed }) => (
         <>

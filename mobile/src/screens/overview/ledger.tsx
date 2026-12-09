@@ -1,6 +1,7 @@
 import { Children, type ReactNode } from "react";
 import { View } from "react-native";
 
+import { Divider } from "@/components/ui";
 import { useTheme } from "@/theme";
 
 /**
@@ -12,7 +13,11 @@ import { useTheme } from "@/theme";
 export function Ledger({ children }: { children: ReactNode }) {
   const t = useTheme();
   const rows = Children.toArray(children);
-  const rule = <View style={{ height: 1, marginHorizontal: t.space.gutter, backgroundColor: t.c.rule }} />;
+  const rule = (
+    <View style={{ paddingHorizontal: t.space.gutter }}>
+      <Divider />
+    </View>
+  );
 
   return (
     <View style={{ marginHorizontal: -t.space.gutter }}>

@@ -248,7 +248,7 @@ export function factsOf(boot: Bootstrap, readings: Reading[], demo: boolean): st
 
   const total = boot.environments.length;
   const deployed = boot.environments.filter((environment) => !!environment.deployedRevisionId).length;
-  if (total > 0) facts.push(deployed === 0 || deployed === total ? plural(total, "environment") : `${deployed} of ${total} environments deployed`);
+  if (total > 0) facts.push(deployed === 0 || deployed === total ? plural(total, "environment") : `${plural(total, "environment")}, ${deployed} deployed`);
 
   const costs = readings.map((reading) => reading.cost?.monthlyUsd);
   if (deployed > 0 && readings.length === deployed && costs.every((cost) => cost !== undefined)) {

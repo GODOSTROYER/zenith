@@ -5,7 +5,7 @@
  * a goal, a summary or any other prose — the presentation comes from
  * `gimbalStateForRun`, and these helpers only add the sentence beside it.
  */
-import type { GimbalPresentation } from "@/components/gimbal";
+import { GIMBAL_PRESENTATION, type GimbalPresentation } from "@/components/gimbal";
 import { titleCase } from "@/lib/format";
 import { AUTONOMY_LEVELS, type AutonomyLevel, type NavigatorRun, type NavigatorStep, type Role } from "@/lib/types";
 
@@ -59,47 +59,39 @@ export function isSimulatedStep(run: NavigatorRun, step: NavigatorStep): boolean
 
 /* ------------------------------ status copy ------------------------------ */
 
-/** The sentence under the status label. Keyed on the typed presentation and typed run fields only. */
+/**
+ * The sentence under the status label. Keyed on the typed presentation and
+ * typed run fields only; where the run has nothing more specific to say, the
+ * presentation's own description stands.
+ */
 export function describeRun(state: GimbalPresentation, run: NavigatorRun | undefined): string {
-  if (run?.verificationPending && state !== "blocked")
+  const general = GIMBAL_PRESENTATION[state].description;
+  if (!run) return general;
+  if (run.verificationPending && state !== "blocked")
     return "Checking the completed deployment against the provider. Waiting for evidence before confirming the result.";
   switch (state) {
-    case "ready":
-      return "Give the Navigator an outcome and it prepares a plan. No run is active.";
-    case "planning": {
+    case "planning":
+    case "applying": {
       // A run of read-only actions (planning, inspection) is still planning while it executes.
-      const index = run ? run.steps.findIndex((step) => step.status === "running") : -1;
-      return run && index >= 0
-        ? `Reviewing step ${index + 1} of ${run.steps.length}: ${run.steps[index].title}.`
-        : "Reviewing the system and preparing a typed plan. Nothing is being deployed.";
+      const index = run.steps.findIndex((step) => step.status === "running");
+      if (index < 0) return general;
+      return `${state === "planning" ? "Reviewing" : "Applying"} step ${index + 1} of ${run.steps.length}: ${run.steps[index].title}.`;
     }
     case "awaiting_approval": {
-      const next = run ? approvableSteps(run)[0] : undefined;
-      return next ? `Waiting for your approval: ${next.title}.` : "The plan is ready for review. Execution waits for your approval.";
+      const next = approvableSteps(run)[0];
+      return next ? `Waiting for your approval: ${next.title}.` : general;
     }
-    case "applying": {
-      const index = run ? run.steps.findIndex((step) => step.status === "running") : -1;
-      return run && index >= 0
-        ? `Applying step ${index + 1} of ${run.steps.length}: ${run.steps[index].title}.`
-        : "Approved typed actions are running. The result is not yet verified.";
+    case "blocked": {
+      if (run.verification?.status === "failed") return run.verificationNote ?? "Provider verification failed. Inspect the recorded checks.";
+      const stuck = run.steps.find((step) => step.status === "failed" || !isExecutable(step));
+      if (stuck) return `${stuck.title}: ${stuck.error ?? stuck.rationale}`;
+      return run.summary ?? general;
     }
     case "verified":
-      return run?.verificationNote ?? "The completed result was checked against authoritative provider evidence.";
-    case "blocked": {
-      if (run?.verification?.status === "failed") return run.verificationNote ?? "Provider verification failed. Inspect the recorded checks.";
-      const failed = run?.steps.find((step) => step.status === "failed" || !isExecutable(step));
-      if (failed) return `${failed.title}: ${failed.error ?? failed.rationale}`;
-      return run?.summary ?? "A dependency, failed step or missing detail needs attention before the plan can proceed.";
-    }
-    case "cancelled":
-      return "The run was cancelled. Completed steps may remain applied; inspect the recorded results.";
-    case "simulation_complete":
-      return "The simulation finished. Live provider state has not been verified.";
-    case "plan_complete":
-      return "The plan was prepared. No provider changes were applied or verified.";
     case "completed":
-      if (run?.verification?.status === "failed") return run.verificationNote ?? "Provider verification failed. Inspect the recorded checks.";
-      return run?.verificationNote ?? "The recorded steps completed. Provider verification is not available; inspect the recorded results.";
+      return run.verificationNote ?? general;
+    default:
+      return general;
   }
 }
 

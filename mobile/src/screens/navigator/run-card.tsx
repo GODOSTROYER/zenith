@@ -42,8 +42,8 @@ export function RunCard({ run, access }: { run: NavigatorRun; access: RunAccess 
       </View>
 
       {progress.started && progress.total > 0 ? (
-        <View accessibilityRole="progressbar" accessibilityLabel="Completed plan steps" accessibilityValue={{ min: 0, max: progress.total, now: progress.done }} style={{ gap: t.space.sm }}>
-          <ProgressBar value={progress.done / progress.total} tone="nav" />
+        <View style={{ gap: t.space.sm }}>
+          <ProgressBar value={progress.done / progress.total} tone="nav" label="Completed plan steps" />
           <Text variant="monoSmall" tone="mute" tabular>
             {`${progress.done} / ${progress.total} steps done`}
           </Text>

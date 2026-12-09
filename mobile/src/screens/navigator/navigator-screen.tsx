@@ -13,7 +13,7 @@ import { Keyboard, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
 import { gimbalStateForRun, type GimbalPresentation } from "@/components/gimbal";
-import { Callout, EmptyState, ErrorNote, Screen, Section, Skeleton, SkeletonRows } from "@/components/ui";
+import { Callout, EmptyState, ErrorNote, Screen, Section, Skeleton, SkeletonRows, usePullRefresh } from "@/components/ui";
 import { timeAgo } from "@/lib/format";
 import { useBootstrap, useNavigatorRun, useNavigatorRuns, useStartNavigatorRun } from "@/lib/queries";
 import { routes } from "@/lib/routes";
@@ -27,7 +27,6 @@ import { ProjectScope } from "./project-scope";
 import { RunCard } from "./run-card";
 import { RunHistory } from "./run-history";
 import { describeRun, isEnded, isLive, newestFirst, planBlock, type RunAccess } from "./run-model";
-import { usePullRefresh } from "./use-pull-refresh";
 
 const GIMBAL_SIZE = 120;
 

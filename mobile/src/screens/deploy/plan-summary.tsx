@@ -57,7 +57,7 @@ export function PlanSummary({ plan, environment, projectName, fromNumber, rollba
             </Text>
           )}
           <Icon icon={ArrowRight} tone="faint" size={14} />
-          {rollback ? <RevisionTag number={rollbackNumber} /> : <Chip label="working manifest" tone="signal" mono />}
+          {rollback ? <RevisionTag number={rollbackNumber} tone="signal" /> : <Chip label="working manifest" tone="signal" mono />}
         </View>
       </View>
 
@@ -79,7 +79,7 @@ export function PlanSummary({ plan, environment, projectName, fromNumber, rollba
             /mo
           </Text>
           <View style={{ marginLeft: t.space.sm }}>
-            <CostDelta usd={changeset.totalCostDeltaUsd} size="secondary" />
+            <CostDelta usd={changeset.totalCostDeltaUsd} size="secondary" bare />
           </View>
         </View>
         {budget !== undefined ? (

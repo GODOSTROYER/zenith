@@ -28,10 +28,6 @@ export function ProjectScope({ projects, value, onChange }: ProjectScopeProps) {
     );
   }
 
-  return (
-    // Bleeds to the screen edges so a long project list scrolls under the gutter.
-    <View accessibilityLabel="Project the Navigator plans for" style={{ marginHorizontal: -t.space.gutter, paddingLeft: t.space.gutter }}>
-      <FilterChips options={projects.map((project) => ({ value: project.id, label: project.name }))} value={value} onChange={onChange} />
-    </View>
-  );
+  // Runs edge to edge so a long project list scrolls under the gutter.
+  return <FilterChips bleed options={projects.map((project) => ({ value: project.id, label: project.name }))} value={value} onChange={onChange} />;
 }

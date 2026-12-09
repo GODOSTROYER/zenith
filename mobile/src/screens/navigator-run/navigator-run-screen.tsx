@@ -17,7 +17,6 @@ import type { NavigatorRun } from "@/lib/types";
 import { GimbalHero } from "@/screens/navigator/gimbal-hero";
 import { cancelBlock, describeRun, isCancellable, isEnded, stepProgress, type RunAccess } from "@/screens/navigator/run-model";
 import { RunSteps } from "@/screens/navigator/run-steps";
-import { usePullRefresh } from "@/screens/navigator/use-pull-refresh";
 import { useRunActions } from "@/screens/navigator/use-run-actions";
 import { useTheme } from "@/theme";
 
@@ -32,7 +31,6 @@ export function NavigatorRunScreen({ runId }: { runId: string | undefined }) {
   const router = useRouter();
   const runQuery = useNavigatorRun(runId);
   const boot = useBootstrap();
-  const { refreshing, onRefresh } = usePullRefresh(() => runQuery.refetch());
 
   const run = runQuery.data;
   const notFound = !runId || (runQuery.error as ZenithError | null)?.status === 404;
@@ -42,7 +40,7 @@ export function NavigatorRunScreen({ runId }: { runId: string | undefined }) {
   return (
     <>
       <Stack.Screen options={{ title: "Run" }} />
-      <Screen refreshing={refreshing} onRefresh={runId ? onRefresh : undefined}>
+      <Screen refreshing={runQuery.isRefetching} onRefresh={runId ? () => runQuery.refetch() : undefined}>
         {run ? (
           <RunDetail run={run} access={access} projectName={projectName} interrupted={Boolean(runQuery.error)} />
         ) : notFound ? (
@@ -109,8 +107,8 @@ function RunDetail({ run, access, projectName, interrupted }: { run: NavigatorRu
 
       <Section title="Plan" footnote="Each executed step runs with the approver's permissions and is recorded in the audit trail.">
         {progress.started && progress.total > 0 ? (
-          <View accessibilityRole="progressbar" accessibilityLabel="Completed plan steps" accessibilityValue={{ min: 0, max: progress.total, now: progress.done }} style={{ gap: t.space.sm, paddingBottom: t.space.sm }}>
-            <ProgressBar value={progress.done / progress.total} tone="nav" />
+          <View style={{ gap: t.space.sm, paddingBottom: t.space.sm }}>
+            <ProgressBar value={progress.done / progress.total} tone="nav" label="Completed plan steps" />
             <Text variant="monoSmall" tone="mute" tabular>
               {`${progress.done} / ${progress.total} steps done`}
             </Text>

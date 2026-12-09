@@ -14,6 +14,10 @@
  * module, which pins the public keys and (with the broker's grants table)
  * enforces single use and revocation.
  *
+ * Local demo mode (`ZENITH_DEMO_MODE=1`, no Supabase config, no configured key)
+ * signs with an ephemeral in-process key instead; see `./demo-signing-key` and
+ * `signingKeySource()`. Every other configuration without a key fails closed.
+ *
  * Failure mapping: a missing or unusable signing key is `signer_unavailable`
  * (`ready()` calls it BEFORE an approval is consumed); claims the signer refuses
  * are `grant_issue_failed`. Neither message contains key material or the token.
@@ -24,11 +28,13 @@ import type { CapabilityGrantClaims } from "@/lib/controlplane/types";
 import { BrokerError } from "./errors";
 import type { GrantSigner } from "./ports";
 
+export { signingKeySource, type SigningKeySource } from "./demo-signing-key";
+
 const unavailable = (): BrokerError =>
   new BrokerError(
     "signer_unavailable",
     "Capability grants cannot be signed: the control-plane signing key is not configured or is unusable.",
-    "Set ZENITH_CONTROL_SIGNING_JWK to a private Ed25519 JWK (or ZENITH_CONTROL_KMS_KEY_ID)."
+    "Set ZENITH_CONTROL_SIGNING_JWK to a private Ed25519 JWK (or ZENITH_CONTROL_KMS_KEY_ID). For a local demo without Supabase, ZENITH_DEMO_MODE=1 uses an ephemeral in-memory key."
   );
 
 export class CredentialGrantSigner implements GrantSigner {

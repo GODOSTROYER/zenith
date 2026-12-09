@@ -27,6 +27,33 @@ With no keys configured, Zenith runs in **local demo mode**: one local user who
 is admin of everything, no sign-in. That is a complete, working install — every
 deployment path works against the built-in sandbox provider.
 
+Demo mode is an explicit opt-in: set `ZENITH_DEMO_MODE=1` (or `true`) alongside
+the usual local settings, for example
+`ZENITH_DEMO_MODE=1 ZENITH_STORE=file ZENITH_FAST=1 ZENITH_AGENT_CONTROL=0 ZENITH_PLATFORM_DB=pglite npm run dev`
+with `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` empty.
+
+**Capability-grant signing key in demo mode.** Placement Compare, deploys and
+other approved actions sign capability grants with `ZENITH_CONTROL_SIGNING_JWK`.
+If that variable (and `ZENITH_CONTROL_KMS_KEY_ID`) is unset, `ZENITH_DEMO_MODE=1`
+is set and Supabase is not configured, Zenith generates an **ephemeral Ed25519
+key in memory** on first use. It is never written to disk or logged. Limits:
+
+- grants it signed stop verifying after a restart;
+- it is per process: a worker or runner started as a separate process gets its
+  own key (or none) and rejects grants signed by the web server;
+- under `NODE_ENV=production` it prints a `DEMO MODE: …` warning once.
+
+Any Supabase configuration, or a missing demo flag, keeps the old fail-closed
+behaviour ("Capability grants cannot be signed …"). For a persistent dev key,
+generate one and put it in `.env.local` as `ZENITH_CONTROL_SIGNING_JWK`:
+
+```bash
+node -e "const {generateKeyPairSync}=require('crypto');const j=generateKeyPairSync('ed25519').privateKey.export({format:'jwk'});j.kid='local';j.alg='EdDSA';console.log(JSON.stringify(j))"
+```
+
+Production must always set `ZENITH_CONTROL_SIGNING_JWK` (or
+`ZENITH_CONTROL_KMS_KEY_ID`); see `src/lib/credentials/OPERATIONS.md`.
+
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Turbopack dev server on 3400 |

@@ -9,6 +9,7 @@
  */
 import { createHash, createPublicKey } from "node:crypto";
 import { KMSClient } from "@aws-sdk/client-kms";
+import { ephemeralDemoControlJwk, ephemeralDemoSigningKeyAllowed } from "@/lib/capabilities/demo-signing-key";
 import { loadCredentialsConfig, type CredentialsConfig, type EnvLike } from "../config";
 import { CredentialConfigError } from "../errors";
 import { algForKey, hasPrivateMembers, parseJwkEnvValue, publicJwkFromKey } from "./jwk";
@@ -52,7 +53,7 @@ function kmsRegion(keyId: string, fallback?: string): string | undefined {
   return m?.[1] ?? fallback;
 }
 
-async function buildSigner(family: Family, config: CredentialsConfig, deps: SignerDeps): Promise<JwtSigner | undefined> {
+async function buildSigner(family: Family, config: CredentialsConfig, deps: SignerDeps, env: EnvLike): Promise<JwtSigner | undefined> {
   const f = FAMILY[family];
   const secret = family === "oidc" ? config.oidcSigningJwk : config.controlSigningJwk;
   const kmsKeyId = family === "oidc" ? config.oidcKmsKeyId : config.controlKmsKeyId;
@@ -61,27 +62,35 @@ async function buildSigner(family: Family, config: CredentialsConfig, deps: Sign
     const client = deps.kmsClient ?? new KMSClient({ region: kmsRegion(kmsKeyId, config.awsRegion), maxAttempts: 3 });
     return KmsSigner.create({ client, keyId: kmsKeyId, alg: f.alg, variable: f.kmsVar });
   }
+  // Local demo only (ZENITH_DEMO_MODE=1, no Supabase, no configured key): an
+  // in-memory key so grants can be signed AND verified within this process.
+  if (family === "control") {
+    const demoJwk = ephemeralDemoControlJwk(env);
+    if (demoJwk) return LocalJwkSigner.fromJwk("ephemeral demo control key", demoJwk, { alg: f.alg });
+  }
   return undefined;
 }
 
-function fingerprint(family: Family, config: CredentialsConfig): string {
+function fingerprint(family: Family, config: CredentialsConfig, env: EnvLike): string {
   const secret = family === "oidc" ? config.oidcSigningJwk : config.controlSigningJwk;
   const kms = family === "oidc" ? config.oidcKmsKeyId : config.controlKmsKeyId;
   if (secret) return `jwk:${createHash("sha256").update(secret.reveal()).digest("hex")}`;
   if (kms) return `kms:${kms}`;
+  if (family === "control" && ephemeralDemoSigningKeyAllowed(env)) return "ephemeral-demo";
   return "none";
 }
 
 const memo = new Map<Family, { fingerprint: string; promise: Promise<JwtSigner | undefined> }>();
 
 async function getSigner(family: Family, env: EnvLike | undefined, deps: SignerDeps | undefined): Promise<JwtSigner | undefined> {
-  const config = loadCredentialsConfig(env);
+  const source = env ?? process.env;
+  const config = loadCredentialsConfig(source);
   // An injected client means a test (or a caller with special needs): never cache it.
-  if (deps?.kmsClient) return buildSigner(family, config, deps);
-  const fp = fingerprint(family, config);
+  if (deps?.kmsClient) return buildSigner(family, config, deps, source);
+  const fp = fingerprint(family, config, source);
   const hit = memo.get(family);
   if (hit && hit.fingerprint === fp) return hit.promise;
-  const promise = buildSigner(family, config, deps ?? {});
+  const promise = buildSigner(family, config, deps ?? {}, source);
   memo.set(family, { fingerprint: fp, promise });
   // A failed load must not poison the cache: the next call retries.
   promise.catch(() => {

@@ -8,7 +8,7 @@
  * invented, a provider that cannot read refuses in full rather than reporting
  * a reassuring empty list, and nothing here writes anything.
  */
-import { Activity, RotateCw } from "lucide-react";
+import { Activity, CheckCircle2, RotateCw } from "lucide-react";
 import { useJson } from "@/lib/client/api";
 import { DRIFT_POLL_MS, type DriftItem, type DriftResponse } from "@/lib/drift";
 import { Button } from "@/components/ui/button";
@@ -102,10 +102,13 @@ export function DriftCard({
   return (
     <Card title="Configuration drift" subtitle={subtitle} actions={actions} footer={<span>Observed <time dateTime={observedAt} title={observedAt}>{fmtDate(observedAt)}</time> · {items.length} difference{items.length === 1 ? "" : "s"}</span>}>
       {items.length === 0 ? (
-        <p className="text-[13px] text-ink-mute">
-          Everything {providerName} reports matches r{revision.number}.
-          {simulated ? " In a simulation, that is a statement about the simulation." : ""}
-        </p>
+        <div className="flex items-start gap-3 rounded-card border border-ok/25 bg-ok-dim px-4 py-3 text-[13px]">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-ok" aria-hidden="true" />
+          <p className="min-w-0 text-ink-mute">
+            <span className="font-medium text-ink">No drift detected.</span> Everything {providerName} reports matches r{revision.number}.
+            {simulated ? " In a simulation, that is a statement about the simulation." : ""}
+          </p>
+        </div>
       ) : (
         <ul className="divide-y divide-line">
           {items.map((it, i) => (

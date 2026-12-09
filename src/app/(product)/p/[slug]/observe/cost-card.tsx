@@ -58,7 +58,7 @@ export function CostCard({
   }, [working]);
 
   const pct = budget ? Math.round((total / budget) * 100) : 0;
-  const tone = !budget ? "signal" : pct > 100 ? "err" : pct > 80 ? "warn" : "ok";
+  const tone = !budget ? "info" : pct > 100 ? "err" : pct > 80 ? "warn" : "ok";
 
   return (
     <Card
@@ -74,7 +74,7 @@ export function CostCard({
         </div>
       ) : deployedTotal === undefined ? (
         <>
-          <p className="tnum break-all font-mono text-[28px] leading-tight tracking-[-0.04em] text-ink">{fmtUsd(total)}</p>
+          <p className="tnum break-all font-mono text-[32px] leading-tight tracking-[-0.04em] text-ink">{fmtUsd(total)}</p>
           <p className="mt-1 text-[12.5px] text-ink-faint">
             est. per month for the working copy — nothing is deployed to {environmentName} yet
           </p>
@@ -87,7 +87,7 @@ export function CostCard({
           <p className="mt-1 text-[12.5px] text-ink-faint">
             est. per month running now — r{running?.number} in {environmentName}
           </p>
-          <p className="mt-3 border-l-2 border-signal pl-3 text-[13px] text-ink-mute">
+          <p className="mt-3 border-l-2 border-line-strong pl-3 text-[13px] text-ink-mute">
             {delta === 0
               ? "The working copy has the same estimated monthly cost."
               : `The working copy would make it an estimated ${fmtUsd(total)} —${delta > 0 ? "+" : "−"}${fmtUsd(Math.abs(delta))}/month once deployed.`}
@@ -107,7 +107,7 @@ export function CostCard({
               key={n.id}
               value={n.usd}
               max={top[0].usd || 1}
-              tone="signal"
+              tone="info"
               label={`${n.name} · ${n.kind}`}
               hint={`${fmtUsd(n.usd)}/mo est.`}
             />
@@ -194,6 +194,7 @@ function RevisionCostTrend({ revisions }: { revisions: RevisionMeta[] }) {
         <div className="mt-2 space-y-2">
           <div className="flex items-center gap-3">
             <Sparkline
+              className="text-ink-mute"
               points={series.map((s) => s.usd)}
               width={140}
               label={`Estimated monthly cost, r${series[0].number} to r${series[series.length - 1].number}`}

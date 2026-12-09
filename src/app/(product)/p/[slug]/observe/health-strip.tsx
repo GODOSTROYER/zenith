@@ -15,8 +15,12 @@ import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusDot } from "@/components/ui/status-dot";
+import { Sparkline } from "@/components/ui/sparkline";
 import { Chip } from "@/components/ui/chip";
 import { ActionConfirm, ErrorNote, SimulatedChip } from "@/components/screens/shared";
+import { LatencyChart } from "./latency-chart";
+import { ReplicaTileRow } from "./replica-tiles";
+import { toPoints, type ChartSeriesInput, type LatencySample } from "./latency-series";
 
 /** Health polls at this base rate; `useJson` slows down while nothing changes. */
 const HEALTH_MS = 5000;
@@ -33,6 +37,8 @@ export interface ServiceHealth {
   replicasReady: number;
   replicasDesired: number;
   latencyMs: number;
+  /** last ~30 minutes, oldest first; absent on older servers, empty when nothing has been sampled */
+  latencySamples?: LatencySample[];
   reason: string;
   /** transitions in the last hour, oldest first (absent on older servers) */
   history?: HealthEvent[];
@@ -106,79 +112,130 @@ export function HealthStrip({
   /** Names come from the revision that is running — the working copy may have renamed it. */
   const runningService = (id: string) => running?.manifest.services.find((s) => s.id === id);
 
+  const seriesFor = (ids: string[]): ChartSeriesInput[] =>
+    ids.map((id) => ({
+      id,
+      name: runningService(id)?.name ?? working.services.find((s) => s.id === id)?.name ?? id,
+      points: toPoints(health.data?.services[id]?.latencySamples, chartNow),
+    }));
+  /** The window ends at the newest sample the server returned, so the axis and the data agree. */
+  const chartNow = entries.reduce((latest, [, h]) => {
+    const last = h.latencySamples?.[h.latencySamples.length - 1];
+    const t = last ? Date.parse(last.at) : NaN;
+    return Number.isFinite(t) ? Math.max(latest, t) : latest;
+  }, 0);
+  const allReady = entries.every(([, h]) => h.replicasReady >= h.replicasDesired);
+  const totalReady = entries.reduce((n, [, h]) => n + h.replicasReady, 0);
+  const totalDesired = entries.reduce((n, [, h]) => n + h.replicasDesired, 0);
+
   return (
-    <Card
-      title="Service health"
-      subtitle={`${environmentName}${running ? ` · deployed r${running.number}` : ""} · refreshes automatically while visible`}
-      actions={health.data?.simulated ? <SimulatedChip /> : undefined}
-    >
-      {!health.data ? (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Skeleton height={92} />
-          <Skeleton height={92} />
-          <Skeleton height={92} />
-        </div>
-      ) : entries.length === 0 ? (
-        <p className="text-[13px] text-ink-mute">
-          The live revision has no managed services to report on.
-        </p>
-      ) : (
-        <div className="divide-y divide-line">
-          {entries.map(([serviceId, h]) => {
-            const live = runningService(serviceId);
-            const editable = working.services.find((s) => s.id === serviceId);
-            const name = live?.name ?? editable?.name ?? serviceId;
-            const renamed = editable && live && editable.name !== live.name;
-            return (
-              <div key={serviceId} className="grid gap-3 py-4 first:pt-0 last:pb-0 lg:grid-cols-[minmax(0,1fr)_180px_180px] lg:gap-x-6">
-                <div className="min-w-0">
-                  <span className="flex min-w-0 items-start gap-2">
-                    <StatusDot
-                      status={h.status === "ok" ? "ok" : "warn"}
-                      label={h.status === "ok" ? "Healthy" : "Degraded"}
-                    />
-                    <span className="break-all font-mono text-[13px] text-ink">
-                      {name}
+    <div className="space-y-4">
+      <Card
+        title="Service health"
+        subtitle={`${environmentName}${running ? ` · deployed r${running.number}` : ""} · refreshes automatically while visible`}
+        actions={health.data?.simulated ? <SimulatedChip /> : undefined}
+        padded={false}
+        bodyClassName="p-3 sm:p-4"
+      >
+        {!health.data ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Skeleton height={132} />
+            <Skeleton height={132} />
+          </div>
+        ) : entries.length === 0 ? (
+          <p className="px-2 py-1 text-[13px] text-ink-mute">
+            The live revision has no managed services to report on.
+          </p>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2">
+            {entries.map(([serviceId, h]) => {
+              const live = runningService(serviceId);
+              const editable = working.services.find((s) => s.id === serviceId);
+              const name = live?.name ?? editable?.name ?? serviceId;
+              const renamed = editable && live && editable.name !== live.name;
+              const points = toPoints(h.latencySamples, chartNow).map((p) => p.ms);
+              return (
+                <div key={serviceId} className="min-w-0 rounded-card border border-line bg-bg1 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <StatusDot status={h.status === "ok" ? "ok" : "warn"} label={h.status === "ok" ? "Healthy" : "Degraded"} />
+                      <span className="break-all font-mono text-[14px] font-medium text-ink">{name}</span>
+                      <Chip tone={h.status === "ok" ? "ok" : "warn"}>{h.status === "ok" ? "healthy" : "degraded"}</Chip>
                     </span>
-                  </span>
-                  <p className="mt-1 text-[12px] text-ink-mute">{h.status === "ok" ? "Healthy" : "Degraded"} · {h.reason}</p>
+                    <span className="flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<Scaling className="h-3.5 w-3.5" />}
+                        disabled={!editable}
+                        disabledReason={`${name} is running here but is not in the working copy, so there is nothing to scale.`}
+                        title={`Change ${name}'s size or replica count in the working copy`}
+                        onClick={() => editable && setOp({ kind: "scale", service: editable })}
+                      >
+                        Scale
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<RotateCw className="h-3.5 w-3.5" />}
+                        title={`Preview and restart ${name} in ${environmentName}`}
+                        onClick={() =>
+                          setOp({ kind: "restart", service: live ?? editable ?? ({ id: serviceId, name } as Service) })
+                        }
+                      >
+                        Restart
+                      </Button>
+                    </span>
+                  </div>
+                  <div className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+                    <dl className="tnum flex gap-x-8">
+                      <div>
+                        <dt className="text-[11px] uppercase tracking-wide text-ink-mute">Replicas</dt>
+                        <dd className="mt-1 font-mono text-[22px] leading-none text-ink">{h.replicasReady}<span className="text-ink-faint">/{h.replicasDesired}</span> <span className="text-[12px] text-ink-mute">ready</span></dd>
+                      </div>
+                      <div>
+                        <dt className="text-[11px] uppercase tracking-wide text-ink-mute">Latency</dt>
+                        <dd className="mt-1 font-mono text-[22px] leading-none text-ink">{h.latencyMs}<span className="text-[12px] text-ink-mute"> ms</span></dd>
+                      </div>
+                    </dl>
+                    {points.length > 1 ? (
+                      <Sparkline
+                        points={points}
+                        width={150}
+                        height={34}
+                        className={h.status === "ok" ? "text-ok" : "text-warn"}
+                        label={`${name} latency, last ${points.length} samples, ${Math.min(...points)} to ${Math.max(...points)} ms`}
+                      />
+                    ) : (
+                      <span className="text-[12px] text-ink-faint">No latency history yet</span>
+                    )}
+                  </div>
+                  <p className="mt-3 text-[12px] text-ink-mute">{h.status === "ok" ? "Healthy" : "Degraded"} · {h.reason}</p>
                   {h.history && <p className="mt-1 text-[12px] leading-relaxed text-ink-faint" title={h.history.map((e) => `${e.at} — ${e.reason}`).join("\n")}>{historyLine(h.history)}</p>}
                   {renamed && <p className="mt-1 break-words text-[12px] text-warn">Named {editable.name} in the working copy. Deploy to update this environment.</p>}
                 </div>
-                <dl className="tnum grid grid-cols-2 content-start gap-x-5 gap-y-1 text-[12px]">
-                  <div><dt className="text-ink-mute">Ready replicas</dt><dd className="mt-1 font-mono text-[16px] text-ink">{h.replicasReady}<span className="text-ink-faint">/{h.replicasDesired}</span></dd></div>
-                  <div><dt className="text-ink-mute">Latency</dt><dd className="mt-1 font-mono text-[16px] text-ink">{h.latencyMs}<span className="text-[12px] text-ink-faint"> ms</span></dd></div>
-                </dl>
-                  <span className="flex items-start lg:justify-end">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<Scaling className="h-3.5 w-3.5" />}
-                      disabled={!editable}
-                      disabledReason={`${name} is running here but is not in the working copy, so there is nothing to scale.`}
-                      title={`Change ${name}'s size or replica count in the working copy`}
-                      onClick={() => editable && setOp({ kind: "scale", service: editable })}
-                    >
-                      Scale
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<RotateCw className="h-3.5 w-3.5" />}
-                      title={`Preview and restart ${name} in ${environmentName}`}
-                      onClick={() =>
-                        setOp({
-                          kind: "restart",
-                          service: live ?? editable ?? ({ id: serviceId, name } as Service),
-                        })
-                      }
-                    >
-                      Restart
-                    </Button>
-                  </span>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {health.data && entries.length > 0 && (
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <Card title="Latency over time" subtitle="Per service, last 30 minutes, ms" padded bodyClassName="p-4 sm:p-5">
+            <LatencyChart series={seriesFor(entries.map(([id]) => id))} now={chartNow} />
+          </Card>
+          <Card
+            title="Replica health"
+            subtitle="Ready of desired, from the latest reading"
+            footer={<span className="tnum">{allReady ? "All replicas ready" : "Not all replicas ready"} · {totalReady} of {totalDesired}</span>}
+          >
+            <div className="space-y-2">
+              {entries.map(([id, h]) => (
+                <ReplicaTileRow key={id} name={runningService(id)?.name ?? working.services.find((s) => s.id === id)?.name ?? id} ready={h.replicasReady} desired={h.replicasDesired} />
+              ))}
+            </div>
+          </Card>
         </div>
       )}
 
@@ -209,7 +266,7 @@ export function HealthStrip({
           onClose={() => setOp(null)}
         />
       )}
-    </Card>
+    </div>
   );
 }
 

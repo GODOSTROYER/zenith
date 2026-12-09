@@ -19,7 +19,7 @@ const site = node("service/site", "static_site", "sandbox", { origin: ["svc-site
 const noOrigin = node("service/orphan", "container_service", "sandbox");
 const aws = node("service/aws", "container_service", "aws");
 
-const okHealth: ServiceHealth = { status: "ok", replicasReady: 2, replicasDesired: 2, latencyMs: 12, reason: "All 2 replica(s) passing health checks since the last successful deployment.", history: [] };
+const okHealth: ServiceHealth = { status: "ok", replicasReady: 2, replicasDesired: 2, latencyMs: 12, reason: "All 2 replica(s) passing health checks since the last successful deployment.", history: [], latencySamples: [] };
 
 function line(secAgo: number, text: string, stream: "stdout" | "stderr" = "stdout", seq = 0): AppLogLine {
   return { seq, ts: iso(secAgo), line: `${iso(secAgo)} ${text}`, stream };

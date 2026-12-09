@@ -76,7 +76,7 @@ export function AlertsCard({
   return (
     <div id="alerts" className="scroll-mt-6">
     <Card
-      title="Alerts"
+      title="Alert rules"
       subtitle={
         alerts.data
           ? `${environmentName} · evaluates every ${Math.round(alerts.data.evaluationIntervalMs / 1000)}s · ${delivery}`
@@ -263,7 +263,7 @@ function RuleList({
           >
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[13px] text-ink">{ruleLabel(rule, kinds)}</span>
+                <span className="text-[14px] font-medium text-ink">{ruleLabel(rule, kinds)}</span>
                 {!rule.enabled ? (
                   <Chip tone="neutral" title="Turned off: it is not evaluated at all.">
                     off

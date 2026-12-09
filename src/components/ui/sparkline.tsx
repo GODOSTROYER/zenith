@@ -49,7 +49,7 @@ export function Sparkline({
       height={height}
       role="img"
       aria-label={label}
-      className={cx("shrink-0 overflow-visible text-signal", className)}
+      className={cx("shrink-0 overflow-visible", className ?? "text-signal")}
     >
       {d && (
         <polyline

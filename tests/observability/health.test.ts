@@ -296,7 +296,7 @@ describe("resourceHealth scoping and providers", () => {
       now,
       deps: {
         getServiceLogs: () => [],
-        health: () => ({ status: "degraded", replicasReady: 1, replicasDesired: 2, latencyMs: 10, reason: "1 of 2 replica(s) are failing their health probe.", history: [] }),
+        health: () => ({ status: "degraded", replicasReady: 1, replicasDesired: 2, latencyMs: 10, reason: "1 of 2 replica(s) are failing their health probe.", history: [], latencySamples: [] }),
       },
     });
     const [s] = await resourceHealth(scope(), graph([sandboxNode]), { sandbox: source, now });

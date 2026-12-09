@@ -233,6 +233,7 @@ export function LogsPanel({
               {streamError && <ErrorNote error={new Error(streamError)} />}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-line py-3">
                 <Sparkline
+                  className="text-ink-mute"
                   points={perMinute.points}
                   label={`Lines per minute over the last ${perMinute.points.length} minutes of the sample`}
                 />

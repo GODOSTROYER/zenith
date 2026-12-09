@@ -22,6 +22,7 @@ export function ProjectSettingsScreen({ projectId }: { projectId: string }) {
   const project = useProject(projectId);
   const boot = useBootstrap();
   const alerts = useAlerts(projectId);
+
   return (
     <>
       <Stack.Screen options={{ title: "Settings" }} />

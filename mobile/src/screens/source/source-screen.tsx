@@ -6,7 +6,6 @@ import { View } from "react-native";
 import { EnvChip } from "@/components/domain";
 import { Divider, EmptyState, ErrorNote, Icon, Row, Screen, Section, SegmentedControl, Skeleton, SkeletonRows, Surface, Text } from "@/components/ui";
 import { plural } from "@/lib/format";
-import { haptic } from "@/lib/haptics";
 import { useProject } from "@/lib/queries";
 import { routes } from "@/lib/routes";
 import type { ProjectDetail } from "@/lib/types";
@@ -29,6 +28,7 @@ const VIEWS: { value: SourceView; label: string }[] = [
  */
 export function SourceScreen({ projectId }: { projectId: string }) {
   const project = useProject(projectId);
+
   return (
     <>
       <Stack.Screen options={{ title: "Source" }} />
@@ -78,10 +78,7 @@ function Source({ detail }: { detail: ProjectDetail }) {
       <SegmentedControl
         options={VIEWS}
         value={view}
-        onChange={(next) => {
-          haptic.select();
-          setView(next);
-        }}
+        onChange={setView}
       />
 
       {view === "json" ? (

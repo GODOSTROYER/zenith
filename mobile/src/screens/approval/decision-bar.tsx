@@ -15,6 +15,13 @@ export interface DecisionBarProps {
   onDecide: (decision: Decision) => void;
 }
 
+/**
+ * A decision has one haptic, and it fires when the server has recorded it —
+ * not on the press. Spread because the kit's `haptic` prop is still landing;
+ * once it has, this is just `haptic="none"`.
+ */
+const SILENT_PRESS = { haptic: "none" } as const;
+
 /** Reject on the left, Approve under the thumb. One reason line when neither is available. */
 export function DecisionBar({ pending, lockedReason, error, onDecide }: DecisionBarProps) {
   const t = useTheme();
@@ -25,10 +32,10 @@ export function DecisionBar({ pending, lockedReason, error, onDecide }: Decision
       {error && !pending ? <ErrorNote error={error} title="The decision was not recorded" /> : null}
       <View style={{ flexDirection: "row", gap: t.space.md }}>
         <View style={{ flex: 1 }}>
-          <Button title="Reject" variant="secondary" full loading={pending === "reject"} disabled={locked || pending === "approve"} onPress={() => onDecide("reject")} testID="approval-reject" />
+          <Button {...SILENT_PRESS} title="Reject" variant="secondary" full loading={pending === "reject"} disabled={locked || pending === "approve"} onPress={() => onDecide("reject")} testID="approval-reject" />
         </View>
         <View style={{ flex: 1.5 }}>
-          <Button title="Approve" variant="primary" full loading={pending === "approve"} disabled={locked || pending === "reject"} onPress={() => onDecide("approve")} testID="approval-approve" />
+          <Button {...SILENT_PRESS} title="Approve" variant="primary" full loading={pending === "approve"} disabled={locked || pending === "reject"} onPress={() => onDecide("approve")} testID="approval-approve" />
         </View>
       </View>
       {lockedReason ? (

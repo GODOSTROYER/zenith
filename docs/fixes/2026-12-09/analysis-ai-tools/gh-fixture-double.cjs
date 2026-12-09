@@ -14,6 +14,9 @@ const repos = {};
 for (const [name, src] of Object.entries(MAP)) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gh-fixture-"));
   fs.cpSync(src, dir, { recursive: true });
+  // Golden fixtures store source files as `name.ext.src` so tsc/eslint skip them; restore real names.
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (e.name.endsWith(".src")) fs.renameSync(f, f.slice(0, -4)); } };
+  walk(dir);
   const git = (...a) => execFileSync("git", ["-C", dir, ...a], { env: { ...process.env, GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.invalid", GIT_COMMITTER_NAME: "fixture", GIT_COMMITTER_EMAIL: "fixture@example.invalid", GIT_AUTHOR_DATE: "2026-12-09T00:00:00Z", GIT_COMMITTER_DATE: "2026-12-09T00:00:00Z" } }).toString();
   git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture");
   repos[name.toLowerCase()] = { dir, git };

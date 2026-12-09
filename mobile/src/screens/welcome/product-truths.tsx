@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { AccessibilityInfo, Pressable, ScrollView, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import Animated, { useReducedMotion } from "react-native-reanimated";
 
@@ -25,7 +25,7 @@ export function ProductTruths({ maxWidth }: { maxWidth: number }) {
   const t = useTheme();
   const reduced = useReducedMotion();
   const screen = useWindowDimensions();
-  const scroller = useRef<ScrollView>(null);
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   /** the line in view, readable from effects without following it */
   const current = useRef(0);
   const [measured, setMeasured] = useState(0);

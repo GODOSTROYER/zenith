@@ -84,7 +84,7 @@ export function PlanSummary({ plan, environment, projectName, fromNumber, rollba
         </View>
         {budget !== undefined ? (
           <Text variant="meta" tone={over > 0 ? "warn" : "faint"} tabular>
-            {over > 0 ? `Over the ${usd(budget)}/mo budget by ${usd(over)}.` : `Within the ${usd(budget)}/mo budget.`}
+            {over > 0 ? `Over the ${usd(budget)}/mo budget.` : `Within the ${usd(budget)}/mo budget.`}
           </Text>
         ) : null}
         <View style={[row, { marginTop: t.space.xs }]}>

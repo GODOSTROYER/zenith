@@ -41,8 +41,17 @@ export function OutcomeBlock({ deployment, envName, previousNumber, onRollBack, 
 
   const rollBackTitle = previousNumber === undefined ? "Roll back" : `Roll back to ${rev(previousNumber)}`;
 
-  if (deployment.status === "rolled_back")
-    return <Callout tone="neutral" title="Rolled back" body={`${titleCase(envName)} runs an earlier revision again. The timeline and logs below are the record of what happened.`} />;
+  if (deployment.status === "rolled_back") {
+    // A rollback is a recovery that already happened: a neutral record, with the cause if there was one.
+    const cause = failedStep ? `Stopped at “${failedStep.title}”: ${message} ` : deployment.error ? `${deployment.error} ` : "";
+    const back = `${titleCase(envName)} is back on ${previousNumber === undefined ? "the revision it ran before" : rev(previousNumber)}.`;
+    return (
+      <View style={{ gap: t.space.md }}>
+        <Callout tone="neutral" title="Rolled back" body={`${cause}${back}`} />
+        <Button title="Review plan again" variant="secondary" full onPress={onReview} />
+      </View>
+    );
+  }
 
   if (deployment.status === "cancelled")
     return (

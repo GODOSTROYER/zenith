@@ -148,9 +148,15 @@ export function estimateManifestCost(manifest: AnyManifest, target: CostTarget, 
     };
   }
 
+  // The whole environment is priced in one provider/region, so per-node pins
+  // and placement regions from an earlier staging must not expand into extra
+  // sites (that duplicated networking: $280 instead of $244 for one system).
+  const unpinned: AnyManifest = manifest.version === 2
+    ? { ...manifest, nodePlacement: {}, ...(manifest.placement ? { placement: { ...manifest.placement, provider: where.provider as never, regions: [where.region] } } : {}) }
+    : manifest;
   let graph: ResourceGraph;
   try {
-    graph = expandManifest(manifest, {
+    graph = expandManifest(unpinned, {
       id: "cost-estimate", name: options.envName ?? "estimate", class: options.envClass ?? "staging",
       provider: where.provider as ProviderKey, region: where.region, baseDomain: "estimate.zenith.app",
     });

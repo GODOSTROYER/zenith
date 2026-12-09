@@ -117,6 +117,11 @@ export interface PlacementRecommendation {
   unconnectedCandidates: RecommendedCandidate[];
 }
 
+/** Deploy targets that bill nothing; their location is a rehearsal, not a place. */
+const SIMULATED_PROVIDERS = new Set<string>(["sandbox", "localstack"]);
+/** Referenced kinds with no regional location of their own (a DNS zone is global). */
+const LOCATION_FREE_KINDS = new Set<string>(["dns_zone"]);
+
 const invalid = () => new BrokerError("invalid_request", "The placement request or working manifest is invalid.", "Fix the manifest or constraints, then request placement again.");
 
 function constraintsFor(m: ManifestV2, input: RecommendInput, env?: Environment): PlacementConstraints {
@@ -150,10 +155,11 @@ export async function recommendPlacement(raw: RecommendInput, reads: RecommendRe
   const connectedProviders = [...new Set((await reads.connections(input.workspaceId)).filter((c) => c.workspaceId === input.workspaceId && c.verified).map((c) => c.provider))].sort();
   // Expansion needs a concrete baseline. This does not select or connect a cloud.
   const baseline: ProviderKey = env?.provider ?? "aws";
+  const baselineRegion = env?.region ?? "ap-south-1";
   let graph: ResourceGraph;
   try {
     graph = expandManifest(manifest, { id: env?.id ?? "placement-preview", name: env?.name ?? "placement", class: env?.class ?? "staging", provider: baseline,
-      region: env?.region ?? "ap-south-1", baseDomain: env?.baseDomain ?? "placement.invalid" });
+      region: baselineRegion, baseDomain: env?.baseDomain ?? "placement.invalid" });
   } catch (error) {
     if (error instanceof ManifestExpansionError) throw invalid();
     throw error;
@@ -161,6 +167,19 @@ export async function recommendPlacement(raw: RecommendInput, reads: RecommendRe
   const constraints = constraintsFor(manifest, input, env ?? undefined);
   const catalog = loadDefaultCatalog();
   const { components, edges } = componentsFromGraph(graph);
+  // Referenced/external nodes are pinned where expansion put them. When that
+  // location is only the expansion baseline (no environment, a simulated one,
+  // or a location-free kind such as a DNS zone), it is not a real location:
+  // keeping the pin made every option read "AWS ap-south-1 + ..." and claim
+  // to need that provider. Such nodes are not billed, so they follow the site.
+  const phantomBaseline = !env || SIMULATED_PROVIDERS.has(baseline);
+  for (const node of graph.nodes) {
+    if ((node.ownership ?? "managed") === "managed" || node.kind === "provider_native") continue;
+    const atBaseline = node.provider === baseline && node.region === baselineRegion;
+    if (!atBaseline || !(phantomBaseline || LOCATION_FREE_KINDS.has(node.kind))) continue;
+    const component = components.find((c) => c.address === node.address);
+    if (component) delete component.pin;
+  }
   // Explicit node placements are real pins, including those on managed nodes.
   for (const node of graph.nodes) {
     const component = components.find((c) => c.address === node.address)!;

@@ -19,6 +19,7 @@ import { Card } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { TimeAgo } from "@/components/ui/time-ago";
+import { SimulatedChip } from "@/components/cost/cost-provenance";
 import { SurfaceGate, type AsyncSurfaceProps } from "./async-gate";
 import {
   evidenceFor,
@@ -32,7 +33,8 @@ import {
 import { humanizeToken, plural } from "./text";
 
 /** Everything below the heading: the total, the weak-evidence notice, lines, included and excluded. */
-export function CostEstimateBody({ estimate, compact = false }: { estimate: PricedCostEstimate; compact?: boolean }) {
+/** `simulated`: the environment runs on Sandbox or LocalStack, so every figure here is what it WOULD cost. */
+export function CostEstimateBody({ estimate, compact = false, simulated = false }: { estimate: PricedCostEstimate; compact?: boolean; simulated?: boolean }) {
   const weak = summarizeWeakEvidence(estimate);
   const assumptions = Object.entries(estimate.assumptions);
 
@@ -41,9 +43,10 @@ export function CostEstimateBody({ estimate, compact = false }: { estimate: Pric
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="tnum font-mono text-[24px] text-ink">{fmtUsd(estimate.monthlyUsd)}</span>
         <span className="text-[13px] text-ink-mute">per month, estimate</span>
+        {simulated && <SimulatedChip />}
         <Chip title="The version of the price catalog this estimate used.">Catalog {estimate.catalogVersion}</Chip>
         <span className="text-[12px] text-ink-faint">
-          Computed <TimeAgo iso={estimate.computedAt} />
+          {priceDate(estimate.computedAt) ? `Prices as of ${priceDate(estimate.computedAt)} · ` : ""}Computed <TimeAgo iso={estimate.computedAt} />
         </span>
       </div>
 
@@ -105,7 +108,10 @@ export function CostEstimateBody({ estimate, compact = false }: { estimate: Pric
                           {ev.weak ? `Weak: ${midSentence(ev.label)}` : ev.label}
                         </Chip>
                       </td>
-                      <td className="tnum py-2 text-right font-mono text-[13px] text-ink">{fmtUsd(l.monthlyUsd)}</td>
+                      <td className="tnum py-2 text-right font-mono text-[13px] text-ink">
+                        {fmtUsd(l.monthlyUsd)}
+                        {simulated && <span className="sr-only"> (simulated: not billed)</span>}
+                      </td>
                     </tr>
                   );
                 })}
@@ -158,15 +164,19 @@ export function CostEstimateBody({ estimate, compact = false }: { estimate: Pric
   );
 }
 
+const priceDate = (iso: string | undefined): string | undefined => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10) : undefined);
+
 export interface CostEstimateCardProps extends AsyncSurfaceProps {
   estimate?: PricedCostEstimate;
   /** what the estimate is for, for example "Standard SaaS on AWS in ap-south-1" */
   context?: string;
   /** omit the per-line table (totals, evidence summary and lists only) */
   compact?: boolean;
+  /** Sandbox/LocalStack: label every figure "Simulated: not billed" */
+  simulated?: boolean;
 }
 
-export function CostEstimateCard({ estimate, context, compact, loading, error, onRetry }: CostEstimateCardProps) {
+export function CostEstimateCard({ estimate, context, compact, simulated, loading, error, onRetry }: CostEstimateCardProps) {
   return (
     <Card
       title="Estimate"
@@ -180,7 +190,7 @@ export function CostEstimateCard({ estimate, context, compact, loading, error, o
             body="An estimate appears here once Zenith has priced the configuration."
           />
         ) : (
-          <CostEstimateBody estimate={estimate} compact={compact} />
+          <CostEstimateBody estimate={estimate} compact={compact} simulated={simulated} />
         )}
       </SurfaceGate>
     </Card>

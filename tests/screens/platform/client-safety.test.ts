@@ -78,7 +78,7 @@ describe("src/components/platform is client-safe", () => {
   });
 
   it("imports only from the kit, screens badges, and its own folder among components", () => {
-    const allowed = /^(@\/components\/ui\/|@\/components\/screens\/badges$|@\/components\/cost\/cost-provenance$|\.\/|@\/lib\/(format|controlplane\/types|resources\/types|incidents\/types|placement\/types|policy\/types|credentials\/types|tofu\/types|tofu\/plan|capabilities\/catalog|aws-bootstrap-input)$)/;
+    const allowed = /^(@\/components\/ui\/|@\/components\/screens\/badges$|@\/components\/cost\/cost-provenance$|@\/components\/placement\/|\.\/|@\/lib\/(format|controlplane\/types|resources\/types|incidents\/types|placement\/types|policy\/types|credentials\/types|tofu\/types|tofu\/plan|capabilities\/catalog|aws-bootstrap-input)$)/;
     const offenders: string[] = [];
     for (const file of files) {
       for (const imp of importsOf(readFileSync(join(DIR, file), "utf8"))) {

@@ -135,14 +135,21 @@ export async function workflowCompletionWindows(sql: Sql, budgetDays: number): P
  * than `thresholdSeconds` since eligibility; those are misses dated at the instant they became late, so a stuck
  * dispatch shows up without waiting for it to start. Once such an operation starts it is counted by its start
  * instead, never twice. Operations that were never started (cancelled, expired) are not counted.
+ *
+ * Every window and the lateness test are evaluated at ONE instant: `at` when given (an instant read from the database's
+ * clock, so two readings can be compared without the windows sliding between them), otherwise the database's clock
+ * read once for the whole query.
  */
-export async function dispatchLatencyWindows(sql: Sql, thresholdSeconds: number, budgetDays: number): Promise<Record<WindowKey, GoodTotal>> {
+export async function dispatchLatencyWindows(sql: Sql, thresholdSeconds: number, budgetDays: number, at?: Date): Promise<Record<WindowKey, GoodTotal>> {
   if (!(thresholdSeconds > 0)) throw new ControlStoreError("invalid_input", "thresholdSeconds must be positive.", { field: "thresholdSeconds" });
+  if (at !== undefined && Number.isNaN(at.getTime())) throw new ControlStoreError("invalid_input", "at must be a valid instant.", { field: "at" });
   const secs = windowSeconds(budgetDays);
-  const cols = KEYS.map((k, i) => `count(*) filter (where good and event_at > clock_timestamp() - make_interval(secs => $${i + 2}::int))::text as g_${i},
-       count(*) filter (where event_at > clock_timestamp() - make_interval(secs => $${i + 2}::int))::text as t_${i}`).join(",\n       ");
+  const now = "(select at from evaluated)";
+  const cols = KEYS.map((k, i) => `count(*) filter (where good and event_at > ${now} - make_interval(secs => $${i + 2}::int))::text as g_${i},
+       count(*) filter (where event_at > ${now} - make_interval(secs => $${i + 2}::int))::text as t_${i}`).join(",\n       ");
   const rows = await sql.query<Record<string, string>>(
-    `select ${cols} from (
+    `with evaluated as (select coalesce($${KEYS.length + 3}::timestamptz, clock_timestamp()) as at)
+     select ${cols} from (
        select e.started_at is not null and e.started_at - e.eligible_at <= make_interval(secs => $1::double precision) as good,
               case when e.started_at is not null then e.started_at else e.eligible_at + make_interval(secs => $1::double precision) end as event_at
          from (
@@ -156,10 +163,10 @@ export async function dispatchLatencyWindows(sql: Sql, thresholdSeconds: number,
             where o.started_at is not null or o.status in ('approved','queued')
          ) e
         where e.eligible_at is not null
-          and (e.started_at is not null or e.eligible_at + make_interval(secs => $1::double precision) < clock_timestamp())
+          and (e.started_at is not null or e.eligible_at + make_interval(secs => $1::double precision) < ${now})
      ) x
-     where event_at > clock_timestamp() - make_interval(secs => $${KEYS.length + 2}::int)`,
-    [thresholdSeconds, ...KEYS.map((k) => secs[k]), secs.budget]);
+     where event_at > ${now} - make_interval(secs => $${KEYS.length + 2}::int)`,
+    [thresholdSeconds, ...KEYS.map((k) => secs[k]), secs.budget, at?.toISOString() ?? null]);
   const r = rows[0] ?? {};
   const out = {} as Record<WindowKey, GoodTotal>;
   KEYS.forEach((k, i) => { out[k] = { good: num(r[`g_${i}`]), total: num(r[`t_${i}`]) }; });

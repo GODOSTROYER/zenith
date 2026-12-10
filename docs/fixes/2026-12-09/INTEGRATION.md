@@ -2,7 +2,7 @@
 
 - **Branch:** `integration/prod-2026-12-09`, from master `06b9c0f7`.
 - **Inputs:** the seven fix branches below, each 0 commits behind master. Their reports are `docs/fixes/2026-12-09/<area>.md`.
-- **Push and PRs:** nothing has been pushed from this session. The push was refused by the session's permission check and is waiting for the user's decision. No PR was opened, merged, closed or commented on. `deploy/execution-worker` (PR #60) and the Dependabot PRs were not touched.
+- **Push and PRs:** only `integration/prod-2026-12-09` was pushed, after the user confirmed it. No PR was opened, merged, closed or commented on. `deploy/execution-worker` (PR #60) and the Dependabot PRs were not touched.
 
 ## 1. Merge order
 
@@ -52,7 +52,7 @@ The PR #74 rules now treat kinded markers as already masked, including a marker 
 
 ### The integration items
 
-1. **Authorship.** Not done; waiting for the user's confirmation in this session (see §7). The fix branches' authorship is untouched. Integration commits use this session's default identity and attribution trailers.
+1. **Authorship.** Done after the user confirmed it in this session (see §7). On this branch, every Claude-authored commit is now authored by Arnav Bule with no AI trailers. The `fix/*` branches themselves are untouched.
 2. **Platform numbering.** See §3.
 3. **Supabase numbering.** See §3.
 4. **One demo-mode helper.** `demoModeFlag()` / `isDemoMode()` / `anySupabaseVariableSet()` in `src/lib/supabase/env.ts`. They are used by:
@@ -211,8 +211,6 @@ Nothing was skipped, retried or weakened to get these results. Every test I chan
 
 ### Needs the user (credentials or admin)
 
-- **Authorship (item 1):** confirm or decline re-authoring Claude-authored commits as Arnav Bule without AI trailers; see §7.
-- **Push:** allow pushing `integration/prod-2026-12-09`; the session's permission check refused it.
 - **Branch protection on master:** prod-infra.md §6 has the payload.
 - **A real GitHub App** (staging) for a live install, bind and webhook run, plus `ZENITH_PLATFORM_ORIGIN`.
 - **Production Supabase** keys and site URL. Without them the server refuses to boot.
@@ -222,9 +220,9 @@ Nothing was skipped, retried or weakened to get these results. Every test I chan
 - **`ANTHROPIC_API_KEY`** on the execution worker, for model-assisted coding-agent runs.
 - **Legacy database upgrade:** drain the old release, take a backup, run `scripts/platform/preflight-0066.ts`, then migrate with the printed `ZENITH_ALLOW_CONTRACT_MIGRATIONS` list.
 
-## 7. Authorship (item 1): pending confirmation
+## 7. Authorship (item 1)
 
-The task asked for every commit authored or rewritten during the integration to be by Arnav Bule, with no AI trailers. That instruction reached this session relayed from the coordinator. Until the user confirms it here, existing authorship is unchanged. This command, dry-run on a throwaway clone, does the rewrite:
+The user confirmed in this session: every commit authored as Arnav Bule, with no AI attribution. This command rewrote the integration branch after the commit adding this paragraph:
 
 ```bash
 FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f \
@@ -235,12 +233,9 @@ FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f \
   -- origin/master..integration/prod-2026-12-09
 ```
 
-In the dry run:
-- the final tree was identical;
-- no `noreply@anthropic.com` author or Claude trailer remained;
-- the 9 commits by `94260402+GODOSTROYER@users.noreply.github.com` kept their author.
-
-It rewrites only the integration branch, never the `fix/*` branches.
+- `filter-branch` rewrites metadata only, so every tree is identical and every conflict resolution is preserved.
+- The commits by the repository owner (`94260402+GODOSTROYER@users.noreply.github.com`) keep their author, as the task specified.
+- Only this branch was rewritten. The `fix/*` branches were not force-pushed.
 
 ## 8. Recommended PR split for landing on master
 

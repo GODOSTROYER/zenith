@@ -4349,8 +4349,8 @@ export const NATIVE_CREDENTIAL_FACTORY_POSTGRES_REQUIREMENTS = [
 // PROD-MIX-04: exact application-boundary observations require native SQL.
 // PGlite/memory siblings never satisfy these five literal PostgreSQL cases.
 export const MIXED_RUN_STORE_POSTGRES_REQUIREMENTS = [
-  "refuses malformed 'state version' before create or save touches SQL",
-  "refuses malformed 'child attempts' before create or save touches SQL",
+  "refuses malformed state version before create or save touches SQL",
+  "refuses malformed child attempts before create or save touches SQL",
   "refuses legacy logical environmentId mismatch without changing the retained row or ledger",
   "refuses legacy logical desiredDigest mismatch without changing the retained row or ledger",
   "preserves valid writes, ordered ledger and stale-version refusal",
@@ -6260,7 +6260,7 @@ export const GATE_LANES = {
     prerequisites: ["Native Mac ARM64, Node 22, actual Chromium trusting the J1 CA, owned lean J1 and J2 kind fixture", "Fresh private ZENITH_LOCAL_ROOT, ZENITH_LOCAL_RUN_ID, ZENITH_ACCEPTANCE_DEFAULT_STACK_DIR, ZENITH_LOCAL_JOURNEY_CONFIG_FILE", "Local pinned J2 witness image present; actual failed rollout waits for the Kubernetes progress deadline", "Run sequentially; no LocalStack/Pebble/stripe-mock profile alongside J1; no live credentials or provider APIs"],
   },
   ...Object.fromEntries(["two-tenants", "export", "adopt"].map(scenario => [`drivers-d4-${scenario}`, {
-    files: ["tests/release/drivers/d4.operated.test.ts"], testNamePattern: `^J15 DRV-4 actual owned operated stack ${scenario}: browser authority, independent readback and owned cleanup$`,
+    files: ["tests/release/drivers/d4.operated.test.ts"], testNamePattern: `^J15 DRV-4 actual owned operated stack > ${scenario}: browser authority, independent readback and owned cleanup$`,
     env: {}, report: `.data-ci-lane/drivers-d4-${scenario}.json`, tools: { node: "22.23.3", tofu: "1.12.5" },
     prerequisites: ["ZENITH_LOCAL_DRIVER_D4=1; fresh J1 lean/J2 config in the scenario's ZENITH_LOCAL_TWO_TENANTS_CONFIG_FILE, ZENITH_LOCAL_EXPORT_CONFIG_FILE or ZENITH_LOCAL_ADOPT_CONFIG_FILE", "Native arm64 Mac, local Docker, real PostgreSQL/Temporal, one owned kind node, Mailpit, Chromium and trusted J1 CA", "Owned stack/kind cleanup transfers to this driver; prepare the fixtures sequentially (see verify/DRV-4.md)", "Native pinned J15 LocalStack image cached locally for export; no live cloud credentials or API calls",
       ...(scenario === "export" ? ["ZENITH_LOCAL_EXPORT_DATA=1 and native digest-pinned ZENITH_LOCAL_EXPORT_POSTGRES_IMAGE, ZENITH_LOCAL_EXPORT_MYSQL_IMAGE, ZENITH_LOCAL_EXPORT_MINIO_IMAGE cached locally; verified MySQL TLS, exact customer-data witnesses required (verify/PROD-LIFE-11.md)"] : [])],

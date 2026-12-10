@@ -5,8 +5,8 @@ export const wave5PlatformIds = new Set([
   "platform-postgres:tests/billing/billing.engine.test.ts:9a5544b04d11",
 ]);
 export const mixedRunStorePlatformIds = new Set([
-  "platform-postgres:tests/execution/mixed-run-store.test.ts:1ddbcdaf45c3",
-  "platform-postgres:tests/execution/mixed-run-store.test.ts:7fdd1696d09e",
+  "platform-postgres:tests/execution/mixed-run-store.test.ts:aa180d057c90",
+  "platform-postgres:tests/execution/mixed-run-store.test.ts:ce923f6f327e",
   "platform-postgres:tests/execution/mixed-run-store.test.ts:c8f88d9bf71d",
   "platform-postgres:tests/execution/mixed-run-store.test.ts:cf422a33bfa8",
   "platform-postgres:tests/execution/mixed-run-store.test.ts:e35daa2ea56a",

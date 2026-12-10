@@ -2458,8 +2458,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'public auth absent' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'public auth absent' without exposing values",
+      "test": "rejects public auth absent without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects public auth absent without exposing values",
       "id": "wave6-51d711ce827b44c1",
       "lane": "native-tools",
       "gates": [
@@ -2471,8 +2471,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'service auth absent' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'service auth absent' without exposing values",
+      "test": "rejects service auth absent without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects service auth absent without exposing values",
       "id": "wave6-5124accafc892d61",
       "lane": "native-tools",
       "gates": [
@@ -2484,8 +2484,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'public auth mismatch' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'public auth mismatch' without exposing values",
+      "test": "rejects public auth mismatch without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects public auth mismatch without exposing values",
       "id": "wave6-aba25de661bdd749",
       "lane": "native-tools",
       "gates": [
@@ -2497,8 +2497,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'placeholder' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'placeholder' without exposing values",
+      "test": "rejects placeholder without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects placeholder without exposing values",
       "id": "wave6-8b658e1dc5e8e32a",
       "lane": "native-tools",
       "gates": [
@@ -2510,8 +2510,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'non-TLS public origin' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'non-TLS public origin' without exposing values",
+      "test": "rejects non-TLS public origin without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects non-TLS public origin without exposing values",
       "id": "wave6-e5e4ebd60ed19a2e",
       "lane": "native-tools",
       "gates": [
@@ -2523,8 +2523,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'nonverifying pooler TLS' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'nonverifying pooler TLS' without exposing values",
+      "test": "rejects nonverifying pooler TLS without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects nonverifying pooler TLS without exposing values",
       "id": "wave6-626baaaa2c6e49ce",
       "lane": "native-tools",
       "gates": [
@@ -2536,8 +2536,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'wrong pooler mode' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'wrong pooler mode' without exposing values",
+      "test": "rejects wrong pooler mode without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects wrong pooler mode without exposing values",
       "id": "wave6-ad3354dbd8ab2655",
       "lane": "native-tools",
       "gates": [
@@ -2549,8 +2549,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'TLS override parameter' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'TLS override parameter' without exposing values",
+      "test": "rejects TLS override parameter without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects TLS override parameter without exposing values",
       "id": "wave6-6fd882f5dd0b17b0",
       "lane": "native-tools",
       "gates": [
@@ -2562,8 +2562,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'nonverifying platform TLS' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'nonverifying platform TLS' without exposing values",
+      "test": "rejects nonverifying platform TLS without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects nonverifying platform TLS without exposing values",
       "id": "wave6-0c9d013625ca2bcd",
       "lane": "native-tools",
       "gates": [
@@ -2575,8 +2575,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'separate database authority' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'separate database authority' without exposing values",
+      "test": "rejects separate database authority without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects separate database authority without exposing values",
       "id": "wave6-5be46fcffc70e65e",
       "lane": "native-tools",
       "gates": [
@@ -2588,8 +2588,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'different migration authority' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'different migration authority' without exposing values",
+      "test": "rejects different migration authority without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects different migration authority without exposing values",
       "id": "wave6-2a5c5e71763020d1",
       "lane": "native-tools",
       "gates": [
@@ -2601,8 +2601,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'file backend override' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'file backend override' without exposing values",
+      "test": "rejects file backend override without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects file backend override without exposing values",
       "id": "wave6-6cea8d51ac45b758",
       "lane": "native-tools",
       "gates": [
@@ -2614,8 +2614,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'PGlite platform' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'PGlite platform' without exposing values",
+      "test": "rejects PGlite platform without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects PGlite platform without exposing values",
       "id": "wave6-2ab0d6feb1762c3e",
       "lane": "native-tools",
       "gates": [
@@ -2627,8 +2627,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'Temporal auth absent' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'Temporal auth absent' without exposing values",
+      "test": "rejects Temporal auth absent without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects Temporal auth absent without exposing values",
       "id": "wave6-d112136d437f4520",
       "lane": "native-tools",
       "gates": [
@@ -2640,8 +2640,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'Temporal TLS disabled' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'Temporal TLS disabled' without exposing values",
+      "test": "rejects Temporal TLS disabled without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects Temporal TLS disabled without exposing values",
       "id": "wave6-f25310bf0ca78025",
       "lane": "native-tools",
       "gates": [
@@ -2653,8 +2653,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'unpaired OAuth config' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'unpaired OAuth config' without exposing values",
+      "test": "rejects unpaired OAuth config without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects unpaired OAuth config without exposing values",
       "id": "wave6-11dd9de68c3212dd",
       "lane": "native-tools",
       "gates": [
@@ -2666,8 +2666,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'floating image' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'floating image' without exposing values",
+      "test": "rejects floating image without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects floating image without exposing values",
       "id": "wave6-9e53dc8bb3fdacb4",
       "lane": "native-tools",
       "gates": [
@@ -2679,8 +2679,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects 'out-of-range port' without exposing values",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects 'out-of-range port' without exposing values",
+      "test": "rejects out-of-range port without exposing values",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects out-of-range port without exposing values",
       "id": "wave6-6c9052b648839b68",
       "lane": "native-tools",
       "gates": [
@@ -2692,8 +2692,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': 'sslmode=verify-full&sslmode=require'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': 'sslmode=verify-full&sslmode=require'",
+      "test": "rejects ambiguous or weaker TLS on SUPABASE_DB_URL: sslmode=verify-full&sslmode=require",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on SUPABASE_DB_URL: sslmode=verify-full&sslmode=require",
       "id": "wave6-1a118e66e57147c8",
       "lane": "native-tools",
       "gates": [
@@ -2705,8 +2705,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': 'sslmode=require&sslmode=verify-full'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': 'sslmode=require&sslmode=verify-full'",
+      "test": "rejects ambiguous or weaker TLS on SUPABASE_DB_URL: sslmode=require&sslmode=verify-full",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on SUPABASE_DB_URL: sslmode=require&sslmode=verify-full",
       "id": "wave6-35dca04f6ff4658b",
       "lane": "native-tools",
       "gates": [
@@ -2718,8 +2718,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': 'sslmode=verify-full&sslmode=verify-fu\u2026'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': 'sslmode=verify-full&sslmode=verify-fu\u2026'",
+      "test": "rejects ambiguous or weaker TLS on SUPABASE_DB_URL: sslmode=verify-full&sslmode=verify-full",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on SUPABASE_DB_URL: sslmode=verify-full&sslmode=verify-full",
       "id": "wave6-e23a76ff3df91df6",
       "lane": "native-tools",
       "gates": [
@@ -2731,8 +2731,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': 'sslmode=verify-full&%73slmode=require'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': 'sslmode=verify-full&%73slmode=require'",
+      "test": "rejects ambiguous or weaker TLS on SUPABASE_DB_URL: sslmode=verify-full&%73slmode=require",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on SUPABASE_DB_URL: sslmode=verify-full&%73slmode=require",
       "id": "wave6-c43bd23f8d45eeb9",
       "lane": "native-tools",
       "gates": [
@@ -2744,8 +2744,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': '%73slmode=require&sslmode=verify-full'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': '%73slmode=require&sslmode=verify-full'",
+      "test": "rejects ambiguous or weaker TLS on SUPABASE_DB_URL: %73slmode=require&sslmode=verify-full",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on SUPABASE_DB_URL: %73slmode=require&sslmode=verify-full",
       "id": "wave6-f045da0f2240ec81",
       "lane": "native-tools",
       "gates": [
@@ -2757,8 +2757,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': 'sslmode=require'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': 'sslmode=require'",
+      "test": "rejects ambiguous or weaker TLS on SUPABASE_DB_URL: sslmode=require",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on SUPABASE_DB_URL: sslmode=require",
       "id": "wave6-11d9dbbcc319bd8d",
       "lane": "native-tools",
       "gates": [
@@ -2770,8 +2770,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': 'sslmode=prefer'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': 'sslmode=prefer'",
+      "test": "rejects ambiguous or weaker TLS on SUPABASE_DB_URL: sslmode=prefer",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on SUPABASE_DB_URL: sslmode=prefer",
       "id": "wave6-cdf097a72ee07843",
       "lane": "native-tools",
       "gates": [
@@ -2783,8 +2783,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': ''",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'SUPABASE_DB_URL': ''",
+      "test": "rejects ambiguous or weaker TLS on SUPABASE_DB_URL: ",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on SUPABASE_DB_URL: ",
       "id": "wave6-ee617f88a7f51981",
       "lane": "native-tools",
       "gates": [
@@ -2796,8 +2796,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': 'sslmode=verify-full&sslmode=require'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': 'sslmode=verify-full&sslmode=require'",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: sslmode=verify-full&sslmode=require",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: sslmode=verify-full&sslmode=require",
       "id": "wave6-e6b608dd60664b17",
       "lane": "native-tools",
       "gates": [
@@ -2809,8 +2809,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': 'sslmode=require&sslmode=verify-full'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': 'sslmode=require&sslmode=verify-full'",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: sslmode=require&sslmode=verify-full",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: sslmode=require&sslmode=verify-full",
       "id": "wave6-243268acee302243",
       "lane": "native-tools",
       "gates": [
@@ -2822,8 +2822,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': 'sslmode=verify-full&sslmode=verify-fu\u2026'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': 'sslmode=verify-full&sslmode=verify-fu\u2026'",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: sslmode=verify-full&sslmode=verify-full",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: sslmode=verify-full&sslmode=verify-full",
       "id": "wave6-1a0938717c55c1c7",
       "lane": "native-tools",
       "gates": [
@@ -2835,8 +2835,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': 'sslmode=verify-full&%73slmode=require'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': 'sslmode=verify-full&%73slmode=require'",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: sslmode=verify-full&%73slmode=require",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: sslmode=verify-full&%73slmode=require",
       "id": "wave6-3e7c6b700e3f540e",
       "lane": "native-tools",
       "gates": [
@@ -2848,8 +2848,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': '%73slmode=require&sslmode=verify-full'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': '%73slmode=require&sslmode=verify-full'",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: %73slmode=require&sslmode=verify-full",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: %73slmode=require&sslmode=verify-full",
       "id": "wave6-2570f46fe0592083",
       "lane": "native-tools",
       "gates": [
@@ -2861,8 +2861,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': 'sslmode=require'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': 'sslmode=require'",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: sslmode=require",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: sslmode=require",
       "id": "wave6-4667b2d205be8c87",
       "lane": "native-tools",
       "gates": [
@@ -2874,8 +2874,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': 'sslmode=prefer'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': 'sslmode=prefer'",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: sslmode=prefer",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: sslmode=prefer",
       "id": "wave6-4aa3f759fca9592a",
       "lane": "native-tools",
       "gates": [
@@ -2887,8 +2887,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': ''",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_DB_URL': ''",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: ",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_DB_URL: ",
       "id": "wave6-95b7ff068d8b8c9e",
       "lane": "native-tools",
       "gates": [
@@ -2900,8 +2900,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': 'sslmode=verify-full&sslmode=require'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': 'sslmode=verify-full&sslmode=require'",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: sslmode=verify-full&sslmode=require",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: sslmode=verify-full&sslmode=require",
       "id": "wave6-f13aa4440ff7f612",
       "lane": "native-tools",
       "gates": [
@@ -2913,8 +2913,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': 'sslmode=require&sslmode=verify-full'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': 'sslmode=require&sslmode=verify-full'",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: sslmode=require&sslmode=verify-full",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: sslmode=require&sslmode=verify-full",
       "id": "wave6-c0a7ea16ab417643",
       "lane": "native-tools",
       "gates": [
@@ -2926,8 +2926,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': 'sslmode=verify-full&sslmode=verify-fu\u2026'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': 'sslmode=verify-full&sslmode=verify-fu\u2026'",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: sslmode=verify-full&sslmode=verify-full",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: sslmode=verify-full&sslmode=verify-full",
       "id": "wave6-05ba901fdbd90634",
       "lane": "native-tools",
       "gates": [
@@ -2939,8 +2939,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': 'sslmode=verify-full&%73slmode=require'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': 'sslmode=verify-full&%73slmode=require'",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: sslmode=verify-full&%73slmode=require",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: sslmode=verify-full&%73slmode=require",
       "id": "wave6-3a37e98089e6b319",
       "lane": "native-tools",
       "gates": [
@@ -2952,8 +2952,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': '%73slmode=require&sslmode=verify-full'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': '%73slmode=require&sslmode=verify-full'",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: %73slmode=require&sslmode=verify-full",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: %73slmode=require&sslmode=verify-full",
       "id": "wave6-514f69c6b4545067",
       "lane": "native-tools",
       "gates": [
@@ -2965,8 +2965,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': 'sslmode=require'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': 'sslmode=require'",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: sslmode=require",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: sslmode=require",
       "id": "wave6-f5cd793d901679c0",
       "lane": "native-tools",
       "gates": [
@@ -2978,8 +2978,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': 'sslmode=prefer'",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': 'sslmode=prefer'",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: sslmode=prefer",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: sslmode=prefer",
       "id": "wave6-00984984e6dcb177",
       "lane": "native-tools",
       "gates": [
@@ -2991,8 +2991,8 @@
     {
       "file": "tests/deploy/installation.native.test.ts",
       "suite": "supported installation structural preflight",
-      "test": "rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': ''",
-      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on 'ZENITH_PLATFORM_MIGRATION_URL': ''",
+      "test": "rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: ",
+      "fullName": "POSIX private installation and Docker Compose contracts supported installation structural preflight rejects ambiguous or weaker TLS on ZENITH_PLATFORM_MIGRATION_URL: ",
       "id": "wave6-d1338818584f131e",
       "lane": "native-tools",
       "gates": [

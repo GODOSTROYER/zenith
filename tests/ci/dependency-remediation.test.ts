@@ -24,10 +24,10 @@ describe("approved dependency remediation", () => {
     expect(pkg.engines.node).toBe(">=22.22.2 <23");
     expect(lock.packages[""].engines.node).toBe(pkg.engines.node);
     expect(pkg.dependencies.nodemailer).toBe("10.2.1");
-    expect(pkg.devDependencies.vitest).toBe("4.1.12");
+    expect(pkg.devDependencies.vitest).toBe("5.1.2");
     expect(require("nodemailer/package.json").version).toBe("10.2.1");
-    expect(require("vitest/package.json").version).toBe("4.1.12");
-    expect(require("@vitest/mocker/package.json").version).toBe("4.1.12");
+    expect(require("vitest/package.json").version).toBe("5.1.2");
+    expect(require("@vitest/mocker/package.json").version).toBe("5.1.2");
   });
 
   it("resolves the root HTTP client and the E2B alias to the fixed branch and keeps E2B on fixed Undici 7", () => {

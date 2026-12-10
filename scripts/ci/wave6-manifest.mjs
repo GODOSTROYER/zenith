@@ -4,6 +4,9 @@ import fs from "node:fs";
 export const WAVE6 = JSON.parse(fs.readFileSync(new URL("./wave6-gates.json", import.meta.url), "utf8"));
 export const WAVE6_LANES = ["wave6-contract", ...new Set(WAVE6.gatedCases.map(item => `wave6-${item.lane}`))];
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// Reports record a case's fullName space-joined, but Vitest 5 matches --testNamePattern against the
+// title path joined by " > ". Accept either separator at every space so the stored name still selects its case.
+export const namePatternFor = fullName => escape(fullName).replace(/ /g, " (?:> )?");
 const prerequisite = {
   postgres: "Owned disposable PostgreSQL with current platform migrations; private database URL. PGlite is insufficient.",
   temporal: "Owned default stack, disposable PostgreSQL and Temporal namespace; no pre-existing worker or schedules.",
@@ -27,7 +30,7 @@ export function wave6Manifest(lane, root = process.cwd(), reportPath) {
 function commandFor(item) {
   const args = ["node", "node_modules/vitest/vitest.mjs", "run", item.file];
   if (item.file.startsWith("scripts/acceptance/live/dns/")) args.push("--config", "scripts/acceptance/live/dns/vitest.config.ts");
-  args.push("--testNamePattern", escape(item.fullName), "--no-file-parallelism", "--maxWorkers=2", "--reporter=json", "--outputFile", `.data-ci-lane/${item.id}.json`);
+  args.push("--testNamePattern", namePatternFor(item.fullName), "--no-file-parallelism", "--maxWorkers=2", "--reporter=json", "--outputFile", `.data-ci-lane/${item.id}.json`);
   const receiptEnv = item.id === "wave6-03be46338cbeb148" ? {
     ZENITH_UX01_RECEIPT: "<absolute-new-private-UX-receipt.json>",
     ZENITH_JOURNEY_RECEIPT: "<absolute-new-private-J2-receipt.json>",

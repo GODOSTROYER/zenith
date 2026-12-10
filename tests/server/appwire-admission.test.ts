@@ -42,6 +42,7 @@ function request(path = "/operations", method = "GET", authorization: string | n
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("ZENITH_WAITLIST_GATE_ENABLED", "1");
+  vi.stubEnv("ZENITH_AGENT_CONTROL", "1"); // D4 kill switch: za_ bearers authenticate only when agent control is on
   vi.stubEnv("ZENITH_WAITLIST_ENABLED", "0");
   vi.stubEnv("ZENITH_WAITLIST_EXISTING_USERS_BEFORE", "2025-01-01T00:00:00.000Z");
   vi.stubEnv("ZENITH_WAITLIST_ADMIN_IDS", "");

@@ -134,8 +134,22 @@ Three things end a credential, and only the first is instant:
    live member of the workspace; removal denies immediately.
 
 Turning the feature off entirely is an operator action: unset
-`ZENITH_AGENT_CONTROL` and redeploy. Every issued credential stops working and
-no data is deleted (`docs/HOSTED-POSTGRES.md` §9).
+`ZENITH_AGENT_CONTROL` (anything other than `1`) and redeploy. Every issued
+`za_` credential then stops working on every surface that accepts one, and no
+data is deleted (`docs/HOSTED-POSTGRES.md` §9):
+
+- **MCP** (`/api/agent/v2/mcp`, v3) refuses with `control_disabled`;
+- **linking** (`/api/agent/link/*`) answers `503 link_unavailable`, so no new
+  credential can be issued;
+- **the platform REST API** (`/api/platform/v1/*`) answers
+  `401 unauthenticated`, naming `ZENITH_AGENT_CONTROL`, before the credential
+  store is even consulted; the same refusal applies where a `za_` bearer would
+  otherwise earn a machine exception on a privileged route.
+
+What it does not touch: people signed in through the browser keep using
+Zenith and its REST API normally, and they can still list and **revoke** their
+credentials while the switch is off. Setting the flag back to `1` brings the
+unrevoked, unexpired credentials back; to end them for good, revoke them.
 
 ---
 

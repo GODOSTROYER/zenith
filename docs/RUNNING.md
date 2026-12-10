@@ -13,6 +13,8 @@ is configured, what is reachable, and the fix for each thing that is not.
 ```bash
 npm install
 npm run setup
+npm run dev:demo      # no Supabase keys: the auth-off local demo
+# or, with Supabase keys in .env.local:
 npm run dev
 ```
 
@@ -23,19 +25,46 @@ requiring), copies `.env.local.example` to `.env.local` if you do not have one,
 seeds the "Kepler Labs" demo workspace when the data directory is empty, and
 prints the commands that make sense for *your* machine.
 
-With no keys configured, Zenith runs in **local demo mode**: one local user who
-is admin of everything, no sign-in. That is a complete, working install — every
-deployment path works against the built-in sandbox provider.
+### Authentication is required: Supabase keys, or explicit demo mode
+
+Zenith **fails closed** without an identity provider. With no
+`NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and no
+`ZENITH_DEMO_MODE=1`:
+
+- every page answers **503** "Authentication is not configured", and every
+  `/api/*` route answers 503 JSON with the fix;
+- a **production** server (`npm start`, the container) **refuses to start**,
+  with the reason as the first line of its log.
+
+**Local demo mode** is the explicit opt-in, `ZENITH_DEMO_MODE=1`: one local user
+who is admin of everything, no sign-in. That is a complete, working install —
+every deployment path works against the built-in sandbox provider. It is for
+your own machine. **Every visitor who can reach the port is an admin**, so every
+page shows a red "Demo mode — no sign-in, every visitor is an admin. Not for
+production." banner, and under `NODE_ENV=production` the server logs a loud
+warning at boot. The flag is read at run time and is ignored once Supabase keys
+are configured.
+
+Turn it on in any of these ways:
+
+- `npm run dev:demo` / `npm run start:demo` (sets it for that one run);
+- `ZENITH_DEMO_MODE=1` in `.env.local` (then plain `npm run dev` works);
+- `ZENITH_DEMO_MODE=1 docker compose --profile app up` for the container.
+
+Before this change, a missing key silently meant "everyone is admin", which is
+how a production image built without keys became an open admin console.
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Turbopack dev server on 3400 |
+| `npm run dev` | Turbopack dev server on 3400 (needs Supabase keys or `ZENITH_DEMO_MODE=1`) |
+| `npm run dev:demo` | The same with `ZENITH_DEMO_MODE=1`: the auth-off local demo |
 | `npm run dev:webpack` | Original webpack dev server as a compatibility fallback |
 | `npm run setup` | First-run setup, idempotent |
 | `npm run doctor` | Configuration and reachability report |
 | `npm run seed` | Reset to the demo workspace (**wipes the data directory**) |
 | `npm run verify` | typecheck + lint + tests + smoke + Gimbal asset verification |
-| `npm run build && npm start` | Production build, then serve it on 3400 |
+| `npm run build && npm start` | Production build, then serve it on 3400 (refuses to start without Supabase keys or `ZENITH_DEMO_MODE=1`) |
+| `npm run build && npm run start:demo` | The production build as the auth-off demo (logs a warning, shows the banner) |
 
 Development routes compile on first use; production builds compile all routes
 ahead of time. `npm run dev` uses the stable development Turbopack support in
@@ -122,6 +151,9 @@ container gets `http://localstack:4566` automatically over the compose network.
 ```bash
 cp .env.local .env          # or start from .env.local.example
 docker compose --profile app up --build
+
+# No Supabase keys? The container refuses to start unless you opt into the demo:
+ZENITH_DEMO_MODE=1 docker compose --profile app up --build
 ```
 
 Or via npm: `npm run docker:build`, `npm run docker:up`, `npm run docker:down`.
@@ -140,8 +172,9 @@ Four things worth knowing:
 
 - **`NEXT_PUBLIC_*` values are baked in at build time, and only from `.env`.**
   Next inlines them into the browser bundle when the image is built, so passing
-  them at run time does nothing — the browser gets an unconfigured Supabase
-  client and the app silently runs in demo mode. Compose interpolates build
+  them at run time does nothing — the image is built without auth, and the
+  container then refuses to start (unless run with `ZENITH_DEMO_MODE=1`, the
+  auth-off demo). Compose interpolates build
   arguments from your shell or from `.env` **only**; it does not read
   `.env.local` for that. So for a container image with auth on, put
   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`,
@@ -377,6 +410,7 @@ received and what it accepts — never a silent default.
 | `ZENITH_SECRET_KEY` | *(unset)* | 32 bytes, base64 or hex (`openssl rand -base64 32`). Encrypts the secret store. Unset means every secret write is refused, saying so. **Keep the same key** — values written under an old one cannot be read back, and there is no recovery |
 | `ZENITH_SMTP_URL` | *(unset)* | `smtp://user:pass@host:port` (`smtps://` for implicit TLS). Email alert delivery. Webhook and Slack channels need neither this nor the next |
 | `ZENITH_ALERT_FROM` | *(unset)* | From address on alert email, e.g. `Zenith <zenith@example.com>`. Required alongside `ZENITH_SMTP_URL` |
+| `ZENITH_DEMO_MODE` | *(unset)* | `1` runs the auth-off local demo when no Supabase keys are set: no sign-in, every visitor is an admin, a banner on every page and a boot warning in production. Unset (or `0`) with no keys, the server fails closed: 503 everywhere, and a production server refuses to start. Ignored when Supabase is configured. **Run-time** |
 | `NEXT_PUBLIC_SUPABASE_URL` | *(unset)* | Supabase project URL. **Build-time** |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | *(unset)* | Publishable key; `NEXT_PUBLIC_SUPABASE_ANON_KEY` also accepted. **Build-time** |
 | `NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS` | *(empty)* | Comma-separated: `github`, `google`. Unknown names are dropped with a console warning. **Build-time** |
@@ -501,7 +535,7 @@ them. That is `next dev`, not Zenith.
 **For a demo, use the production build:**
 
 ```bash
-npm run build && npm start
+npm run build && npm run start:demo   # or `npm start` with Supabase keys configured
 ```
 
 Roughly three minutes to build, then every route is instant. Do this before any

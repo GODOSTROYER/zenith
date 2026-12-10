@@ -9,8 +9,10 @@
   "scripts": {
     "dev": "next dev --turbopack -p 3400",
     "dev:webpack": "next dev -p 3400",
+    "dev:demo": "node scripts/demo-mode.mjs dev --turbopack -p 3400",
     "build": "next build",
     "start": "next start -p 3400",
+    "start:demo": "node scripts/demo-mode.mjs start -p 3400",
     "typecheck": "tsc --noEmit",
     "sbom": "node scripts/supply-chain/sbom.mjs",
     "verify:release": "node scripts/supply-chain/zenith-verify-release.mjs",

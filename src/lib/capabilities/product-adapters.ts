@@ -24,7 +24,7 @@ import type { Manifest, Service, Resource } from "@/lib/domain/types";
 import { v1View } from "@/lib/resources/upgrade";
 import type { Principal, Scope } from "@/lib/controlplane/types";
 import { STATEFUL_KINDS } from "@/lib/resources/types";
-import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
 import { BrokerError } from "./errors";
 import type { PlatformResource } from "@/lib/controlplane/db/repos/resources";
 import type { ResolvedAccess, ResolvedScope, RoleResolver, ScopeResolver, WorkspaceRoleOrNone } from "./ports";
@@ -159,8 +159,9 @@ function humanRole(humanId: string | undefined, workspaceId: string): WorkspaceR
   const member = members.find((m) => m.id === humanId);
   if (member) return member.role;
   // Demo mode only: one local user, admin, in every workspace. With auth
-  // configured `local` is an unauthenticated caller and gets nothing.
-  if (humanId === "local" && !isSupabaseConfigured()) return "admin";
+  // configured `local` is an unauthenticated caller and gets nothing, and with
+  // auth unconfigured it is admin only under an explicit ZENITH_DEMO_MODE=1 (D1).
+  if (humanId === "local" && !isSupabaseConfigured() && isDemoMode()) return "admin";
   if (members.length === 0 && membershipPolicy().emptyWorkspaceGrantsAdmin) return "admin";
   return "none";
 }

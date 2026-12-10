@@ -69,11 +69,11 @@ const BODILESS = new Set([204, 205, 304]);
 
 /**
  * A hashed asset: under `assets/`, with a name whose stem ends in a content
- * hash. Only these may be cached, because only these change name when their
- * bytes change. `assets/logo.svg` is served `no-store` for that reason.
+ * hash (Vite's base64url hashes can contain `-` and `_`). Only these may be
+ * cached, because only these change name when their bytes change. `assets/logo.svg` is served `no-store` for that reason.
  */
 export function isHashedAssetPath(path: string): boolean {
-  return /^assets\/(?:[^/]+\/)*[^/]*[-.][0-9a-zA-Z_]{6,}\.[0-9a-z]+$/.test(path);
+  return /^assets\/(?:[^/]+\/)*[^/]*[-.][0-9a-zA-Z_-]{6,}\.[0-9a-z]+$/.test(path);
 }
 
 /** What the guard needs to know about a response it is finishing. */

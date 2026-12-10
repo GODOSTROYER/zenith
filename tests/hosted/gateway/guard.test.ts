@@ -123,7 +123,7 @@ describe("applyResponseGuard", () => {
 
 describe("isHashedAssetPath", () => {
   it("caches only names that change with their bytes", async () => {
-    for (const hashed of ["assets/app-abc123.js", "assets/index-4f2a9c1b.css", "assets/chunk/vendor-9a8b7c6d.js"])
+    for (const hashed of ["assets/app-abc123.js", "assets/index-4f2a9c1b.css", "assets/chunk/vendor-9a8b7c6d.js", "assets/index-CIpU--zA.js", "assets/index-_x-Y9q-k.js"])
       expect(await isHashedAssetPath(hashed), hashed).toBe(true);
     for (const plain of ["index.html", "assets/logo.svg", "assets/app.js", "favicon.ico", "assets/a-b.js"])
       expect(await isHashedAssetPath(plain), plain).toBe(false);

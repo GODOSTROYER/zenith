@@ -7,6 +7,15 @@
  * roles so operator claims cannot undo a collaboration decision. Everyone else is refused by
  * name, with the admins who can invite them.
  *
+ * A member row grants access by **user id only** (D5). An email is an address,
+ * not a person: after an email change and re-registration, or an account
+ * deletion, a different Supabase user can hold the address a row names. Rows
+ * that would have matched by email alone used to be rebound to whoever signed
+ * in — seat and workspace ownership included (auth audit §3 H2). Legacy rows
+ * that were never bound to an auth user become pending invites instead
+ * (`rebindLegacyRows`, and migration 0028 for PostgreSQL), which the holder of
+ * the address accepts explicitly while signed in.
+ *
  * Split out of `server/context.ts`, which re-exports everything here.
  */
 import { db, isPostgres, save } from "@/lib/db/store";
@@ -35,6 +44,94 @@ export const isLiveInvite = (invite: Invite, now = Date.now()): boolean =>
   !invite.acceptedAt && !invite.revokedAt &&
   (!invite.expiresAt || Date.parse(invite.expiresAt) > now);
 
+/**
+ * Every id `ensureMember` has ever written for a signed-in person is a Supabase
+ * auth user id, which is a UUID. A row whose id is not one was created before
+ * ids existed (seeded, or an early invite that stored a minted id and waited for
+ * the email to sign in) and has never been bound to anybody. Only such rows are
+ * converted: a UUID row is somebody's, even when its stored email is stale
+ * (their confirmed email change syncs on their next sign-in), so it is left
+ * alone and simply grants nothing to a different id.
+ */
+const AUTH_USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isUnboundLegacyRow = (m: Member): boolean => !isPlaceholder(m) && !AUTH_USER_ID.test(m.id);
+
+/** `createdBy` of the invites a legacy row became; the migration uses the same marker. */
+export const LEGACY_REBIND_CREATOR = "zenith:legacy-member-rebind";
+/**
+ * Longer than a normal invite's seven days: the holder did not ask for this,
+ * and when the row was a workspace's only admin nobody else can resend it.
+ */
+export const LEGACY_REBIND_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** A live offer is a seat somebody is entitled to claim, so the workspace is not up for grabs. */
+const awaitingInvite = (workspaceId: string, role?: Member["role"]): boolean =>
+  readInvites().some((i) => i.workspaceId === workspaceId && isLiveInvite(i) && (!role || i.role === role));
+
+/**
+ * Convert this address's never-bound legacy rows into pending invites (file
+ * store; PostgreSQL does the same once, in migration 0028).
+ *
+ * Idempotent by construction: the row is removed as its invite is written, so a
+ * second run finds nothing. Triggered by the sign-in of whoever holds the
+ * address because that is the only person the offer is for; it cannot hurt
+ * anyone else, since only rows bound to nobody are touched and accepting still
+ * proves the address while signed in.
+ *
+ * Ownership is never handed over on an email. If the converted row was the
+ * owner, ownership is re-frozen on the remaining real admins by the same
+ * deterministic rule 0008 used (lowest id), i.e. on someone who is already an
+ * admin; with no admin left the workspace stays unowned until the admin invite
+ * is accepted, and only then does the legacy rule name the accepter. The
+ * invite keeps the row's role, so the last admin seat is never dropped
+ * without a pending offer standing in for it.
+ */
+export function rebindLegacyRows(user: SessionUser): Invite[] {
+  if (isPostgres()) return [];
+  const d = db();
+  const email = user.email.trim().toLowerCase();
+  if (!email) return [];
+  const legacy = d.members.filter(
+    (m) => m.id !== user.id && m.email.trim().toLowerCase() === email && isUnboundLegacyRow(m)
+  );
+  if (!legacy.length) return [];
+  const now = new Date();
+  const invites = readInvites();
+  const created: Invite[] = [];
+  for (const row of legacy) {
+    const ws = d.workspaces.find((w) => w.id === row.workspaceId);
+    const wasOwner = ws ? workspaceOwnerId(ws) === row.id : false;
+    d.members.splice(d.members.indexOf(row), 1);
+    if (ws && wasOwner) {
+      ws.ownerId = undefined;
+      ws.ownerId = workspaceOwnerId(ws);
+    }
+    // Already bound in this workspace under their real id: the legacy row was
+    // a duplicate, and an offer would only shadow the live membership.
+    if (d.members.some((m) => m.workspaceId === row.workspaceId && m.id === user.id)) continue;
+    // The member row is the standing decision; an older live offer for the
+    // same address must not leave two pending invites (the PG unique index
+    // forbids it too), so it is revoked in favour of the row's role.
+    for (const i of invites)
+      if (i.workspaceId === row.workspaceId && i.email.toLowerCase() === email && isLiveInvite(i, now.getTime()))
+        i.revokedAt = now.toISOString();
+    const invite: Invite = {
+      id: `inv_rebind_${row.workspaceId}_${row.id}`,
+      workspaceId: row.workspaceId,
+      email,
+      role: row.role,
+      createdBy: LEGACY_REBIND_CREATOR,
+      createdAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + LEGACY_REBIND_LIFETIME_MS).toISOString(),
+    };
+    invites.push(invite);
+    created.push(invite);
+  }
+  d.settings.invites = invites;
+  save();
+  return created;
+}
+
 /** Stable legacy choice, independent of the caller or member array order. */
 export function workspaceOwnerId(workspace: Workspace): string | undefined {
   return workspace.ownerId ?? db().members
@@ -61,7 +158,8 @@ export interface MemberDenial {
 function joinTarget(user: SessionUser): Workspace | undefined {
   const d = db();
   const email = user.email.toLowerCase();
-  const held = d.members.find((m) => m.id === user.id || m.email.toLowerCase() === email);
+  // By id only (D5): a row naming this address but another id is not theirs.
+  const held = d.members.find((m) => m.id === user.id);
   if (held) return d.workspaces.find((w) => w.id === held.workspaceId);
 
   const invite = !isPostgres() && readInvites().find((i) => !i.expiresAt && isLiveInvite(i) && i.email.toLowerCase() === email);
@@ -71,13 +169,17 @@ function joinTarget(user: SessionUser): Workspace | undefined {
   // Where the policy admits by membership or invite only, that is the whole
   // answer: no taking over an empty workspace, no install-wide role claim.
   const policy = membershipPolicy();
+  // A pending invite is a seat somebody already holds a claim to — notably a
+  // legacy admin row converted by `rebindLegacyRows` — so a workspace with one
+  // is not empty, and a stranger cannot bootstrap into it.
   const empty = policy.emptyWorkspaceGrantsAdmin
-    ? d.workspaces.find((w) => !d.members.some((m) => m.workspaceId === w.id && !isPlaceholder(m)))
+    ? d.workspaces.find((w) => !d.members.some((m) => m.workspaceId === w.id && !isPlaceholder(m)) && !awaitingInvite(w.id))
     : undefined;
   if (empty) return empty;
   // Operator role claims only bootstrap an unowned installation; they never
   // overwrite collaboration permissions or pick between several workspaces.
-  return policy.claimsGrantRoles && user.role && d.workspaces.length === 1 && !workspaceOwnerId(d.workspaces[0])
+  return policy.claimsGrantRoles && user.role && d.workspaces.length === 1 && !workspaceOwnerId(d.workspaces[0]) &&
+    !awaitingInvite(d.workspaces[0].id)
     ? d.workspaces[0]
     : undefined;
 }
@@ -94,6 +196,8 @@ export function ensureMember(
 ): { member: Member } | { denied: MemberDenial } {
   const d = db();
   const policy = membershipPolicy();
+  // Before any lookup, so a converted row is an offer by the time we look.
+  rebindLegacyRows(user);
   const ws = target ?? joinTarget(user);
   if (!ws)
     return {
@@ -108,9 +212,11 @@ export function ensureMember(
   const mine = (): Member[] => d.members.filter((m) => m.workspaceId === ws.id);
   // Once a workspace has an owner, its collaboration decisions are the
   // authority. A stale operator claim must never undo removal or demotion.
-  const claimsGrantRoles = policy.claimsGrantRoles && !workspaceOwnerId(ws);
+  const claimsGrantRoles = policy.claimsGrantRoles && !workspaceOwnerId(ws) && !awaitingInvite(ws.id);
   const email = user.email.toLowerCase();
-  let member = mine().find((m) => m.id === user.id || m.email.toLowerCase() === email);
+  // By id only (D5). This used to fall back to the email and then rewrite the
+  // row's id — and the workspace's ownerId — to whoever signed in with it.
+  let member = mine().find((m) => m.id === user.id);
   let dirty = false;
 
   // Freeze the legacy owner before a profile sync can rebind an invited id.
@@ -120,10 +226,9 @@ export function ensureMember(
   }
 
   if (member) {
-    // An invite names an email; the id only exists once they sign in.
-    if (member.id !== user.id || member.name !== user.name) {
-      if (ws.ownerId === member.id) ws.ownerId = user.id;
-      member.id = user.id;
+    // The id already matches; only the display name follows the profile.
+    // Nothing here ever changes `member.id` or `ws.ownerId`.
+    if (member.name !== user.name) {
       member.name = user.name;
       dirty = true;
     }
@@ -156,9 +261,18 @@ export function ensureMember(
   // Self-heal: a workspace whose only admin is a placeholder has, in practice,
   // no admin at all — every admin action is unreachable for everybody. The
   // first real user to sign in takes the seat, and the placeholder goes.
+  // Not a takeover path: `member` was matched by id (or admitted by invite or
+  // the first-member rule), a placeholder-addressed account is never promoted,
+  // and a pending admin offer (a converted legacy admin) keeps the seat for
+  // the person it names.
   const stale = mine().filter((m) => m !== member && isPlaceholder(m));
   if (stale.length) {
-    if (!mine().some((m) => !stale.includes(m) && m.role === "admin")) member.role = "admin";
+    if (
+      !isPlaceholder(member) &&
+      !mine().some((m) => !stale.includes(m) && m.role === "admin") &&
+      !awaitingInvite(ws.id, "admin")
+    )
+      member.role = "admin";
     for (const p of stale) d.members.splice(d.members.indexOf(p), 1);
     dirty = true;
   }
@@ -207,8 +321,8 @@ export function soleAdminWorkspaces(userId: string): Workspace[] {
 function joinRole(workspaceId: string, email: string): Member["role"] | undefined {
   const real = db().members.filter((m) => m.workspaceId === workspaceId && !isPlaceholder(m));
   // The first real user owns the workspace, where the policy says an empty one
-  // is a seat at all.
-  if (real.length === 0 && membershipPolicy().emptyWorkspaceGrantsAdmin) return "admin";
+  // is a seat at all. A pending offer means it is not empty (see joinTarget).
+  if (real.length === 0 && membershipPolicy().emptyWorkspaceGrantsAdmin && !awaitingInvite(workspaceId)) return "admin";
 
   // PostgreSQL acceptance must use the locked RPC, never a stale snapshot write.
   if (isPostgres()) return undefined;
@@ -225,6 +339,19 @@ function joinRole(workspaceId: string, email: string): Member["role"] | undefine
 /** Refused by name, naming the admins of the workspace(s) who could let them in. */
 function denial(user: SessionUser, workspaces: Workspace[]): MemberDenial {
   const who = user.email || user.name;
+  // A pending offer for this address (including a converted legacy row) is
+  // the answer, not "ask an admin": accepting it while signed in binds the
+  // seat to this account.
+  const email = user.email.trim().toLowerCase();
+  const offer = email && !isPostgres()
+    ? readInvites().find((i) => isLiveInvite(i) && i.email.toLowerCase() === email && workspaces.some((w) => w.id === i.workspaceId))
+    : undefined;
+  const offered = offer && workspaces.find((w) => w.id === offer.workspaceId);
+  if (offered)
+    return {
+      message: `${who} has a pending invitation to ${offered.name} that has not been accepted yet.`,
+      fix: `Open /invite?invite=${encodeURIComponent(offer.id)} while signed in as ${who} and accept it.`,
+    };
   // Naming the admins only works when there is one workspace to name them of:
   // handing a stranger every admin address on the server is not a fix.
   if (workspaces.length !== 1)

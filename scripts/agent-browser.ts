@@ -103,14 +103,18 @@ const PAGE = {
   approved: /return to your terminal|you can go back to your terminal/i,
 } as const;
 
-/** The six scopes, and what the screen must do with each by default. */
+/**
+ * The six scopes, and what the screen must do with each by default. The screen starts with exactly what the
+ * terminal requested (this gate requests read, plan, write and logs; see `requestedScopes` below) plus `read`.
+ * A scope the program did not request is shown but disabled: the person can untick, never add (auth audit M2).
+ */
 const SCOPES = [
   { name: "read", checked: true, locked: true },
   { name: "plan", checked: true, locked: false },
   { name: "write", checked: true, locked: false },
-  { name: "logs", checked: false, locked: false },
-  { name: "export", checked: false, locked: false },
-  { name: "publish", checked: false, locked: false },
+  { name: "logs", checked: true, locked: false },
+  { name: "export", checked: false, locked: true },
+  { name: "publish", checked: false, locked: true },
 ] as const;
 
 /**

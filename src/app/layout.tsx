@@ -30,8 +30,10 @@ export default async function RootLayout({
           Apply the saved theme before paint. The landing defaults to porcelain;
           product routes retain their dark default. "system" follows the device.
         */}
+        {/* Browsers hide a parsed nonce attribute from the DOM, so the client always sees "": not a real mismatch. */}
         <script
           nonce={nonce}
+          suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: THEME_BOOTSTRAP_SCRIPT,
           }}

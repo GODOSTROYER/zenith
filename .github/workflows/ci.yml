@@ -971,7 +971,7 @@ jobs:
   # official release assets listed in the same SHA256SUMS.
   #
   # Two more pinned actions (full commit SHA, version in the trailing comment,
-  # which Dependabot maintains): actions/setup-go v6.5.0 and actions/cache v6.1.0.
+  # which Dependabot maintains): actions/setup-go v7.1.0 and actions/cache v6.1.0.
   # The Node pin is the one every job in this file shares. Jobs that only read
   # the repository or only need node built-ins skip `npm ci` and `cache: npm`.
   #

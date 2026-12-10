@@ -25,7 +25,7 @@
 
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { resolve } from "node:path";
-import type { TLSConfig } from "@temporalio/common/lib/internal-non-workflow";
+import type { TLSConfig } from "@temporalio/common/internal/internal-non-workflow";
 
 export const DEFAULT_TEMPORAL_ADDRESS = "localhost:7233";
 export const DEFAULT_TEMPORAL_NAMESPACE = "default";

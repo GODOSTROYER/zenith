@@ -23,9 +23,9 @@ describe("approved dependency remediation", () => {
   it("preserves the supported runtime and pins both major migrations", () => {
     expect(pkg.engines.node).toBe(">=22.22.2 <23");
     expect(lock.packages[""].engines.node).toBe(pkg.engines.node);
-    expect(pkg.dependencies.nodemailer).toBe("10.2.1");
+    expect(pkg.dependencies.nodemailer).toBe("10.6.4");
     expect(pkg.devDependencies.vitest).toBe("5.1.2");
-    expect(require("nodemailer/package.json").version).toBe("10.2.1");
+    expect(require("nodemailer/package.json").version).toBe("10.6.4");
     expect(require("vitest/package.json").version).toBe("5.1.2");
     expect(require("@vitest/mocker/package.json").version).toBe("5.1.2");
   });

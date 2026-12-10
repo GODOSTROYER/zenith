@@ -54,8 +54,22 @@ const text = (value: string | Buffer): Buffer => {
 const EOF = Buffer.from([0xfe, 0, 0, 2, 0]);
 const OK = Buffer.from([0, 0, 0, 2, 0, 0, 0]);
 
+/**
+ * OK after a statement that changed `character_set_client`, as MySQL 8.4 sends it with its default
+ * `session_track_system_variables` (which includes character_set_client): SERVER_SESSION_STATE_CHANGED
+ * plus a SESSION_TRACK_SYSTEM_VARIABLES record. mysql2 >= 3.26 relies on this to keep escaping values
+ * in the session's charset; without it, it would issue `SELECT @@character_set_client` itself.
+ */
+function okWithClientCharset(charset: string): Buffer {
+  const variable = Buffer.concat([text("character_set_client"), text(charset)]);
+  const record = Buffer.concat([Buffer.from([0]), lenenc(variable.length), variable]);
+  const state = Buffer.concat([lenenc(record.length), record]);
+  return Buffer.concat([Buffer.from([0, 0, 0, 0x02, 0x40, 0, 0]), text(""), state]);
+}
+const SET_NAMES = /^\s*SET\s+NAMES\s+'?([A-Za-z0-9_]+)'?/i;
+
 function greeting(tls: boolean): Buffer {
-  const caps = 1 | 8 | 0x200 | 0x8000 | 0x80000 | (tls ? 0x800 : 0);
+  const caps = 1 | 8 | 0x200 | 0x8000 | 0x80000 | 0x800000 | (tls ? 0x800 : 0);
   const flags = Buffer.alloc(2);
   flags.writeUInt16LE(caps & 0xffff);
   const rest = Buffer.alloc(16);
@@ -153,7 +167,9 @@ export async function mysqlWireFixture(opts: {
           } else if (payload[0] === 3) {
             const sql = payload.subarray(1).toString("utf8");
             stats.queries.push(sql);
-            secure.write(encode(opts.answer?.(sql) ?? {}));
+            const answer = opts.answer?.(sql);
+            const charset = SET_NAMES.exec(sql)?.[1];
+            secure.write(answer === undefined && charset ? packet(okWithClientCharset(charset.toLowerCase()), 1) : encode(answer ?? {}));
           } else if (payload[0] === 1) {
             secure.end();
           } else {

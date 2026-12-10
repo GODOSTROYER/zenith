@@ -1,7 +1,11 @@
 /* A class, not a style attribute: the app's CSP may refuse inline styles. */
+/*
+ * In normal flow at the top of the page, with no z-index lift: the app's own
+ * fixed and portalled layers (mobile header, navigation drawer, dialogs) must
+ * stay above it and clickable. A banner stacked over them hid the mobile
+ * header and blocked its controls.
+ */
 .banner {
-  position: relative;
-  z-index: 2147483000;
   padding: 6px 16px;
   background: #b42318;
   color: #fff;
@@ -11,4 +15,11 @@
 
 .fix {
   font-weight: 400;
+}
+
+/* Phones: keep the warning to a line or two; the setup hint is in the docs and on wider screens. */
+@media (max-width: 640px) {
+  .fix {
+    display: none;
+  }
 }

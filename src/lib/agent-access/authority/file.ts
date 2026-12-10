@@ -492,20 +492,27 @@ export async function fileRateLimit(
   const { claimDataDir } = await import("@/lib/data-lock");
   const { env } = await import("@/lib/env");
   const { resolve } = await import("node:path");
+  // One limiter file per window length. `DurableRateLimiter` sweeps every row
+  // whose window index is below its own minus one, and a minute index is always
+  // far above an hour index, so with one file every one-minute check deleted
+  // the hourly buckets and `link.start.hour` never held. The one-minute file
+  // keeps its original name, so its counts survive the upgrade.
   const global = globalThis as LimiterGlobal;
-  if (!global.__zenithAgentLinkLimiter) {
+  const limiters = (global.__zenithAgentLinkLimiters ??= new Map());
+  let limiter = limiters.get(options.windowMs);
+  if (!limiter) {
     const data = env().ZENITH_DATA;
     claimDataDir(data);
-    global.__zenithAgentLinkLimiter = new DurableRateLimiter(
-      resolve(data, "agent-control", "rate-limits.sqlite")
-    );
+    const name = options.windowMs === 60_000 ? "rate-limits.sqlite" : `rate-limits-${options.windowMs}ms.sqlite`;
+    limiter = new DurableRateLimiter(resolve(data, "agent-control", name));
+    limiters.set(options.windowMs, limiter);
   }
-  global.__zenithAgentLinkLimiter.check(
+  limiter.check(
     { subject: key, integrationId: "link", workspaceId: scope, projectIds: [], scopes: [], expiresAt: "" },
     options
   );
 }
 
 type LimiterGlobal = typeof globalThis & {
-  __zenithAgentLinkLimiter?: import("../control/rate-limit").DurableRateLimiter;
+  __zenithAgentLinkLimiters?: Map<number, import("../control/rate-limit").DurableRateLimiter>;
 };

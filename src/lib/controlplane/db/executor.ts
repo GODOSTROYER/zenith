@@ -291,9 +291,21 @@ export interface PgliteDriverOptions {
 }
 
 export async function openPgliteDriver(opts: PgliteDriverOptions = {}): Promise<Driver> {
-  const { PGlite } = await import("@electric-sql/pglite");
+  const { PGlite, types } = await import("@electric-sql/pglite");
   if (opts.dataDir) fs.mkdirSync(opts.dataDir, { recursive: true });
-  const pg = opts.dataDir ? new PGlite(opts.dataDir) : new PGlite();
+  // PGlite (>= 0.6) parses 'infinity'/'-infinity' dates and timestamps to the number ±Infinity;
+  // postgres.js yields an Invalid Date. Map PGlite to the same Invalid Date so `normalizeValue`
+  // rejects it identically on both engines instead of passing a number through.
+  const dateParsers = Object.fromEntries(
+    [types.DATE, types.TIMESTAMP, types.TIMESTAMPTZ].map((oid) => [
+      oid,
+      (value: string) => {
+        const parsed: unknown = types.parsers[oid](value, oid);
+        return typeof parsed === "number" && !Number.isFinite(parsed) ? new Date(Number.NaN) : parsed;
+      },
+    ])
+  );
+  const pg = new PGlite({ dataDir: opts.dataDir, parsers: dateParsers });
   await pg.waitReady;
   const conn = (q: {
     query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>;

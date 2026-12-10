@@ -15,7 +15,6 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
-  type NodeChange,
   type Node,
 } from "@xyflow/react";
 import { Boxes, FileUp } from "lucide-react";
@@ -502,11 +501,11 @@ function SystemMapInner({ blueprints }: SystemMapProps) {
             zoomOnScroll
             panOnDrag
             panOnScroll={false}
-            onNodesChange={(changes: NodeChange[]) => {
-              const positionChanges = changes.filter(
-                (change): change is Extract<NodeChange, { type: "position" }> =>
-                  change.type === "position" && Boolean(change.position)
-              );
+            onNodesChange={(changes) => {
+              // v13 hands over a NodeChangeset rather than an array.
+              const positionChanges = changes
+                .getByType("position")
+                .filter((change) => Boolean(change.position));
               if (positionChanges.length === 0) return;
               setManualPositions((current) => {
                 const next = { ...current };
@@ -517,7 +516,8 @@ function SystemMapInner({ blueprints }: SystemMapProps) {
             minZoom={MAP_MIN_ZOOM}
             maxZoom={MAP_MAX_ZOOM}
             fitView
-            fitViewOptions={{ padding: 0.22, maxZoom: 1 }}
+            // v13 reads bare numbers as pixels; 9% per side matches v12's legacy 0.22.
+            fitViewOptions={{ padding: "9%", maxZoom: 1 }}
             proOptions={{ hideAttribution: true }}
           >
             <Background gap={22} size={1} color="var(--line)" />

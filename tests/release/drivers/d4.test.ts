@@ -55,6 +55,9 @@ describe("DRV-4 closed operated evidence", () => {
       const gate = manifestFor(`drivers-d4-${id}`);
       expect(gate.requirements).toHaveLength(1);
       expect(gate.command).toContain("--testNamePattern");
+      // Vitest 5 matches the pattern against the title path joined by " > ".
+      const pattern = new RegExp(gate.command[gate.command.indexOf("--testNamePattern") + 1]);
+      expect(pattern.test(`J15 DRV-4 actual owned operated stack > ${id}: browser authority, independent readback and owned cleanup`)).toBe(true);
       expect(gate.requirements[0].test).toBe(`${id}: browser authority, independent readback and owned cleanup`);
     }
     expect(localTargetLane(SCENARIOS.find(scenario => scenario.id === "install")!).evidenceLabel).toBe("local_rehearsal");

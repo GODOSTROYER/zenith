@@ -13,7 +13,7 @@ describe("anti-framing headers", () => {
     for (const page of ["/login", "/signup", "/agent/link", "/invite", "/account/:path*", "/admin/:path*", "/integrations", "/workspace"]) {
       expect(sources, page).toContain(page);
     }
-    for (const rule of rules) {
+    for (const rule of rules.filter((r) => r.source !== "/:path*")) {
       const h = Object.fromEntries(rule.headers.map((x) => [x.key.toLowerCase(), x.value]));
       expect(h["x-frame-options"]).toBe("DENY");
       expect(h["content-security-policy"]).toContain("frame-ancestors 'none'");

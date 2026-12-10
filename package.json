@@ -154,7 +154,7 @@
     "@temporalio/testing": "1.27.0",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.15.0",
-    "@types/nodemailer": "^8.0.1",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",

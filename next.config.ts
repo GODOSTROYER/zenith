@@ -67,8 +67,20 @@ const nextConfig: NextConfig = {
   // builds here; .data is still copied. It applies normally on Linux, which is
   // where Docker and CI build, and the image is protected either way because
   // .dockerignore keeps .data out of the build context entirely.
+  //
+  // Next 16 builds with Turbopack, whose tracer cannot bound the runtime data
+  // paths in the file stores (src/lib/hosted/data/open.ts, tofu/runner.ts,
+  // hosted/build/recipe.ts, secrets/file-backend.ts, compute-catalog/store.ts,
+  // ...) and so matches the whole repository. That put ~280 MB into 256 of
+  // the 305 server functions, over Vercel's 250 MB function limit, and the
+  // production deploy failed. Nothing at run time reads docs/, tests/ or go/
+  // (supabase/migrations, fixtures/, workers/ and deploy/ ARE read, so they
+  // stay traced), and the TypeScript build cache is never needed.
   outputFileTracingExcludes: {
-    "**": [".data/**", ".data-smoke/**", ".data-shots/**"],
+    "**": [
+      ".data/**", ".data-smoke/**", ".data-shots/**",
+      "docs/**", "tests/**", "go/**", "tsconfig.tsbuildinfo",
+    ],
   },
 
   // One headers config for the whole app (see docs/fixes/2026-12-09/auth-hardening.md).

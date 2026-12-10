@@ -911,6 +911,10 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=5120
         run: npm run build
 
+      - name: Verify every server function fits Vercel's size limit
+        # next build succeeds with an oversized trace; Vercel then refuses the deploy.
+        run: node scripts/ci/function-size.mjs
+
       - name: Verify themes in a real browser
         run: npm run test:themes
 

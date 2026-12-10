@@ -3251,8 +3251,8 @@ describe("Wave 5 additive gate inventory", () => {
 describe("mixed run store application-boundary gate", () => {
   const file = "tests/execution/mixed-run-store.test.ts";
   const names = [
-    "refuses malformed 'state version' before create or save touches SQL",
-    "refuses malformed 'child attempts' before create or save touches SQL",
+    "refuses malformed state version before create or save touches SQL",
+    "refuses malformed child attempts before create or save touches SQL",
     "refuses legacy logical environmentId mismatch without changing the retained row or ledger",
     "refuses legacy logical desiredDigest mismatch without changing the retained row or ledger",
     "preserves valid writes, ordered ledger and stale-version refusal",
@@ -3460,11 +3460,11 @@ describe("ownership snapshot final-statement PostgreSQL requirements", () => {
     const prior = priorOwnershipSnapshotRequirements(current);
     expect(prior).toHaveLength(1149);
     expect(createHash("sha256").update(JSON.stringify(prior.map(item => item.id).sort())).digest("hex"))
-      .toBe("92df99d8de16e4ef6e1072114c12aafff513bf43774c12c9c390998308ca5729");
+      .toBe("a7f560e146b602f073a8a1e94070880f051d5f1b1f98e67a9f7a646f3802dd78");
     const verifierPrior = prior.filter(item => !wave5PlatformIds.has(item.id) && !integrationPlatformIds.has(item.id));
     expect(verifierPrior).toHaveLength(1145);
     expect(createHash("sha256").update(JSON.stringify(verifierPrior.map(item => item.id).sort())).digest("hex"))
-      .toBe("349b983956a0d8569c4bc475584e0a6bf69cd5fa476e2b709954536aacc34c00");
+      .toBe("7be50c3f6df0a2a74407e479036b8f61864cb335b460fcdc4d3cf6960c252db5");
     expect(INCIDENT_OWNERSHIP_HARDENING_POSTGRES_REQUIREMENTS).toHaveLength(5);
     const future = { ...current[0], id: "unknown-ownership-snapshot-successor" };
     expect(priorOwnershipSnapshotRequirements([...current, future])).toContainEqual(future);

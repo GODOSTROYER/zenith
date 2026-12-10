@@ -4349,8 +4349,8 @@ export const NATIVE_CREDENTIAL_FACTORY_POSTGRES_REQUIREMENTS = [
 // PROD-MIX-04: exact application-boundary observations require native SQL.
 // PGlite/memory siblings never satisfy these five literal PostgreSQL cases.
 export const MIXED_RUN_STORE_POSTGRES_REQUIREMENTS = [
-  "refuses malformed 'state version' before create or save touches SQL",
-  "refuses malformed 'child attempts' before create or save touches SQL",
+  "refuses malformed state version before create or save touches SQL",
+  "refuses malformed child attempts before create or save touches SQL",
   "refuses legacy logical environmentId mismatch without changing the retained row or ledger",
   "refuses legacy logical desiredDigest mismatch without changing the retained row or ledger",
   "preserves valid writes, ordered ledger and stale-version refusal",

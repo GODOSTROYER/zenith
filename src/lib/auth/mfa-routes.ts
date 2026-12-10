@@ -77,8 +77,9 @@ export async function guardPrivilegedRoute(req: NextRequest, adminMutation = fal
     if (req.headers.has("authorization")) {
       const { requireCredentialAuthority } = await import("@/lib/agent-access/authority");
       // Agent kill switch (D4): with ZENITH_AGENT_CONTROL unset a `za_` bearer earns no machine exception here either.
+      // Scoped to `za_` agent credentials only: other bearer kinds (e.g. workspace API keys) are not agent control.
       const { agentControlEnabled, AGENT_CONTROL_DISABLED_MESSAGE } = await import("@/lib/agent-access/control-switch");
-      if (!agentControlEnabled()) throw new ApiError(AGENT_CONTROL_DISABLED_MESSAGE, 401);
+      if (/^Bearer za_/.test(req.headers.get("authorization") ?? "") && !agentControlEnabled()) throw new ApiError(AGENT_CONTROL_DISABLED_MESSAGE, 401);
       let credential;
       try { credential = await (await requireCredentialAuthority()).verify(req.headers.get("authorization")); }
       catch { throw new ApiError("Supply a verified integration credential.", 403); }

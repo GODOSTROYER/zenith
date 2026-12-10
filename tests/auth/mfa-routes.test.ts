@@ -168,11 +168,23 @@ describe("concrete approval, action and MFA routes", () => {
     expect(mocks.action).toHaveBeenCalledOnce();
   });
   it("does not mistake a bogus Authorization header for verified machine transport", async () => {
-    // With agent control off, D4 now refuses every bearer with 401 before this
-    // guard runs. Turn it on so the test still proves the guard itself refuses.
+    // With agent control off, D4 refuses a `za_` bearer inside this guard with
+    // 401. Turn it on so the test proves the credential check itself refuses.
     vi.stubEnv("ZENITH_AGENT_CONTROL", "1");
     mocks.claims.mockResolvedValue(answer("aal1"));
     expect((await actionRoute(request("/api/actions/deploy.cancel", { mode: "execute" }, "POST", { authorization: "Bearer invalid" }), ctx)).status).toBe(403);
+    expect(mocks.action).not.toHaveBeenCalled();
+  });
+  it("applies the agent kill switch (D4) to za_ bearers only", async () => {
+    vi.stubEnv("ZENITH_AGENT_CONTROL", "0");
+    mocks.claims.mockResolvedValue(answer("aal1"));
+    const za = await actionRoute(request("/api/actions/deploy.cancel", { mode: "execute" }, "POST", { authorization: "Bearer za_disabled" }), ctx);
+    expect(za.status).toBe(401);
+    expect(JSON.stringify(await za.json())).toContain("ZENITH_AGENT_CONTROL");
+    // Any other bearer kind (e.g. a workspace API key) is not governed by the
+    // agent switch: it falls through to ordinary credential verification.
+    const other = await actionRoute(request("/api/actions/deploy.cancel", { mode: "execute" }, "POST", { authorization: "Bearer zk_other" }), ctx);
+    expect(other.status).toBe(403);
     expect(mocks.action).not.toHaveBeenCalled();
   });
   it("only the server-confirmed AAL2 session completes the MFA flow", async () => {

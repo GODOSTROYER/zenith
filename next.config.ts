@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
   // in docs/RUNNING.md keeps working.
   output: "standalone",
 
+  // Next 16 `next dev` otherwise writes AGENTS.md/CLAUDE.md agent instructions
+  // into the repository root; keep dev and CI checkouts unchanged.
+  agentRules: false,
+
   // The broker reads its committed wasm and sibling hash manifest at runtime.
   // Product actions and older agent routes can reach it through the action
   // bridge too, so include the bundle for every API route, not just REST/MCP v3.

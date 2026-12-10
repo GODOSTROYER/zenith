@@ -889,7 +889,7 @@ describe("canonical execution and evidence in CI", () => {
     const uploads = job.steps.filter((step) => step.uses?.startsWith("actions/upload-artifact@"));
     expect(uploads).toHaveLength(1);
     const upload = uploads[0];
-    expect(upload.uses).toBe("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02");
+    expect(upload.uses).toBe("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9");
     expect(upload.if).toBe("always()");
     expect(upload["continue-on-error"] ?? false).toBe(false);
     // The artifact embeds only a validated scalar receipt. The immutable local

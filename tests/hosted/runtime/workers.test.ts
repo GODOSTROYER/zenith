@@ -30,7 +30,7 @@ describe("the copies stay copies", () => {
   });
 
   it("decides the cache policy for the same paths the gateway does", async () => {
-    for (const p of ["assets/app-abc123.js", "index.html", "assets/logo.svg", "assets/index-4f2a9c1b.css"])
+    for (const p of ["assets/app-abc123.js", "index.html", "assets/logo.svg", "assets/index-4f2a9c1b.css", "assets/index-CIpU--zA.js", "assets/a-b.js"])
       expect(gatewayWorker.HASHED_ASSET_RE.test(p), p).toBe(isHashedAssetPath(p));
   });
 

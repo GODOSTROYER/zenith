@@ -94,7 +94,7 @@ import {
   storeError,
   tenantOf,
 } from "./pg/registry";
-import { requestSnapshot } from "./request-snapshot";
+import { outsideSnapshot, requestSnapshot } from "./request-snapshot";
 import type {
   AuditCountResult,
   AuditFilter,
@@ -162,6 +162,8 @@ export interface Snapshot {
   scope: Set<string>;
   /** `workspace_versions.version` at load, so a bump does not need a re-read */
   feed: Map<string, number>;
+  /** `version|updated_at` of each feed row at load: where a stream's poll starts */
+  feedMarks: Map<string, string>;
   /** version of the install-global settings row at load */
   settingsVersion: number;
   /** projects named by `save(projectId)` since the last flush */
@@ -172,6 +174,16 @@ export interface Snapshot {
 
 const canonical = (row: unknown): string => JSON.stringify(row);
 
+/**
+ * A `workspace_versions` row as the change feed compares it. Timestamps are
+ * normalised so PostgREST's rendering and a JS ISO string of the same instant
+ * match.
+ */
+const feedMark = (version: unknown, updatedAt: unknown): string => {
+  const t = Date.parse(String(updatedAt ?? ""));
+  return `${Number(version ?? 0)}|${Number.isFinite(t) ? t : String(updatedAt ?? "")}`;
+};
+
 const bkey = (collection: string, id: string, workspaceId = ""): string =>
   `${collection}:${workspaceId}:${id}`;
 
@@ -181,6 +193,7 @@ const emptySnapshot = (data: Database): Snapshot => ({
   dirty: new Set(),
   scope: new Set(),
   feed: new Map(),
+  feedMarks: new Map(),
   settingsVersion: 0,
   touched: { ids: new Set(), all: false },
   scheduled: false,
@@ -290,7 +303,10 @@ export async function loadSnapshot(
 
   for (const id of ctx.workspaceIds) snap.scope.add(id);
   for (const r of rows.get("workspaces") ?? []) snap.scope.add(String(r.id));
-  for (const r of feedRows) snap.feed.set(String(r.workspace_id), Number(r.version ?? 0));
+  for (const r of feedRows) {
+    snap.feed.set(String(r.workspace_id), Number(r.version ?? 0));
+    snap.feedMarks.set(String(r.workspace_id), feedMark(r.version, r.updated_at));
+  }
 
   return snap;
 }
@@ -722,44 +738,72 @@ function rebaseline(snap: Snapshot, captured: Captured): void {
 const POLL_MS = 2_000;
 
 type GFeed = typeof globalThis & {
-  __zenithPgListeners?: Set<(c: StoreChange) => void>;
+  __zenithPgListeners?: Map<(c: StoreChange) => void, Set<string>>;
   __zenithPgPoll?: ReturnType<typeof setInterval>;
-  __zenithPgSeen?: Map<string, number>;
+  __zenithPgSeen?: Map<string, string>;
 };
 
-const listeners = (): Set<(c: StoreChange) => void> =>
-  ((globalThis as GFeed).__zenithPgListeners ??= new Set());
+/** Every listener, with the workspaces it was subscribed for. */
+const listeners = (): Map<(c: StoreChange) => void, Set<string>> =>
+  ((globalThis as GFeed).__zenithPgListeners ??= new Map());
 
-const seenVersions = (): Map<string, number> =>
+/**
+ * Per workspace, the feed row as last seen: `version|updated_at`.
+ *
+ * Both, not the version alone. `bumpFeed` computes the next version from what
+ * *its* snapshot loaded, so two requests that loaded version 5 both write 6 —
+ * and a poller comparing versions with `<=` saw the first and never the
+ * second. `updated_at` moves on every bump, so any difference is movement.
+ */
+const seenFeed = (): Map<string, string> =>
   ((globalThis as GFeed).__zenithPgSeen ??= new Map());
 
 async function pollFeed(): Promise<void> {
-  // Deliberately the non-demanding accessor: the poller runs on a timer, not
-  // on a caller's behalf, so "nobody has primed a snapshot yet" is a reason to
-  // poll nothing this tick, not a fault to raise from an interval callback.
-  const snap = requestSnapshot() as Snapshot | undefined ?? primedSnapshot();
-  const ids = snap ? [...snap.scope] : [];
-  if (ids.length === 0 || listeners().size === 0) return;
+  // The workspaces to watch are the listeners' own, recorded when each one
+  // subscribed. This used to read `requestSnapshot()` here — but the interval
+  // is created inside the *first* stream's request, so it inherited that
+  // request's snapshot for good: every later stream on another workspace was
+  // never polled for, and once that first request's scope was gone the poller
+  // watched nothing at all.
+  const ids = new Set<string>();
+  for (const scope of listeners().values()) for (const id of scope) ids.add(id);
+  if (ids.size === 0) return;
   const { data, error } = await pgClient()
     .from("workspace_versions")
-    .select("workspace_id,version,touched_projects")
-    .in("workspace_id", ids);
+    .select("workspace_id,version,touched_projects,updated_at")
+    .in("workspace_id", [...ids]);
   if (error) return; // a transient feed failure must not take the stream down
-  const seen = seenVersions();
-  const projectIds = new Set<string>();
-  let moved = false;
+  const seen = seenFeed();
+  const moved = new Map<string, Set<string> | "all">();
   for (const row of (data ?? []) as Row[]) {
     const id = String(row.workspace_id);
-    const version = Number(row.version ?? 0);
+    const mark = feedMark(row.version, row.updated_at);
     const before = seen.get(id);
-    seen.set(id, version);
-    if (before === undefined || version <= before) continue;
-    moved = true;
-    for (const p of (row.touched_projects as string[] | null) ?? []) projectIds.add(p);
+    seen.set(id, mark);
+    if (before === mark) continue;
+    // First sight of a workspace nobody seeded: it may have moved, it may not.
+    // A spurious wake costs one reload whose hash matches; a missed one is a
+    // stale screen until reload, so the doubt goes to "moved".
+    const projects = (row.touched_projects as string[] | null) ?? [];
+    moved.set(id, projects.length === 0 ? "all" : new Set(projects));
   }
-  if (!moved) return;
-  const change: StoreChange = { projectIds: [...projectIds] };
-  for (const fn of listeners()) fn(change);
+  if (moved.size === 0) return;
+  for (const [fn, scope] of listeners()) {
+    const projectIds = new Set<string>();
+    let all = false;
+    for (const id of scope) {
+      const m = moved.get(id);
+      if (m === undefined) continue;
+      if (m === "all") all = true;
+      else for (const p of m) projectIds.add(p);
+    }
+    if (!all && projectIds.size === 0) continue;
+    try {
+      fn({ projectIds: all ? [] : [...projectIds] });
+    } catch {
+      /* one listener's failure is not the feed's */
+    }
+  }
 }
 
 /**
@@ -768,6 +812,11 @@ async function pollFeed(): Promise<void> {
  * One poller per process, not per listener: a hundred open streams must cost
  * one query per tick, not a hundred. It starts with the first listener and is
  * cleared with the last, so an idle process makes no queries at all.
+ *
+ * The listener is watched for the workspaces of the snapshot in scope when it
+ * subscribes (the stream's request), and the feed versions that snapshot
+ * loaded seed what counts as "already seen" — so a write that lands between
+ * the load and the first poll is still a change.
  */
 function onChange(fn: (c: StoreChange) => void): () => void {
   const g = globalThis as GFeed;
@@ -776,9 +825,18 @@ function onChange(fn: (c: StoreChange) => void): () => void {
   // (`reset()`, a seed) so a listener does not miss it. The ordinary local echo
   // is `announce()` below.
   const offLocal = FileStore.onChange(fn);
-  listeners().add(fn);
+  const snap = (requestSnapshot() as Snapshot | undefined) ?? primedSnapshot();
+  const scope = new Set(snap?.scope ?? []);
+  const seen = seenFeed();
+  for (const id of scope) {
+    const mark = snap?.feedMarks.get(id);
+    if (!seen.has(id) && mark !== undefined) seen.set(id, mark);
+  }
+  listeners().set(fn, scope);
   if (!g.__zenithPgPoll) {
-    g.__zenithPgPoll = setInterval(() => void pollFeed(), POLL_MS);
+    // Outside the caller's async context: the timer outlives the request that
+    // started it and must not pin its snapshot (see `outsideSnapshot`).
+    g.__zenithPgPoll = outsideSnapshot(() => setInterval(() => void pollFeed(), POLL_MS));
     (g.__zenithPgPoll as { unref?: () => void }).unref?.();
   }
   return () => {
@@ -803,7 +861,7 @@ function onChange(fn: (c: StoreChange) => void): () => void {
 function announce(projectId?: string): void {
   if (listeners().size === 0) return;
   const change: StoreChange = { projectIds: projectId ? [projectId] : [] };
-  for (const fn of listeners())
+  for (const fn of listeners().keys())
     try {
       fn(change);
     } catch {

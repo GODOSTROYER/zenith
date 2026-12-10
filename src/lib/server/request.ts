@@ -103,6 +103,25 @@ async function flushMutation(req: NextRequest): Promise<void> {
  * then read entirely from memory.
  */
 async function prefetch(req: NextRequest, integration?: IntegrationRequestAccess): Promise<unknown> {
+  const load = await snapshotLoader(req, integration);
+  return load?.();
+}
+
+/**
+ * A loader of this caller's store snapshot, for a handler that outlives the one
+ * `route()` loaded before it ran — a stream. `undefined` on the file store,
+ * where `db()` is already live and there is nothing to reload.
+ *
+ * The caller is resolved once, here, and every load reads *that* caller's
+ * slice: a session cookie that expires while a stream is open must not turn
+ * the next load into nobody's rows (and so a "project deleted" end-of-stream).
+ * Whether they may still read at all is the stream guard's question
+ * (`membershipCheck`), asked on every tick.
+ */
+export async function snapshotLoader(
+  req: NextRequest,
+  integration?: IntegrationRequestAccess
+): Promise<(() => Promise<unknown>) | undefined> {
   const { isPostgres } = await import("@/lib/db/store");
   if (!isPostgres()) return undefined;
   // The session is read here rather than taken from `resolveRequest`, because
@@ -126,7 +145,8 @@ async function prefetch(req: NextRequest, integration?: IntegrationRequestAccess
     nobody = isSupabaseConfigured() && !isNavigator(req);
   }
   const { loadSnapshot, pgClient } = await import("@/lib/db/postgres-store");
-  return loadSnapshot(pgClient(), user ? { id: user.id, email: user.email } : nobody ? { id: "", email: "" } : null);
+  const who = user ? { id: user.id, email: user.email } : nobody ? { id: "", email: "" } : null;
+  return () => loadSnapshot(pgClient(), who);
 }
 
 /** The permission a route needs, stated once instead of re-typed per handler. */

@@ -23,6 +23,7 @@ export {
   currentRequest,
   intParam,
   route,
+  snapshotLoader,
   type RequestState,
   type RouteGrant,
   type RouteOptions,

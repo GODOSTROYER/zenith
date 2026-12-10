@@ -53,7 +53,7 @@ export const WORKER_CACHE_CONTROL = {
 } as const;
 
 /** Copied from the gateway: only a name that changes with its bytes may be cached. */
-export const HASHED_ASSET_RE = /^assets\/(?:[^/]+\/)*[^/]*[-.][0-9a-zA-Z_]{6,}\.[0-9a-z]+$/;
+export const HASHED_ASSET_RE = /^assets\/(?:[^/]+\/)*[^/]*[-.][0-9a-zA-Z_-]{6,}\.[0-9a-z]+$/;
 
 /** The app session cookie. The only cookie this platform sets on an app host. */
 export const APP_SESSION_COOKIE = "__Host-zenith_app";

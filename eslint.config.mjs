@@ -1,13 +1,11 @@
-import { dirname, relative, resolve } from "path";
-import { fileURLToPath } from "url";
+import { relative, resolve } from "path";
 import { createRequire } from "node:module";
 import { statSync } from "node:fs";
-import { FlatCompat } from "@eslint/eslintrc";
 
-// Next 15.5.29 uses only globSync(string, { onlyDirectories: true }) from
+// Next 16.5.1 uses only globSync(string, { onlyDirectories: true }) from
 // fast-glob, in get-root-dirs. Its scoped npm alias removes the unpatched
-// micromatch/braces chain. Adapt that call before FlatCompat loads the
-// unchanged rules: retain literal roots, include directory symlinks and
+// micromatch/braces chain. Adapt that call before the Next flat configs load
+// the unchanged rules: retain literal roots, include directory symlinks and
 // exclude files and the base of a trailing globstar. This is the module
 // resolved by this exact Next plugin, not the root glob used by E2B.
 const require = createRequire(import.meta.url);
@@ -66,7 +64,10 @@ if (!nextGlob[adaptedGlob]) {
   Object.defineProperty(nextGlob, adaptedGlob, { value: true });
 }
 
-const compat = new FlatCompat({ baseDirectory: dirname(fileURLToPath(import.meta.url)) });
+// eslint-config-next 16 ships native flat configs. They are loaded only after
+// the adapter above is installed, because loading them requires the plugin.
+const { default: nextCoreWebVitals } = await import("eslint-config-next/core-web-vitals");
+const { default: nextTypescript } = await import("eslint-config-next/typescript");
 
 /**
  * Next.js recommended rules plus TypeScript. A leading underscore marks a
@@ -74,7 +75,24 @@ const compat = new FlatCompat({ baseDirectory: dirname(fileURLToPath(import.meta
  * the provider adapters are full of them.
  */
 const config = [
-  ...compat.extends("next/core-web-vitals", "next/typescript"),
+  ...nextCoreWebVitals,
+  ...nextTypescript,
+  // eslint-config-next 16 moved to eslint-plugin-react-hooks 7, whose preset
+  // adds React Compiler diagnostics that Next 15 (react-hooks 5.2.0) never ran.
+  // These six report 142 existing patterns across src/, fixtures/ and tests/;
+  // migrating them is a component refactor tracked separately from this
+  // dependency bump, so they stay at their Next 15 state (absent). Every other
+  // new react-hooks 7 rule is clean and stays on as a gate.
+  {
+    rules: {
+      "react-hooks/set-state-in-effect": "off",
+      "react-hooks/refs": "off",
+      "react-hooks/purity": "off",
+      "react-hooks/immutability": "off",
+      "react-hooks/static-components": "off",
+      "react-hooks/globals": "off",
+    },
+  },
   {
     rules: {
       "@typescript-eslint/no-unused-vars": [

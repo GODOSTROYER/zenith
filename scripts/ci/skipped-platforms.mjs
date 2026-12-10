@@ -7,6 +7,8 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 export const WINDOWS_NAME = 'private login config Windows refuses inherited ACLs that grant other identities access';
+// Reports keep fullName space-joined; Vitest 5 matches --testNamePattern against the " > "-joined title path.
+export const WINDOWS_PATTERN = '^private login config > Windows refuses inherited ACLs that grant other identities access$';
 export const GO_NAME = 'TestRealSystemctlAndJournalctl';
 export const GO_PACKAGE = 'github.com/GODOSTROYER/zenith/go/internal/machine/ops';
 export const WINDOWS_EXCLUDED = {
@@ -179,7 +181,7 @@ export function run(kind, destination) {
       let child, parsed, reportState = 'missing';
       phase = 'windows_execution';
       try {
-        capture(process.execPath, [path.join(root, 'node_modules/vitest/vitest.mjs'), 'run', 'tests/cli/config.test.ts', '--project=node', '--maxWorkers=1', '--no-file-parallelism', '--testNamePattern=^' + WINDOWS_NAME + '$', '--reporter=json', '--outputFile=' + report], { cwd: root, env, observe: value => { child = value; } });
+        capture(process.execPath, [path.join(root, 'node_modules/vitest/vitest.mjs'), 'run', 'tests/cli/config.test.ts', '--project=node', '--maxWorkers=1', '--no-file-parallelism', '--testNamePattern=' + WINDOWS_PATTERN, '--reporter=json', '--outputFile=' + report], { cwd: root, env, observe: value => { child = value; } });
       } finally {
         if (fs.existsSync(report)) {
           try { parsed = JSON.parse(fs.readFileSync(report, 'utf8')); reportState = 'parsed'; } catch { reportState = 'malformed'; }

@@ -242,7 +242,7 @@ const DEFAULT_PROVIDER_SETS: Partial<Record<ProviderKey, ProviderSetName>> = {
   zenith: "kubernetes",
 };
 
-function providerSetFor(provider: ProviderKey, overrides?: WorkspaceOverrides): ProviderSetName | ProviderSetSpec {
+export function providerSetFor(provider: ProviderKey, overrides?: WorkspaceOverrides): ProviderSetName | ProviderSetSpec {
   const chosen = overrides?.providerSet?.(provider) ?? DEFAULT_PROVIDER_SETS[provider];
   if (!chosen) throw new StepFailedError(`Environments on ${provider} are not executed through OpenTofu by this worker.`);
   return chosen;

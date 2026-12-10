@@ -15,6 +15,9 @@ export const PLATFORM_PATHS: readonly {
   methods: Readonly<Partial<Record<string, PlatformAccess>>>;
 }[] = [
   { path: new RegExp(`^${ROOT}/audit/exports$`), methods: { GET: "browser-only", POST: "browser-only" } },
+  // Workspace API keys: creating, listing and revoking keys is a person's act in the web app; a key never manages keys.
+  { path: new RegExp(`^${ROOT}/api-keys$`), methods: { GET: "browser-only", POST: "browser-only" } },
+  { path: new RegExp(`^${ROOT}/api-keys/${ID}/revoke$`), methods: { POST: "browser-only" } },
   { path: new RegExp(`^${ROOT}/capabilities/(?:propose|check)$`), methods: { POST: "bearer-capable" } },
   { path: new RegExp(`^${ROOT}/operations$`), methods: { GET: "bearer-capable" } },
   { path: new RegExp(`^${ROOT}/operations/${ID}$`), methods: { GET: "bearer-capable" } },
@@ -34,6 +37,7 @@ export const PLATFORM_PATHS: readonly {
   // reads authorised by the broker (authorizeRead); placement is a POST only to carry constraints
   { path: new RegExp(`^${ROOT}/environments/${ID}/(?:resources|drift|incidents)$`), methods: { GET: "bearer-capable" } },
   { path: new RegExp(`^${ROOT}/environments/${ID}/placement$`), methods: { POST: "bearer-capable" } },
+  { path: new RegExp(`^${ROOT}/environments/${ID}/compute-recommendations$`), methods: { POST: "bearer-capable" } },
   // Spend: estimate, provider-reported actual spend and forecast are readable; reading the provider's billing API needs the person's browser.
   { path: new RegExp(`^${ROOT}/environments/${ID}/spend$`), methods: { GET: "bearer-capable", POST: "browser-only" } },
   { path: new RegExp(`^${ROOT}/environments/${ID}/teardown-review$`), methods: { GET: "bearer-capable", POST: "bearer-capable" } },
@@ -86,8 +90,8 @@ export const PLATFORM_PATHS: readonly {
   { path: new RegExp(`^${ROOT}/recovery/items/${ID}/decide$`), methods: { POST: "browser-only" } },
   // Coding-agent runs spend the workspace's model budget and stage a proposal: a workspace admin's own browser only.
   { path: new RegExp(`^${ROOT}/coding-agent/runs$`), methods: { GET: "browser-only", POST: "browser-only" } },
-  { path: new RegExp(`^${ROOT}/coding-agent/runs/${ID}$`), methods: { GET: "browser-only" } },
-  { path: new RegExp(`^${ROOT}/coding-agent/runs/${ID}/(?:resume|cancel|adopt)$`), methods: { POST: "browser-only" } },
+  { path: new RegExp(`^${ROOT}/coding-agent/runs/${ID}$`), methods: { GET: "browser-only", DELETE: "browser-only" } },
+  { path: new RegExp(`^${ROOT}/coding-agent/runs/${ID}/(?:resume|cancel|adopt|handoff)$`), methods: { POST: "browser-only" } },
   { path: new RegExp(`^${ROOT}/capability-catalog$`), methods: { GET: "bearer-capable" } },
   // Managed serving (PROD-MAN-02/03): the promised service catalog and a member's view of custom domains are readable; claiming, proving and
   // revoking a domain decide who may serve a hostname, so they need an admin's own browser.
@@ -98,7 +102,9 @@ export const PLATFORM_PATHS: readonly {
   // Installation and repository binding require the human admin's browser session.
   { path: new RegExp(`^${ROOT}/github/callback$`), methods: { GET: "browser-only", POST: "browser-only" } },
   { path: new RegExp(`^${ROOT}/github/binding$`), methods: { GET: "browser-only", POST: "browser-only" } },
-  { path: new RegExp(`^${ROOT}/github/binding/unbind$`), methods: { POST: "browser-only" } },
+  { path: new RegExp(`^${ROOT}/github/binding/(?:unbind|sync)$`), methods: { POST: "browser-only" } },
+  { path: new RegExp(`^${ROOT}/github/(?:discovery|project-source)$`), methods: { GET: "browser-only", POST: "browser-only" } },
+  { path: new RegExp(`^${ROOT}/github/branches$`), methods: { GET: "browser-only" } },
   { path: new RegExp(`^${ROOT}/github/inspect$`), methods: { GET: "browser-only" } },
   { path: new RegExp(`^${ROOT}/github/webhook$`), methods: { POST: "webhook-signed" } },
   // Billing (PROD-MAN-06, managed mode only): a member reads plan and usage and an admin downloads the tenant export (both a person in the browser);

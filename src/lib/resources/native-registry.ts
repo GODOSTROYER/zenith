@@ -123,11 +123,15 @@ function assertRegistrable(provider: ProviderKey, type: string, schema: z.ZodTyp
   if (prefix === undefined) throw new Error(`Unknown provider "${provider}".`);
   if (!new RegExp(`^${prefix}:[A-Za-z][A-Za-z0-9_]{0,80}$`).test(type))
     throw new Error(`Native type "${type}" must look like "${prefix}:<name>" for provider ${provider}.`);
-  // Unwrap transforms (pipes) so a `.strict().transform(...)` schema is still recognised as strict; refine keeps the type.
-  let inner: z.ZodType = schema;
-  while (inner instanceof z.ZodPipe) inner = inner._zod.def.in as z.ZodType;
-  if (inner instanceof z.ZodObject && !(inner._zod.def.catchall instanceof z.ZodNever))
-    throw new Error(`Native schema for ${provider} ${type} must be .strict(): unknown keys must be rejected, not passed to a provider API.`);
+  // Zod 4 keeps refinements on their object and represents transformations and
+  // preprocessing as pipes. Inspect both ends so neither wrapper hides a loose
+  // object. Strict objects reject their catchall through ZodNever.
+  const inspect = (inner: z.core.$ZodType): void => {
+    if (inner instanceof z.ZodPipe) { inspect(inner.in); inspect(inner.out); }
+    if (inner instanceof z.ZodObject && !(inner._zod.def.catchall instanceof z.ZodNever))
+      throw new Error(`Native schema for ${provider} ${type} must be .strict(): unknown keys must be rejected, not passed to a provider API.`);
+  };
+  inspect(schema);
 }
 
 function registry(): Map<string, NativeTypeEntry> {

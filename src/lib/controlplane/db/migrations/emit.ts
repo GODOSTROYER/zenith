@@ -1,5 +1,5 @@
 /**
- * Renders `supabase/migrations/0026_platform_core.sql` from the TypeScript
+ * Renders `supabase/migrations/0029_platform_core.sql` from the TypeScript
  * migrations — the ONLY way that file is produced. It is never hand-edited: a
  * test (`tests/controlplane/migrations.test.ts`) fails when the committed file
  * differs by even one byte from what `renderSupabaseMigration()` returns now,
@@ -23,7 +23,7 @@
 import { BOOTSTRAP_SQL } from "./bootstrap";
 import { PLATFORM_MIGRATIONS, migrationChecksum } from "./index";
 
-export const EMITTED_FILE = "0026_platform_core.sql";
+export const EMITTED_FILE = "0029_platform_core.sql";
 
 const HARDENING_SQL = `do $$
 declare
@@ -56,6 +56,11 @@ begin
     if to_regclass('platform.workspace_mfa_controls') is not null then
       revoke all on table platform.workspace_mfa_controls from service_role;
       grant select, insert, update on table platform.workspace_mfa_controls to service_role;
+    end if;
+    -- API keys are revoked, never deleted: the rows are the keys' audit history.
+    if to_regclass('platform.api_keys') is not null then
+      revoke all on table platform.api_keys from service_role;
+      grant select, insert, update on table platform.api_keys to service_role;
     end if;
     -- Permanent agent receipts keep their narrower migration-specific grants.
     -- Guard absence for the exact legacy schema6 upgrade fixture.
@@ -200,7 +205,7 @@ $$;
 
 const quote = (text: string): string => `'${text.replace(/'/g, "''")}'`;
 
-/** The exact text of `supabase/migrations/0026_platform_core.sql`. */
+/** The exact text of `supabase/migrations/0029_platform_core.sql`. */
 export function renderSupabaseMigration(): string {
   const parts: string[] = [
     `-- Zenith platform control store (ADR-0002) — schema \`platform\`.

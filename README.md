@@ -78,6 +78,15 @@ For environment variables, Docker, authentication and Vercel/Postgres deployment
 
 Managed hosting and multicloud placement shown on the public site are **in-development concepts**, not a currently operated hosting service. Cloud logos communicate the product direction; they do not override these availability boundaries.
 
+## Repositories and Gimbal
+
+GitHub sign-in is separate from repository access; setup is in [docs/github-auth.md](docs/github-auth.md).
+Connect selected GitHub repositories in **Repositories**, attach one to a
+project, and open **Gimbal** for static or model-assisted analysis of an exact
+commit. Review the requirements and manifest diff, or continue through the
+scoped Claude Code/MCP handoff. See the [repository analysis guide](docs/platform/operations/GITHUB-ANALYSIS.md)
+for setup, access revocation, retention, upgrade requirements, and release checks.
+
 ## How it works
 
 ```mermaid

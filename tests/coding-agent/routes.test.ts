@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { isPlatformBearerRequest, platformAccess } from "@/app/api/platform/v1/_lib/bearer-paths";
+import { runCallErrorText, stopReasonText } from "@/app/(product)/platform/coding-agent/labels";
 
 const ROOT = "/api/platform/v1/coding-agent";
 const routeFile = (...p: string[]) => readFileSync(path.resolve("src/app/api/platform/v1/coding-agent", ...p, "route.ts"), "utf8");
@@ -37,7 +38,10 @@ describe("route wiring", () => {
     const start = routeFile("runs");
     expect(start).toContain("agentAdmin(req)");
     expect(start).toContain("createRun(await codingAgentControl()");
-    expect(readFileSync(path.resolve("src/lib/coding-agent/platform.ts"), "utf8")).toContain("modelConfigured: anthropicKeyPresent");
+    expect(readFileSync(path.resolve("src/lib/coding-agent/platform.ts"), "utf8")).toContain("modelConfigured: async () => modelWorkerAvailable(await platformDb())");
+    // The web side holds no model key: it reads the worker capability lease, never ANTHROPIC_API_KEY.
+    const platformCode = readFileSync(path.resolve("src/lib/coding-agent/platform.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(platformCode).not.toMatch(/anthropic|ANTHROPIC_API_KEY/);
     expect(start).toContain(".strict()");
     const resume = routeFile("runs", "[id]", "resume");
     expect(resume).toContain("resumeRun(await codingAgentControl()");
@@ -116,3 +120,48 @@ describe("operator page", () => {
   });
 });
 
+describe("web process without a model key", () => {
+  const page = (...p: string[]) => readFileSync(path.resolve("src/app/(product)/platform/coding-agent", ...p), "utf8");
+
+  it("the page says honestly that the key is configured on the execution worker, not the web app", () => {
+    const list = page("page.tsx");
+    expect(list).toContain("on the execution worker, never on this web app");
+    expect(list).toContain("ANTHROPIC_API_KEY");
+  });
+
+  it("a run stopped for want of a key names the worker as the place to set it", () => {
+    const text = stopReasonText({ kind: "provider_error", detail: "model_not_configured" })!;
+    expect(text).toMatch(/execution worker/);
+    expect(text).toMatch(/ANTHROPIC_API_KEY/);
+    expect(text).toMatch(/resume/);
+  });
+
+  it("start/resume/cancel refusals get distinct messages: MFA required, MFA unverifiable, identity unverifiable, no model key, service unavailable", () => {
+    const messages = [
+      runCallErrorText({ status: 403, code: "mfa_required" }),
+      runCallErrorText({ status: 503, code: "policy_unavailable", mentionsMfa: true }),
+      runCallErrorText({ status: 503, code: "policy_unavailable", mentionsMfa: false }),
+      runCallErrorText({ status: 503, code: "platform_store_unavailable", reason: "model_not_configured" }),
+      runCallErrorText({ status: 503, code: "platform_store_unavailable" }),
+    ];
+    for (const m of messages) expect(m).toBeTruthy();
+    expect(new Set(messages).size).toBe(messages.length);
+    expect(messages[0]).toMatch(/MFA/);
+    expect(messages[1]).toMatch(/MFA status could not be verified/);
+    expect(messages[2]).not.toMatch(/MFA/);
+    expect(messages[3]).toMatch(/execution worker/);
+    expect(messages[4]).toMatch(/unavailable/);
+    for (const m of messages) expect(m).not.toMatch(/could not be confirmed/);
+    // anything else falls back to the shared generic text
+    expect(runCallErrorText({ status: 500 })).toBeUndefined();
+  });
+
+  it("the run controls read the error code and reason and use the distinct messages before the generic fallback", () => {
+    const controls = page("run-controls.tsx");
+    // Integration: PR #74's api() call is kept; the shared ApiError now carries details.reason (src/lib/client/api.ts).
+    expect(controls).toContain("runCallErrorText(specific)");
+    expect(readFileSync(path.resolve("src/lib/client/api.ts"), "utf8")).toContain("e.details.reason");
+    expect(controls).toMatch(/known \?\? /);
+    expect(controls).toContain("mutationError(failure)");
+  });
+});

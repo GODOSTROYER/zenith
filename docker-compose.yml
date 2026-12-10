@@ -1,10 +1,104 @@
-# Zenith — LocalStack for local development, plus the whole app in a container.
+# Zenith — LocalStack for local development, the app in a container, and a
+# production-shaped full stack for local verification.
 #
-#   docker compose up localstack        LocalStack only (for `npm run dev` on the host)
-#   docker compose --profile app up     LocalStack + Zenith in containers
+#   docker compose up localstack                     LocalStack only (for `npm run dev` on the host)
+#   docker compose --profile app up                  LocalStack + Zenith (file store, demo-capable)
+#   docker compose --profile full up -d --wait       LocalStack + platform Postgres + migrate +
+#                                                    Temporal (mTLS) + execution worker + API
+#   docker compose --profile full --profile backup up -d
+#                                                    ...plus the encrypted platform-DB backup loop
+#                                                    (needs ZENITH_BACKUP_AGE_RECIPIENTS)
+#
+# Every service except `localstack` sits behind a profile, so the bare `up`
+# never starts more than LocalStack. `app` and `full` both publish 3400 by
+# default — run one or the other (or move one with ZENITH_PORT / ZENITH_FULL_PORT).
 #
 # `zenith` sits behind the `app` profile, so the bare `up` never starts it: the
 # common case is a host dev server talking to a containerised LocalStack.
+#
+# Auth (D1): the `app` and `full` API containers need Supabase keys in `.env` at build time, or
+# the explicit demo opt-in. Without either it refuses to start and says why.
+#
+#   ZENITH_DEMO_MODE=1 docker compose --profile app up --build
+#   ZENITH_DEMO_MODE=1 docker compose --profile full up -d --wait
+#
+# runs the keyless local demo: no sign-in, EVERY visitor who can reach the
+# port is an admin, a warning is logged and every page shows a banner. Never
+# for anything other people can reach.
+#
+# ── What `full` is and is not ─────────────────────────────────────────────────
+# It is the real topology on one machine: the same images the release workflows
+# build (ghcr.io/godostroyer/zenith-{api,execution-worker,platform-migrate}),
+# the platform schema migrated by the one-shot migrate image before anything
+# starts, and the worker polling an mTLS Temporal. It is NOT a production
+# installation:
+#   - Keys and the Temporal CA are generated on first `up` by `dev-init` into
+#     the `dev-secrets` volume — DEV-ONLY, world-readable inside that volume,
+#     never committed, never shared. Anything you set in the environment or
+#     `.env` (ZENITH_SECRET_KEY, ZENITH_PLAN_ARTIFACT_KEY,
+#     ZENITH_CONTROL_SIGNING_JWK, ...) wins over the generated value.
+#   - Temporal is the single-node SQLite engine from
+#     deploy/self-hosted/temporal-disposable.yaml: no HA, disposable.
+#   - The product store is the file store on the `zenith-full-data` volume,
+#     because the Postgres product store speaks PostgREST (Supabase), which this
+#     stack does not run. So the API is ONE replica here, like `app`.
+# For production use deploy/self-hosted (scripts/deploy/installation.mjs) or
+# deploy/k8s; see docs/hosted/RUNBOOK-DEPLOY.md.
+#
+# ── Images and digest pinning ─────────────────────────────────────────────────
+# ZENITH_API_IMAGE / ZENITH_WORKER_IMAGE / ZENITH_MIGRATE_IMAGE default to a
+# local build tagged `:dev-local` (built from this checkout on first `up`). To
+# run what CI published instead, pin the digest from the image workflow's step
+# summary — never a tag:
+#   ZENITH_MIGRATE_IMAGE=ghcr.io/godostroyer/zenith-platform-migrate@sha256:<digest>
+#   ZENITH_WORKER_IMAGE=ghcr.io/godostroyer/zenith-execution-worker@sha256:<digest>
+#   ZENITH_API_IMAGE=ghcr.io/godostroyer/zenith-api@sha256:<digest>
+#   docker compose --profile full pull migrate execution-worker api && docker compose --profile full up -d --no-build
+# The published images are linux/arm64 only; on an amd64 host use the local build.
+
+x-zenith-build-args: &zenith-build-args
+  # NEXT_PUBLIC_* must be baked in at build time (see Dockerfile). Compose
+  # interpolates these from the shell or from `.env` ONLY — it does not read
+  # `.env.local` for interpolation, so Supabase keys have to be in `.env`
+  # for the image build to pick them up. Unset builds local demo mode.
+  NEXT_PUBLIC_SUPABASE_URL: "${NEXT_PUBLIC_SUPABASE_URL:-}"
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}"
+  NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS: "${NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS:-}"
+  NEXT_PUBLIC_SITE_URL: "${NEXT_PUBLIC_SITE_URL:-}"
+
+# Liveness only: /api/healthz does no boot, store, database or auth work.
+# Readiness (platform schema current, store writable) is /api/readyz.
+x-api-healthcheck: &api-healthcheck
+  test:
+    - CMD
+    - node
+    - -e
+    - "fetch('http://127.0.0.1:3400/api/healthz',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  interval: 15s
+  timeout: 5s
+  retries: 5
+  start_period: 40s
+
+# DEV-ONLY placeholder credentials for the stack-private Postgres. It has no
+# published port; override ZENITH_DEV_DB_PASSWORD if you publish one.
+x-platform-db-url: &platform-db-url "postgres://zenith:${ZENITH_DEV_DB_PASSWORD:-zenith-dev-only}@platform-db:5432/zenith"
+
+# Temporal client settings shared by the API and the worker: mTLS with the
+# CA dev-init issued, server name `temporal` (the server certificate's SAN).
+x-temporal-client-env: &temporal-client-env
+  ZENITH_TEMPORAL_ADDRESS: temporal:7233
+  ZENITH_TEMPORAL_NAMESPACE: "${ZENITH_TEMPORAL_NAMESPACE:-zenith-local}"
+  ZENITH_TEMPORAL_TLS: "true"
+  ZENITH_TEMPORAL_TLS_CA_FILE: /run/zenith-dev/ca.crt
+  ZENITH_TEMPORAL_TLS_CERT_FILE: /run/zenith-dev/client.crt
+  ZENITH_TEMPORAL_TLS_KEY_FILE: /run/zenith-dev/client.key
+  ZENITH_TEMPORAL_TLS_SERVER_NAME: temporal
+
+x-restricted: &restricted
+  read_only: true
+  init: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
 
 services:
   localstack:
@@ -45,15 +139,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      # NEXT_PUBLIC_* must be baked in at build time (see Dockerfile). Compose
-      # interpolates these from the shell or from `.env` ONLY — it does not read
-      # `.env.local` for interpolation, so Supabase keys have to be in `.env`
-      # for the image build to pick them up. Unset builds local demo mode.
-      args:
-        NEXT_PUBLIC_SUPABASE_URL: "${NEXT_PUBLIC_SUPABASE_URL:-}"
-        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}"
-        NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS: "${NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS:-}"
-        NEXT_PUBLIC_SITE_URL: "${NEXT_PUBLIC_SITE_URL:-}"
+      args: *zenith-build-args
     container_name: zenith-app
     restart: unless-stopped
     env_file:
@@ -70,6 +156,12 @@ services:
       ZENITH_LOCALSTACK_ENDPOINT: http://localstack:4566
       PORT: "3400"
       HOSTNAME: 0.0.0.0
+      # D1 demo opt-in, interpolated from the shell or `.env` and empty
+      # otherwise. Empty means "not asked", so a keyless build fails closed
+      # instead of silently serving an open admin. This explicit entry beats
+      # env_file, so a value only in `.env.local` is ignored: opt in on the
+      # command line (`ZENITH_DEMO_MODE=1 docker compose …`) where it is seen.
+      ZENITH_DEMO_MODE: "${ZENITH_DEMO_MODE:-}"
     ports:
       # Override the host side when 3400 is already taken:
       #   ZENITH_PORT=3500 docker compose --profile app up
@@ -79,20 +171,309 @@ services:
       # lib/data-lock writes .zenith.lock — one process per data directory, so
       # never point a second container at this volume.
       - zenith-data:/data
+      # Optional GitHub App (private repositories). Off by default: without it
+      # the app boots and Platform -> Repositories says the App is not
+      # configured. To turn it on, put the key, client secret and webhook secret
+      # in a host directory owned by uid 1001 (the container user), mode 0700,
+      # files 0600, uncomment the line below, and set in .env.local:
+      #   ZENITH_GITHUB_APP_ID, ZENITH_GITHUB_APP_CLIENT_ID,
+      #   ZENITH_GITHUB_APP_PRIVATE_KEY_FILE=/run/zenith-github/app-key.pem
+      #   ZENITH_GITHUB_APP_CLIENT_SECRET_FILE=/run/zenith-github/client-secret
+      #   ZENITH_GITHUB_APP_WEBHOOK_SECRET_FILE=/run/zenith-github/webhook-secret
+      #   ZENITH_PLATFORM_ORIGIN=<exact public origin, no trailing slash>
+      # Never put the secret values themselves in .env/.env.local. Steps:
+      # docs/platform/operations/GITHUB-APP-SETUP.md.
+      # - ./secrets/github:/run/zenith-github:ro
     depends_on:
       localstack:
         condition: service_healthy
+    healthcheck: *api-healthcheck
+
+  # ─────────────────────────────── profile: full ───────────────────────────────
+
+  # One-shot. Issues the Temporal mTLS CA + server/client certificates and the
+  # worker/API key material into the `dev-secrets` volume, once (it keeps what
+  # it already made, so a restart does not rotate keys under existing data).
+  # DEV-ONLY: files are 0644 so the temporal (1000), api (1001) and worker
+  # (10001) users can all read them; a production installation issues these
+  # per purpose with scripts/deploy/installation.mjs instead.
+  dev-init:
+    profiles: ["full"]
+    image: alpine/openssl:3.5.4@sha256:42c7389ef077aed0eb4e96d0abbd094083d701bbaff1313073b061c0c9cd8278
+    restart: "no"
+    network_mode: none
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        cd /out
+        if [ ! -s ca.crt ] || [ ! -s server.key ] || [ ! -s client.key ]; then
+          rm -f ca.* server.* client.*
+          openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 365 -subj '/CN=Zenith DEV-ONLY Temporal CA' \
+            -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign -keyout ca.key -out ca.crt 2>/dev/null
+          for pair in 'server serverAuth,clientAuth DNS:temporal,DNS:localhost,IP:127.0.0.1' 'client clientAuth DNS:zenith-client.invalid'; do
+            set -- $$pair
+            printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=%s\nsubjectAltName=%s\n' "$$2" "$$3" > "$$1.ext"
+            openssl req -new -newkey rsa:2048 -nodes -sha256 -subj "/CN=zenith-temporal-$$1" -keyout "$$1.key" -out "$$1.csr" 2>/dev/null
+            openssl x509 -req -sha256 -days 365 -in "$$1.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -extfile "$$1.ext" -out "$$1.crt" 2>/dev/null
+            rm -f "$$1.csr" "$$1.ext"
+          done
+          rm -f ca.key ca.srl
+        fi
+        if [ ! -s dev.env ]; then
+          b64url() { base64 | tr -d '\n=' | tr '+/' '-_'; }
+          openssl genpkey -algorithm ed25519 -out control.pem
+          d=$$(openssl pkey -in control.pem -outform DER | tail -c 32 | b64url)
+          x=$$(openssl pkey -in control.pem -pubout -outform DER | tail -c 32 | b64url)
+          rm -f control.pem
+          {
+            echo '# DEV-ONLY keys generated by docker-compose.yml dev-init. Never reuse outside this stack.'
+            echo '# Each ZENITH_* below is only a default: a value already in the environment wins.'
+            printf "zenith_dev_secret='%s'\n" "$$(openssl rand -hex 32)"
+            printf "zenith_dev_plan='%s'\n" "$$(openssl rand -hex 32)"
+            printf "zenith_dev_payload='%s'\n" "$$(openssl rand -hex 32)"
+            printf "zenith_dev_jwk='{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"d\":\"%s\",\"x\":\"%s\",\"kid\":\"dev-control\",\"alg\":\"EdDSA\"}'\n" "$$d" "$$x"
+            echo ': "$${ZENITH_SECRET_KEY:=$$zenith_dev_secret}"'
+            echo ': "$${ZENITH_PLAN_ARTIFACT_KEY:=$$zenith_dev_plan}"'
+            echo ': "$${ZENITH_TEMPORAL_PAYLOAD_KEY:=$$zenith_dev_payload}"'
+            echo ': "$${ZENITH_CONTROL_SIGNING_JWK:=$$zenith_dev_jwk}"'
+            echo 'unset zenith_dev_secret zenith_dev_plan zenith_dev_payload zenith_dev_jwk'
+          } > dev.env.tmp
+          mv dev.env.tmp dev.env
+        fi
+        chmod 0644 ca.crt server.crt server.key client.crt client.key dev.env
+        echo 'dev-init: DEV-ONLY Temporal CA and keys ready'
+    volumes:
+      - dev-secrets:/out
+
+  platform-db:
+    profiles: ["full", "backup"]
+    # PostgreSQL 17, the same major as Supabase production and as the pg_dump in deploy/backup:
+    # a dump from pg_dump 17 does not restore into an older server.
+    image: postgres:17-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: zenith
+      POSTGRES_PASSWORD: "${ZENITH_DEV_DB_PASSWORD:-zenith-dev-only}"
+      POSTGRES_DB: zenith
+    volumes:
+      - platform-db-data:/var/lib/postgresql/data
     healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - "fetch('http://127.0.0.1:3400/api/me').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      test: ["CMD", "pg_isready", "-U", "zenith", "-d", "zenith"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # One-shot: brings `platform.*` to this build's schema, then exits 0. The API
+  # and the worker refuse to start against a behind schema, so both wait on
+  # `service_completed_successfully`. Same image CI publishes as
+  # ghcr.io/godostroyer/zenith-platform-migrate (worker-image.yml).
+  migrate:
+    <<: *restricted
+    profiles: ["full", "backup"]
+    image: "${ZENITH_MIGRATE_IMAGE:-ghcr.io/godostroyer/zenith-platform-migrate:dev-local}"
+    build:
+      context: .
+      dockerfile: deploy/self-hosted/migrations.Dockerfile
+    restart: "no"
+    user: "1001:1001"
+    environment:
+      NODE_ENV: production
+      ZENITH_PLATFORM_DB: postgres
+      ZENITH_PLATFORM_DB_URL: *platform-db-url
+      ZENITH_PLATFORM_DB_MAX: "1"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m,uid=1001,gid=1001,mode=1770
+    depends_on:
+      platform-db:
+        condition: service_healthy
+
+  # Temporal Server v1.32.0, single node on SQLite, mTLS on every port —
+  # deploy/self-hosted/temporal-disposable.yaml verbatim. Disposable: no HA.
+  temporal:
+    <<: *restricted
+    profiles: ["full"]
+    image: temporalio/server:1.32.0@sha256:c3e752127759616bb1615e0f9ba0e21635aeb5fdeb922de4f371c350955f46ae
+    restart: unless-stopped
+    user: "1000:1000"
+    entrypoint: [temporal-server]
+    command: [--config-file, /etc/zenith-temporal/server.yaml, start]
+    volumes:
+      - temporal-data:/home/temporal
+      - ./deploy/self-hosted/temporal-disposable.yaml:/etc/zenith-temporal/server.yaml:ro
+      - dev-secrets:/run/zenith-temporal:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m,uid=1000,gid=1000,mode=1770
+    depends_on:
+      dev-init:
+        condition: service_completed_successfully
+    healthcheck:
+      # The frontend accepts only mTLS; temporal-setup proves the authenticated path.
+      test: [CMD, nc, -z, 127.0.0.1, "7233"]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 20
+
+  # One-shot: waits for an authenticated cluster health answer, then creates the
+  # namespace and the ZenithScheduleOwner search attribute the worker's
+  # reconcile schedule needs (as deploy/self-hosted/compose.disposable.yml).
+  temporal-setup:
+    <<: *restricted
+    profiles: ["full"]
+    image: temporalio/temporal:1.9.1@sha256:ad4c82c97bd12b417d1ea942610dbcd511afb250c4d5ed26c694009533df447e
+    restart: "no"
+    user: "1000:1000"
+    environment:
+      NS: "${ZENITH_TEMPORAL_NAMESPACE:-zenith-local}"
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - >-
+        set -- --address temporal:7233 --tls-ca-path /run/zenith-temporal/ca.crt --tls-server-name temporal
+        --tls-cert-path /run/zenith-temporal/client.crt --tls-key-path /run/zenith-temporal/client.key --command-timeout 10s;
+        i=0; until temporal operator cluster health "$$@"; do i=$$((i+1)); [ $$i -lt 30 ] || exit 1; sleep 2; done;
+        temporal operator namespace describe --namespace "$$NS" "$$@" >/dev/null 2>&1
+        || temporal operator namespace create --namespace "$$NS" --retention 72h "$$@";
+        i=0; until temporal operator search-attribute list --namespace "$$NS" "$$@" | grep -q 'ZenithScheduleOwner '
+        || temporal operator search-attribute create --namespace "$$NS" --name ZenithScheduleOwner --type Keyword "$$@";
+        do i=$$((i+1)); [ $$i -lt 30 ] || exit 1; sleep 2; done
+    volumes:
+      - dev-secrets:/run/zenith-temporal:ro
+    depends_on:
+      temporal:
+        condition: service_healthy
+
+  # docker/worker.Dockerfile --target production; CI publishes it as
+  # ghcr.io/godostroyer/zenith-execution-worker. Its health listener is
+  # loopback-only on 9464 (/healthz, /readyz) — nothing is published.
+  execution-worker:
+    <<: *restricted
+    profiles: ["full"]
+    image: "${ZENITH_WORKER_IMAGE:-ghcr.io/godostroyer/zenith-execution-worker:dev-local}"
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+      target: production
+    restart: unless-stopped
+    user: "10001:10001"
+    # Fill unset keys from the DEV-ONLY dev.env, then exec the worker. `init: true`
+    # (Docker's tini) is PID 1 here, forwarding SIGTERM for the drain and reaping
+    # orphaned provider processes, as the image's own tini entrypoint does.
+    entrypoint: ["/bin/sh", "-ec", "set -a; . /run/zenith-dev/dev.env; set +a; exec node dist/execution/worker.cjs"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *temporal-client-env
+      ZENITH_PLATFORM_DB: postgres
+      ZENITH_PLATFORM_DB_URL: *platform-db-url
+      ZENITH_PLATFORM_DB_MAX: "5"
+      ZENITH_DATA: /var/lib/zenith
+      HOME: /var/lib/zenith
+      ZENITH_WORKER_PLAN_DIR: /var/lib/zenith/plans
+      ZENITH_WORKER_HEALTH_PORT: "9464"
+      ZENITH_WORKER_TASK_QUEUE: zenith-execution
+      # This stack owns its whole engine and namespace, so the worker may create
+      # its reconcile schedule (a shared production namespace keeps `observe`).
+      ZENITH_WORKER_RECONCILE_SCHEDULE_MODE: provision
+    volumes:
+      - worker-data:/var/lib/zenith
+      - dev-secrets:/run/zenith-dev:ro
+    tmpfs:
+      - /tmp:rw,nosuid,size=1g,uid=10001,gid=10001,mode=1770
+    # 600 s activity drain (ZENITH_WORKER_SHUTDOWN_GRACE_MS) plus margin.
+    stop_grace_period: 11m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      temporal-setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:9464/readyz',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
       timeout: 5s
-      retries: 5
-      start_period: 40s
+      start_period: 90s
+      retries: 6
+
+  # The web/API tier from the root Dockerfile; CI publishes it as
+  # ghcr.io/godostroyer/zenith-api. ONE replica: the product store here is the
+  # file store on `zenith-full-data` (single writer, lib/data-lock).
+  api:
+    <<: *restricted
+    profiles: ["full"]
+    image: "${ZENITH_API_IMAGE:-ghcr.io/godostroyer/zenith-api:dev-local}"
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args: *zenith-build-args
+    restart: unless-stopped
+    user: "1001:1001"
+    entrypoint: ["/bin/sh", "-ec", "set -a; . /run/zenith-dev/dev.env; set +a; exec node server.js"]
+    env_file:
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
+    environment:
+      <<: *temporal-client-env
+      # D1: empty unless opted in on the command line; a keyless API refuses to boot.
+      ZENITH_DEMO_MODE: "${ZENITH_DEMO_MODE:-}"
+      ZENITH_STORE: file
+      ZENITH_DATA: /data
+      ZENITH_PLATFORM_DB: postgres
+      ZENITH_PLATFORM_DB_URL: *platform-db-url
+      ZENITH_LOCALSTACK_ENDPOINT: http://localstack:4566
+      PORT: "3400"
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "${ZENITH_FULL_PORT:-3400}:3400"
+    volumes:
+      - zenith-full-data:/data
+      - dev-secrets:/run/zenith-dev:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m,uid=1001,gid=1001,mode=1770
+      - /app/.next/cache:rw,noexec,nosuid,size=512m,uid=1001,gid=1001,mode=1770
+    depends_on:
+      localstack:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      temporal-setup:
+        condition: service_completed_successfully
+    healthcheck: *api-healthcheck
+
+  # ────────────────────────────── profile: backup ──────────────────────────────
+  # Encrypted platform-DB backups on a loop (deploy/backup; default CMD is loop
+  # mode, every ZENITH_BACKUP_INTERVAL_SECONDS). Enable with
+  # `--profile full --profile backup`. ZENITH_BACKUP_AGE_RECIPIENTS is required
+  # for this profile and the image refuses to run without it; it is not a
+  # `${...:?}` here because that would break `docker compose config` for every
+  # other profile. Schedule, retention, key custody and restore:
+  # docs/hosted/BACKUP-RESTORE.md.
+  backup:
+    profiles: ["backup"]
+    build:
+      context: deploy/backup
+    restart: unless-stopped
+    environment:
+      ZENITH_PLATFORM_DB_URL: *platform-db-url
+      ZENITH_BACKUP_AGE_RECIPIENTS: "${ZENITH_BACKUP_AGE_RECIPIENTS:-}"
+      ZENITH_BACKUP_DIR: /backups
+      ZENITH_BACKUP_INTERVAL_SECONDS: "600"
+    volumes:
+      - backups:/backups
+    depends_on:
+      platform-db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   localstack-data:
   zenith-data:
+  zenith-full-data:
+  platform-db-data:
+  temporal-data:
+  worker-data:
+  dev-secrets:
+  backups:

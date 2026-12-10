@@ -70,6 +70,7 @@ let approvalWrites: MockInstance<InstanceType<typeof MemoryRunbookStore>["insert
 
 beforeEach(async () => {
   vi.stubEnv("ZENITH_PLATFORM_ORIGIN", "https://zenith.test");
+  vi.stubEnv("ZENITH_AGENT_CONTROL", "1"); // D4 kill switch: za_ bearers authenticate only when agent control is on
   adapters.userId = adapters.liveSubject = "alice"; adapters.emailVerified = true; adapters.identityUnavailable = false;
   adapters.token = `za_${randomBytes(24).toString("hex")}`; adapters.scopes = ["read", "write"];
   adapters.verifyCredential.mockReset();

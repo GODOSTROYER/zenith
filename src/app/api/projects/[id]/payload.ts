@@ -10,6 +10,7 @@
  *
  * Not a route file — colocated with the routes that use it.
  */
+import { costTargetKey, environmentPricer } from "@/lib/cost/environment";
 import { db, q, revisionManifestAsync } from "@/lib/db/store";
 import {
   emptyManifest,
@@ -52,14 +53,16 @@ function cacheFor(project: Project): ProjectCache {
 }
 
 async function changesetFor(cache: ProjectCache, env: Environment, project: Project): Promise<Changeset> {
-  const against = env.deployedRevisionId ?? "";
+  // Pricing follows the environment's target and connection, so a change of
+  // either invalidates the cached changeset just like a new deploy does.
+  const against = `${env.deployedRevisionId ?? ""}#${costTargetKey(env)}`;
   const hit = cache.changesets.get(env.id);
   if (hit && hit.against === against) return hit.changeset;
   // Cold storage: loads the deployed manifest on demand, cached by the store.
   const deployed = env.deployedRevisionId
     ? await revisionManifestAsync(env.deployedRevisionId)
     : undefined;
-  const changeset = diffManifests(deployed ?? emptyManifest(), project.workingManifest);
+  const changeset = diffManifests(deployed ?? emptyManifest(), project.workingManifest, environmentPricer(env));
   cache.changesets.set(env.id, { against, changeset });
   return changeset;
 }

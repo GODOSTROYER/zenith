@@ -1,4 +1,5 @@
 /** Browser teardown proof: same origin, no bearer/actor headers, live identity. */
+import { configuredOriginSetting } from "@/lib/auth/public-origin";
 import { headers } from "next/headers";
 import { NextRequest } from "next/server";
 import type { ActionContext } from "@/lib/actions/core";
@@ -17,7 +18,7 @@ export async function teardownBrowserSession(ctx: ActionContext): Promise<Browse
     if (!host) return undefined;
     const protocol = h.get("x-forwarded-proto") ?? (/^(localhost|127\.0\.0\.1)(:|$)/.test(host) ? "http" : "https");
     if (!["http", "https"].includes(protocol)) return undefined;
-    const origin = process.env.ZENITH_PLATFORM_ORIGIN ?? process.env.ZENITH_AGENT_ORIGIN ?? `${protocol}://${host}`;
+    const origin = configuredOriginSetting() ?? `${protocol}://${host}`;
     if (new URL(origin).origin !== origin || h.get("origin") !== origin ||
         (h.has("sec-fetch-site") && h.get("sec-fetch-site") !== "same-origin")) return undefined;
     if (!isSupabaseConfigured()) return !hostedMode() && ctx.actor.id === "local"

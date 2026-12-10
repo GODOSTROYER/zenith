@@ -21,10 +21,18 @@ import { roleReaches } from "@/lib/domain/roles";
 import { membershipPolicy } from "@/lib/auth/policy";
 import { sessionUserFromRequest } from "@/lib/supabase/route";
 import { ApiError } from "@/lib/server/errors";
+import { demoAuthActive, refuseIfAuthUnconfigured } from "@/lib/server/auth-mode";
 import { ensureMember, type MemberDenial } from "@/lib/server/membership";
 import { currentRequest, type RequestState, type RouteGrant } from "@/lib/server/request";
 import { WORKSPACE_COOKIE, pickWorkspace, requireWorkspace } from "@/lib/server/workspace";
 
+/**
+ * The auth-off local admin. Only `ZENITH_DEMO_MODE=1` (or vitest's default)
+ * may hand this to an HTTP caller: `resolveActor` refuses with 503 first when
+ * auth is unconfigured and the flag is absent (D1). `buildCtx` still defaults
+ * to it for in-process callers (scripts, tests), which have no HTTP caller to
+ * impersonate.
+ */
 export const demoActor = (): Actor => ({ type: "user", id: "local", name: "You" });
 
 export const navigatorActor = (): Actor => ({
@@ -59,20 +67,27 @@ export const isNavigator = (req: NextRequest): boolean =>
 /**
  * Identity-aware actor: a proven Navigator call wins; otherwise the signed-in
  * Supabase user when auth is configured (verified via getClaims); otherwise
- * the local demo user. Inside `route()` the answer was already computed once
+ * the local demo user — but only in demo mode. With no Supabase keys and no
+ * `ZENITH_DEMO_MODE=1` a session-less caller is refused with 503 (D1). Inside `route()` the answer was already computed once
  * for the request, so the actor and the resolved workspace can never disagree.
  */
 export async function resolveActor(req: NextRequest): Promise<Actor> {
   if (isNavigator(req)) return navigatorActor();
   const state = currentRequest();
   if (state) {
-    if (!state.user) return demoActor();
+    if (!state.user) {
+      refuseIfAuthUnconfigured();
+      return demoActor();
+    }
     if (state.member) return { type: "user", id: state.member.id, name: state.member.name };
     if (state.denial)
       throw new ApiError(state.denial.message, 403, { fix: state.denial.fix });
   }
   const user = state?.user ?? (await sessionUserFromRequest(req));
-  if (!user) return demoActor();
+  if (!user) {
+    refuseIfAuthUnconfigured();
+    return demoActor();
+  }
   const outcome = ensureMember(user);
   if ("denied" in outcome)
     throw new ApiError(outcome.denied.message, 403, { fix: outcome.denied.fix });
@@ -92,7 +107,9 @@ export function workspaceRole(actor: Actor): Role {
   if (mine) return mine.role;
   // Demo mode ("local") has nobody to defer to, and a brand-new workspace has
   // nobody to defer to only where the policy says an empty one is a seat.
-  return actor.id === "local" || (here.length === 0 && membershipPolicy().emptyWorkspaceGrantsAdmin)
+  // "local" is admin only while demo mode is actually on: an id that string
+  // must never be a role grant on a server that has sign-in or is unconfigured.
+  return (actor.id === "local" && demoAuthActive()) || (here.length === 0 && membershipPolicy().emptyWorkspaceGrantsAdmin)
     ? "admin"
     : "viewer";
 }

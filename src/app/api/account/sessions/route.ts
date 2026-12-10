@@ -11,17 +11,26 @@
  *
  * This one includes the caller's own session — that is the point of it — so the
  * page that calls this navigates to /login afterwards.
+ *
+ * Deleting the refresh tokens does not end the access tokens already issued
+ * (they verify by signature for up to an hour), so the sign-out is also
+ * recorded in the revocation store — `src/lib/auth/session-revocation.ts`.
  */
 import { terminateAppSessionsForSubject } from "@/lib/hosted/access";
 import { log } from "@/lib/log";
 import { requireAccountUser } from "@/lib/server/account";
 import { ApiError, route } from "@/lib/server/context";
 import { createClient } from "@/lib/supabase/server";
+import { sessionFromRequest } from "@/lib/supabase/route";
+import { recordSignOut } from "@/lib/auth/session-revocation";
 
 export const dynamic = "force-dynamic";
 
-export const DELETE = route(async () => {
+export const DELETE = route(async (req) => {
   const user = requireAccountUser();
+  // Read before GoTrue deletes the session: afterwards the claims are all that
+  // identify which token to refuse.
+  const session = await sessionFromRequest(req);
 
   const appSessionsEnded = await terminateAppSessionsForSubject(user.id, "signed_out");
   if (appSessionsEnded)
@@ -32,6 +41,12 @@ export const DELETE = route(async () => {
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signOut({ scope: "global" });
+  // GoTrue has deleted the refresh tokens; the access tokens already issued
+  // to every device still verify by signature for up to an hour. The per-user
+  // cutoff refuses all of them on every instance (auth.md §3 H4). Recorded
+  // even when GoTrue refused: the caller asked for every session to end, and
+  // the local refusal is the part this server can guarantee.
+  if (session && session.user.id === user.id) await recordSignOut(session.claims, { everySession: true });
   if (error)
     throw new ApiError(`Your other sessions were not all ended: ${error.message}`, 502, {
       fix: `Try again. The ${appSessionsEnded} hosted app session${appSessionsEnded === 1 ? "" : "s"} already ended; the Zenith sign-ins have not.`,

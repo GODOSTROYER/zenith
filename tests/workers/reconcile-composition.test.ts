@@ -180,6 +180,39 @@ describe("actual default activity composition: PostgreSQL and owned durable Temp
   const setEnv = (name: string, value: string | undefined) => { if (!previous.has(name)) previous.set(name, process.env[name]); if (value === undefined) delete process.env[name]; else process.env[name] = value; };
   const config = (mode: "observe" | "provision" = "observe") => executionWorkerConfigFromEnv({ ZENITH_TEMPORAL_ADDRESS: server!.address, ZENITH_TEMPORAL_NAMESPACE: "default", ZENITH_WORKER_IDENTITY: `owned-composition-${randomUUID()}`, ZENITH_WORKER_RECONCILE_SCHEDULE_MODE: mode, ZENITH_WORKER_SHUTDOWN_GRACE_MS: "2000", ZENITH_WORKER_HEARTBEAT_THROTTLE_MS: "100" });
   const converter = () => temporalDataConverterFromEnv();
+  /** One actual sweep activity invocation, keyed by the workflow that scheduled it. Whichever side arrives first
+   * (the worker entering the activity, or a test asking for it) creates the record, so a test can never subscribe
+   * after the entry already happened. */
+  interface SweepInvocation { entered: Promise<void>; settled: Promise<void>; isSettled: boolean; enter(): void; settle(): void }
+  const sweeps = new Map<string, SweepInvocation>();
+  function sweepOf(workflowId: string): SweepInvocation {
+    const known = sweeps.get(workflowId);
+    if (known) return known;
+    let enter!: () => void, settle!: () => void;
+    const entered = new Promise<void>(resolve => { enter = resolve; });
+    const settled = new Promise<void>(resolve => { settle = resolve; });
+    const sweep: SweepInvocation = { entered, settled, isSettled: false, enter, settle: () => { sweep.isSettled = true; settle(); } };
+    sweeps.set(workflowId, sweep);
+    return sweep;
+  }
+  /**
+   * Polls `check` for SQL state that exists only while `handle`'s actual sweep activity is in flight (a lock waiter
+   * bounded by the product's own lock_timeout). The window opens when the activity is entered and closes when it
+   * settles, so neither is a wall-clock guess: Temporal dispatch latency (workflow task, activity task, worker
+   * scheduling under CI CPU contention) is not charged against the observation, and a missed window fails as soon
+   * as the activity settles rather than after an arbitrary deadline. The test timeout bounds a dispatch that never happens.
+   */
+  async function whileSweepRuns<T>(what: string, handle: WorkflowHandle, check: () => Promise<T | false>): Promise<T> {
+    const sweep = sweepOf(handle.workflowId);
+    const closed = handle.result().then(() => "closed" as const, () => "closed" as const);
+    if (await Promise.race([sweep.entered.then(() => "entered" as const), closed]) !== "entered") throw new Error(`${what}: the workflow closed before its sweep activity started`);
+    for (;;) {
+      const value = await check();
+      if (value) return value;
+      if (sweep.isSettled) throw new Error(`${what}: the sweep activity settled before the SQL waiter was observed`);
+      await Promise.race([new Promise(resolve => setTimeout(resolve, 50)), sweep.settled]);
+    }
+  }
   async function clientFor(mode: "observe" | "provision" = "observe") { return openReconcileWorkerClient(config(mode), converter()); }
   async function withWorker(body: (client: Client, runtime: ReconcileSweepRuntime, cfg: ReturnType<typeof config>) => Promise<void>, mode: "observe" | "provision" = "observe"): Promise<void> {
     const cfg = config(mode);
@@ -189,7 +222,16 @@ describe("actual default activity composition: PostgreSQL and owned durable Temp
     let running: Promise<void> | undefined;
     let client: Awaited<ReturnType<typeof clientFor>> | undefined;
     try {
-      const activities: RegisteredWorkerActivities = { ...createActivities({ db, workerIdentity: cfg.identity, planDir: path.join(root, "plans"), ports: { heartbeat: detail => Context.current().heartbeat(detail), activitySignal: () => Context.current().cancellationSignal } }), ...runtime.activities, ...createCriticalMaintenanceActivities(db), ...createProductionCodingAgentActivities(db), ...createMixedActivities({ db }) };
+      // The actual product activity runs unchanged; the wrapper only reports its entry and settlement (whileSweepRuns).
+      const sweepReconcilePass: ReconcileSweepRuntime["activities"]["sweepReconcilePass"] = input => {
+        const workflowId = Context.current().info.workflowExecution?.workflowId;
+        const sweep = workflowId ? sweepOf(workflowId) : undefined;
+        sweep?.enter();
+        const run = runtime.activities.sweepReconcilePass(input);
+        void run.finally(() => sweep?.settle()).catch(() => undefined);
+        return run;
+      };
+      const activities: RegisteredWorkerActivities = { ...createActivities({ db, workerIdentity: cfg.identity, planDir: path.join(root, "plans"), ports: { heartbeat: detail => Context.current().heartbeat(detail), activitySignal: () => Context.current().cancellationSignal } }), ...runtime.activities, sweepReconcilePass, ...createCriticalMaintenanceActivities(db), ...createProductionCodingAgentActivities(db), ...createMixedActivities({ db }) };
       worker = await Worker.create({ ...workerOptions({ config: cfg, connection, activities, workflows: { workflowBundle: { codePath: bundle }, origin: "prebuilt-bundle" } }), dataConverter: converter() });
       const pollingStartedAt = Date.now();
       running = worker.run();
@@ -280,6 +322,7 @@ describe("actual default activity composition: PostgreSQL and owned durable Temp
   afterEach(async () => {
     vi.restoreAllMocks();
     resetPlatformBrokerForTests();
+    sweeps.clear();
     if (!server?.child) return;
     const client = await clientFor();
     try {
@@ -439,25 +482,25 @@ describe("actual default activity composition: PostgreSQL and owned durable Temp
   actual("bounded real PostgreSQL lock outage defers a pass and the unpaused schedule recovers", async () => {
     await withWorker(async (client, runtime, cfg) => {
       await prepareReconcileWorkerSchedule(client, runtime, cfg.reconcile!);
-      let release!: () => void;
-      let acquired = false;
+      let enter!: () => void, release!: () => void;
       let blockerPid = 0;
+      const entered = new Promise<void>(resolve => { enter = resolve; });
       const barrier = new Promise<void>(resolve => { release = resolve; });
       const blocking = blocker.tx(async tx => {
         blockerPid = (await tx.query<{ pid: number }>("select pg_backend_pid() as pid"))[0].pid;
         await tx.query("lock table platform.schema_migrations in access exclusive mode");
-        acquired = true; await barrier;
+        enter(); await barrier;
       });
       void blocking.catch(() => undefined);
       try {
-        await waitFor("owned schema lock acquired", () => acquired, 5_000);
+        await Promise.race([entered, blocking.then(() => { throw new Error("Schema blocker exited before its owned table lock."); })]);
         const handle = await scheduled(client);
         // A third handle has its own ALS and clears PostgreSQL's stats snapshot.
-        const waiter = await waitFor("actual sweep schema-read waiter and blocker", async () => {
+        const waiter = await whileSweepRuns("actual sweep schema-read waiter and blocker", handle, async () => {
           await observer.query("select pg_stat_clear_snapshot()");
           const rows = await observer.query<{ pid: number }>("select pid from pg_stat_activity where application_name=$1 and pid<>pg_backend_pid() and wait_event_type='Lock' and query like 'select version, name, applied_at, checksum from platform.schema_migrations%' and $2::integer=any(pg_blocking_pids(pid))", [workerApplication, blockerPid]);
           return rows.length === 1 && rows[0].pid !== blockerPid ? rows[0] : false;
-        }, 4_000);
+        });
         expect(waiter.pid).toBeGreaterThan(0);
         const outcome = await handle.result() as ReconcileSweepResult;
         expect(outcome).toEqual({ status: "deferred", reason: "prerequisites_unavailable" });
@@ -476,21 +519,21 @@ describe("actual default activity composition: PostgreSQL and owned durable Temp
       expect(await repos.leases.current(observer, RECONCILE_SWEEP_LEASE)).toBeNull();
       const leaseRows = () => observer.query("select scope,holder,fence_token,acquired_at,renewed_at,expires_at,released_at from platform.leases where scope=$1", [RECONCILE_SWEEP_LEASE]);
       const leasesBefore = await leaseRows();
-      let acquired = false;
-      let release!: () => void;
+      let enter!: () => void, release!: () => void;
       let blockerPid = 0;
+      const entered = new Promise<void>(resolve => { enter = resolve; });
       const barrier = new Promise<void>(resolve => { release = resolve; });
       const blocking = blocker.tx(async tx => {
         blockerPid = (await tx.query<{ pid: number }>("select pg_backend_pid() as pid"))[0].pid;
         await tx.query("lock table platform.schema_migrations in access exclusive mode");
-        acquired = true; await barrier;
+        enter(); await barrier;
       });
       void blocking.catch(() => undefined);
       let handle: WorkflowHandle | undefined;
       try {
-        await waitFor("owned cancellation schema lock acquired", () => acquired, 5_000);
+        await Promise.race([entered, blocking.then(() => { throw new Error("Cancellation schema blocker exited before its owned table lock."); })]);
         handle = await scheduled(client);
-        await waitFor("actual cancelled sweep SQL waiter", async () => {
+        await whileSweepRuns("actual cancelled sweep SQL waiter", handle, async () => {
           await observer.query("select pg_stat_clear_snapshot()");
           const rows = await observer.query<{ pid: number; observer_pid: number }>("select pid,pg_backend_pid() as observer_pid from pg_stat_activity where application_name=$1 and pid<>pg_backend_pid() and wait_event_type='Lock' and query like 'select version, name, applied_at, checksum from platform.schema_migrations%' and $2::integer=any(pg_blocking_pids(pid))", [workerApplication, blockerPid]);
           if (rows.length !== 1) return false;
@@ -498,7 +541,7 @@ describe("actual default activity composition: PostgreSQL and owned durable Temp
           expect(rows[0].observer_pid).not.toBe(blockerPid);
           expect(rows[0].observer_pid).not.toBe(rows[0].pid);
           return rows[0];
-        }, 4_000);
+        });
         await handle.cancel();
         // A cancel request is not delivery. Keep the actual prerequisite lock held
         // through heartbeat delivery and WAIT_CANCELLATION_COMPLETED's terminal ack.
@@ -557,7 +600,7 @@ describe("actual default activity composition: PostgreSQL and owned durable Temp
       try {
         await Promise.race([entered, blocking.then(() => { throw new Error("Controller blocker exited before its owned table lock."); })]);
         handle = await scheduled(client); // Trigger is explicit, while the owned schedule remains paused.
-        const waiter = await waitFor("default controller exact SQL waiter and separate observer", () => observer.tx(async fresh => {
+        const waiter = await whileSweepRuns("default controller exact SQL waiter and separate observer", handle, () => observer.tx(async fresh => {
           await fresh.query("select pg_stat_clear_snapshot()");
           const rows = await fresh.query<{ pid: number; observer_pid: number; query: string }>(`select pid,pg_backend_pid() as observer_pid,query from pg_stat_activity
             where application_name=$1 and pid<>pg_backend_pid() and wait_event_type='Lock'
@@ -568,7 +611,7 @@ describe("actual default activity composition: PostgreSQL and owned durable Temp
           expect(rows[0].observer_pid).not.toBe(rows[0].pid);
           expect(rows[0].query).toBe(expectedQuery);
           return rows[0];
-        }), 4_000);
+        }));
         expect(waiter.pid).toBeGreaterThan(0);
         const lease = await repos.leases.current(observer, RECONCILE_SWEEP_LEASE);
         expect(lease).not.toBeNull();

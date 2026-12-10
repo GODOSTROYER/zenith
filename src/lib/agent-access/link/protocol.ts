@@ -20,6 +20,7 @@
  *    change.
  */
 import { createHash, randomBytes } from "node:crypto";
+import { isIP } from "node:net";
 import { AgentError } from "../security";
 import { decodeSecretKey, env } from "@/lib/env";
 import { seal, secretStoreState, unseal } from "@/lib/secrets";
@@ -163,19 +164,119 @@ export function limitKey(value: string): string {
 }
 
 /**
- * Who to throttle, for an endpoint with no credential.
+ * The proxy headers an operator may name in `ZENITH_TRUSTED_IP_HEADER`.
  *
- * `x-forwarded-for` is only trusted where the platform overwrites it — Vercel
- * does, and nothing else here may be assumed to. Everywhere else the header is
- * attacker-controlled, so trusting it would let one caller mint a fresh bucket
- * per request. With no trustworthy address the key collapses to one shared
- * bucket, which throttles everybody rather than nobody.
+ * Every one of them is attacker-controlled unless the proxy in front of this
+ * server overwrites it, so none is read by default. `x-forwarded-for` is the
+ * one header proxies *append* to rather than overwrite, which is why it alone
+ * is read from the right, `ZENITH_TRUSTED_PROXY_HOPS` entries in.
  */
-export function clientAddress(request: Request): string {
-  if (!process.env.VERCEL) return "shared";
-  const forwarded = request.headers.get("x-forwarded-for");
-  const left = forwarded?.split(",")[0]?.trim();
-  return left && left.length <= 64 ? left : "shared";
+export const TRUSTED_IP_HEADERS = [
+  "x-forwarded-for",
+  "x-real-ip",
+  "x-vercel-forwarded-for",
+  "cf-connecting-ip",
+  "true-client-ip",
+  "fly-client-ip",
+] as const;
+export type TrustedIpHeader = (typeof TRUSTED_IP_HEADERS)[number];
+
+/**
+ * Which header carries a client address this server may believe, and how many
+ * appending proxies sit in front of it.
+ *
+ * `ZENITH_TRUSTED_IP_HEADER` is the general form of the per-feature switches
+ * the waitlist (`ZENITH_WAITLIST_TRUSTED_IP_HEADER`) and the edge limiter
+ * (`ZENITH_OPS_TRUSTED_IP_HEADER`) already have; it is read here first so one
+ * variable covers the link surface. On Vercel, with nothing configured, the
+ * platform's own `x-forwarded-for` is used exactly as before, read from the
+ * left, because Vercel replaces the header instead of appending to it.
+ *
+ * A value outside the list is ignored rather than guessed at: trusting a header
+ * nobody overwrites is the bug this exists to prevent.
+ */
+export function trustedIpConfig(
+  source: Readonly<Record<string, string | undefined>> = process.env
+): { header: TrustedIpHeader; hops: number; fromLeft: boolean } | undefined {
+  const named = source.ZENITH_TRUSTED_IP_HEADER?.trim().toLowerCase();
+  if (named && (TRUSTED_IP_HEADERS as readonly string[]).includes(named)) {
+    const hops = Number(source.ZENITH_TRUSTED_PROXY_HOPS?.trim() || "1");
+    return {
+      header: named as TrustedIpHeader,
+      hops: Number.isSafeInteger(hops) && hops >= 1 && hops <= 10 ? hops : 1,
+      fromLeft: false,
+    };
+  }
+  if (source.VERCEL) return { header: "x-forwarded-for", hops: 1, fromLeft: true };
+  return undefined;
+}
+
+/**
+ * The trusted client address for a request with no credential, or `undefined`
+ * when there is none to be had.
+ *
+ * Before this function could say "unknown", it said `"shared"`: every caller
+ * off Vercel landed in one bucket, and five `/link/start` calls from anyone
+ * locked everybody out of linking an agent for a minute (auth audit C3). A
+ * missing address is now the caller's problem to handle — `throttleLink`
+ * (`link/throttle.ts`) falls back to the request's own identity plus a much
+ * larger anonymous ceiling — instead of being silently turned into a key.
+ *
+ * For `x-forwarded-for` the entry taken is the one the outermost *trusted*
+ * proxy appended: `hops` entries from the right. Anything to the left of it was
+ * written by the client and proves nothing. The other headers are single-valued
+ * and overwritten by the proxy that sets them, so they are taken whole.
+ *
+ * IPv6 addresses are keyed on their /64: one subscriber usually holds a whole
+ * /64, and per-address buckets inside it would be free to rotate.
+ */
+export function clientAddress(
+  request: Request,
+  source: Readonly<Record<string, string | undefined>> = process.env
+): string | undefined {
+  const config = trustedIpConfig(source);
+  if (!config) return undefined;
+  const raw = request.headers.get(config.header);
+  if (!raw || raw.length > 1024) return undefined;
+  const entries = raw.split(",").map((entry) => entry.trim());
+  const picked =
+    config.header !== "x-forwarded-for"
+      ? entries.length === 1 ? entries[0] : undefined
+      : config.fromLeft
+        ? entries[0]
+        : entries[entries.length - config.hops];
+  return picked ? normalizeAddress(picked) : undefined;
+}
+
+/** A literal IP, canonicalised for bucketing; anything else is not an address. */
+function normalizeAddress(value: string): string | undefined {
+  const bare = value.startsWith("[") && value.endsWith("]") ? value.slice(1, -1) : value;
+  const kind = isIP(bare);
+  if (kind === 4) return bare;
+  if (kind !== 6) return undefined;
+  const hextets = expandIPv6(bare.toLowerCase());
+  if (!hextets) return undefined;
+  // `::ffff:a.b.c.d` is an IPv4 client seen through a dual-stack socket.
+  if (hextets.slice(0, 5).every((h) => h === 0) && hextets[5] === 0xffff)
+    return [hextets[6] >> 8, hextets[6] & 255, hextets[7] >> 8, hextets[7] & 255].join(".");
+  return `${hextets.slice(0, 4).map((h) => h.toString(16)).join(":")}::/64`;
+}
+
+function expandIPv6(value: string): number[] | undefined {
+  let text = value.split("%")[0];
+  const v4 = /(\d+\.\d+\.\d+\.\d+)$/.exec(text);
+  if (v4) {
+    const octets = v4[1].split(".").map(Number);
+    text = text.slice(0, -v4[1].length) + `${((octets[0] << 8) | octets[1]).toString(16)}:${((octets[2] << 8) | octets[3]).toString(16)}`;
+  }
+  const [head, tail] = text.split("::");
+  const parse = (part: string | undefined) => (part ? part.split(":").map((h) => parseInt(h, 16)) : []);
+  const left = parse(head);
+  const right = parse(tail);
+  const missing = 8 - left.length - right.length;
+  if (tail === undefined ? missing !== 0 : missing < 0) return undefined;
+  const all = [...left, ...new Array(tail === undefined ? 0 : missing).fill(0), ...right];
+  return all.length === 8 && all.every((h) => Number.isInteger(h) && h >= 0 && h <= 0xffff) ? all : undefined;
 }
 
 /* ------------------------------- the seal --------------------------------- */
@@ -300,7 +401,8 @@ export async function linkJson(request: Request, maximum: number): Promise<unkno
   }
 }
 
-async function boundedLinkBody(request: Request, maximum: number): Promise<Uint8Array> {
+/** Exported for the revoke limiter, which peeks at a clone of the form body. */
+export async function boundedLinkBody(request: Request, maximum: number): Promise<Uint8Array> {
   if (!request.body) return new Uint8Array();
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { ArrowRight, Lock, RefreshCw } from "lucide-react";
 import { api, useJson } from "@/lib/client/api";
 import type { CloudConnection } from "@/lib/domain/types";
@@ -27,9 +28,14 @@ export function StepProvider({ providers, connections, loading, initialChoice, o
   const currentHealth = rechecked ?? health.data;
   const probing = health.loading || rechecking;
   const reachable = !probing && !recheckError && !!currentHealth?.ok;
-  const selectable = providers.filter((p) => p.availability === "available" || p.id === "aws" && p.availability === "preview");
+  // Fully Zenith-managed hosting is not a connection this step can create: it
+  // needs a signed-in workspace admin and the operator's managed cluster, and is
+  // enabled later from the project (audit B3). It is explained, never offered as
+  // a choice that would fail on "Create".
+  const managedOffered = providers.some((p) => p.id === "zenith");
+  const selectable = providers.filter((p) => p.id !== "zenith" && (p.availability === "available" || p.id === "aws" && p.availability === "preview"));
   const future = [
-    ...providers.filter((p) => !selectable.some((s) => s.id === p.id)),
+    ...providers.filter((p) => p.id !== "zenith" && !selectable.some((s) => s.id === p.id)),
     ...[{ id: "azure", displayName: "Azure" }, { id: "oracle", displayName: "Oracle Cloud" }].filter((p) => !providers.some((s) => s.id === p.id)).map((p) => ({ ...p, availability: "planned" as const, tagline: "Provider support is not implemented.", regions: [] })),
   ];
   const chosen = selectable.find((p) => p.id === picked);
@@ -52,6 +58,7 @@ export function StepProvider({ providers, connections, loading, initialChoice, o
     : ["Select a provider to see its access and execution limits."]);
   if (loading && !providers.length) return <Skeleton height={240} />;
   return <div className="max-w-[760px] space-y-6">
+    <div className="rounded-card border border-line bg-bg2 p-4"><h2 className="text-sm font-medium">Start with your code</h2><p className="mt-2 text-[13px] text-ink-mute">Inspect a GitHub repository before choosing infrastructure. Gimbal can identify services, dependencies, and open questions first.</p><Link href="/platform/coding-agent" className="mt-3 inline-block text-[13px] text-signal hover:underline">Import a GitHub repository →</Link></div>
     <p className="max-w-[65ch] text-sm leading-relaxed text-ink-mute">Choose what this project should use. Gimbal will keep the distinction between a local emulator, an AWS preview and a simulation visible throughout your workspace.</p>
     <div role="radiogroup" aria-label="Provider choices" className="space-y-2">
       {selectable.map((p) => <button type="button" key={p.id} role="radio" aria-checked={picked === p.id} onClick={() => setPicked(p.id)}
@@ -65,12 +72,16 @@ export function StepProvider({ providers, connections, loading, initialChoice, o
         }}
         id={`guide-provider-${p.id}`} tabIndex={picked ? (picked === p.id ? 0 : -1) : p.id === selectable[0]?.id ? 0 : -1}
         className={cx("block w-full rounded-card border p-4 text-left transition-colors duration-[var(--dur-fast)] sm:p-5", picked === p.id ? "border-signal bg-signal-dim" : "border-line bg-bg2 hover:border-line-strong")}>
-        <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-medium text-ink">{p.id === "localstack" ? "Build locally" : p.id === "aws" ? "Prepare for AWS" : p.id === "sandbox" ? "Explore a simulation" : p.displayName}</h2><Chip tone={p.id === "aws" ? "warn" : "neutral"}>{p.id === "aws" ? "Preview · no apply" : p.id === "sandbox" ? "Simulation" : "Local emulator"}</Chip></div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-medium text-ink">{p.id === "localstack" ? "Build locally" : p.id === "aws" ? "Prepare for AWS" : p.id === "sandbox" ? "Explore a simulation" : p.displayName}</h2><Chip tone={p.id === "aws" ? "warn" : "neutral"}>{providerChipLabel(p.id)}</Chip></div>
         <p className="mt-1 text-xs text-ink-faint">{p.displayName}</p>
         <p className="mt-2 text-sm leading-relaxed text-ink-mute">{p.id === "aws" ? "Plan and export Terraform. Zenith does not call AWS or deploy to it. No credentials or IAM setup required." : p.id === "localstack" ? "Real S3 and SQS operations against LocalStack on your machine. Application services, routes and other emulated behavior remain simulated; a reachable endpoint does not mean your application is running." : p.id === "sandbox" ? "Explore the complete workflow with simulated infrastructure. No cloud account or billable execution." : p.tagline}</p>
         {p.id === "localstack" && <p className={cx("mt-3 text-xs", reachable ? "text-ok" : "text-warn")}>{probing ? "Checking LocalStack…" : reachable ? "Local endpoint responded to the latest probe. Connection preflight still runs before creation." : recheckError ?? currentHealth?.probe?.fix ?? currentHealth?.checks.find((c) => c.status !== "pass")?.fix ?? "LocalStack is not reachable. Start the configured endpoint (usually localhost:4566), then recheck below."}</p>}
       </button>)}
     </div>
+    {managedOffered && <div className="rounded-card border border-dashed border-line p-4 sm:p-5" data-managed-note>
+      <h2 className="font-medium text-ink">Fully Zenith-managed hosting</h2>
+      <p className="mt-2 text-sm leading-relaxed text-ink-mute">Zenith can host the project on its own infrastructure, with nothing granted from your cloud. It is not set up in this step: start with one of the choices above, then open the project&apos;s Deploys page and choose <span className="text-ink">Fully Zenith-managed</span>. Enabling it needs a workspace admin signed in as a person, and the operator&apos;s managed cluster settings (ZENITH_MANAGED_*) on this installation; the Deploys page shows which of those are missing.</p>
+    </div>}
     {providers.some((p) => p.id === "localstack") && <Button variant="quiet" size="sm" busy={rechecking} onClick={recheck} icon={<RefreshCw className="h-3.5 w-3.5" />}>Recheck LocalStack</Button>}
     <div className="border-y border-line py-5"><h3 className="text-sm font-medium text-ink">Access and limits</h3><ul className="mt-3 space-y-2 text-sm text-ink-mute">{permissions.map((permission) => <li key={permission} className="flex gap-2"><Lock className="mt-1 h-3.5 w-3.5 shrink-0 text-signal" /><span>{permission}</span></li>)}</ul>
       {existing && <p className="mt-3 text-xs text-ink-faint">Existing connection: {existing.label} · {existing.status}. These are declared permissions; this screen does not grant access or recheck the saved connection.</p>}
@@ -78,4 +89,9 @@ export function StepProvider({ providers, connections, loading, initialChoice, o
     <details className="border-b border-line pb-4"><summary className="cursor-pointer text-sm text-ink-mute">Providers coming later</summary><ul className="mt-3 divide-y divide-line">{future.map((p) => <li key={p.id}><button type="button" disabled title="This provider is not implemented." className="flex w-full flex-wrap justify-between gap-2 py-3 text-left"><span className="text-sm text-ink">{p.displayName}</span><span className="text-xs text-ink-faint">Not implemented</span></button></li>)}</ul></details>
     <div className="flex flex-wrap gap-2"><Button variant="quiet" onClick={onBack}>Back</Button><Button variant="primary" disabled={blocked} disabledReason={!chosen ? "Choose a provider explicitly." : "Start LocalStack and use Recheck LocalStack before continuing."} onClick={() => chosen && !blocked && onNext({ providerId: chosen.id, connectionId: existing?.id, displayName: chosen.displayName })} icon={<ArrowRight className="h-3.5 w-3.5" />}>{chosen ? `Continue with ${chosen.displayName}` : "Choose a provider"}</Button></div>
   </div>;
+}
+
+/** The kind chip on each provider card. Only LocalStack is a local emulator; the Zenith-managed platform used to fall through to that label. */
+export function providerChipLabel(id: string): string {
+  return id === "aws" ? "Preview · no apply" : id === "sandbox" ? "Simulation" : id === "localstack" ? "Local emulator" : id === "zenith" ? "Managed by Zenith" : "Provider";
 }

@@ -3827,36 +3827,40 @@
       "region": "asia-south1",
       "sku": "gcp.network.internet_gb",
       "unit": "gb",
-      "usd": 0.12,
+      "usd": 0.11175870895385741,
+      "listed": { "usd": 0.12, "per": "GiB" },
       "verification": "third_party_mirror",
-      "note": "Premium Tier internet egress, first 1 TB, non-China/non-Australia destinations"
+      "note": "Premium Tier internet egress, first 1 TiB, non-China/non-Australia destinations. Google lists USD 0.12 per GiB; stored per decimal GB as 0.12 / 1.073741824"
     },
     {
       "provider": "gcp",
       "region": "asia-southeast1",
       "sku": "gcp.network.internet_gb",
       "unit": "gb",
-      "usd": 0.12,
+      "usd": 0.11175870895385741,
+      "listed": { "usd": 0.12, "per": "GiB" },
       "verification": "third_party_mirror",
-      "note": "Premium Tier internet egress, first 1 TB, non-China/non-Australia destinations"
+      "note": "Premium Tier internet egress, first 1 TiB, non-China/non-Australia destinations. Google lists USD 0.12 per GiB; stored per decimal GB as 0.12 / 1.073741824"
     },
     {
       "provider": "gcp",
       "region": "us-central1",
       "sku": "gcp.network.internet_gb",
       "unit": "gb",
-      "usd": 0.12,
+      "usd": 0.11175870895385741,
+      "listed": { "usd": 0.12, "per": "GiB" },
       "verification": "third_party_mirror",
-      "note": "Premium Tier internet egress, first 1 TB, non-China/non-Australia destinations"
+      "note": "Premium Tier internet egress, first 1 TiB, non-China/non-Australia destinations. Google lists USD 0.12 per GiB; stored per decimal GB as 0.12 / 1.073741824"
     },
     {
       "provider": "gcp",
       "region": "europe-west1",
       "sku": "gcp.network.internet_gb",
       "unit": "gb",
-      "usd": 0.12,
+      "usd": 0.11175870895385741,
+      "listed": { "usd": 0.12, "per": "GiB" },
       "verification": "third_party_mirror",
-      "note": "Premium Tier internet egress, first 1 TB, non-China/non-Australia destinations"
+      "note": "Premium Tier internet egress, first 1 TiB, non-China/non-Australia destinations. Google lists USD 0.12 per GiB; stored per decimal GB as 0.12 / 1.073741824"
     },
     {
       "provider": "gcp",

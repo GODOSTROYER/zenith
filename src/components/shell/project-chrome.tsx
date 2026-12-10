@@ -10,8 +10,10 @@ import { ScreenLoading } from "./screen-loading";
 import { useProjectData } from "./project-context";
 import { useShell } from "./shell-context";
 import { useChromeSlot } from "./chrome-slot";
-import { monthlyCostUsd } from "@/lib/cost/pricing";
-import { v1View } from "@/lib/resources/upgrade";
+import { ManagementModeBadge } from "@/components/deploy/management-mode-selector";
+import { Chip } from "@/components/ui/chip";
+import { FLAT_FALLBACK_LABEL, SimulatedChip } from "@/components/cost/cost-provenance";
+import { pendingChangeCount } from "@/components/cost/running-cost-model";
 import { cx, fmtUsd } from "@/lib/format";
 
 /**
@@ -77,8 +79,11 @@ export function ProjectChrome({ slug, children }: { slug: string; children: Reac
   const slot = useChromeSlot();
   const projects = boot?.projects ?? [];
   const isProd = selectedEnv?.class === "production";
-  const pending = changesets[selectedEnvId]?.items.length ?? 0;
-  const cost = fmtUsd(monthlyCostUsd(v1View(project.workingManifest)));
+  const changeset = changesets[selectedEnvId];
+  const pending = pendingChangeCount(changeset);
+  // Catalog-priced for the selected environment's target (deploy.plan's figure); "—" until the payload arrives.
+  const cost = fmtUsd(changeset ? changeset.projectedMonthlyUsd : NaN);
+  const pricing = changeset?.cost;
   const controls = <div className="workbench-project-context" data-production={isProd}>
     <h1 className="sr-only">{project.name}</h1>
     {projects.length > 1 ? <Select
@@ -97,8 +102,14 @@ export function ProjectChrome({ slug, children }: { slug: string; children: Reac
             ? `Production · ${environment.name}` : environment.name }))}
       />
     </div>}
-    <span className="workbench-context-evidence" title="Estimated monthly list-price cost of the working configuration.">
+    {/* D3: how Zenith runs the selected environment; the Deploys page explains and changes it. */}
+    {selectedEnv && <Link href={`/p/${slug}/deploys`} className="hidden shrink-0 items-center md:inline-flex" aria-label={`${selectedEnv.managementMode ? "Management mode" : "Management mode not chosen"} for ${selectedEnv.name}. Open Deploys to see or change it.`}>
+      <ManagementModeBadge mode={selectedEnv.managementMode} />
+    </Link>}
+    <span className="workbench-context-evidence" title={`Estimated monthly list-price cost of the working configuration in ${selectedEnv?.name ?? "this environment"}.${pricing ? ` ${pricing.label}` : ""}`}>
       <span className="font-mono tnum">{cost}</span><span>/mo est.</span>
+      {pricing?.simulated && <SimulatedChip className="ml-1" />}
+      {pricing?.basis === "flat_fallback" && <Chip tone="warn" className="ml-1">{FLAT_FALLBACK_LABEL}</Chip>}
     </span>
     {pending > 0 && <Link href={`/p/${slug}`} className="workbench-pending" title={`${pending} undeployed changes in ${selectedEnv?.name ?? "this environment"}`}>
       <span className="tnum">{pending}</span><span>pending</span>

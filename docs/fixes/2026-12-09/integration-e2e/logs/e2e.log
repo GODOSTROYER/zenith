@@ -1,0 +1,80 @@
+
+== 1 Sign up, confirm email (Mailpit), onboarding, workspace
+  note: account int-mxgj98b8@example.test
+  ok   confirmation mail delivered to Mailpit :: "http://127.0.0.1:54321/auth/v1/verify?token=<redacted>&type=signup&redirect_to=http://localhost:3400/auth/callback"
+  ok   confirmed and signed in -> /onboarding :: "http://localhost:3400/onboarding"
+  ok   workspace created, onboarding step 2 :: "http://localhost:3400/onboarding?step=2"
+  ok   project created from onboarding :: "http://localhost:3400/onboarding?step=4"
+  note: environment sandbox (mxgj9p4qc9f4w2) class=sandbox
+  ok   workspace + project visible in /api/bootstrap :: {"workspace":"mxgj9jb2oy192o","slug":"integration-mxgj98b8"}
+
+== 2 API key: TOTP enrol, create in UI, curl 200, revoke in UI, curl 401
+  ok   "Authenticator verified" shown (session now AAL2) :: "http://localhost:3400/account/mfa/enrol"
+  ok   copy-once secret shown with zk_ shape :: "zk_DFOXHRFQCIXKWI2C…"
+  ok   curl /api/platform/v1/operations with the key -> 200 :: "{\"operations\":[]}\nHTTP 200"
+  ok   row shows revoked
+  ok   same curl after revoke -> 401 :: "{\"error\":{\"code\":\"unauthenticated\",\"message\":\"The API key is invalid, expired or revoked.\",\"fix\":\"Create a new key under Account → API keys.\"}}\nHTTP 401"
+
+== 3 Connect GitHub (mock App), list repos, pick a branch, attach to project
+  ok   Connect GitHub repositories enabled (App configured)
+  ok   install callback -> OAuth authorize with PKCE S256 :: "http://localhost:3400/api/platform/v1/github/callback"
+  ok   installation repositories listed :: ["e2e-org/private-app","e2e-org/public-app"]
+  ok   repository bound to the workspace :: {"status":200,"body":"{\"appConfigured\":true,\"bindings\":[{\"bindingId\":\"dbf6da23-04d3-4609-a76f-29dceb28096b\",\"owner\":\"e2e-org\",\"repo\":\"private-app\",\"version\":1,\"repositoryId\":900001,\"installationId\":4242,\"nameCurrent\":true,\"state\":\"connected\",\"manageUrl\":\"https://github
+  ok   branches listed :: 200
+  ok   branch 'develop' picked :: "develop"
+  ok   inspect private repo at develop :: 200
+  ok   attach repository to project :: 200
+
+== 4 Source analysis (no model key), deploy plan, Apply to project
+  ok   inspect 200 :: 200
+  ok   deploy plan shown (services / proposed plan)
+  note: plan text: Deploy plan How Zenith would deploy this commit: services, datastores, variable names and a ready-to-apply plan. Nothing from the repository is run. e2e-org/private-app at commit 38238ab08079 Services(1) web Web service Directory Repository root Port 3000 Health check /healthz Start command node ./b
+  ok   plan applied to the project :: "Plan applied Applied the analysed plan from e2e-org/private-app at 38238ab08079 to Integration mxgj98b8: 1 service, 1 route. Deploy to apply it. Open project Apply again"
+
+== 5 Placement compare across AWS/GCP/Azure/DigitalOcean/Hetzner/Fly, Use this cloud
+  ok   placement candidates offered :: ["Use this cloud: AWS eu-west-1","Use this cloud: AWS us-east-1","Use this cloud: AWS ap-south-1","Use this cloud: AWS ap-southeast-1"]
+  ok   compute-recommendations 200 :: 200
+  ok   API priced all six clouds from the snapshot (result.providers[*].best) :: {"aws":{"considered":90,"eligible":48,"best":"ap-south-1 aws:ap-south-1:c6i.large $62.05"},"azure":{"considered":54,"eligible":36,"best":"eastus azure:eastus:Standard_F2s_v2 $61.758"},"digitalocean":{"considered":243,"eligible":78,"best":"ams3 digitalocean:ams3:c-2 $42"},"fly":{"considered":391,"eli
+  ok   catalog source is the public price snapshot :: "public_price_snapshot"
+  FAIL UI table shows rows for all six clouds :: {"seenInTable":["Fly"]}
+  ok   labelled as public price snapshot
+  note: environments: sandbox
+  ok   environment target set :: "Use this cloud: AWS eu-west-1"
+
+== 6 Management modes: manual (OpenTofu download), Zenith-managed (gaps), fully managed (requirements)
+  ok   mode stored: manual :: "manual"
+  ok   OpenTofu workspace archive downloaded :: {"file":"zenith-integration-mxgj98b8-sandbox.tar.gz","names":["zenith-integration-mxgj98b8-sandbox/","zenith-integration-mxgj98b8-sandbox/README.md","zenith-integration-mxgj98b8-sandbox/backend.tf.json","zenith-integration-mxgj98b8-sandbox/main.tf.json","zenith-integration-mxgj98b8-sandbox/providers
+  ok   archive has main.tf.json, providers.tf.json, README.md
+  ok   mode stored: fully_managed :: "fully_managed"
+  ok   fully managed explains its requirements :: "The managed platform cannot be enabled yet. Zenith-managed hosting is not configured (missing: ZENITH_MANAGED_CLUSTER_SERVER, ZENITH_MANAGED_KUBECONFIG_REF, ZENITH_MANAGED_APP_DOMAIN). The operator sets these ZENITH_MANAGED_* settings on the server and restarts Zenith; nobody in the workspace can d
+  ok   mode stored: zenith_managed :: "zenith_managed"
+  ok   Zenith-managed shows readiness gaps :: "No AWS connection yet. Create the observe and deploy IAM roles in your account, then verify them. sandbox still deploys through Zenith Sandbox (simulated, not billed). Once the AWS connection is verified, point the environment at it in Settings → Environments. The execution plane is not ready: 3 ch
+
+== 6b Setup for step 8 (AAL2): AWS preview connection + production environment
+  ok   connection.create aws (AAL2) ok :: "mxgjceiurquryk"
+  ok   env.create production on the AWS connection (AAL2) ok :: "mxgjcekxx7trgk"
+
+== 7 Sandbox deploy without MFA step-up (fresh AAL1 session), cost shown and labelled simulated
+  note: Second browser context in the same browser: the same user signs in with email+password only; the TOTP challenge is never completed, so the session is AAL1.
+  ok   session is AAL1 (access-token aal claim) :: "aal1"
+  ok   project header shows cost labelled simulated
+  ok   review shows cost (now -> after, /mo) labelled simulated :: "Skip to content Integration Co mxgj98b8 Overview Apps Platform Integration mxgj98b8 System Infrastructure Repository Deploys Revisions Observe Security Activity Navigator Settings New project Guide Co"
+  ok   deploy.apply at AAL1 accepted (Deploy to sandbox) :: {"status":200,"body":"{\"result\":{\"ok\":true,\"summary\":\"Deploying revision 1 to sandbox (4 added).\",\"data\":{\"deploymentId\":\"mxgjcmj0gpwerf\",\"status\":\"applying\",\"revisionId\":\"mxgjcmj0o8nudm\",\"revisionNumber\":1,\"changeset\":{\"items\":[{\"op\":\"create\",\"nodeType\":\"service\"
+  FAIL success panel shows the deployed cost (not stuck on 'pricing this revision…') :: "Simulation complete. 4 added on sandbox · simulated environment. web https://web.example.invalid Copy link simulated Open preview web 1/1 · simulated pricing this revision… Next Add a custom domain Watch the logs Estimated running cost Set a monthly budget"
+  ok   header after reload: no pending changes left :: "Integration mxgj98b8 Integration mxgj98b8 sandbox sandbox production Mode: Zenith-managed $92.49 /mo est. Simulated: not billed Search Ctrl K Notifications Share Ines Integration · , role admin"
+  ok   running cost shown with no-billing disclaimer and simulated label
+
+== 8 Production-tier action asks for MFA (AAL1 session)
+  ok   invite refused at AAL1 with step-up (403 mfa) :: {"status":403,"body":"{\"error\":{\"message\":\"Verify your authenticator before continuing with this privileged action.\",\"fix\":\"Open /account/mfa/challenge, verify your authenticator, then review and submit the action again.\"}}"}
+  ok   step-up prompt shown in UI :: "Verify your authenticator before continuing with this privileged action."
+  ok   deploy.apply to the production environment at AAL1 -> 403 step-up :: {"status":403,"body":"{\"error\":{\"message\":\"Verify your authenticator before continuing with this privileged action.\",\"fix\":\"Open /account/mfa/challenge, verify your authenticator, then review and submit the action again.\"}}"}
+  note: production review primary button: Request approval for production
+  note: UI: "Request approval for production" is disabled for production on an AWS *preview* connection (the review already says the deploy would be refused: This deploy would be refused Amazon Web Services is a Preview provider: Zenith plans this deployment and exports runnable Terraform for it, but it never applies changes to your account through this connection while these). The step-up evidence for pr
+  ok   MFA challenge page reachable
+
+== egress No browser request left localhost
+  ok   every non-localhost browser request was stubbed (github.com) or aborted :: {"count":3,"hosts":["github.com"]}
+  note: server-side GitHub calls answered by the mock: 150 (api.github.com, github.com, codeload.github.com)
+  note: browser console errors (main context): 1 e.g. Failed to load resource: the server responded with a status of 404 (Not Found)
+
+RESULT FAILED: 5, 7

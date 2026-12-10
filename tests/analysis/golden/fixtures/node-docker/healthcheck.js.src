@@ -1,0 +1,6 @@
+const http = require('http');
+
+const request = http.request({ host: 'localhost', port: process.env.PORT || 3000, path: '/healthz', timeout: 2000 }, (res) => {
+  process.exitCode = res.statusCode === 200 ? 0 : 1;
+});
+request.end();

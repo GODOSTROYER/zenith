@@ -35,6 +35,7 @@ and limits in [DEPLOYING.md](DEPLOYING.md#status-what-actually-runs-on-this-bran
 | [AWS-SETUP.md](AWS-SETUP.md) | The owner of a customer AWS account | What connecting an account creates, what Zenith can and cannot do in it, how narrow a session is, and how to revoke. Commands live in [`deploy/aws/README.md`](../../../deploy/aws/README.md) |
 | [POLICY.md](POLICY.md) | Whoever tunes authorization | How a decision is made, the rules in summary, workspace parameters, autonomy levels 0 to 5, decision records, changing a rule and rebuilding the bundle |
 | [COST.md](COST.md) | Whoever shows a number to a user | Estimates versus forecasts versus actuals (only estimates exist), what an estimate includes and excludes, the price catalog, its evidence classes and how to refresh it |
+| [COMPUTE-CATALOG.md](COMPUTE-CATALOG.md) | Operators and native VM discovery integrators | AWS/GCP/Azure snapshot collection and import, hardware matching, deterministic cost/latency ranking, the authenticated comparison API, and current coverage limits |
 | [TEARDOWN.md](TEARDOWN.md) | Whoever deletes an environment's infrastructure | Browser admin request, trusted destroy review, human approval, deletion/retention guards, kept evidence and unresolved outcomes |
 | [BUILDS.md](BUILDS.md) | Whoever deploys customer source | Canonical GitHub archives, ZIP versus tar.gz, provider uploads/builds, digest release and required Azure integration |
 | [OCI-SIGNALS.md](OCI-SIGNALS.md) | Whoever reads OCI logs, metrics or incidents | Registered runner setup, migration 5 read jobs, capability split, resource/compartment scope and partial coverage |
@@ -45,6 +46,9 @@ and limits in [DEPLOYING.md](DEPLOYING.md#status-what-actually-runs-on-this-bran
 | [MIXED-PARTITIONS.md](MIXED-PARTITIONS.md) | Whoever reviews a mixed-provider plan | Logical partition digests, disjoint state/lock objects, typed references and the retained mixed-provider execution refusal |
 | [MIXED-RECOVERY.md](MIXED-RECOVERY.md) | Whoever runs, recovers or pays for a multi-cloud application | Protected cross-cloud endpoints (mutual TLS, allowlist, DNS and TLS pins, opt-in VPN), the reference app and its gated live acceptance, failure scenarios and the recovery runbook, transfer-inclusive cost and latency, the live scope manifest and checkpoints |
 | [GITHUB-WEBHOOKS.md](GITHUB-WEBHOOKS.md) | Whoever manages private GitHub source bindings | Signed revocation transport, file-only secret custody, permanent delivery receipts and live-delivery limits |
+| [GITHUB-APP-SETUP.md](GITHUB-APP-SETUP.md) | Whoever registers the GitHub App | Create the App (Contents: read only), place its key/secret files, set `ZENITH_GITHUB_APP_*` and `ZENITH_PLATFORM_ORIGIN`, verify with `npm run doctor`, troubleshooting |
+| [GITHUB-SOURCE-MIGRATIONS.md](GITHUB-SOURCE-MIGRATIONS.md) | Whoever applies platform migrations 0064-0067 | Contract vs expand, drain-then-apply, migration 0066 pre-flight report and opt-in quarantine of malformed coding-agent runs, no rollback |
+| [GITHUB-ANALYSIS.md](GITHUB-ANALYSIS.md) | Workspace admins and deployment operators | GitHub sign-in/import, independent repository grants, Gimbal analysis, retention, Claude Code continuation and coordinated upgrade acceptance |
 | [RECONCILE-SCHEDULING.md](RECONCILE-SCHEDULING.md) | Whoever owns critical observation schedules | Fixed Temporal schedule ownership, pause preservation and real-engine prerequisites |
 | [RECONCILE-WORKER.md](RECONCILE-WORKER.md) | Whoever operates execution workers | Default polling composition, authenticated Temporal, observation freshness and readiness |
 | [WORKFLOW-START-INTENTS.md](WORKFLOW-START-INTENTS.md) | Whoever resolves workflow-start uncertainty | Permanent single-attempt intents, exact authority, raw-history recovery and no blind resend |
@@ -53,6 +57,7 @@ and limits in [DEPLOYING.md](DEPLOYING.md#status-what-actually-runs-on-this-bran
 | [CONTROL-PLANE-FAIRNESS.md](CONTROL-PLANE-FAIRNESS.md) | Whoever protects the control plane under load | Per-tenant rate and concurrency limits, bounded queues with 429/503 and Retry-After, weighted-fair worker scheduling, maintenance mode and drain, the data-plane guarantee, dashboards and alert runbooks |
 | [KEY-CUSTODY.md](KEY-CUSTODY.md) | Deployment operators | Purpose-separated keys, rotation and historical verification limits |
 | [ROLLING-UPGRADES.md](ROLLING-UPGRADES.md) | Deployment operators | Compatibility admission, replay recording and rollback limits |
+| [UPGRADING-LEGACY-DATABASES.md](UPGRADING-LEGACY-DATABASES.md) | Deployment operators | Upgrading platform databases several releases behind, the migration advisory lock, and the v61 duplicate-hold pre-flight |
 | [SENSITIVE-DATA.md](SENSITIVE-DATA.md) | Deployment operators | Sensitive persistence protection and undecided retention |
 | [RESTORE-RUNBOOK.md](RESTORE-RUNBOOK.md) | Whoever restores the control store | Clean-host backup/restore, recovery epochs, held work, measured RPO/RTO and required PostgreSQL/Temporal rehearsal |
 | [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) | Whoever produces or admits a release | Lockfile custody, bundled-parent evidence, SBOM, provenance, offline signatures and unverified release gates |
@@ -74,7 +79,7 @@ Reference material these guides lean on (not duplicated here):
 | [ARCHITECTURE.md](../ARCHITECTURE.md) | The control-plane design and its invariants |
 | [CURRENT-STATE.md](../CURRENT-STATE.md) | The baseline audit the build started from |
 | [EXECUTION-WORKER.md](../EXECUTION-WORKER.md) | Workflows, retries, leases, approval, cancellation, worker configuration |
-| [CLI.md](../CLI.md), [MCP.md](../MCP.md) | Operator CLI, REST SDK, fifteen MCP v3 tools, browser approval and execution |
+| [CLI.md](../CLI.md), [MCP.md](../MCP.md) | Operator CLI, REST SDK, scoped MCP v3 tools, browser approval and execution |
 | [RUNNER-PROTOCOL-OCI.md](../RUNNER-PROTOCOL-OCI.md) | Opt-in `oci.http` signing proxy and its remaining session limits |
 | [DRIVER-CONVENTIONS.md](../DRIVER-CONVENTIONS.md) | How every provider's resource drivers must behave |
 | [RUNNER-PROTOCOL.md](../RUNNER-PROTOCOL.md) | The wire protocol for `zenith-runner` and `zenithd` |

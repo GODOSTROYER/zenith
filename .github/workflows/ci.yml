@@ -2169,6 +2169,18 @@ jobs:
           echo "ZENITH_TEST_PG_DUMP_BIN=$RUNNER_TEMP/pg-tools/pg_dump" >> "$GITHUB_ENV"
           echo "ZENITH_TEST_PG_RESTORE_BIN=$RUNNER_TEMP/pg-tools/pg_restore" >> "$GITHUB_ENV"
 
+      - name: Install age for the encrypted rehearsal
+        # Backups are age-encrypted by default in production; with
+        # ZENITH_TEST_RECOVERY_REQUIRED=1 that rehearsal fails rather than skips
+        # without age and age-keygen.
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age
+          age --version
+          age-keygen --version
+
       - name: Recovery rehearsal suites
         # Serial: each suite starts its own dev server, and two of them on a
         # two-core runner only make both slower and flakier.

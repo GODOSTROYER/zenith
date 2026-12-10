@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh regional compute latency from %i
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=15s
+Unit=zenith-compute-latency@%i.service
+
+[Install]
+WantedBy=timers.target

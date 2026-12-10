@@ -19,6 +19,7 @@ import type {
   Deployment,
   Environment,
   EnvironmentClass,
+  ManagementMode,
 } from "@/lib/domain/types";
 import { fmtUsd } from "@/lib/format";
 import type { RevisionMeta } from "@/components/screens/project-data";
@@ -36,7 +37,7 @@ export type Pending =
   | { kind: "budget"; env: Environment; value: number | null }
   | { kind: "approval"; env: Environment; value: boolean }
   | { kind: "stateful"; env: Environment; value: boolean }
-  | { kind: "create"; input: { name: string; class: EnvironmentClass; connectionId?: string } }
+  | { kind: "create"; input: { name: string; class: EnvironmentClass; connectionId?: string; managementMode?: ManagementMode } }
   | { kind: "clone"; env: Environment; name: string }
   | { kind: "update"; env: Environment; input: { name?: string; region?: string } }
   | { kind: "move"; env: Environment; connection: CloudConnection }

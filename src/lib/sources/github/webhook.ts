@@ -40,7 +40,11 @@ function sameFile(a: Stats, b: Stats): boolean {
     && a.nlink === b.nlink && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
 }
 
-/** Canonical, private POSIX file; no symlinks, hardlinks, public parent or trim. */
+/**
+ * Canonical, private POSIX file; no symlinks, hardlinks or public parent. Only trailing
+ * line endings (CR/LF, as written by `echo > file` or an editor) are stripped, matching
+ * the client-secret file; the remaining secret must be 32+ printable bytes.
+ */
 async function webhookSecret(file: string): Promise<Buffer> {
   let handle;
   const bytes = Buffer.alloc(4097);
@@ -58,14 +62,17 @@ async function webhookSecret(file: string): Promise<Buffer> {
     }
     const before = await lstat(file);
     if (!before.isFile() || before.uid !== uid || before.nlink !== 1 || ![0o400, 0o600].includes(before.mode & 0o7777)
-      || before.size < 32 || before.size > 4096) throw new Error("unsafe secret");
+      || before.size < 1 || before.size > 4096) throw new Error("unsafe secret");
     handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     if (!sameFile(before, await handle.stat())) throw new Error("secret changed");
     const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
     if (bytesRead !== before.size || !sameFile(before, await handle.stat()) || !sameFile(before, await lstat(file))
-      || !sameFile(directory, await lstat(parent)) || await realpath(file) !== file
-      || bytes.subarray(0, bytesRead).some(c => c < 33 || c > 126)) throw new Error("secret changed or invalid");
-    return bytes.subarray(0, bytesRead);
+      || !sameFile(directory, await lstat(parent)) || await realpath(file) !== file) throw new Error("secret changed");
+    let length = bytesRead;
+    while (length > 0 && (bytes[length - 1] === 0x0a || bytes[length - 1] === 0x0d)) length--;
+    if (length < 32 || bytes.subarray(0, length).some(c => c < 33 || c > 126)) throw new Error("secret invalid");
+    bytes.fill(0, length);
+    return bytes.subarray(0, length);
   } catch {
     bytes.fill(0); throw new WebhookFailure(503);
   } finally { await handle?.close().catch(() => undefined); }

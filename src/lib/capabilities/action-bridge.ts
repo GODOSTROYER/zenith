@@ -77,6 +77,8 @@ export const ACTION_CAPABILITY_MAP: Readonly<Record<string, ActionMapping>> = {
   "env.updatePolicies": local("Edits environment approval policy inside Zenith; runAction's own role and autonomy rules apply. Per-environment autonomy is changed only through the broker's human-only endpoint."),
   "env.setBudget": local("Edits an environment budget inside Zenith."),
   "env.setConnection": local("Points an environment at a connection; the next deploy is brokered."),
+  "env.setManagementMode": local("Records how Zenith runs an environment; nothing in a cloud changes."),
+  "env.setTarget": local("Records the cloud and region an environment is planned and priced for; a connection switch only re-points the next brokered deploy."),
   /* secrets: the VALUE is never forwarded */
   "system.setSecret": cap("secret.write", ["serviceId", "key"], "serviceId"),
   "system.rotateSecret": cap("secret.write", ["secretRef", "serviceId", "key"]),
@@ -97,6 +99,7 @@ export const ACTION_CAPABILITY_MAP: Readonly<Record<string, ActionMapping>> = {
   "project.updateManifest": local(MANIFEST_EDIT),
   "project.applyBlueprint": local(MANIFEST_EDIT),
   "project.importCompose": local(MANIFEST_EDIT),
+  "project.applyAnalysis": local(MANIFEST_EDIT),
   "project.importResources": local(MANIFEST_EDIT),
   /* findings and alert rules are Zenith's own state */
   "security.resolveFinding": local("Changes the state of a finding inside Zenith."),

@@ -45,7 +45,7 @@ export interface BuildGraphInput {
   manifest: AnyManifest;
   /** Exact configuration currently deployed to this environment. */
   deployedManifest?: AnyManifest | null;
-  changeset: { items: ChangeItem[] } | undefined;
+  changeset: { items: ChangeItem[]; cost?: { perNodeMonthlyUsd?: Record<string, number> } } | undefined;
   health: HealthPayload | undefined;
   deployed: boolean;
   liveTargets: string[];
@@ -67,10 +67,11 @@ export function manifestKey(m: AnyManifest): string {
   ].join("|");
 }
 
-export function diffKey(changeset: { items: ChangeItem[] } | undefined): string {
-  return JSON.stringify(
-    changeset?.items.map((i) => [i.nodeId, i.op, i.nodeType, i.nodeName, i.costDeltaUsd]) ?? []
-  );
+export function diffKey(changeset: { items: ChangeItem[]; cost?: { perNodeMonthlyUsd?: Record<string, number> } } | undefined): string {
+  return JSON.stringify([
+    changeset?.items.map((i) => [i.nodeId, i.op, i.nodeType, i.nodeName, i.costDeltaUsd]) ?? [],
+    changeset?.cost?.perNodeMonthlyUsd ?? null,
+  ]);
 }
 
 /**
@@ -95,6 +96,11 @@ export function buildGraph({
   liveTargets,
 }: BuildGraphInput): GraphModel {
   const costView = v1View(m);
+  // Catalog figures for this environment's provider/region come with the
+  // server-priced changeset; the flat table only covers nodes it has not
+  // priced yet (an unsaved edit).
+  const priced = changeset?.cost?.perNodeMonthlyUsd;
+  const nodeCost = (id: string): number => priced?.[id] ?? nodeMonthlyCostUsd(costView, id);
   const diffOp = new Map<string, ChangeItem["op"]>();
   for (const i of changeset?.items ?? []) diffOp.set(i.nodeId, i.op);
 
@@ -119,7 +125,7 @@ export function buildGraph({
         name: r.host,
         stratum: "route",
         kind: "route",
-        costUsd: nodeMonthlyCostUsd(costView, r.id),
+        costUsd: nodeCost(r.id),
         tls: r.tls,
         diff: diffOp.get(r.id),
         live: liveTargets.includes(r.id),
@@ -142,7 +148,7 @@ export function buildGraph({
         stratum: "service",
         kind: s.kind,
         sub,
-        costUsd: nodeMonthlyCostUsd(costView, s.id),
+        costUsd: nodeCost(s.id),
         ownership: s.ownership,
         diff: diffOp.get(s.id),
         live: liveTargets.includes(s.id),
@@ -160,7 +166,7 @@ export function buildGraph({
         stratum: "resource",
         kind: r.kind,
         sub: r.ownership === "managed" ? r.size : `${r.size} · ${r.ownership}`,
-        costUsd: nodeMonthlyCostUsd(costView, r.id),
+        costUsd: nodeCost(r.id),
         ownership: r.ownership,
         diff: diffOp.get(r.id),
         live: liveTargets.includes(r.id),

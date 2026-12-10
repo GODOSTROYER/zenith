@@ -1,0 +1,48 @@
+{
+  "catalog": {
+    "source": "public_price_snapshot",
+    "snapshot": {
+      "capturedOn": "2026-12-09",
+      "providers": [
+        "aws",
+        "azure",
+        "digitalocean",
+        "fly",
+        "gcp",
+        "hetzner"
+      ]
+    }
+  },
+  "providers": {
+    "aws": {
+      "considered": 90,
+      "eligible": 48,
+      "best": "ap-south-1 aws:ap-south-1:c6i.large $62.05"
+    },
+    "azure": {
+      "considered": 54,
+      "eligible": 36,
+      "best": "eastus azure:eastus:Standard_F2s_v2 $61.758"
+    },
+    "digitalocean": {
+      "considered": 243,
+      "eligible": 78,
+      "best": "ams3 digitalocean:ams3:c-2 $42"
+    },
+    "fly": {
+      "considered": 391,
+      "eligible": 170,
+      "best": "ewr fly:ewr:performance-1x@2048MB $33"
+    },
+    "gcp": {
+      "considered": 63,
+      "eligible": 42,
+      "best": "us-central1 gcp:us-central1:e2-standard-2 $48.9183366"
+    },
+    "hetzner": {
+      "considered": 78,
+      "eligible": 29,
+      "best": "hel1 hetzner:hel1:ccx13 $42.49"
+    }
+  }
+}

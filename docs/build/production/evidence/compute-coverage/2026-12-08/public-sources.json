@@ -1,0 +1,31 @@
+{
+  "aws": {
+    "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/region_index.json",
+    "publishedAt": "2026-12-07T19:42:34Z",
+    "observedAt": "2026-12-07T22:32:53Z",
+    "responseSha256": "f76df3d6ca8529baf51c7443a71bb62f11a771bf2080f4a4e4d0da209220a96f",
+    "indexLocations": 107,
+    "regionKeys": 36,
+    "priceFileHeadResponsesWithETag": 17
+  },
+  "gcp": {
+    "url": "https://docs.cloud.google.com/compute/docs/regions-zones#available",
+    "basis": "Region prefixes from the published Compute Engine zone table",
+    "regions": 43,
+    "zoneRows": 130,
+    "extractedZoneListSha256": "b9eb6890a2d8854dbe8334ed8f1898041c636dcbc7daa56c44078cf32061a0ea"
+  },
+  "azure": {
+    "url": "https://learn.microsoft.com/en-us/azure/reliability/regions-list",
+    "regionDirectoryResponseSha256": "4e7186cb850641e8ec5bc2d311be0622d1ffcbfffce8b1fb4e1e86b7bd443f40",
+    "directoryProgrammaticNames": 60,
+    "priceQuery": "https://prices.azure.com/api/retail/prices?api-version=2023-01-01-preview&$filter=armSkuName%20eq%20%27Standard_D2s_v5%27%20and%20serviceName%20eq%20%27Virtual%20Machines%27%20and%20priceType%20eq%20%27Consumption%27",
+    "priceResponseSha256": "80e707b1ced462267beee7c85381a3ab1086583903b8ca7837f483d4e5532755",
+    "priceObservedAt": "2026-12-07T22:36:03Z",
+    "returnedNativeRows": 418,
+    "nextPageLink": null,
+    "qualifyingLinuxMeters": 71,
+    "directoryLocationsWithMeter": 60,
+    "additionalMeterLocations": 11
+  }
+}

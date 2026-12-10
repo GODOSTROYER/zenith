@@ -38,7 +38,12 @@
  *
  * Postgres is used through the Supavisor transaction pooler in production:
  * `prepare: false` (no named statements survive a pooler hop), no session
- * state, no advisory locks — leases are rows (`repos/leases.ts`).
+ * state, no advisory locks — leases are rows (`repos/leases.ts`). The one
+ * exception is `Driver.sessionLock`, used only by the operator migration step
+ * (`migrator.ts`): it opens its own dedicated, non-pooled-by-us connection for a
+ * session advisory lock and verifies the lock is held by that backend, which a
+ * transaction pooler cannot guarantee — so migrations must run against a direct
+ * or session-mode connection.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { pgIdleTimeoutSeconds } from "@/lib/db/pg-idle-timeout";
@@ -56,6 +61,8 @@ export interface ExecSql extends Sql {
 export interface PlatformDbHandle extends PlatformDb, ExecSql {
   /** `pglite://<dir or :memory:>` or `postgres://host:port/db` — never a user or password. */
   readonly identity: string;
+  /** The driver's `sessionLock`, when it has one (migrator only). */
+  sessionLock?(opts: SessionLockOptions): Promise<SessionLock | undefined>;
 }
 
 type Row = Record<string, unknown>;
@@ -75,12 +82,35 @@ export interface Conn {
   savepoint?<T>(fn: (conn: Conn) => Promise<T>): Promise<T>;
 }
 
+/** A session-level advisory lock held on one dedicated connection. */
+export interface SessionLock {
+  /** Fail unless the lock is still held by the dedicated backend (connection lost, or a transaction pooler). */
+  assertHeld(): Promise<void>;
+  /** Unlock and close the dedicated connection. Idempotent; never throws. Returns whether the unlock found the lock held. */
+  release(): Promise<boolean>;
+}
+
+export interface SessionLockOptions {
+  /** the advisory lock key (a signed 64-bit integer) */
+  key: bigint;
+  /** give up after this long; `undefined` is returned instead of a lock */
+  timeoutMs: number;
+  /** try-lock polling interval, default 250 ms */
+  pollMs?: number;
+}
+
 /** An engine. `transaction` is a bare BEGIN…COMMIT with no retry and no savepoints. */
 export interface Driver extends Conn {
   readonly kind: "postgres" | "pglite";
   readonly identity: string;
   transaction<T>(fn: (conn: Conn) => Promise<T>): Promise<T>;
   close(): Promise<void>;
+  /**
+   * Optional: take a session advisory lock on a dedicated connection (bounded try-lock polling).
+   * Resolves `undefined` when `timeoutMs` elapses first. Postgres only; PGlite is one in-process
+   * connection and has no other session to exclude.
+   */
+  sessionLock?(opts: SessionLockOptions): Promise<SessionLock | undefined>;
 }
 
 /* ------------------------------ normalisation ------------------------------ */
@@ -246,6 +276,10 @@ export function createPlatformDbHandle(driver: Driver, retry: TxRetryOptions = {
     },
     close: () => driver.close(),
   };
+  if (driver.sessionLock) {
+    const lock = driver.sessionLock.bind(driver);
+    handle.sessionLock = (opts) => lock(opts);
+  }
   return handle;
 }
 
@@ -361,6 +395,7 @@ export async function openPostgresDriver(opts: PostgresDriverOptions): Promise<D
   return {
     kind: "postgres",
     identity: postgresIdentity(opts.url),
+    sessionLock: (lockOpts) => openPostgresSessionLock(opts.url, lockOpts),
     ...conn(client as unknown as Runner, autocommit),
     // `begin` unwraps an array return value, so the callback's value travels boxed.
     transaction: async <T>(fn: (c: Conn) => Promise<T>): Promise<T> => {
@@ -373,6 +408,86 @@ export async function openPostgresDriver(opts: PostgresDriverOptions): Promise<D
       } catch {
         /* closing twice, or a client that never connected, is not a failure */
       }
+    },
+  };
+}
+
+/**
+ * A session advisory lock on its own single connection, separate from the pool, so it neither
+ * depends on the pool size nor on which pooled connection runs the work. `max_lifetime` and
+ * `idle_timeout` are off so postgres.js never recycles the connection while the lock is held.
+ * Waiting is bounded try-lock polling (never an unbounded `pg_advisory_lock`).
+ */
+async function openPostgresSessionLock(url: string, opts: SessionLockOptions): Promise<SessionLock | undefined> {
+  const postgres = (await import("postgres")).default;
+  let lost = false;
+  const client = postgres(url, {
+    max: 1,
+    prepare: false,
+    idle_timeout: 0,
+    max_lifetime: null,
+    connect_timeout: 10,
+    fetch_types: false,
+    onnotice: () => {},
+    onclose: () => { lost = true; },
+    types: { bigint: postgres.BigInt },
+  });
+  const key = opts.key.toString();
+  const end = async (): Promise<void> => {
+    try { await client.end({ timeout: 5 }); } catch { /* already closed */ }
+  };
+  const query = async <T>(text: string, params: unknown[]): Promise<T[]> => {
+    try {
+      return Array.from(await client.unsafe(text, params as never[])) as T[];
+    } catch (err) {
+      throw PlatformDbError.from(err);
+    }
+  };
+  // Held by THIS backend: a transaction pooler may run the try-lock and this check on different backends.
+  const heldHere = async (): Promise<boolean> =>
+    (await query<{ held: boolean }>(
+      "select exists(select 1 from pg_locks where locktype='advisory' and granted and pid=pg_backend_pid() and objsubid=1 and ((classid::bigint<<32)|objid::bigint)=$1::bigint) as held",
+      [key]
+    ))[0]?.held === true;
+  const deadline = Date.now() + Math.max(0, opts.timeoutMs);
+  const poll = Math.max(10, opts.pollMs ?? 250);
+  try {
+    for (;;) {
+      const got = (await query<{ got: boolean }>("select pg_try_advisory_lock($1::bigint) as got", [key]))[0]?.got === true;
+      if (got) break;
+      if (Date.now() >= deadline) { await end(); return undefined; }
+      await sleep(Math.min(poll, Math.max(0, deadline - Date.now())));
+    }
+    if (!(await heldHere()))
+      throw new ControlStoreError(
+        "invalid_state",
+        "The migration lock was granted but is not held by this connection's backend — the URL points at a transaction-mode pooler (e.g. Supavisor port 6543). Run migrations against a direct or session-mode Postgres connection.",
+      );
+  } catch (err) {
+    await end();
+    throw err;
+  }
+  let released = false;
+  return {
+    assertHeld: async () => {
+      if (released || lost || !(await heldHere()))
+        throw new ControlStoreError(
+          "invalid_state",
+          "The migration lock connection was lost or no longer holds the lock; stopping before the next step. Re-run the migration (applied steps are recorded and skipped).",
+        );
+    },
+    release: async () => {
+      if (released) return false;
+      released = true;
+      let ok = false;
+      try {
+        if (!lost) ok = (await query<{ ok: boolean }>("select pg_advisory_unlock($1::bigint) as ok", [key]))[0]?.ok === true;
+      } catch {
+        /* closing the connection releases a session lock in any case */
+      } finally {
+        await end();
+      }
+      return ok;
     },
   };
 }

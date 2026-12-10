@@ -49,8 +49,9 @@ export function requireAccountUser(): SessionUser {
 
 /** Every member row that is this person, across every workspace on this server. */
 export function membershipsOf(user: SessionUser): Member[] {
-  const email = user.email.toLowerCase();
-  return db().members.filter((m) => m.id === user.id || m.email.toLowerCase() === email);
+  // By id only (D5): deleting or exporting this account must never reach a
+  // row another account (or a legacy offer) holds under the same address.
+  return db().members.filter((m) => m.id === user.id);
 }
 
 /**
@@ -283,10 +284,7 @@ function exportWorkspace(
   d: ReturnType<typeof db>,
   auditEvents: AuditEvent[]
 ): AccountExportWorkspace {
-  const email = user.email.toLowerCase();
-  const member = d.members.find(
-    (m) => m.workspaceId === ws.id && (m.id === user.id || m.email.toLowerCase() === email)
-  );
+  const member = d.members.find((m) => m.workspaceId === ws.id && m.id === user.id);
   return {
     workspace: { id: ws.id, name: ws.name, slug: ws.slug, ownerId: ws.ownerId, createdAt: ws.createdAt },
     membership: member

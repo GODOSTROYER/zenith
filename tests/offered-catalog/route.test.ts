@@ -4,7 +4,7 @@
  * tests/capabilities/routes.test.ts: the session and the credential authority
  * are faked; everything else is real.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest as RequestType } from "next/server";
 import type { SessionUser } from "@/lib/auth/session";
 import type { Member, Workspace } from "@/lib/domain/types";
@@ -71,7 +71,9 @@ async function get(query = "", headers: Record<string, string> = {}): Promise<{ 
   return { status: response.status, body: text ? JSON.parse(text) : {}, text };
 }
 
+afterEach(() => { vi.unstubAllEnvs(); });
 beforeEach(() => {
+  vi.stubEnv("ZENITH_AGENT_CONTROL", "1"); // D4 kill switch: za_ bearers authenticate only when agent control is on
   state.credentials = [{ id: "cred-ro", subject: "eve", workspaceId: "ws-a", projectIds: ["pa"], scopes: ["read"], label: "codex", issuedAt: AT, expiresAt: new Date(Date.now() + 86_400_000).toISOString() }];
   resetDb({ workspaces: [ws("ws-a")], members: [member("eve", "ws-a", "editor")], projects: [], environments: [], connections: [] });
   resetPlatformBrokerForTests();

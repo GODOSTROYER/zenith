@@ -9,8 +9,10 @@
   "scripts": {
     "dev": "next dev --turbopack -p 3400",
     "dev:webpack": "next dev -p 3400",
+    "dev:demo": "node scripts/demo-mode.mjs dev --turbopack -p 3400",
     "build": "next build",
     "start": "next start -p 3400",
+    "start:demo": "node scripts/demo-mode.mjs start -p 3400",
     "typecheck": "tsc --noEmit",
     "sbom": "node scripts/supply-chain/sbom.mjs",
     "verify:release": "node scripts/supply-chain/zenith-verify-release.mjs",
@@ -23,6 +25,15 @@
     "gimbal:build": "node scripts/gimbal-build.mjs",
     "gimbal:verify": "node scripts/gimbal-verify.mjs",
     "cost:catalog": "tsx scripts/cost/refresh-catalog.ts",
+    "compute:spot": "node --import tsx scripts/cost/spot-prices.ts",
+    "compute:vm-bindings": "node --import tsx scripts/cost/vm-price-bindings.ts",
+    "compute:reserved": "node --import tsx scripts/cost/aws-reserved-options.ts",
+    "compute:native-options": "node --import tsx scripts/cost/native-price-options.ts",
+    "compute:price-book": "node --import tsx scripts/cost/price-book.ts",
+    "compute:prices": "node --import tsx scripts/cost/service-prices.ts",
+    "compute:latency": "node --import tsx scripts/cost/compute-latency.ts",
+    "compute:reconcile": "node --import tsx scripts/cost/reconcile-compute.ts",
+    "compute:catalog": "node --import tsx scripts/cost/compute-catalog.ts",
     "mixed:cost": "tsx scripts/acceptance/mixed/cost-report.ts",
     "mixed:live": "tsx scripts/acceptance/mixed/live-run.ts",
     "mixed:recovery": "tsx scripts/acceptance/mixed/live-recovery.ts",
@@ -112,6 +123,7 @@
     "@vitejs/plugin-react": "5.1.4",
     "@xyflow/react": "^12.6.4",
     "clsx": "^2.1.1",
+    "csv-parse": "7.0.3",
     "e2b": "2.46.1",
     "gsap": "^3.15.0",
     "jose": "6.2.12",
@@ -148,7 +160,7 @@
     "@types/three": "^0.185.4",
     "aws-sdk-client-mock": "4.1.0",
     "eslint": "^9.29.0",
-    "eslint-config-next": "15.5.24",
+    "eslint-config-next": "15.5.29",
     "jsdom": "^30.0.1",
     "ktx2-encoder": "^0.6.0",
     "picomatch": "4.0.7",
@@ -176,7 +188,7 @@
     "next": {
       "postcss": "8.5.23"
     },
-    "@next/eslint-plugin-next@15.5.24": {
+    "@next/eslint-plugin-next@15.5.29": {
       "fast-glob": "npm:glob@14.0.6"
     },
     "glob@13": "14.0.6",

@@ -1,0 +1,10 @@
+export default function (eleventyConfig) {
+  eleventyConfig.addPassthroughCopy('css');
+}
+
+export const config = {
+  dir: {
+    input: 'content',
+    output: '_site',
+  },
+};

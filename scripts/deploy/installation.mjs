@@ -29,10 +29,54 @@ const loopback = (/** @type {string} */ host) => ['localhost', '127.0.0.1', '[::
 
 /** Only trusted field identifiers enter errors. Credential values never do.
  * @param {unknown} value @param {string} field @returns {string} */
-function text(value, field) {
-  if (typeof value !== 'string' || !value.trim() || /[\r\n\0]/.test(value)
-    || /(?:change[-_ ]?me|replace[-_ ]?me|placeholder|your[-_]|example\.(?:com|org)|<[^>]*>)/i.test(value)) refuse(field);
+function singleLine(value, field) {
+  if (typeof value !== 'string' || !value.trim() || /[\r\n\0]/.test(value)) refuse(field);
   return /** @type {string} */ (value);
+}
+/** @param {unknown} value @param {string} field */
+function text(value, field) {
+  const line = singleLine(value, field);
+  if (/(?:change[-_ ]?me|replace[-_ ]?me|placeholder|your[-_]|example\.(?:com|org)|<[^>]*>)/i.test(line)) refuse(field);
+  return line;
+}
+
+/** @param {unknown} value @param {string} field @param {number} [size] */
+function keyBytes(value, field, size) {
+  if (typeof value !== 'string' || !value) return refuse(field);
+  const bytes = Buffer.from(value, 'base64url');
+  if (bytes.toString('base64url') !== value || (size !== undefined && bytes.length !== size)) refuse(field);
+}
+
+/** Generated binary material uses its encoding and key format for validation. Its human-readable metadata still uses text().
+ * @param {string} value @param {string} field */
+function preparedKey(value, field) {
+  if (field === 'ZENITH_RUNNER_RESULT_KEY') return keyBytes(value, field, 32);
+  const current = field.endsWith('_SIGNING_JWK');
+  if (!current && !field.endsWith('_EXTRA_PUBLIC_JWKS') && field !== 'ZENITH_RUNNER_RESULT_PREVIOUS_KEYS') {
+    return text(value, field);
+  }
+  try {
+    const parsed = JSON.parse(singleLine(value, field));
+    const keys = current ? [parsed] : parsed;
+    if (!Array.isArray(keys)) return refuse(field);
+    if (field === 'ZENITH_RUNNER_RESULT_PREVIOUS_KEYS') {
+      for (const key of keys) keyBytes(key, field, 32);
+      return;
+    }
+    const ed25519 = field.startsWith('ZENITH_CONTROL_');
+    const publicMembers = ed25519 ? ['x'] : ['n', 'e'];
+    const privateMembers = ed25519 ? ['d'] : ['d', 'p', 'q', 'dp', 'dq', 'qi'];
+    const members = current ? [...publicMembers, ...privateMembers] : publicMembers;
+    for (const key of keys) {
+      if (key?.kty !== (ed25519 ? 'OKP' : 'RSA') || (ed25519 && key.crv !== 'Ed25519')) refuse(field);
+      if (!current && ['d', 'p', 'q', 'dp', 'dq', 'qi', 'k'].some(member => member in key)) refuse(field);
+      for (const member of members) keyBytes(key[member], field, ed25519 ? 32 : undefined);
+      const metadata = Object.fromEntries(Object.entries(key).filter(([name]) => !members.includes(name)));
+      text(JSON.stringify(metadata), field);
+      const imported = current ? createPrivateKey({ key, format: 'jwk' }) : createPublicKey({ key, format: 'jwk' });
+      if (!ed25519 && (imported.asymmetricKeyDetails?.modulusLength ?? 0) < 2048) refuse(field);
+    }
+  } catch { refuse(field); }
 }
 /** @param {string} value @param {string} field @returns {URL} */
 function url(value, field) {
@@ -98,8 +142,9 @@ export function validateInput(input, prepared = false) {
   const env = input.environment;
   if (!env || typeof env !== 'object' || Array.isArray(env)) refuse('environment');
   for (const key of Object.keys(env)) {
-    if (!fields.has(key) && !(prepared && generated.has(key))) refuse('unknown-environment-field');
-    text(env[key], fields.has(key) || generated.has(key) ? key : 'environment');
+    if (fields.has(key)) text(env[key], key);
+    else if (prepared && generated.has(key)) preparedKey(env[key], key);
+    else refuse('unknown-environment-field');
   }
   if (env.ZENITH_PLUGIN_TRUSTED_PUBLISHERS !== undefined) trustedPublishers(env.ZENITH_PLUGIN_TRUSTED_PUBLISHERS);
   const site = webUrl(env.NEXT_PUBLIC_SITE_URL, 'NEXT_PUBLIC_SITE_URL', input.mode === 'production');
@@ -153,13 +198,8 @@ export function validateInput(input, prepared = false) {
     if (!/^[a-f0-9]{40}$/.test(binding.head) || !/^[a-f0-9]{64}$/.test(binding.contentSha256) || typeof binding.dirty !== 'boolean') refuse('source-binding');
     if (!/^[a-f0-9]{64}$/.test(env.ZENITH_SECRET_KEY)) refuse('ZENITH_SECRET_KEY');
     if (!/^[a-f0-9]{64}$/.test(env.ZENITH_PLAN_ARTIFACT_KEY) || env.ZENITH_PLAN_ARTIFACT_KEY === env.ZENITH_SECRET_KEY) refuse('ZENITH_PLAN_ARTIFACT_KEY');
-    for (const [field, kty] of [['ZENITH_CONTROL_SIGNING_JWK', 'OKP'], ['ZENITH_OIDC_SIGNING_JWK', 'RSA']]) {
-      try {
-        const key = JSON.parse(env[field]);
-        if (key.kty !== kty || !key.d || (kty === 'OKP' && key.crv !== 'Ed25519')) refuse(field);
-        const imported = createPrivateKey({ key, format: 'jwk' });
-        if (kty === 'RSA' && (imported.asymmetricKeyDetails?.modulusLength ?? 0) < 2048) refuse(field);
-      } catch { refuse(field); }
+    for (const field of ['ZENITH_CONTROL_SIGNING_JWK', 'ZENITH_OIDC_SIGNING_JWK']) {
+      if (!Object.hasOwn(env, field)) refuse(field);
     }
   }
   return input;

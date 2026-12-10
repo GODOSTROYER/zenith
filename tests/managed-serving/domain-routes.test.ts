@@ -3,7 +3,7 @@
  * The session, identity and credential authority are test doubles. DNS is an explicit in-memory port; no cloud is called.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextRequest as RequestType } from "next/server";
 import type { SessionUser } from "@/lib/auth/session";
 import type { CloudConnection, Environment, Manifest, Member, Project, Workspace } from "@/lib/domain/types";
@@ -112,9 +112,11 @@ async function call(action: Action, opts: Options = {}): Promise<{ status: numbe
 
 beforeAll(async () => { state.sql = await openPlatformDb({ kind: "pglite" }); }, 60_000);
 afterAll(async () => { await state.sql?.close(); });
+afterEach(() => { vi.unstubAllEnvs(); });
 beforeEach(async () => {
   for (const key of Object.keys(process.env)) if (key.startsWith("ZENITH_MANAGED_")) delete process.env[key];
   Object.assign(process.env, FULL_ENV);
+  vi.stubEnv("ZENITH_AGENT_CONTROL", "1"); // D4 kill switch: za_ bearers authenticate only when agent control is on
   state.token = `za_${randomUUID().replaceAll("-", "")}${randomUUID().replaceAll("-", "")}`;
   state.identityVerified = true;
   state.dns.mockReset().mockResolvedValue({ status: "none" });

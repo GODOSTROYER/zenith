@@ -124,7 +124,7 @@ describe("native packaged worker canonical source contract", () => {
     expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
     expect(job.strategy["fail-fast"]).toBe(false);
     expect(job.if).toBeUndefined(); expect(job["continue-on-error"]).toBeUndefined(); expect(job.services).toBeUndefined(); expect(job.environment).toBeUndefined();
-    expect(job.steps.map(step => step.uses).filter(Boolean)).toEqual(["actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5", "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce", "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"]);
+    expect(job.steps.map(step => step.uses).filter(Boolean)).toEqual(["actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce", "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"]);
     expect(job.steps[0].with).toEqual({ "persist-credentials": false }); expect(job.steps[1].with).toEqual({ "node-version": "22.23.3" });
     expect(job.steps.every(step => step["continue-on-error"] === undefined)).toBe(true);
     expect(read(".github/workflows/packaged-workers.yml")).not.toMatch(/setup-qemu|secrets\.|id-token|docker login|prune|sudo/);

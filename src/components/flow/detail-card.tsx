@@ -45,7 +45,7 @@ export function DetailCard({
 }: DetailCardProps) {
   const hasHeader = Boolean(icon || title || subtitle || trailing);
   return (
-    <section className={cx("min-w-0 rounded-card border p-5 sm:p-6", TONES[tone], className)}>
+    <section className={cx("min-w-0 rounded-card border p-5 sm:p-7", TONES[tone], className)}>
       {hasHeader && (
         <div
           className={cx(

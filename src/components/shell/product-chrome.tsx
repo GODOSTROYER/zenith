@@ -4,7 +4,7 @@
  * real membership and action semantics; the project supplies its controls
  * through a DOM slot without lifting or duplicating the project data spine.
  */
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Check, ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, Settings, Share2, Users } from "lucide-react";
@@ -20,7 +20,7 @@ import { ActivityBell } from "@/components/shell/activity-bell";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { useShell } from "@/components/shell/shell-context";
 import { OrbitMark, Wordmark } from "@/components/shell/wordmark";
-import { ChromeSlotContext } from "./chrome-slot";
+import { ChromeSlotsContext, type ChromeSlots } from "./chrome-slot";
 import { ShellNavigation } from "./navigation";
 import { api, ApiError } from "@/lib/client/api";
 import { cx } from "@/lib/format";
@@ -325,6 +325,12 @@ export function ProductChrome({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  // Old single-slot chrome, kept running until the new top bar replaces it: the
+  // one context bar slot serves as the page-actions destination.
+  const slots = useMemo<ChromeSlots>(
+    () => ({ actions: slot, toolbarRight: null, environment: null, toolbarRightClaims: 0, claimToolbarRight: () => () => {} }),
+    [slot]
+  );
   const closeMobile = useCallback(() => setMobileOpen(false), []);
   const routeSlug = /^\/p\/([^/]+)/.exec(pathname)?.[1];
   const slug = routeSlug ?? boot?.projects[0]?.slug;
@@ -348,7 +354,7 @@ export function ProductChrome({ children }: { children: ReactNode }) {
   });
 
   return (
-    <ChromeSlotContext.Provider value={slot}>
+    <ChromeSlotsContext.Provider value={slots}>
       <div className="workbench-frame" data-collapsed={collapsed}>
         <aside className="workbench-rail" aria-label="Workspace navigation">
           <Link href="/overview" className="workbench-brand" aria-label="Zenith workspace overview">
@@ -391,6 +397,6 @@ export function ProductChrome({ children }: { children: ReactNode }) {
           <div className="workbench-mobile-footer"><ThemeToggle /><UserMenu /></div>
         </Drawer>
       </div>
-    </ChromeSlotContext.Provider>
+    </ChromeSlotsContext.Provider>
   );
 }

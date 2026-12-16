@@ -19,7 +19,7 @@ Maps: `map/project-views.md` — section 08; `map/deploy-recovery.md` — sectio
 
 Everything else is read-only (playbook §3).
 
-## Suggested split (at most five workers at a time, all Opus)
+## Suggested split (at most four workers at a time, all Opus)
 
 | Worker | Screens | Notes |
 | --- | --- | --- |

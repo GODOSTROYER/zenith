@@ -21,7 +21,7 @@ Map: `map/workspace.md` — sections 01, 02, 03, 06, 42 and "Workspace top bar".
 
 Everything else is read-only (playbook §3).
 
-## Suggested split (at most five workers at a time, all Opus)
+## Suggested split (at most four workers at a time, all Opus)
 
 | Worker | Screens | Notes |
 | --- | --- | --- |

@@ -21,7 +21,7 @@ Map: `map/guided-sim-legacy.md` — Part 2 (route inventory, with the list of te
 
 Everything else is read-only (playbook §3).
 
-## Suggested split (at most five workers at a time, all Opus)
+## Suggested split (at most four workers at a time, all Opus)
 
 | Worker | Scope | Notes |
 | --- | --- | --- |

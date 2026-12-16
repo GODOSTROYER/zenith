@@ -18,7 +18,7 @@ Map: `map/setup-release.md` — sections 04–04e, 33, 34, 46.
 
 Everything else is read-only (playbook §3).
 
-## Suggested split (at most five workers at a time, all Opus)
+## Suggested split (at most four workers at a time, all Opus)
 
 | Worker | Screens | Notes |
 | --- | --- | --- |

@@ -40,8 +40,8 @@ function plate(top: number, w = 108, h = 54, t = 13) {
 }
 
 const LAYERS = [
-  { top: 58, opacity: 0.3 },
-  { top: 43, opacity: 0.55 },
+  { top: 58, opacity: 0.35 },
+  { top: 42, opacity: 0.6 },
   { top: 26, opacity: 1 },
 ];
 
@@ -112,15 +112,18 @@ export function StarterStackIllustration({ size = "lg", ground = true, className
 
         <ellipse cx={CX} cy="100" rx="96" ry="56" fill={`url(#${id}-glow)`} />
 
-        {LAYERS.map((layer) => {
+        {LAYERS.map((layer, i) => {
           const p = plate(layer.top);
+          const lead = i === LAYERS.length - 1;
           return (
             <g key={layer.top} opacity={layer.opacity} strokeLinejoin="round" strokeWidth="6">
               <polygon points={p.left} className="fill-signal stroke-signal" />
-              <polygon points={p.left} className="fill-black" fillOpacity="0.14" />
               <polygon points={p.right} className="fill-signal stroke-signal" />
-              <polygon points={p.right} className="fill-black" fillOpacity="0.26" />
+              {/* the lead plate's sides are shaded; the layers under it read as lit glass */}
+              <polygon points={p.left} className={lead ? "fill-black" : "fill-white"} fillOpacity={lead ? 0.14 : 0.22} />
+              <polygon points={p.right} className={lead ? "fill-black" : "fill-white"} fillOpacity={lead ? 0.26 : 0.1} />
               <polygon points={p.top} className="fill-signal stroke-signal" />
+              {!lead && <polygon points={p.top} className="fill-white" fillOpacity="0.28" />}
             </g>
           );
         })}

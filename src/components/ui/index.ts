@@ -61,3 +61,79 @@ export {
   type ToastRecord,
 } from "./toast";
 export { Tooltip, type TooltipProps } from "./tooltip";
+
+/* Redesign primitives (PLAN §4.2) */
+export { AddressField, type AddressFieldProps } from "./address-field";
+export { Avatar, initials, type AvatarProps, type AvatarSize } from "./avatar";
+export {
+  ChoiceCard,
+  ChoiceGroup,
+  type ChoiceCardProps,
+  type ChoiceGroupProps,
+  type ChoiceIndicator,
+  type ChoiceLayout,
+} from "./choice-card";
+export { ChoiceList, ChoiceListItem, type ChoiceListItemProps, type ChoiceListProps } from "./choice-list";
+export { CoachMark, placeCoach, type CoachAction, type CoachMarkProps, type CoachPlacement } from "./coach-mark";
+export { EmptyHero, type EmptyHeroLink, type EmptyHeroProps } from "./empty-hero";
+export { EstimateBlock, type EstimateBlockProps, type EstimateChangeTone } from "./estimate-block";
+export { IconTile, type IconTileProps, type IconTileSize, type IconTileTone } from "./icon-tile";
+export {
+  KeyValueList,
+  KeyValueRow,
+  type KeyValueListProps,
+  type KeyValueRowProps,
+  type KeyValueVariant,
+} from "./key-value";
+export { ListRow, type ListRowProps } from "./list-row";
+export {
+  Panel,
+  PanelBody,
+  PanelFooter,
+  PanelHeader,
+  PanelSection,
+  type PanelBodyProps,
+  type PanelFooterProps,
+  type PanelHeaderProps,
+  type PanelHeaderVariant,
+  type PanelProps,
+  type PanelSectionProps,
+} from "./panel";
+export { SearchField, type SearchFieldProps } from "./search-field";
+export { SectionHeader, type SectionHeaderProps } from "./section-header";
+export { StackBar, stackShares, type StackBarProps, type StackBarSegment, type StackBarTone } from "./stack-bar";
+export { StatTile, StatTileGroup, type StatTileGroupProps, type StatTileProps } from "./stat-tile";
+export { StatusBadge, type StatusBadgeProps, type StatusBadgeTone, type StatusBadgeVariant } from "./status-badge";
+export {
+  ProgressChecklist,
+  Step,
+  StepList,
+  segmentFill,
+  type StepListProps,
+  type StepListVariant,
+  type StepProps,
+  type StepState,
+} from "./step-list";
+export { Stepper, clampStep, type StepperProps } from "./stepper";
+export {
+  TimeSeriesChart,
+  type TimeSeriesChartProps,
+  type TimeSeriesMarker,
+  type TimeSeriesRegionLabel,
+  type TimeSeriesThreshold,
+  type TimeSeriesWindow,
+} from "./time-series-chart";
+export {
+  areaPath,
+  chartScale,
+  describeSeries,
+  extent,
+  linePath,
+  linearScale,
+  niceStep,
+  niceTicks,
+  type ChartScale,
+  type Domain,
+  type TimePoint,
+} from "./time-series-scale";
+export { ToggleRow, type ToggleRowProps } from "./toggle-row";

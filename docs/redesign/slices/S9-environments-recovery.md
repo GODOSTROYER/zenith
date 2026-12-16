@@ -17,7 +17,7 @@ Maps: `map/project-views.md` — sections 25, 26 (24 is the environment popover,
 
 Everything else is read-only (playbook §3).
 
-## Suggested split (at most five workers at a time, all Opus)
+## Suggested split (at most four workers at a time, all Opus)
 
 | Worker | Screens | Notes |
 | --- | --- | --- |

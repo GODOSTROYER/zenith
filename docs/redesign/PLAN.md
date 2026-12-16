@@ -287,8 +287,8 @@ Rules:
 
 ## 6. Waves and slices
 
-**Wave 0 — foundation**, run by the orchestrator on the integration branch with a small local team, in two steps
-so the second builds on the first:
+**Wave 0 — foundation.** Step 0a was built on the integration branch; step 0b runs as two foundation sessions
+(`foundation/F-shell.md`, `foundation/F-canvas.md`) on their own machines and branches, merged by the orchestrator:
 
 | Step | Worker | Owns |
 | --- | --- | --- |
@@ -300,7 +300,7 @@ so the second builds on the first:
 | 0b | Flows + scaffolding | `components/flow/**`, `screens/page-header.tsx` etc., placeholder `page.tsx` for every **new** route in §3 |
 
 **Wave 1 — slices**, one cloud session per slice, all in parallel from the Wave 0 commit. Each session is a lead
-plus at most five workers on one machine.
+plus at most four workers at a time on its own machine (§7.6).
 
 | Slice | Screens | Owns (exclusive) | Stub domains owned |
 | --- | --- | --- | --- |
@@ -333,9 +333,13 @@ two slices built locally, full verification, update `PROGRESS.md`.
 4. **Every state**: loading, empty, error, restricted (viewer role), populated; light and dark; 1440 and 390.
    Use the `ui-polish-guard` skill when building or reviewing a surface.
 5. **No dead controls, no fake success, no unlabelled example data** (§5).
-6. **Machine budget**: at most five workers at once per session. One dev server per session. The full typecheck
-   takes about three minutes — only the session lead runs `npm run typecheck`, at integration points; workers lint
-   their own files (`npx eslint <paths>`) and run their own tests (`npx vitest run <paths>`).
+6. **Machine budget — hard rule.** An earlier session exhausted its machine by running six workers, a dev server
+   and browsers at once. Per session: at most **four** workers at a time (three while a full typecheck or the
+   whole test suite runs), **one** dev server, **one** Chromium at a time (screenshot runs are queued, never
+   parallel, and the browser is closed afterwards), no parallel test runs. The full typecheck takes about three
+   minutes — only the session lead runs `npm run typecheck` / `npm test`, at integration points; workers use
+   `node scripts/redesign/typecheck-paths.mjs <paths>`, `npx eslint <paths>`, `npx vitest run <paths>`. Delete
+   `.next` if disk runs low. Work is split across sessions precisely so that no one machine carries it all.
 7. **Running the app**: `ZENITH_DEMO_MODE=1 ZENITH_STORE=file ZENITH_FAST=1 npm run seed` once, then
    `ZENITH_DEMO_MODE=1 ZENITH_STORE=file ZENITH_FAST=1 ZENITH_AGENT_CONTROL=0 ZENITH_PLATFORM_DB=pglite npm run dev`
    (port 3400, workspace "Kepler Labs", project `atlas`). Seed before starting the server, not after.

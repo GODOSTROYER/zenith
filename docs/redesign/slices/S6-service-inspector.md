@@ -19,7 +19,7 @@ Map: `map/canvas-panels.md` — sections 11/20, 17, 18, 19, 13; `map/deploy-reco
 
 Everything else is read-only (playbook §3).
 
-## Suggested split (at most five workers at a time, all Opus)
+## Suggested split (at most four workers at a time, all Opus)
 
 | Worker | Screens | Notes |
 | --- | --- | --- |

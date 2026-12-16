@@ -40,3 +40,16 @@ interaction target. UI tests should open the combobox and choose an option.
 `Skeleton` uses semantic colors and a quiet opacity pulse, with motion disabled
 under `prefers-reduced-motion`. Route placeholders belong inside content, leaving
 the loaded shell available.
+
+## Redesign primitives (PLAN §4.2)
+
+Domain-free, one family per file, previewed at `/redesign-kit` (development only):
+`Panel` + `PanelHeader` (`entity` / `task` / `icon` / `page`), `PanelBody`, `PanelSection`,
+`PanelFooter` (panel.tsx — the panel never positions itself; its parent does);
+`KeyValueList` / `KeyValueRow` (`plain mono action select editable`); `SectionHeader`;
+`ToggleRow`; `ChoiceGroup` / `ChoiceCard` (`grid stack list`, `check radio`); `ChoiceList` /
+`ChoiceListItem`; `Stepper`; `StatTile` / `StatTileGroup`; `StatusBadge` (`dot pill soft`);
+`StepList` / `Step` / `ProgressChecklist` (`numbered check checklist`); `TimeSeriesChart`
+(maths in `time-series-scale.ts`); `SearchField`; `Avatar`; `IconTile`; `ListRow`; `StackBar`;
+`CoachMark` (uses the `--coach` surface tokens); `EmptyHero`; `AddressField`; `EstimateBlock`.
+Tests: `tests/ui/redesign/`.

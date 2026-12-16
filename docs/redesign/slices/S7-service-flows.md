@@ -17,7 +17,7 @@ Map: `map/canvas-panels.md` — sections 12, 39, 14, 21, 22, 23, 41, 40.
 
 Everything else is read-only (playbook §3).
 
-## Suggested split (at most five workers at a time, all Opus)
+## Suggested split (at most four workers at a time, all Opus)
 
 | Worker | Screens | Notes |
 | --- | --- | --- |

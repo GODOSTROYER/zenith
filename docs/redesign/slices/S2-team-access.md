@@ -20,7 +20,7 @@ Map: `map/workspace.md` — sections 30, 31, 32, 43, 44, "Sheet — Share projec
 
 Everything else is read-only (playbook §3).
 
-## Suggested split (at most five workers at a time, all Opus)
+## Suggested split (at most four workers at a time, all Opus)
 
 | Worker | Screens | Notes |
 | --- | --- | --- |

@@ -24,16 +24,27 @@ Read, in this order:
 Then set up once: `npm ci`, seed, start one dev server (PLAN §7.7), and confirm the scaffolded placeholders for
 your routes or panels render.
 
+**The chrome may still be the old one when you start.** The new top bar / project toolbar (F-shell) and the
+canvas with its panel host (F-canvas) are being finished in two foundation sessions in parallel with you. If your
+prompt says they are not merged yet: build your screens, logic and tests now against the kit, flows, view models
+and stubs that are already in the tree; the orchestrator will message you when the foundation is merged — then
+run `git fetch origin claude/stoic-thompson-dqakcz && git merge --no-edit FETCH_HEAD` on your branch and do the
+visual comparison under the real chrome (page widths differ once the left rail is gone, so do not sign off a
+screen as `verified` before that merge).
+
 ## 2. How to run the session
 
-- You are the lead: plan, split, review, integrate. Use the Agent tool to run **at most five workers at a
+- You are the lead: plan, split, review, integrate. Use the Agent tool to run **at most four workers at a
   time**, each with `model: "opus"`, each with a disjoint set of files inside your slice. Your brief suggests a
   split; adjust it if the code says otherwise. If one worker's output is another's input (a shared piece inside
   your slice), land that piece first, then fan out.
 - Give each worker a complete brief: the screens and states, the exact reference file paths, the map section,
   the files it owns, the kit pieces and stubs to use, and the rules in PLAN §7. A worker knows only what you
   tell it.
-- Workers do not run the full typecheck, the full test suite or their own dev server (PLAN §7.6). They use
+- **Machine budget is a hard rule (PLAN §7.6)** — an earlier session ran out of resources: one dev server, one
+  Chromium at a time (queue screenshot runs; close the browser after each), no parallel test runs, and no
+  worker running heavy commands while you run the full typecheck or test suite.
+- Workers do not run the full typecheck, the full test suite or their own dev server. They use
   `node scripts/redesign/typecheck-paths.mjs <paths>`, `npx eslint <paths>`, `npx vitest run <paths>` and the
   one dev server you started. You run `npm run typecheck`, `npm run lint` and `npm test` at integration points.
 - Review what comes back like a design lead and a code reviewer: open the screen, compare it to the reference

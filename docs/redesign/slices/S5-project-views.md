@@ -17,7 +17,7 @@ Map: `map/project-views.md` — sections 07, 09, 10, 27 (and "Shared chrome" for
 
 Everything else is read-only (playbook §3).
 
-## Suggested split (at most five workers at a time, all Opus)
+## Suggested split (at most four workers at a time, all Opus)
 
 | Worker | Screens | Notes |
 | --- | --- | --- |

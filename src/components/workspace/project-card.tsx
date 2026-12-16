@@ -48,12 +48,12 @@ export function priceText(p: Pick<HomeProject, "basis" | "monthlyUsd" | "status"
 }
 
 /** Provider mark + honest word, with the Simulated / Preview marker beside it. */
-export function HostingLabel({ hosting, mark = "always" }: { hosting: HostingView | null; mark?: "always" | "desktop" }) {
+export function HostingLabel({ hosting }: { hosting: HostingView | null }) {
   if (!hosting) return <span className="text-ink-mute">No environment</span>;
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       {hosting.mark && (
-        <span className={cx("shrink-0", mark === "desktop" ? "hidden sm:inline-flex" : "inline-flex")}>
+        <span className="inline-flex shrink-0">
           <ProviderMark provider={hosting.mark} size={16} />
         </span>
       )}

@@ -12,7 +12,27 @@ Branch `claude/redesign-s1-workspace-home`. Phase 1 (built against the kit, old 
 | 42 s1 | Usage & billing (`/usage/billing`) | billing disabled / managed | todo | | | |
 | 42 s2 | Project costs (`/usage/billing/[project]`) | deployed / never deployed | todo | | | |
 
+## Hand-off (save point, usage limit)
+
+- Done and reviewed: shared derivation `src/lib/view/workspace-home-estimate.ts` (deriveWorkspaceHome); 03 New project
+  (`projects/new/**`, `lib/view/workspace-home-new-project.ts`, `stubs/projects.ts`, 23 tests) — built, screenshots OK.
+- In progress, unreviewed (workers stopped mid-work, both were at the screenshot step):
+  - 01/02 Projects home: `overview/{page,projects-home,first-project,new-project-button,rows,loading}.tsx`,
+    `components/workspace/{project-card,project-card-row,project-card-thumbnail,recent-deployments}.tsx`,
+    `lib/client/workspace-home-view.ts`, rewritten `tests/screens/overview-*`, `project-grid` test.
+  - 06/42 Usage & billing: `usage/**` (`_parts/`, `billing/billing-client.tsx`), `lib/view/workspace-home-{usage,billing}.ts`,
+    `stubs/{usage,billing}.ts`, `tests/redesign/workspace-home/{usage,billing,estimate}-*`.
+- Next: typecheck-paths + vitest on those paths, review screenshots vs reference (1440/390, light/dark), fix, then full
+  typecheck/lint/test; after foundation merge, verify under new chrome.
+- Possibly broken at this commit: overview and usage files are unreviewed and may not typecheck; old overview tests may fail.
+- Demo store holds throwaway projects from 03 testing — reseed.
+
 ## Shared requests
+
+- `src/components/shell/project-context.tsx`: tolerate projects with zero environments, so 03 can create with
+  `withEnvironment: false` (today every project gets a sandbox environment).
+- Shell: hide Share on `/projects/new` (map open question 9).
+- Replace `components/workspace/project-card-thumbnail.tsx` with the canvas GraphThumbnail once F-canvas lands.
 
 ## Decisions taken (where the map left a choice)
 

@@ -38,7 +38,7 @@ export function Switch({
       title={disabled ? (disabledReason ?? "Locked by policy.") : undefined}
       onClick={() => onChange(!checked)}
       className={cx(
-        "relative inline-flex h-5 w-9 shrink-0 items-center justify-center rounded-ctl [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11",
+        "relative inline-flex h-[22px] w-[38px] shrink-0 items-center justify-center rounded-full [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11",
         disabled && "cursor-not-allowed opacity-55",
         className
       )}
@@ -46,13 +46,13 @@ export function Switch({
       <span
         aria-hidden="true"
         className={cx(
-          "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)]",
-          checked ? "border-transparent bg-signal" : "border-control-line bg-bg3"
+          "relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)]",
+          checked ? "bg-signal" : "bg-line-strong"
         )}
       >
         <span className={cx(
-          "absolute h-3.5 w-3.5 rounded-full transition-transform duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)]",
-          checked ? "translate-x-[18px] bg-on-signal" : "translate-x-[3px] bg-ink-mute"
+          "absolute h-[18px] w-[18px] rounded-full bg-bg0 shadow-card transition-transform duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)]",
+          checked ? "translate-x-[18px]" : "translate-x-[2px]"
         )} />
       </span>
     </button>

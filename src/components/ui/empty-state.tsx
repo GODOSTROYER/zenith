@@ -31,12 +31,12 @@ export function EmptyState({
       )}
     >
       {icon && (
-        <span className="grid h-10 w-10 place-items-center rounded-card border border-line bg-bg2 text-ink-mute">
+        <span className="grid h-12 w-12 place-items-center rounded-card bg-signal-dim text-signal-text">
           {icon}
         </span>
       )}
       <div className="space-y-1.5">
-        <h3 className="text-[18px] font-medium text-ink">{title}</h3>
+        <h3 className="text-[20px] font-semibold tracking-[-0.015em] text-ink">{title}</h3>
         {body && <p className="mx-auto max-w-[46ch] text-[14px] leading-relaxed text-ink-mute">{body}</p>}
       </div>
       {(action || secondaryAction) && (

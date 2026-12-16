@@ -25,11 +25,11 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
       aria-invalid={f["aria-invalid"]}
       aria-required={f["aria-required"]}
       className={cx(
-        "ui-textarea w-full resize-y rounded-card border bg-bg1 p-3 text-[13px] leading-[1.6] text-ink focus-visible:outline-2 focus-visible:outline-signal focus-visible:outline-offset-2",
+        "ui-textarea w-full resize-y rounded-ctl border bg-bg2 px-3 py-2.5 text-[14px] leading-[1.6] text-ink",
         "transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)]",
         "placeholder:text-ink-faint disabled:cursor-not-allowed disabled:opacity-55",
-        f.invalid ? "border-err" : "border-control-line hover:border-line-strong focus-visible:border-signal",
-        mono && "font-mono",
+        f.invalid ? "border-err" : "border-control-line hover:border-line-strong",
+        mono && "font-mono text-[13px]",
         className
       )}
     />

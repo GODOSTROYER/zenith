@@ -23,6 +23,17 @@ import { useModal } from "@/components/ui/use-modal";
 import { useShell, type ActionEntry } from "@/components/shell/shell-context";
 import { cx } from "@/lib/format";
 import { roleReaches } from "@/lib/domain/roles";
+import {
+  AVATAR_MENU,
+  PROJECT_LEGACY,
+  PROJECT_MORE,
+  PROJECT_VIEWS,
+  projectPath,
+  projectSlugOf,
+  SETTINGS_PAGES,
+  WORKSPACE_EXTRA,
+  WORKSPACE_TABS,
+} from "./destinations";
 
 /** Lives with the rest of the shell's data contract; re-exported for callers. */
 export type { ActionEntry };
@@ -30,19 +41,28 @@ export type { ActionEntry };
 type Role = ActionEntry["requiredRole"];
 
 
-/** The project tab that owns each action category — where its row navigates. */
-const CATEGORY_TAB: Record<string, { seg: string; label: string }> = {
-  project: { seg: "settings", label: "Settings" },
-  system: { seg: "", label: "System map" },
-  secrets: { seg: "", label: "System map" },
-  deploy: { seg: "deploys", label: "Deploys" },
-  environment: { seg: "settings", label: "Settings" },
-  connection: { seg: "settings", label: "Settings" },
-  operations: { seg: "", label: "System map" },
-  navigator: { seg: "navigator", label: "Navigator" },
+type ActionDestination = { seg: string; detail?: string } | { href: string; label: string };
+
+/** The project destination that owns each action category — where its row navigates. */
+const CATEGORY_SEG: Record<string, string> = {
+  project: "settings",
+  system: "",
+  secrets: "",
+  deploy: "deploys",
+  environment: "settings",
+  connection: "settings",
+  operations: "",
+  navigator: "navigator",
 };
 
-type ActionDestination = { seg: string; label: string } | { href: string; label: string };
+const PROJECT_SCREENS = [...PROJECT_VIEWS, ...PROJECT_MORE, ...PROJECT_LEGACY];
+const NEW_PROJECT = WORKSPACE_EXTRA.find((entry) => entry.id === "new-project")!;
+
+/** "settings#alerts" → "Project settings", from the one navigation table. */
+function screenLabel(seg: string): string {
+  const base = seg.split("#", 1)[0];
+  return PROJECT_SCREENS.find((entry) => entry.seg === base)?.label ?? base;
+}
 
 /**
  * Categories describe the registry, not UI ownership: "operations" includes
@@ -50,42 +70,30 @@ type ActionDestination = { seg: string; label: string } | { href: string; label:
  * existing action families first; retain the category fallback for new entries.
  */
 function actionDestination(action: ActionEntry, hasProject: boolean): ActionDestination {
-  if (action.id === "project.create") return { href: "/onboarding?step=3", label: "Onboarding — Create project" };
+  const create = { href: NEW_PROJECT.href, label: "Onboarding — Create project" };
+  if (action.id === "project.create") return create;
   if (action.id === "project.applyBlueprint" || action.id === "project.importCompose") {
-    return hasProject ? { seg: "", label: "System map" } : { href: "/onboarding?step=3", label: "Onboarding — Create project" };
+    return hasProject ? { seg: "" } : create;
   }
-  if (action.id === "project.importResources") return { seg: "", label: "System map" };
-  if (action.id === "project.updateManifest") return { seg: "source", label: "Infrastructure" };
-  if (action.id === "project.delete") return { seg: "settings#danger", label: "Settings — Danger zone" };
+  if (action.id === "project.importResources") return { seg: "" };
+  if (action.id === "project.updateManifest") return { seg: "source" };
+  if (action.id === "project.delete") return { seg: "settings#danger", detail: "Danger zone" };
   if (action.id.startsWith("alerts.")) {
     return /^alerts\.(create|update|delete|test)Channel$/.test(action.id)
-      ? { seg: "settings#alerts", label: "Settings — Alert delivery" }
-      : { seg: "observe#alerts", label: "Observe — Alerts" };
+      ? { seg: "settings#alerts", detail: "Alert delivery" }
+      : { seg: "observe#alerts", detail: "Alerts" };
   }
-  if (action.id.startsWith("security.")) return { seg: "security", label: "Security" };
+  if (action.id.startsWith("security.")) return { seg: "security" };
   if (action.id.startsWith("connection.")) {
     return action.id === "connection.create" && !hasProject
       ? { href: "/onboarding?step=2", label: "Onboarding — Connections" }
-      : { seg: "settings#connections", label: "Settings — Connections" };
+      : { seg: "settings#connections", detail: "Connections" };
   }
-  if (action.id.startsWith("env.")) return { seg: "settings#environments", label: "Settings — Environments" };
-  if (action.id === "system.rotateSecret") return { seg: "settings#secrets", label: "Settings — Secrets" };
-  if (action.id === "ops.investigate") return { seg: "navigator", label: "Navigator" };
-  return CATEGORY_TAB[action.category] ?? { seg: "", label: "System map" };
+  if (action.id.startsWith("env.")) return { seg: "settings#environments", detail: "Environments" };
+  if (action.id === "system.rotateSecret") return { seg: "settings#secrets", detail: "Secrets" };
+  if (action.id === "ops.investigate") return { seg: "navigator" };
+  return { seg: CATEGORY_SEG[action.category] ?? "" };
 }
-
-const TABS: { seg: string; label: string }[] = [
-  { seg: "", label: "System map" },
-  { seg: "source", label: "Infrastructure" },
-  { seg: "repository", label: "Repository" },
-  { seg: "deploys", label: "Deploys" },
-  { seg: "revisions", label: "Revisions" },
-  { seg: "observe", label: "Observe" },
-  { seg: "security", label: "Security" },
-  { seg: "activity", label: "Activity" },
-  { seg: "navigator", label: "Navigator" },
-  { seg: "settings", label: "Settings" },
-];
 
 export interface PaletteRow {
   key: string;
@@ -101,58 +109,36 @@ export interface PaletteRow {
   search: string;
 }
 
+/** Workspace screens, in the order the chrome shows them. */
+const WORKSPACE_SCREENS = [...WORKSPACE_TABS, ...WORKSPACE_EXTRA, ...SETTINGS_PAGES, ...AVATAR_MENU];
+
 /**
  * Pure so it can be tested without a DOM: screens first, then every action with
  * its destination and, when the role forbids it, the reason. Actions land in
  * `projects[0]`, so the caller puts the project being looked at there.
+ * Every screen row comes from `destinations.ts`.
  */
 export function paletteRows(
   catalog: ActionEntry[],
   projects: { name: string; slug: string }[],
   role: Role | null
 ): PaletteRow[] {
-  const rows: PaletteRow[] = [
-    {
-      key: "screen:guide",
-      title: "Workspace guide",
-      where: "Gimbal's setup and screen guide",
-      href: "/guide",
-      group: "Screens",
-      search: "guide help onboarding setup gimbal getting started",
-    },
-    {
-      key: "screen:apps",
-      title: "Hosted apps",
-      where: "private apps published from this workspace",
-      href: "/apps",
-      group: "Screens",
-      search: "apps hosted publish tracker invite private app",
-    },
-    {
-      key: "screen:overview",
-      title: "Workspace overview",
-      where: "the workspace overview",
-      href: "/overview",
-      group: "Screens",
-      search: "overview workspace home projects",
-    },
-    {
-      key: "screen:new",
-      title: "New project",
-      where: "onboarding",
-      href: "/onboarding?step=3",
-      group: "Screens",
-      search: "new project create onboarding blueprint import",
-    },
-  ];
+  const rows: PaletteRow[] = WORKSPACE_SCREENS.map((entry) => ({
+    key: `screen:${entry.id}`,
+    title: entry.label,
+    where: entry.description ?? entry.href,
+    href: entry.href,
+    group: "Screens",
+    search: `${entry.label} ${entry.href} ${entry.description ?? ""}`.toLowerCase(),
+  }));
 
   for (const p of projects)
-    for (const t of TABS)
+    for (const t of PROJECT_SCREENS)
       rows.push({
         key: `screen:${p.slug}:${t.seg}`,
         title: `${p.name} — ${t.label}`,
-        where: `/p/${p.slug}${t.seg ? `/${t.seg}` : ""}`,
-        href: `/p/${p.slug}${t.seg ? `/${t.seg}` : ""}`,
+        where: projectPath(p.slug, t.seg),
+        href: projectPath(p.slug, t.seg),
         group: "Screens",
         search: `${p.name} ${p.slug} ${t.label}`.toLowerCase(),
       });
@@ -161,6 +147,9 @@ export function paletteRows(
   for (const a of catalog) {
     const destination = actionDestination(a, !!project);
     const standalone = "href" in destination;
+    const label = standalone
+      ? destination.label
+      : `${screenLabel(destination.seg)}${destination.detail ? ` — ${destination.detail}` : ""}`;
     const blocked = !project && !standalone
       ? "No project in this workspace yet — create one first."
       : role && !roleReaches(role, a.requiredRole)
@@ -169,8 +158,8 @@ export function paletteRows(
     rows.push({
       key: `action:${a.id}`,
       title: a.title,
-      where: !standalone && project ? `${project.name} — ${destination.label}` : destination.label,
-      href: standalone ? destination.href : project ? `/p/${project.slug}${destination.seg ? `/${destination.seg}` : ""}` : undefined,
+      where: !standalone && project ? `${project.name} — ${label}` : label,
+      href: standalone ? destination.href : project ? projectPath(project.slug, destination.seg) : undefined,
       group: "Actions",
       risk: a.risk,
       blocked,
@@ -188,8 +177,19 @@ export function filterRows(rows: PaletteRow[], query: string): PaletteRow[] {
   return (q ? rows.filter((r) => r.search.includes(q)) : rows).slice(0, PALETTE_LIMIT);
 }
 
-/** Header trigger + the palette itself; one component so they share `open`. */
-export function CommandPalette({ catalog }: { catalog: ActionEntry[] }) {
+/** Window event that opens the palette from anywhere (the avatar menu, a page). */
+const OPEN_EVENT = "zenith:command-palette";
+
+/** Open the command palette, wherever it is mounted. */
+export function openCommandPalette(): void {
+  window.dispatchEvent(new Event(OPEN_EVENT));
+}
+
+/**
+ * The palette itself, plus — unless `showTrigger` is false — a Search button
+ * that opens it. ⌘K / Ctrl-K and `openCommandPalette()` open it either way.
+ */
+export function CommandPalette({ catalog, showTrigger = true }: { catalog: ActionEntry[]; showTrigger?: boolean }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
@@ -213,8 +213,13 @@ export function CommandPalette({ catalog }: { catalog: ActionEntry[] }) {
       e.preventDefault();
       setOpen((o) => !o);
     };
+    const onOpen = () => setOpen(true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener(OPEN_EVENT, onOpen);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(OPEN_EVENT, onOpen);
+    };
   }, []);
 
   useEffect(() => {
@@ -226,7 +231,7 @@ export function CommandPalette({ catalog }: { catalog: ActionEntry[] }) {
   /** The project you are looking at goes first, so actions land where you are. */
   const projects = useMemo(() => {
     const all = boot?.projects ?? [];
-    const slug = /^\/p\/([^/]+)/.exec(pathname ?? "")?.[1];
+    const slug = projectSlugOf(pathname);
     const at = all.findIndex((p) => p.slug === slug);
     return at > 0 ? [all[at], ...all.filter((_, i) => i !== at)] : all;
   }, [boot?.projects, pathname]);
@@ -248,19 +253,19 @@ export function CommandPalette({ catalog }: { catalog: ActionEntry[] }) {
 
   return (
     <>
-      <button
+      {showTrigger && <button
         type="button"
         aria-label="Search screens and actions"
         aria-haspopup="dialog"
         aria-expanded={open}
         title={`Search screens and actions (${hint}+K)`}
         onClick={() => setOpen(true)}
-        className="inline-flex h-9 items-center gap-2 rounded-ctl border border-line bg-bg2 px-2.5 text-[13px] text-ink-mute transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)] hover:border-line-strong hover:text-ink"
+        className="inline-flex h-9 items-center gap-2 rounded-ctl border border-control-line bg-bg2 px-2.5 text-[13px] text-ink-mute transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)] hover:border-line-strong hover:text-ink"
       >
         <Search className="h-3.5 w-3.5" aria-hidden="true" />
         <span>Search</span>
         <span className="hidden sm:inline-flex"><Kbd>{mac ? "⌘K" : "Ctrl K"}</Kbd></span>
-      </button>
+      </button>}
 
       {present &&
         createPortal(
@@ -346,7 +351,7 @@ export function CommandPalette({ catalog }: { catalog: ActionEntry[] }) {
                     onClick={() => go(r)}
                     className={cx(
                       "mx-1 flex items-center gap-3 rounded-ctl px-2.5 py-2",
-                      r === active && "bg-bg2",
+                      r === active && "bg-inset",
                       r.blocked ? "cursor-not-allowed opacity-60" : "cursor-pointer"
                     )}
                   >

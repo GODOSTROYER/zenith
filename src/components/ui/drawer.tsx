@@ -51,9 +51,11 @@ export function Drawer({
         tabIndex={-1}
         style={{ width: w }}
         className={cx(
-          "absolute inset-y-0 right-0 flex max-w-full flex-col border-l border-line bg-bg1 shadow-overlay outline-none",
+          // A floating sheet beside the page on desktop, as drawn; edge to edge on phones.
+          "absolute inset-y-0 right-0 flex max-w-full flex-col bg-bg1 shadow-overlay outline-none",
+          "sm:inset-y-3 sm:right-3 sm:max-w-[calc(100vw-1.5rem)] sm:rounded-card sm:border sm:border-control-line",
           "transition-transform duration-[var(--dur-base)] [transition-timing-function:var(--ease-swift)]",
-          shown ? "translate-x-0" : "translate-x-full",
+          shown ? "translate-x-0" : "translate-x-[calc(100%+1rem)]",
           className
         )}
       >
@@ -67,9 +69,9 @@ export function Drawer({
           actions={actions}
           groupControls
         />
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5">{children}</div>
         {footer && (
-          <footer className="shrink-0 border-t border-line bg-bg2 px-5 py-4">{footer}</footer>
+          <footer className="mx-6 shrink-0 border-t border-line py-5">{footer}</footer>
         )}
       </div>
     </div>,

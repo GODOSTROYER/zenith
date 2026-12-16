@@ -131,7 +131,7 @@ export function AppCard({ app, onOpen, opening = false, openDisabledReason }: Ap
         </Button>
         <Link
           href={`/apps/${app.id}`}
-          className="inline-flex h-8 items-center rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] text-ink transition-colors hover:bg-bg3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+          className="inline-flex h-8 items-center rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] text-ink transition-colors hover:bg-inset focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
         >
           Manage
         </Link>

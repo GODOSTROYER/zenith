@@ -8,6 +8,8 @@ export interface SparklineProps {
   className?: string;
   /** accessible description, e.g. "requests per minute, last hour" */
   label?: string;
+  /** soft area under the line, in the stroke's colour (as in the overview tiles) */
+  fill?: boolean;
 }
 
 /** Inline 80×24 trend line. Flat or single-point series render as a mid rule. */
@@ -17,6 +19,7 @@ export function Sparkline({
   height = 24,
   className,
   label = "trend",
+  fill = true,
 }: SparklineProps) {
   const pad = 2;
   const w = width - pad * 2;
@@ -24,6 +27,7 @@ export function Sparkline({
   const vals = points.filter((n) => Number.isFinite(n));
 
   let d: string;
+  let area = "";
   if (vals.length === 0) {
     d = "";
   } else if (vals.length === 1) {
@@ -40,6 +44,7 @@ export function Sparkline({
         return `${x.toFixed(1)},${y.toFixed(1)}`;
       })
       .join(" ");
+    if (fill) area = `${pad},${pad + h} ${d} ${pad + w},${pad + h}`;
   }
 
   return (
@@ -51,6 +56,7 @@ export function Sparkline({
       aria-label={label}
       className={cx("shrink-0 overflow-visible text-signal", className)}
     >
+      {area && <polygon points={area} fill="currentColor" fillOpacity={0.12} stroke="none" />}
       {d && (
         <polyline
           points={d}

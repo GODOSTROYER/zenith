@@ -56,20 +56,30 @@ cleanup; individual menu instances only subscribe to the shared preference.
 
 ### AMOLED tokens
 
+Redesign palette (December 2026): AMOLED is the redesign's Dark on black. Only
+surfaces, lines, control edges, reading white, scrim and elevation are
+overridden; everything else inherits Dark (see `docs/DESIGN.md`, "Product tokens").
+
 | Purpose | Token | Value |
 | --- | --- | --- |
-| Page / canvas ground | `bg0` | `#000000` |
-| Navigation / chrome | `bg1` | `#080908` |
-| Cards / inset panels | `bg2` | `#11130f` |
-| Popovers / elevated surfaces | `bg3` | `#1a1d17` |
-| Primary text | `ink` | `#e6e6df` |
-| Decorative separator | `line` | `#30352d` |
-| Essential graph lines | `line-strong` | `#818575` |
-| Control boundaries | `control-line` | `#747b6c` |
+| Page ground | `bg0` | `#000000` |
+| Service-graph ground | `canvas` | `#000000` |
+| Navigation / chrome | `bg1` | `#080706` |
+| Cards / controls / popovers | `bg2` | `#0f0e0d` |
+| Raised controls | `bg3` | `#1a1918` |
+| Sunken tiles, hover, table header | `inset` | `#1a1918` |
+| Primary text | `ink` | `#e8e6e3` |
+| Decorative separator | `line` | `#2a2826` |
+| Essential graph lines | `line-strong` | `#7a7773` |
+| Control boundaries | `control-line` | `#6e6b67` |
+| Behind dialogs and sheets | `scrim` | `rgba(0,0,0,.6)` |
 
-Secondary text, brand actions, Navigator purple, production amber and semantic
+Secondary text, the orange accent (`signal`, `signal-text`, `focus`), the Navigator
+accent (now the brand orange), production amber and semantic
 success/warning/error/info colors retain Dark values. Native controls receive
 `color-scheme: dark`. Detached surfaces use a restrained hairline plus shadow.
+Control edges, essential graph lines and focus keep at least 3:1 against every
+AMOLED surface (`tests/ui/theme-contrast.test.ts`).
 
 ## Source coverage
 

@@ -57,7 +57,7 @@ function NodeLinks({ nodeId, name }: { nodeId: string; name: string }) {
         <li key={r.href}>
           <Link
             href={r.href}
-            className="flex items-start gap-2 px-3 py-2.5 transition-colors duration-[120ms] hover:bg-bg2"
+            className="flex items-start gap-2 px-3 py-2.5 transition-colors duration-[120ms] hover:bg-inset"
           >
             <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
             <span className="min-w-0">

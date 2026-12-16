@@ -21,15 +21,14 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   return (
     <div
       className={cx(
-        "ui-input flex h-9 min-w-0 items-center gap-2 rounded-ctl border bg-bg1 px-3",
+        "ui-input flex h-10 min-w-0 items-center gap-2 rounded-ctl border bg-bg2 px-3",
         "transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)]",
         f.invalid ? "border-err" : "border-control-line hover:border-line-strong",
         rest.disabled && "opacity-55",
-        "focus-within:border-signal focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-signal",
         className
       )}
     >
-      {prefix && <span className="shrink-0 text-ink-faint">{prefix}</span>}
+      {prefix && <span className="flex shrink-0 items-center text-ink-mute">{prefix}</span>}
       <input
         {...rest}
         ref={ref}
@@ -39,12 +38,12 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         aria-invalid={f["aria-invalid"]}
         aria-required={f["aria-required"]}
         className={cx(
-          "min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none",
+          "min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none",
           "placeholder:text-ink-faint disabled:cursor-not-allowed",
-          mono && "font-mono text-[12.5px]"
+          mono && "font-mono text-[13px]"
         )}
       />
-      {suffix && <span className="shrink-0 text-[12px] text-ink-faint">{suffix}</span>}
+      {suffix && <span className="flex shrink-0 items-center text-[12px] text-ink-faint">{suffix}</span>}
     </div>
   );
 });

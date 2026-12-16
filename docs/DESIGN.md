@@ -42,23 +42,83 @@ per path is in `docs/OWNERSHIP.md`; the deliberate exceptions are in
 
 ## Product tokens (see globals.css — never hardcode in shared primitives)
 
-- Surfaces: `bg0` page · `bg1` chrome · `bg2` card · `bg3` overlay; 1px `line` hairlines; `control-line` identifies input/control boundaries; shadows only on raised/overlay surfaces.
-- Ink: `ink` / `ink-mute` / `ink-faint`.
-- Brand: `signal` (actions, focus, primary buttons), `nav-accent` (Navigator only).
-- Status axis (independent of brand): `ok` `warn` `err` `info`; `prod` amber identifies production environments (ring + chip) everywhere they appear.
-- Radii: bounded panels 5, controls 3, chips 2. Type: Manrope UI, selective Instrument Serif page titles, JetBrains Mono code/IDs/logs/costs. Tabular numerals for all metrics (`.tnum`).
+White and near-black surfaces, one orange accent with **dark text on it in
+every theme**, sans page titles, larger radii. Values were sampled from the
+redesign reference frames (`docs/redesign/reference/screens`, notably 01, 05,
+07, 09, 11, 16b, 17, 24, 30, 31, 37, 54) and nudged only where small text
+would miss 4.5:1. Every name below is a Tailwind colour (`bg-*`, `text-*`,
+`border-*`, `ring-*`, `fill-*`, `stroke-*`, `outline-*`).
+
+| Token | Light | Dark | AMOLED | Use |
+| --- | --- | --- | --- | --- |
+| `bg0` | `#ffffff` | `#1a1816` | `#000000` | page ground |
+| `bg1` | `#ffffff` | `#1a1816` | `#080706` | chrome (top bar, toolbar), right-hand panel, sheets, dialogs |
+| `bg2` | `#ffffff` | `#211f1d` | `#0f0e0d` | card, control (input, quiet button, segmented track), popover, toast |
+| `bg3` | `#ffffff` | `#2a2827` | `#1a1918` | raised control (environment pill) |
+| `canvas` | `#fafafa` | `#141414` | `#000000` | service-graph ground, graph thumbnails |
+| `inset` | `#f5f5f5` | `#2a2827` | `#1a1918` | sunken tile, hover fill, table header, segmented selection, disabled primary |
+| `line` | `#e8e8e8` | `#363432` | `#2a2826` | hairlines, dividers, table rows |
+| `control-line` | `#d9d9d9` | `#454342` | `#6e6b67` | edges of controls **and** bounded cards/panels |
+| `line-strong` | `#c4c4c4` | `#5f5c59` | `#7a7773` | hover edges, switch-off track, diagram lines, scrollbars |
+| `ink` | `#1a1a1a` | `#faf8f6` | `#e8e6e3` | primary text |
+| `ink-mute` | `#5b5b5b` | `#bab8b6` | (Dark) | secondary text, labels, table headers |
+| `ink-faint` | `#6b6b6b` | `#9c9a97` | (Dark) | metadata, placeholders, icons |
+| `signal` | `#ff5e1e` | `#ff5e1e` | (Dark) | fills: primary button, selection rule, progress, switch on |
+| `signal-strong` | `#f0521a` | `#ff7a45` | (Dark) | primary hover |
+| `on-signal` | `#1f0d04` | `#1f0d04` | (Dark) | text on `signal` (6.2:1) |
+| `signal-text` | `#9c3d10` | `#f2a074` | (Dark) | accent **text** and links (≥5.5:1 on every surface and on `signal-dim`) |
+| `signal-dim` | `rgba(255,94,30,.11)` | `rgba(255,94,30,.15)` | (Dark) | selected tab / row / option / card fill |
+| `focus` | `#d94a0c` | `#ff5e1e` | (Dark) | focus rings and focused control edges (≥3:1 on every surface) |
+| `ok` / `ok-dim` | `#22684e` / `rgba(34,104,78,.08)` | `#6fcaa3` / `rgba(111,202,163,.1)` | (Dark) | Online, passed |
+| `warn` / `warn-dim` | `#8a5300` / `rgba(255,170,0,.13)` | `#f5c46e` / `rgba(255,176,50,.1)` | (Dark) | Degraded, Slow, Pending |
+| `err` / `err-dim` | `#b42318` / `rgba(180,35,24,.07)` | `#ff8a7a` / `rgba(255,124,108,.1)` | (Dark) | Crashed, failed, destructive |
+| `info` / `info-dim` | `#22648a` / `rgba(34,100,138,.08)` | `#8cc4e4` / `rgba(140,196,228,.1)` | (Dark) | neutral information |
+| `prod` | `#8a5300` | `#f5c46e` | (Dark) | production ring and chip |
+| `on-danger` | `#ffffff` | `#1a1816` | (Dark) | text on `err` fill |
+| `nav-accent` / `nav-dim` | = `signal-text` / `signal-dim` | = `signal-text` / `signal-dim` | (Dark) | legacy Navigator screens (Gimbal is drawn in the brand orange) |
+| `on-nav` | `#ffffff` | `#1a1816` | (Dark) | text on `nav-accent` |
+| `coach` | `#353331` | `#353331` | `#353331` | coach marks, Gimbal pill, tooltips — one dark surface in every theme |
+| `on-coach` / `coach-mute` / `coach-line` | `#faf8f6` / `#c9c6c3` / `#555352` | same | same | text, secondary text and edge on `coach` |
+| `scrim` | `rgba(0,0,0,.23)` | `rgba(0,0,0,.23)` | `rgba(0,0,0,.6)` | behind dialogs and sheets |
+
+`--gimbal-*` character tokens are unchanged. Shadows (`shadow-card` = `--shadow-1`,
+`shadow-overlay` = `--shadow-2`) belong to detached overlays only; cards are flat
+with a `control-line` edge.
+
+- Because Light cards and page share one white, hover and selection use `inset` /
+  `signal-dim`, never `bg2`/`bg3`.
+- `signal` is a fill, not a text colour: on white it is only 3.1:1. Text and links
+  use `signal-text`; focus uses `focus`.
+- Known deviation: the design's control edges (`control-line`, 1.4:1 on white,
+  1.8:1 on dark) are below the 3:1 non-text guideline in Light and Dark; they are
+  kept as drawn, and AMOLED keeps its 3:1 edges. Inputs carry labels and placeholders.
+- Radii (`rounded-*`): `ctl` 6 px (buttons, inputs, selects, segmented controls),
+  `card` 10 px (cards, panels, sheets, dialogs, popovers), `pill` 6 px (tags and
+  badges — the design draws rounded tags, not capsules; use `rounded-full` for
+  true capsules such as the Gimbal pill, avatars and switches).
+- Controls: 32 px (`sm`), 40 px (`md`, default), 44 px (`lg`); at least 44 px on
+  coarse pointers; mobile inputs use 16 px text.
+- Type: Manrope for all product UI including page titles; JetBrains Mono for code,
+  IDs, revisions, logs and costs; Instrument Serif belongs to the landing only.
+  Tabular numerals for all metrics (`.tnum`).
 
 ## Type scale
 
-12 metadata · 13 secondary · 14 body · 16 emphasized · 18 project/card title · 20 section · 34 product page title (30 mobile) · 44 onboarding display. Prefer sentence case for table headers and task headings.
+12 metadata · 13 secondary, table headers, labels in dense rows · 14 body,
+controls, table cells · 16 panel section (`.app-panel-title`, 600) · 18 card
+title · 20 page section (`.app-section-title`, 600; 18 on phones) · 20 dialog
+and sheet titles · 32 page title (`.app-page-title`, sans 600, −0.025em; 26 on
+phones). Prefer sentence case for table headers and task headings; no uppercase
+eyebrows.
 
-Product pages share responsive 20px/28px gutters. A persistent collapsible 208px rail (60px compact) and 56px context bar replace stacked navigation. The selected workspace, project and environment remain visible; production is explicitly labeled. Controls are 32/36px on desktop and at least 44px on coarse pointers; mobile inputs use 16px text. Root-level tokens theme portals as well as screens. Ordinary sections use rules; elevation belongs to detached overlays. `tests/ui/theme-contrast.test.ts` checks base and tinted status surfaces in all three themes.
+Product pages share responsive 20px/28px gutters. Controls are 32/40px on desktop and at least 44px on coarse pointers; mobile inputs use 16px text. Root-level tokens theme portals as well as screens. Ordinary sections use rules; elevation belongs to detached overlays. `tests/ui/theme-contrast.test.ts` checks text on every surface and tint, focus visibility, AMOLED control edges and that every token is exposed as a utility, in all three themes.
 
 ### AMOLED Dark
 
-AMOLED is the existing Dark identity on true black, with near-black chrome,
-cards and overlays. `bg0` is `#000000`; `bg1`, `bg2` and `bg3` remain distinct.
-Brand and status colors inherit Dark. Reading white is slightly softened;
+AMOLED is Dark on true black, with near-black chrome, cards and overlays.
+`bg0` and `canvas` are `#000000`; `bg1`, `bg2` and `bg3` remain distinct, and
+`inset` matches `bg3`. Brand, accent text, focus and status colors inherit Dark.
+Reading white is slightly softened;
 control borders, essential diagram lines and focus indicators retain at least
 3:1 contrast. Hairlines distinguish detached panels where a black shadow alone
 cannot. Do not replace meaningful colors with glow or flatten the surface levels.

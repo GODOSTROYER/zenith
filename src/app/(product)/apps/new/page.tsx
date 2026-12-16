@@ -156,7 +156,7 @@ export default function NewAppPage() {
             </Button>
             <Link
               href="/apps"
-              className="inline-flex h-9 items-center rounded-ctl px-3 text-[13px] text-ink-mute transition-colors hover:bg-bg2 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+              className="inline-flex h-9 items-center rounded-ctl px-3 text-[13px] text-ink-mute transition-colors hover:bg-inset hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
             >
               Cancel
             </Link>

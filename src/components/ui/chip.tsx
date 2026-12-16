@@ -11,14 +11,15 @@ export type ChipTone =
   | "nav"
   | "prod";
 
+/* Tags as drawn: a tinted rounded rectangle, no frame. Production keeps its ring. */
 const TONES: Record<ChipTone, string> = {
-  neutral: "bg-bg2 text-ink-mute border-line",
-  ok: "bg-ok-dim text-ok border-ok/25",
-  warn: "bg-warn-dim text-warn border-warn/25",
-  err: "bg-err-dim text-err border-err/25",
-  info: "bg-info-dim text-info border-info/25",
-  signal: "bg-signal-dim text-signal border-signal/25",
-  nav: "bg-nav-dim text-nav-accent border-nav-accent/25",
+  neutral: "bg-inset text-ink-mute border-transparent",
+  ok: "bg-ok-dim text-ok border-transparent",
+  warn: "bg-warn-dim text-warn border-transparent",
+  err: "bg-err-dim text-err border-transparent",
+  info: "bg-info-dim text-info border-transparent",
+  signal: "bg-signal-dim text-signal-text border-transparent",
+  nav: "bg-nav-dim text-nav-accent border-transparent",
   prod: "bg-warn-dim text-prod border-prod/35",
 };
 
@@ -32,7 +33,7 @@ export interface ChipProps {
   children: ReactNode;
 }
 
-/** Small labelled pill: environment class, provider availability, counts. */
+/** Small labelled tag: environment class, provider availability, counts. */
 export function Chip({
   tone = "neutral",
   icon,
@@ -46,8 +47,8 @@ export function Chip({
       title={title}
       aria-describedby={describedBy}
       className={cx(
-        "inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-0.5",
-        "text-[11.5px] leading-5 font-medium tracking-[0.01em] whitespace-nowrap",
+        "inline-flex items-center gap-1.5 rounded-pill border px-2 py-0.5",
+        "text-[12px] leading-5 font-medium whitespace-nowrap",
         TONES[tone],
         className
       )}

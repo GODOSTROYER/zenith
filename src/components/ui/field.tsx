@@ -67,12 +67,12 @@ export function Field({
     <FieldContext.Provider
       value={{ controlId, labelId, required, describedBy: describedBy || undefined, invalid: Boolean(error) }}
     >
-      <div className={cx("space-y-1.5", className)}>
+      <div className={cx("space-y-2", className)}>
         <div className="flex items-baseline justify-between gap-3">
           <label
             id={labelId}
             htmlFor={controlId}
-            className="text-[13px] font-medium text-ink"
+            className="text-[14px] font-semibold text-ink"
           >
             {label}
             {required && (
@@ -81,16 +81,16 @@ export function Field({
               </span>
             )}
           </label>
-          {hint && <span className="tnum text-[11.5px] text-ink-faint">{hint}</span>}
+          {hint && <span className="tnum text-[12px] text-ink-faint">{hint}</span>}
         </div>
         {children}
         {error ? (
-          <p id={errId} className="text-[12px] text-err">
+          <p id={errId} className="text-[13px] text-err">
             {error}
           </p>
         ) : (
           help && (
-            <p id={helpId} className="text-[12px] text-ink-faint">
+            <p id={helpId} className="text-[13px] text-ink-mute">
               {help}
             </p>
           )

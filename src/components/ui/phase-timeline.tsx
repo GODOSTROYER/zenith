@@ -14,11 +14,11 @@ const PHASES: { key: Phase; label: string }[] = [
 type PhaseState = "idle" | "running" | "done" | "failed" | "skipped";
 
 const BAR: Record<PhaseState, string> = {
-  idle: "bg-bg3",
+  idle: "bg-line",
   running: "bg-signal",
   done: "bg-ok",
   failed: "bg-err",
-  skipped: "bg-bg3",
+  skipped: "bg-line",
 };
 
 const STEP_DOT: Record<DeploymentStep["status"], DotStatus> = {
@@ -99,7 +99,7 @@ export function PhaseTimeline({
     <div className={cx("space-y-5", className)}>
       <div className="space-y-1.5">
         {total !== undefined && (
-          <p className="flex justify-end text-[11px] text-ink-faint">
+          <p className="flex justify-end text-[12px] text-ink-faint">
             <span title="From the first step starting to the last one ending.">
               total <span className="tnum font-mono text-ink-mute">{fmtDuration(total)}</span>
             </span>
@@ -122,20 +122,20 @@ export function PhaseTimeline({
               <div className="mb-1.5 flex items-baseline justify-between gap-2">
                 <span
                   className={cx(
-                    "truncate text-[11px] font-medium tracking-[0.06em] uppercase",
+                    "truncate text-[13px] font-medium",
                     state === "idle" || state === "skipped" ? "text-ink-faint" : "text-ink-mute"
                   )}
                 >
                   {p.label}
                 </span>
                 {p.steps.length > 0 && (
-                  <span className="tnum shrink-0 text-[11px] text-ink-faint">
+                  <span className="tnum shrink-0 text-[12px] text-ink-faint">
                     {done}/{p.steps.length}
                   </span>
                 )}
               </div>
               <div
-                className="h-1.5 w-full overflow-hidden rounded-full bg-bg3"
+                className="h-1 w-full overflow-hidden rounded-full bg-line"
                 title={
                   state === "skipped"
                     ? `${p.label}: skipped after an earlier failure.`
@@ -163,7 +163,7 @@ export function PhaseTimeline({
             .filter((p) => p.steps.length > 0)
             .map((p) => (
               <div key={p.key} className="space-y-1">
-                <div className="text-[11px] font-medium tracking-[0.06em] text-ink-faint uppercase">
+                <div className="text-[13px] font-semibold text-ink">
                   {p.label}
                 </div>
                 <ul className="space-y-0.5">
@@ -180,31 +180,31 @@ export function PhaseTimeline({
                           className={cx(
                             "flex w-full items-center gap-2.5 rounded-ctl px-2 py-1.5 text-left",
                             "transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)]",
-                            selectable && "hover:bg-bg2",
-                            selectedStepId === s.id && "bg-bg2",
+                            selectable && "hover:bg-inset",
+                            selectedStepId === s.id && "bg-signal-dim",
                             s.status === "skipped" && "opacity-55"
                           )}
                         >
                           <StatusDot status={STEP_DOT[s.status]} />
                           <span
                             className={cx(
-                              "min-w-0 flex-1 truncate text-[13px]",
+                              "min-w-0 flex-1 truncate text-[14px]",
                               s.status === "failed" ? "text-err" : "text-ink"
                             )}
                           >
                             {s.title}
                           </span>
                           {s.status === "skipped" && (
-                            <span className="text-[11.5px] text-ink-faint">skipped</span>
+                            <span className="text-[12px] text-ink-faint">skipped</span>
                           )}
                           {ms !== undefined && s.status !== "skipped" && (
-                            <span className="tnum shrink-0 font-mono text-[11.5px] text-ink-faint">
+                            <span className="tnum shrink-0 font-mono text-[12px] text-ink-faint">
                               {fmtDuration(ms)}
                             </span>
                           )}
                         </Row>
                         {s.error && (
-                          <p className="mt-0.5 mb-1 ml-[26px] text-[12px] text-err">{s.error}</p>
+                          <p className="mt-0.5 mb-1 ml-[26px] text-[13px] text-err">{s.error}</p>
                         )}
                       </li>
                     );

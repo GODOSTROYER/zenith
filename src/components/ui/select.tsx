@@ -20,7 +20,7 @@ export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   placeholder?: string;
 }
 
-const CONTROL = "ui-select flex h-9 w-full min-w-0 items-center gap-2 rounded-ctl border bg-bg1 px-3 text-left text-[13px] text-ink focus-visible:outline-2 focus-visible:outline-signal focus-visible:outline-offset-2 transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)] disabled:cursor-not-allowed disabled:opacity-55";
+const CONTROL = "ui-select flex h-10 w-full min-w-0 items-center gap-2 rounded-ctl border bg-bg2 px-3 text-left text-[14px] text-ink transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)] disabled:cursor-not-allowed disabled:opacity-55";
 
 /**
  * Themed select-only combobox. Focus stays on the trigger while the portaled
@@ -260,7 +260,7 @@ const DropdownSelect = forwardRef<HTMLSelectElement, SelectProps>(function Dropd
         lang={rest.lang}
         accessKey={rest.accessKey}
         style={style}
-        className={cx(CONTROL, f.invalid || validation ? "border-err" : "border-control-line hover:border-line-strong focus:border-signal")}
+        className={cx(CONTROL, f.invalid || validation ? "border-err" : "border-control-line hover:border-line-strong")}
         onClick={(event) => { if (relay(event)) { trigger.current?.focus(); if (expanded) setOpen(false); else show(); } }}
         onKeyDown={onKeyDown}
         onKeyUp={relay}
@@ -272,7 +272,7 @@ const DropdownSelect = forwardRef<HTMLSelectElement, SelectProps>(function Dropd
         onBlur={(event) => { relay(event); setOpen(false); }}
       >
         <span className="min-w-0 flex-1 truncate">{selected?.label ?? placeholder ?? "\u00a0"}</span>
-        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-ink-faint" />
+        <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-ink-mute" />
       </button>
       <select
         {...rest}
@@ -324,7 +324,7 @@ const DropdownSelect = forwardRef<HTMLSelectElement, SelectProps>(function Dropd
           role="listbox"
           aria-label={rest["aria-label"]}
           aria-labelledby={f["aria-labelledby"] ?? (rest["aria-label"] ? undefined : controlId)}
-          className="fixed z-[60] overflow-y-auto overscroll-contain rounded-card border border-control-line bg-bg3 p-1 text-ink shadow-overlay outline-none"
+          className="fixed z-[60] overflow-y-auto overscroll-contain rounded-card border border-control-line bg-bg2 p-1.5 text-ink shadow-overlay outline-none"
           onPointerDown={(event) => event.stopPropagation()}
           onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); }}
           onClick={(event) => event.stopPropagation()}
@@ -338,15 +338,16 @@ const DropdownSelect = forwardRef<HTMLSelectElement, SelectProps>(function Dropd
               aria-disabled={option.disabled || undefined}
               data-selected={option.value === selected?.value || undefined}
               className={cx(
-                "flex min-h-9 cursor-default items-center gap-2 rounded-ctl px-2 py-2 text-[13px] [@media(pointer:coarse)]:min-h-11",
+                "flex min-h-9 cursor-default items-center gap-2 rounded-ctl px-2.5 py-2 text-[14px] [@media(pointer:coarse)]:min-h-11",
                 option.disabled ? "cursor-not-allowed text-ink-faint opacity-55" : "text-ink",
-                index === active && !option.disabled && "bg-signal-dim outline-2 -outline-offset-2 outline-signal",
+                option.value === selected?.value && !option.disabled && "bg-signal-dim",
+                index === active && !option.disabled && (option.value === selected?.value ? "outline-1 -outline-offset-1 outline-focus" : "bg-inset"),
               )}
               onPointerMove={() => { if (!option.disabled) setActiveIndex(index); }}
               onClick={() => { commit(index); trigger.current?.focus(); }}
             >
               <span className="min-w-0 flex-1 break-words">{option.label}</span>
-              <Check aria-hidden="true" className={cx("h-3.5 w-3.5 shrink-0 text-signal", option.value !== selected?.value && "invisible")} />
+              <Check aria-hidden="true" className={cx("h-4 w-4 shrink-0 text-signal-text", option.value !== selected?.value && "invisible")} />
             </div>
           ))}
         </div>, document.body,

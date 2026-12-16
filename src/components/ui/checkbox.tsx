@@ -39,7 +39,7 @@ export function Checkbox({
   const helpId = `${ctl}-help`;
   return (
     <span
-      className={cx("inline-flex items-start gap-2", disabled && "opacity-55", className)}
+      className={cx("inline-flex items-start gap-2.5", disabled && "opacity-55", className)}
       title={disabled ? disabledReason : undefined}
     >
       <input
@@ -50,17 +50,17 @@ export function Checkbox({
         disabled={disabled}
         aria-describedby={help ? helpId : undefined}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-3.5 w-3.5 shrink-0 cursor-pointer rounded-[2px] border border-control-line bg-bg1 accent-signal disabled:cursor-not-allowed"
+        className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded-[4px] border border-control-line bg-bg2 accent-signal disabled:cursor-not-allowed"
       />
       <span className="min-w-0">
         <label
           htmlFor={ctl}
-          className={cx("block text-[13px] text-ink", !disabled && "cursor-pointer")}
+          className={cx("block text-[14px] text-ink", !disabled && "cursor-pointer")}
         >
           {label}
         </label>
         {help && (
-          <span id={helpId} className="mt-0.5 block text-[12px] text-ink-faint">
+          <span id={helpId} className="mt-0.5 block text-[13px] text-ink-mute">
             {help}
           </span>
         )}

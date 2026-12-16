@@ -30,20 +30,20 @@ export function CodeBlock({
   return (
     <div
       className={cx(
-        "group relative overflow-hidden rounded-card border border-line bg-bg1",
+        "group relative overflow-hidden rounded-card border border-control-line bg-bg2",
         className
       )}
     >
       {(title || copy) && (
-        <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-1.5">
-          <span className="truncate font-mono text-[11.5px] text-ink-faint">{title}</span>
+        <div className="flex items-center justify-between gap-3 border-b border-line bg-inset px-3 py-1.5">
+          <span className="truncate font-mono text-[12px] text-ink-mute">{title}</span>
           {copy && <CopyButton value={code} what="code" />}
         </div>
       )}
       <div className="overflow-auto" style={{ maxHeight }}>
         <pre
           className={cx(
-            "font-mono text-[12.5px] leading-[1.65] text-ink",
+            "font-mono text-[13px] leading-[1.7] text-ink",
             wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"
           )}
         >
@@ -62,7 +62,7 @@ export function CodeBlock({
               ))}
             </code>
           ) : (
-            <code className="block px-3 py-2.5">{code}</code>
+            <code className="block px-4 py-3">{code}</code>
           )}
         </pre>
       </div>

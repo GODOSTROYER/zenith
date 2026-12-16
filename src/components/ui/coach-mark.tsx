@@ -1,0 +1,315 @@
+"use client";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
+import { X } from "lucide-react";
+import { cx } from "@/lib/format";
+
+export type CoachPlacement = "right" | "left" | "bottom" | "top";
+
+export interface CoachAction {
+  label: string;
+  onClick: () => void;
+}
+
+export interface CoachMarkProps {
+  open: boolean;
+  /** ✕, Esc, and usually the secondary action ("Skip tour") */
+  onClose: () => void;
+  /** the element being explained: a ref, or a CSS selector resolved on open */
+  anchor: RefObject<HTMLElement | null> | string | null;
+  /** "Start your first project" */
+  title: ReactNode;
+  /** one or two sentences */
+  children?: ReactNode;
+  /** leading mark in the overline (the Gimbal mark on 54) */
+  mark?: ReactNode;
+  /** overline context: "Workspace" */
+  context?: ReactNode;
+  /** step count, rendered "1 of 4" */
+  step?: { current: number; total: number };
+  /** the forward action: "Show me around", "Next" */
+  primary?: CoachAction;
+  /** the quiet action: "Skip tour", "Back" */
+  secondary?: CoachAction;
+  /** preferred side of the anchor; flips when it does not fit */
+  placement?: CoachPlacement;
+  /** draw the accent ring around the anchor */
+  highlight?: boolean;
+  /** accessible name of ✕ */
+  closeLabel?: string;
+  className?: string;
+}
+
+const WIDTH = 352;
+const GAP = 14;
+const MARGIN = 12;
+const RING = 4;
+
+interface Layout {
+  top: number;
+  left: number;
+  side: CoachPlacement;
+  arrow: number;
+  ring: { top: number; left: number; width: number; height: number } | null;
+}
+
+const ORDER: Record<CoachPlacement, CoachPlacement[]> = {
+  right: ["right", "left", "bottom", "top"],
+  left: ["left", "right", "bottom", "top"],
+  bottom: ["bottom", "top", "right", "left"],
+  top: ["top", "bottom", "right", "left"],
+};
+
+/**
+ * Where the card goes: the first side in preference order where it fits,
+ * clamped into the viewport, plus the arrow offset along the touching edge.
+ * Pure — exported for tests.
+ */
+export function placeCoach(
+  anchor: { top: number; left: number; width: number; height: number },
+  card: { width: number; height: number },
+  viewport: { width: number; height: number },
+  prefer: CoachPlacement = "right"
+): Omit<Layout, "ring"> {
+  const fits = (side: CoachPlacement) => {
+    if (side === "right") return anchor.left + anchor.width + GAP + card.width <= viewport.width - MARGIN;
+    if (side === "left") return anchor.left - GAP - card.width >= MARGIN;
+    if (side === "bottom") return anchor.top + anchor.height + GAP + card.height <= viewport.height - MARGIN;
+    return anchor.top - GAP - card.height >= MARGIN;
+  };
+  const side = ORDER[prefer].find(fits) ?? "bottom";
+  const cx0 = anchor.left + anchor.width / 2;
+  const cy0 = anchor.top + anchor.height / 2;
+  let top: number;
+  let left: number;
+  if (side === "right" || side === "left") {
+    left = side === "right" ? anchor.left + anchor.width + GAP : anchor.left - GAP - card.width;
+    top = cy0 - card.height / 2;
+  } else {
+    top = side === "bottom" ? anchor.top + anchor.height + GAP : anchor.top - GAP - card.height;
+    left = cx0 - card.width / 2;
+  }
+  const maxLeft = Math.max(MARGIN, viewport.width - MARGIN - card.width);
+  const maxTop = Math.max(MARGIN, viewport.height - MARGIN - card.height);
+  left = Math.min(maxLeft, Math.max(MARGIN, left));
+  top = Math.min(maxTop, Math.max(MARGIN, top));
+  const arrow =
+    side === "right" || side === "left"
+      ? Math.min(card.height - 18, Math.max(18, cy0 - top))
+      : Math.min(card.width - 18, Math.max(18, cx0 - left));
+  return { top, left, side, arrow };
+}
+
+function resolve(anchor: CoachMarkProps["anchor"]): HTMLElement | null {
+  if (!anchor) return null;
+  if (typeof anchor === "string") return document.querySelector<HTMLElement>(anchor);
+  return anchor.current;
+}
+
+/**
+ * A dark popover anchored to an element, with an accent ring around the
+ * element (54, 55, 56). Portals to body, flips and clamps to the viewport,
+ * follows scroll and resize. Non-modal: focus moves to it on open and returns
+ * on close; Esc closes.
+ */
+export function CoachMark({
+  open,
+  onClose,
+  anchor,
+  title,
+  children,
+  mark,
+  context,
+  step,
+  primary,
+  secondary,
+  placement = "right",
+  highlight = true,
+  closeLabel = "Close tip",
+  className,
+}: CoachMarkProps) {
+  const id = useId();
+  const titleId = `${id}-title`;
+  const bodyId = `${id}-body`;
+  const card = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(false);
+  const [layout, setLayout] = useState<Layout | null>(null);
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  }, [onClose]);
+  useEffect(() => setMounted(true), []);
+
+  const measure = useCallback(() => {
+    const el = resolve(anchor);
+    const box = card.current;
+    if (!box) return;
+    const vw = window.visualViewport?.width ?? window.innerWidth;
+    const vh = window.visualViewport?.height ?? window.innerHeight;
+    const cardSize = { width: box.offsetWidth || WIDTH, height: box.offsetHeight || 200 };
+    if (!el) {
+      setLayout({
+        top: Math.max(MARGIN, (vh - cardSize.height) / 2),
+        left: Math.max(MARGIN, (vw - cardSize.width) / 2),
+        side: "bottom",
+        arrow: -1,
+        ring: null,
+      });
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    const rect = { top: r.top, left: r.left, width: r.width, height: r.height };
+    setLayout({
+      ...placeCoach(rect, cardSize, { width: vw, height: vh }, placement),
+      ring: { top: r.top - RING, left: r.left - RING, width: r.width + RING * 2, height: r.height + RING * 2 },
+    });
+  }, [anchor, placement]);
+
+  useLayoutEffect(() => {
+    if (!open || !mounted) return;
+    measure();
+    const onMove = () => measure();
+    window.addEventListener("resize", onMove);
+    window.addEventListener("scroll", onMove, true);
+    window.visualViewport?.addEventListener("resize", onMove);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onMove) : null;
+    const el = resolve(anchor);
+    if (el) ro?.observe(el);
+    if (card.current) ro?.observe(card.current);
+    return () => {
+      window.removeEventListener("resize", onMove);
+      window.removeEventListener("scroll", onMove, true);
+      window.visualViewport?.removeEventListener("resize", onMove);
+      ro?.disconnect();
+    };
+  }, [open, mounted, measure, anchor]);
+
+  // Focus in on open, back out on close; Esc closes.
+  useEffect(() => {
+    if (!open || !mounted) return;
+    const opener = document.activeElement as HTMLElement | null;
+    const box = card.current;
+    box?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      close.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      const focusInside = !box || box.contains(document.activeElement) || document.activeElement === document.body;
+      if (focusInside && opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [open, mounted]);
+
+  if (!open || !mounted) return null;
+
+  const side = layout?.side ?? "right";
+  const arrowStyle =
+    layout && layout.arrow >= 0
+      ? side === "right"
+        ? { left: -5, top: layout.arrow - 5 }
+        : side === "left"
+          ? { right: -5, top: layout.arrow - 5 }
+          : side === "bottom"
+            ? { top: -5, left: layout.arrow - 5 }
+            : { bottom: -5, left: layout.arrow - 5 }
+      : null;
+
+  return createPortal(
+    <>
+      {highlight && layout?.ring && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed z-[60] rounded-[calc(var(--r-ctl)+4px)] border-2 border-signal motion-safe:transition-all motion-safe:duration-[var(--dur-fast)]"
+          style={layout.ring}
+        />
+      )}
+      <div
+        ref={card}
+        role="dialog"
+        aria-modal="false"
+        aria-labelledby={titleId}
+        aria-describedby={children != null ? bodyId : undefined}
+        tabIndex={-1}
+        className={cx(
+          "fixed z-[61] w-[352px] max-w-[calc(100vw-24px)] rounded-card border border-coach-line bg-coach p-5 text-on-coach shadow-overlay outline-none",
+          !layout && "invisible",
+          className
+        )}
+        style={layout ? { top: layout.top, left: layout.left } : { top: 0, left: 0 }}
+      >
+        {arrowStyle && (
+          <span
+            aria-hidden="true"
+            className="absolute h-2.5 w-2.5 rotate-45 bg-coach"
+            style={arrowStyle}
+          />
+        )}
+        <div className="flex items-start justify-between gap-3">
+          <p className="flex min-w-0 items-center gap-2.5 font-mono text-[12px] leading-5 text-coach-mute">
+            {mark && <span aria-hidden="true" className="inline-flex shrink-0 [&_svg]:h-4 [&_svg]:w-auto">{mark}</span>}
+            {context != null && <span className="truncate">{context}</span>}
+            {context != null && step && <span aria-hidden="true">·</span>}
+            {step && (
+              <span className="shrink-0">
+                {step.current} of {step.total}
+              </span>
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={closeLabel}
+            className="-m-1.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ctl text-coach-mute hover:text-on-coach [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+          >
+            <X aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </div>
+        <h2 id={titleId} className="mt-2.5 text-[16px] font-semibold leading-6">
+          {title}
+        </h2>
+        {children != null && (
+          <div id={bodyId} className="mt-1.5 text-[14px] leading-[21px] text-coach-mute">
+            {children}
+          </div>
+        )}
+        {(primary || secondary) && (
+          <div className="mt-5 flex items-center justify-between gap-3">
+            {secondary ? (
+              <button
+                type="button"
+                onClick={secondary.onClick}
+                className="inline-flex h-11 items-center rounded-ctl px-3 text-[14px] font-medium text-on-coach hover:bg-coach-line/40 -ml-3"
+              >
+                {secondary.label}
+              </button>
+            ) : (
+              <span />
+            )}
+            {primary && (
+              <button
+                type="button"
+                onClick={primary.onClick}
+                className="inline-flex h-11 items-center rounded-ctl bg-signal px-[18px] text-[14px] font-semibold text-on-signal hover:bg-signal-strong"
+              >
+                {primary.label}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </>,
+    document.body
+  );
+}

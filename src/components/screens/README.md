@@ -14,3 +14,12 @@ its steps live in `onboarding/`.
 
 Do not put a single screen's own row, cell or dialog here — that colocates with
 the route under `src/app/**`. Do not put a kit primitive here either.
+
+## Redesign (Wave 0)
+
+Shared by the redesigned screens (`docs/redesign/PLAN.md` §4); frozen after Wave 0:
+`page-header.tsx` (PageHeader — back link, sans H1, status, meta line, actions; the old `page-heading.tsx` stays
+for existing screens), `member-identity.tsx` (MemberIdentity — avatar, name, "You", email),
+`gimbal-note.tsx` (GimbalNote — the one-line note led by the Gimbal mark) and `screen-placeholder.tsx`
+(ScreenPlaceholder — what a scaffolded route shows until its slice replaces it). Page layouts live in
+`components/flow/`.

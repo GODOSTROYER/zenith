@@ -1,0 +1,11 @@
+/* The dotted canvas ground behind first-service, connect-GitHub and deploy flows (04b–04e, 33). */
+.dots {
+  background-color: var(--canvas, var(--bg0));
+  background-image: radial-gradient(circle at center, var(--line) 1px, transparent 1.25px);
+  background-size: 28px 28px;
+  background-position: 14px 14px;
+}
+
+.canvas {
+  background-color: var(--canvas, var(--bg0));
+}

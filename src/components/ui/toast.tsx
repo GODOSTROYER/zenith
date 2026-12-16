@@ -311,14 +311,14 @@ export function Toaster() {
           onPointerCancel={() => resume(t.id)}
           onTouchStart={() => pause(t.id)}
           onTouchEnd={() => resume(t.id)}
-          className="animate-enter pointer-events-auto relative overflow-hidden rounded-card border border-line bg-bg3 shadow-overlay motion-reduce:animate-none"
+          className="animate-enter pointer-events-auto relative overflow-hidden rounded-card border border-control-line bg-bg2 shadow-overlay motion-reduce:animate-none"
         >
           <span aria-hidden="true" className={cx("absolute inset-y-0 left-0 w-0.5", EDGE[t.kind])} />
           <div className="flex items-start gap-2.5 py-3 pr-2 pl-3.5">
             <StatusDot status={DOT[t.kind]} className="mt-1.5" />
             <div className="min-w-0 flex-1">
-              <p className="text-[13px] font-medium text-ink">{t.title}</p>
-              {t.body && <p className="mt-0.5 text-[12.5px] text-ink-mute">{t.body}</p>}
+              <p className="text-[14px] font-semibold text-ink">{t.title}</p>
+              {t.body && <p className="mt-0.5 text-[13px] text-ink-mute">{t.body}</p>}
               {t.action && (
                 <div className="mt-2">
                   <Button

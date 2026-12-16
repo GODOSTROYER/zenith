@@ -200,7 +200,7 @@ function WorkspaceChip() {
               href={"/workspace?workspace=" + encodeURIComponent(workspace.id)}
               aria-label={"Share " + workspace.name}
               onClick={close}
-              className="mr-2 inline-flex min-h-9 shrink-0 items-center rounded-ctl px-2 text-xs text-signal hover:bg-bg2 focus-visible:bg-bg2"
+              className="mr-2 inline-flex min-h-9 shrink-0 items-center rounded-ctl px-2 text-xs text-signal hover:bg-inset focus-visible:bg-bg2"
             >
               Share
             </Link>
@@ -376,7 +376,7 @@ export function ProductChrome({ children }: { children: ReactNode }) {
             <div className="workbench-tools">
               <CommandPalette catalog={catalog} />
               <ActivityBell />
-              {boot?.workspace && <Link href={"/workspace?workspace=" + encodeURIComponent(boot.workspace.id)} aria-label={"Share " + boot.workspace.name} title="Workspace sharing and access" className="inline-flex min-h-9 items-center gap-1.5 rounded-ctl border border-line px-2.5 text-xs font-medium text-ink hover:bg-bg2">
+              {boot?.workspace && <Link href={"/workspace?workspace=" + encodeURIComponent(boot.workspace.id)} aria-label={"Share " + boot.workspace.name} title="Workspace sharing and access" className="inline-flex min-h-9 items-center gap-1.5 rounded-ctl border border-line px-2.5 text-xs font-medium text-ink hover:bg-inset">
                 <Share2 size={14} aria-hidden="true" /><span>Share</span>
               </Link>}
               <span className="workbench-desktop-theme"><ThemeToggle /></span>

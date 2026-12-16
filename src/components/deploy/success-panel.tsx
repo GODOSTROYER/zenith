@@ -252,15 +252,15 @@ export function SuccessPanel({
           >
             Add a custom domain
           </Button>
-          <Link href={`/p/${project.slug}/observe`} className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] font-medium text-ink transition-colors duration-[var(--dur-fast)] hover:border-line-strong hover:bg-bg3">
+          <Link href={`/p/${project.slug}/observe`} className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] font-medium text-ink transition-colors duration-[var(--dur-fast)] hover:border-line-strong hover:bg-inset">
             <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
             Watch the logs
           </Link>
-          <Link href={runningCostHref} className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] font-medium text-ink transition-colors duration-[var(--dur-fast)] hover:border-line-strong hover:bg-bg3">
+          <Link href={runningCostHref} className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] font-medium text-ink transition-colors duration-[var(--dur-fast)] hover:border-line-strong hover:bg-inset">
             <Receipt className="h-3.5 w-3.5" aria-hidden="true" />
             Estimated running cost
           </Link>
-          <Link href={`/p/${project.slug}/settings`} className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] font-medium text-ink transition-colors duration-[var(--dur-fast)] hover:border-line-strong hover:bg-bg3">
+          <Link href={`/p/${project.slug}/settings`} className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] font-medium text-ink transition-colors duration-[var(--dur-fast)] hover:border-line-strong hover:bg-inset">
             <Gauge className="h-3.5 w-3.5" aria-hidden="true" />
             {selectedEnv?.policies.budgetUsdMonthly ? "Review the budget" : "Set a monthly budget"}
           </Link>

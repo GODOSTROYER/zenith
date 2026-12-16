@@ -3,8 +3,8 @@ import { cx } from "@/lib/format";
 export type RiskLevel = "low" | "medium" | "high";
 
 const STYLES: Record<RiskLevel, string> = {
-  low: "bg-bg2 text-ink-mute border-line",
-  medium: "bg-warn-dim text-warn border-warn/25",
+  low: "bg-inset text-ink-mute border-transparent",
+  medium: "bg-warn-dim text-warn border-transparent",
   high: "bg-err-dim text-err border-err/30",
 };
 
@@ -25,8 +25,8 @@ export function RiskBadge({ level, className }: RiskBadgeProps) {
     <span
       title={EXPLAIN[level]}
       className={cx(
-        "inline-flex items-center rounded-[2px] border px-2 py-0.5",
-        "text-[11px] font-medium tracking-[0.03em] uppercase",
+        "inline-flex items-center rounded-pill border px-2 py-0.5",
+        "text-[11px] font-semibold tracking-[0.04em] uppercase",
         STYLES[level],
         className
       )}

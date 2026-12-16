@@ -18,8 +18,28 @@ export interface SegmentedControlProps<T extends string = string> {
   size?: "sm" | "md";
   /** accessible name for the group */
   label?: string;
+  /**
+   * `outline` (default): framed track, the selected option sits on the inset fill (01 view toggle, 09 filters).
+   * `raised`: inset track, the selected option is a raised card (18 Variables / Secrets).
+   * `tinted`: framed track, the selected option is accent-tinted with accent text (05 view tabs, 31 role picker).
+   */
+  appearance?: "outline" | "raised" | "tinted";
+  /** stretch to the container and share the width equally */
+  block?: boolean;
   className?: string;
 }
+
+const TRACK = {
+  outline: "border border-control-line bg-bg2",
+  raised: "border border-control-line bg-inset",
+  tinted: "border border-control-line bg-bg2",
+} as const;
+
+const SELECTED = {
+  outline: "bg-inset text-ink",
+  raised: "bg-bg2 text-ink shadow-card ring-1 ring-control-line",
+  tinted: "bg-signal-dim text-signal-text",
+} as const;
 
 /**
  * Compact exclusive choice — view modes, stream filters, ranges.
@@ -34,6 +54,8 @@ export function SegmentedControl<T extends string = string>({
   onChange,
   size = "md",
   label,
+  appearance = "outline",
+  block = false,
   className,
 }: SegmentedControlProps<T>) {
   const group = useRef<HTMLDivElement>(null);
@@ -63,7 +85,9 @@ export function SegmentedControl<T extends string = string>({
       role="radiogroup"
       aria-label={label}
       className={cx(
-        "ui-segments inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-ctl border border-control-line bg-bg1 p-0.5",
+        "ui-segments max-w-full flex-wrap items-center gap-1 rounded-ctl p-[3px]",
+        block ? "flex w-full" : "inline-flex",
+        TRACK[appearance],
         className
       )}
     >
@@ -90,13 +114,14 @@ export function SegmentedControl<T extends string = string>({
             }}
             onClick={() => !o.disabled && onChange(o.value)}
             className={cx(
-              "rounded-ctl font-medium whitespace-nowrap",
+              "rounded-[calc(var(--r-ctl)-2px)] font-medium whitespace-nowrap",
+              block && "flex-1",
               "transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)]",
-              size === "sm" ? "h-7 px-2.5 text-[12px]" : "h-8 px-3 text-[12.5px]",
+              size === "sm" ? "h-[26px] px-2.5 text-[13px]" : "h-8 px-3.5 text-[14px]",
               o.disabled
                 ? "cursor-not-allowed text-ink-faint"
                 : active
-                  ? "bg-bg3 text-ink ring-1 ring-line-strong"
+                  ? SELECTED[appearance]
                   : "text-ink-mute hover:text-ink"
             )}
           >

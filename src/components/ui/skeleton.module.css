@@ -3,7 +3,7 @@
   min-width: 0;
   max-width: 100%;
   /* Ink mixed into a surface stays visible on porcelain as well as true black. */
-  background: color-mix(in srgb, var(--ink) 10%, var(--bg1));
+  background: var(--inset);
 }
 
 @media (prefers-reduced-motion: no-preference) {

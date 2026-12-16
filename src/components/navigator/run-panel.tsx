@@ -43,7 +43,7 @@ export interface RunPanelProps {
   prodEnvIds: Set<string>;
 }
 
-const OUTCOME_LINK = "ui-button inline-flex min-h-9 items-center justify-center rounded-ctl border border-line bg-bg2 px-3.5 text-[13px] font-medium text-ink transition-colors duration-[var(--dur-fast)] hover:border-line-strong hover:bg-bg3";
+const OUTCOME_LINK = "ui-button inline-flex min-h-9 items-center justify-center rounded-ctl border border-line bg-bg2 px-3.5 text-[13px] font-medium text-ink transition-colors duration-[var(--dur-fast)] hover:border-line-strong hover:bg-inset";
 
 const RUN_TONE = {
   planning: "neutral",
@@ -254,7 +254,7 @@ export function RunPanel({
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Link href={`/p/${slug}`} className={OUTCOME_LINK}>Open the System Map</Link>
             <Link href={`/p/${slug}/deploys`} className={OUTCOME_LINK}>Deploys</Link>
-            <Link href={`/p/${slug}/activity`} className="ui-button inline-flex min-h-9 items-center justify-center rounded-ctl px-3.5 text-[13px] font-medium text-ink-mute transition-colors duration-[var(--dur-fast)] hover:bg-bg2 hover:text-ink">Audit trail</Link>
+            <Link href={`/p/${slug}/activity`} className="ui-button inline-flex min-h-9 items-center justify-center rounded-ctl px-3.5 text-[13px] font-medium text-ink-mute transition-colors duration-[var(--dur-fast)] hover:bg-inset hover:text-ink">Audit trail</Link>
             {run.status === "failed" && (
               <Button variant="ghost" onClick={() => onSuggest("Investigate the failed deployment")}>
                 Plan an investigation

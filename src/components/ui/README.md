@@ -18,8 +18,14 @@ the ones that use hooks or handlers — presentational primitives stay directive
 free. Anything that mentions a domain type belongs in `screens/` or an area
 folder instead.
 
-The application uses the Revision Object foundation: precise control corners,
-warm work surfaces, sentence-case labels and semantic status colors. Shared
+The kit draws the redesign (docs/redesign): white and near-black surfaces,
+one orange accent with dark text on it, 6px control and 10px card corners,
+sentence-case labels and semantic status colors. Accent text uses
+`text-signal-text`, never `text-signal`; hover and selection use `bg-inset`
+and `bg-signal-dim`, because Light cards and page share one white. Additive
+presentations: `Button` `link` (+ `arrow`) and `lg`; `Tabs` `variant`/`spread`;
+`SegmentedControl` `appearance` (`outline` / `raised` / `tinted`) and `block`;
+`Sparkline` `fill`; `ThemeToggle` `iconOnly` and `ThemeMenuItems` for menus. Shared
 `--dur-fast` and `--dur-base` tokens govern feedback and overlay motion. The
 document theme also owns body portals. Dialogs and drawers share nested focus,
 Escape and scroll-lock ownership; popovers portal outside clipping ancestors

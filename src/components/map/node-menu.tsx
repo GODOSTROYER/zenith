@@ -118,7 +118,7 @@ function NodeMenuItem({
         "flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px]",
         "transition-colors duration-[120ms] [transition-timing-function:var(--ease-swift)]",
         "disabled:cursor-not-allowed disabled:opacity-55",
-        danger ? "text-err hover:bg-err-dim" : "text-ink hover:bg-bg2",
+        danger ? "text-err hover:bg-err-dim" : "text-ink hover:bg-inset",
       ].join(" ")}
     >
       {icon}

@@ -52,7 +52,7 @@ export function Dialog({
         // grows to `width`. Clamp against the viewport and its 16px gutters.
         style={{ width, maxWidth: "calc(100vw - 2rem)" }}
         className={cx(
-          "relative flex max-h-[calc(100dvh-2rem)] min-w-0 flex-col overflow-hidden rounded-card border border-line bg-bg3 shadow-overlay outline-none",
+          "relative flex max-h-[calc(100dvh-2rem)] min-w-0 flex-col overflow-hidden rounded-card border border-control-line bg-bg1 shadow-overlay outline-none",
           "transition-[opacity,transform] duration-[var(--dur-base)] [transition-timing-function:var(--ease-swift)]",
           shown ? "translate-y-0 scale-100 opacity-100" : "translate-y-1 scale-[0.98] opacity-0",
           className
@@ -67,9 +67,9 @@ export function Dialog({
           closeLabel="Close dialog"
           tone={tone}
         />
-        {children && <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>}
+        {children && <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5">{children}</div>}
         {footer && (
-          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line bg-bg2 px-5 py-4">
+          <footer className="mx-6 flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line py-5">
             {footer}
           </footer>
         )}

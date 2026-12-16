@@ -71,6 +71,8 @@
   --shadow-1: 0 1px 2px rgba(0,0,0,0.24), 0 6px 18px rgba(0,0,0,0.24);
   --shadow-2: 0 4px 12px rgba(0,0,0,0.28), 0 18px 48px rgba(0,0,0,0.36);
 
+  --scrim: rgba(0,0,0,0.23); /* behind dialogs and sheets, as drawn in both themes */
+
   --r-card: 10px; /* cards, panels, dialogs, popovers */
   --r-ctl: 6px; /* buttons, inputs, selects, segmented controls */
   --r-pill: 6px; /* chips and badges (the design draws rounded tags, not capsules) */
@@ -149,6 +151,7 @@
   /* The hairline keeps detached panels legible when a black shadow cannot. */
   --shadow-1: 0 0 0 1px rgba(232,230,227,0.06), 0 8px 24px rgba(0,0,0,0.65);
   --shadow-2: 0 0 0 1px rgba(232,230,227,0.09), 0 16px 48px rgba(0,0,0,0.8);
+  --scrim: rgba(0,0,0,0.6);
 
   color-scheme: dark;
 }
@@ -190,6 +193,7 @@
   --color-signal-dim: var(--signal-dim);
   --color-nav-dim: var(--nav-dim);
   --color-gimbal-core: var(--gimbal-core);
+  --color-scrim: var(--scrim);
 
   --font-sans: var(--zenith-font-ui), system-ui, sans-serif;
   --font-mono: var(--font-jbmono), "JetBrains Mono", ui-monospace, monospace;
@@ -244,7 +248,9 @@ input, textarea { caret-color: var(--signal); }
 .product-chrome-tools > button { min-height: 36px; }
 .project-navigation a[aria-current="page"] { background: var(--signal-dim); color: var(--signal-text); }
 .project-navigation a[data-section="navigator"][aria-current="page"] { background: var(--nav-dim); color: var(--nav-accent); }
-.ui-input:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Text controls focus the way the design draws them: an orange edge and a soft halo. */
+.ui-input:focus-within, .ui-select:focus-visible, .ui-textarea:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px var(--signal-dim); }
+.ui-input:has([aria-invalid="true"]):focus-within, .ui-select[aria-invalid="true"]:focus-visible, .ui-textarea[aria-invalid="true"]:focus-visible { border-color: var(--err); box-shadow: 0 0 0 3px var(--err-dim); }
 .ui-input input:focus-visible { outline: none; }
 .ui-input:has(input:disabled) { cursor: not-allowed; }
 .ui-button:not(:disabled):active { transform: translateY(1px); }

@@ -44,10 +44,10 @@ interface StreamMeta {
 }
 
 const STREAMS: Record<LogLine["stream"], StreamMeta> = {
-  info: { label: "Zenith", badge: "bg-info-dim text-info", title: "Zenith's own narration" },
-  provider: { label: "provider", badge: "bg-bg3 text-ink-faint", title: "Raw provider output" },
-  stdout: { label: "stdout", badge: "bg-bg3 text-ink-faint", title: "The service's standard output" },
-  stderr: { label: "stderr", badge: "bg-err-dim text-err", title: "The service's error output" },
+  info: { label: "Zenith", badge: "text-signal-text", title: "Zenith's own narration" },
+  provider: { label: "provider", badge: "text-ink-mute", title: "Raw provider output" },
+  stdout: { label: "stdout", badge: "text-ink-mute", title: "The service's standard output" },
+  stderr: { label: "stderr", badge: "text-err", title: "The service's error output" },
 };
 
 const STREAM_ORDER = Object.keys(STREAMS) as LogLine["stream"][];
@@ -176,8 +176,8 @@ export function LogViewer({
   };
 
   return (
-    <div className={cx("overflow-hidden rounded-card border border-line bg-bg1", className)}>
-      <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+    <div className={cx("overflow-hidden rounded-card border border-control-line bg-bg2", className)}>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
         {streamsPresent.length > 1 && (
           <SegmentedControl<"all" | LogLine["stream"]>
             size="sm"
@@ -273,7 +273,7 @@ export function LogViewer({
         aria-relevant="additions"
         aria-atomic="false"
         tabIndex={0}
-        className="overflow-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-signal"
+        className="overflow-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-focus"
       >
         {shown.length === 0 ? (
           <EmptyState
@@ -285,7 +285,7 @@ export function LogViewer({
             }
           />
         ) : (
-          <div className="px-3 py-2 font-mono text-[12.5px] leading-[1.7]">
+          <div className="px-5 py-3 font-mono text-[13px] leading-[1.9]">
             {dropped > 0 && (
               <p className="pb-1 text-ink-faint">
                 {dropped} earlier line{dropped === 1 ? "" : "s"} hidden — showing the last{" "}
@@ -296,18 +296,18 @@ export function LogViewer({
               <div
                 key={l.seq ?? `${dropped + i}-${l.ts ?? ""}-${l.line.slice(0, 12)}`}
                 className={cx(
-                  "flex items-baseline gap-2.5",
+                  "flex items-baseline gap-5",
                   wrap ? "whitespace-pre-wrap" : "w-max whitespace-pre"
                 )}
               >
                 {l.ts && (
-                  <span className="tnum shrink-0 text-ink-faint" title={l.ts} suppressHydrationWarning>
+                  <span className="tnum shrink-0 text-ink-mute" title={l.ts} suppressHydrationWarning>
                     {localTime(l.ts)}
                   </span>
                 )}
                 <span
                   className={cx(
-                    "shrink-0 rounded-[2px] px-1 text-[10.5px] tracking-[0.04em] uppercase",
+                    "w-[7ch] shrink-0 rounded-[4px] text-[12.5px]",
                     STREAMS[l.stream].badge
                   )}
                 >
@@ -316,7 +316,7 @@ export function LogViewer({
                 <span className={cx("min-w-0 flex-1 text-ink", wrap && "break-words")}>
                   {splitMatches(l.line, query.trim()).map((part, p) =>
                     part.hit ? (
-                      <mark key={p} className="rounded-[2px] bg-signal/25 text-ink">
+                      <mark key={p} className="rounded-[2px] bg-signal-dim text-ink ring-1 ring-signal/40">
                         {part.text}
                       </mark>
                     ) : (

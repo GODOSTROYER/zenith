@@ -42,7 +42,7 @@ export function CostDelta({ usd, suffix = "/mo est.", bare = false, className }:
             : `Estimated increase of ${fmtUsd(usd)} per month.`
       }
       className={cx(
-        "tnum inline-flex items-baseline gap-0.5 rounded-ctl font-mono text-[12.5px]",
+        "tnum inline-flex items-baseline gap-0.5 rounded-pill font-mono text-[12.5px]",
         notable && "bg-warn-dim px-1.5 py-0.5",
         zero ? "text-ink-faint" : saving ? "text-ok" : "text-ink",
         className

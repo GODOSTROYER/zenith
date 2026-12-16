@@ -8,10 +8,10 @@ export type CalloutTone = "info" | "ok" | "warn" | "err";
 export type CalloutLive = "alert" | "status" | "off";
 
 const TONES: Record<CalloutTone, { frame: string; ink: string; Icon: LucideIcon }> = {
-  info: { frame: "border-info/30 bg-info-dim", ink: "text-info", Icon: Info },
-  ok: { frame: "border-ok/30 bg-ok-dim", ink: "text-ok", Icon: CheckCircle2 },
-  warn: { frame: "border-warn/30 bg-warn-dim", ink: "text-warn", Icon: AlertTriangle },
-  err: { frame: "border-err/30 bg-err-dim", ink: "text-err", Icon: AlertTriangle },
+  info: { frame: "border-transparent bg-info-dim", ink: "text-info", Icon: Info },
+  ok: { frame: "border-transparent bg-ok-dim", ink: "text-ok", Icon: CheckCircle2 },
+  warn: { frame: "border-transparent bg-warn-dim", ink: "text-warn", Icon: AlertTriangle },
+  err: { frame: "border-err/25 bg-err-dim", ink: "text-err", Icon: AlertTriangle },
 };
 
 /**
@@ -43,7 +43,7 @@ export interface CalloutProps {
 }
 
 /**
- * The one notice in the product: a hairline frame, its tone's dim ground, one
+ * The one notice in the product: its tone's tinted ground (a hairline only for errors), one
  * glyph, and whatever the surface has to say. Tokens only.
  */
 export function Callout({
@@ -64,7 +64,7 @@ export function Callout({
       role={announce === "off" ? undefined : announce}
       className={cx(
         "flex gap-2.5 border",
-        compact ? "rounded-ctl px-3 py-2 text-[12.5px]" : "rounded-card px-4 py-3 text-[13px]",
+        compact ? "rounded-ctl px-3 py-2 text-[13px]" : "rounded-card px-4 py-3.5 text-[14px]",
         frame,
         className
       )}
@@ -82,7 +82,7 @@ export function Callout({
       <div className="min-w-0 flex-1 text-ink">
         {/* a div, not a p: surfaces that own a heading pass their own h2/h3 in */}
         {title ? (
-          <div className={cx("font-medium text-ink", children && "mb-1")}>{title}</div>
+          <div className={cx("font-semibold text-ink", children && "mb-1")}>{title}</div>
         ) : null}
         {children}
         {actions ? (

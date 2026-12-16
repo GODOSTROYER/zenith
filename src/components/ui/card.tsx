@@ -16,7 +16,7 @@ export interface CardProps {
   children?: ReactNode;
 }
 
-/** Raised surface: hairline border, card radius, subtle depth. */
+/** Bounded surface: control-weight edge, card radius, no shadow (elevation is for overlays). */
 export function Card({
   title,
   subtitle,
@@ -32,7 +32,7 @@ export function Card({
   return (
     <section
       className={cx(
-        "min-w-0 rounded-card border border-line bg-bg2",
+        "min-w-0 rounded-card border border-control-line bg-bg2",
         prod && "ring-1 ring-prod/45",
         className
       )}
@@ -40,9 +40,9 @@ export function Card({
       {hasHeader && (
         <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b border-line px-5 py-4">
           <div className="min-w-0">
-            {title && <h3 className="text-[16px] font-medium text-ink">{title}</h3>}
+            {title && <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-ink">{title}</h3>}
             {subtitle && (
-              <p className="mt-0.5 text-[12.5px] text-ink-mute">{subtitle}</p>
+              <p className="mt-0.5 text-[13px] text-ink-mute">{subtitle}</p>
             )}
           </div>
           {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
@@ -50,7 +50,7 @@ export function Card({
       )}
       <div className={cx(padded && "p-5", bodyClassName)}>{children}</div>
       {footer && (
-        <footer className="border-t border-line px-5 py-3 text-[12.5px] text-ink-mute">
+        <footer className="border-t border-line px-5 py-3 text-[13px] text-ink-mute">
           {footer}
         </footer>
       )}

@@ -19,7 +19,7 @@ export function ModalOverlay({ onClose, shown }: { onClose: () => void; shown: b
       onClick={onClose}
       aria-hidden="true"
       className={cx(
-        "absolute inset-0 bg-bg0/70 transition-opacity duration-[var(--dur-base)] [transition-timing-function:var(--ease-swift)]",
+        "absolute inset-0 bg-scrim transition-opacity duration-[var(--dur-base)] [transition-timing-function:var(--ease-swift)]",
         shown ? "opacity-100" : "opacity-0"
       )}
     />
@@ -59,7 +59,7 @@ export function ModalHeader({
   groupControls = false,
 }: ModalHeaderProps) {
   const close = (
-    <Button variant="ghost" size="sm" onClick={onClose} aria-label={closeLabel} title="Close (Esc)">
+    <Button variant="ghost" size="sm" className="-mr-2 -mt-1" onClick={onClose} aria-label={closeLabel} title="Close (Esc)">
       <X className="h-4 w-4" />
     </Button>
   );
@@ -68,16 +68,16 @@ export function ModalHeader({
   return (
     <header
       className={cx(
-        "flex shrink-0 items-start justify-between gap-4 border-b px-5 py-4",
+        "mx-6 flex shrink-0 items-start justify-between gap-4 border-b pt-6 pb-4",
         tone === "danger" ? "border-err/30" : "border-line"
       )}
     >
       <div className="min-w-0">
-        <h2 id={titleId} className="break-words text-[18px] font-semibold leading-snug text-ink">
+        <h2 id={titleId} className="break-words text-[20px] font-semibold leading-snug tracking-[-0.015em] text-ink">
           {title}
         </h2>
         {description && (
-          <p id={descId} className="mt-1 text-[12.5px] text-ink-mute">
+          <p id={descId} className="mt-1 text-[13px] text-ink-mute">
             {description}
           </p>
         )}

@@ -30,12 +30,12 @@ export interface StatusDotProps {
   className?: string;
 }
 
-/** 8px status dot. Pulses only while something is genuinely in progress. */
+/** 7px status dot (as drawn). Pulses only while something is genuinely in progress. */
 export function StatusDot({
   status,
   pulse,
   label,
-  size = 8,
+  size = 7,
   className,
 }: StatusDotProps) {
   const alive = pulse ?? status === "running";

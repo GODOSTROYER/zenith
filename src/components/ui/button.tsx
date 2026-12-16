@@ -45,7 +45,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
 const PRIMARY_DISABLED = "bg-inset text-ink-faint font-semibold border border-transparent";
 
 const SIZES: Record<ButtonSize, string> = {
-  sm: "h-8 px-3 text-[13px]",
+  sm: "h-8 px-2.5 text-[13px]",
   md: "h-10 px-4 text-[14px]",
   lg: "h-11 px-5 text-[14px]",
 };

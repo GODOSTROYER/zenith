@@ -7,9 +7,8 @@
  * them, so a screen can take either path.
  */
 
-/** Every mark `ServiceMark` can draw. Brand marks first, then generic glyphs. */
-export const SERVICE_MARK_KINDS = [
-  // brand marks (static SVG assets under /public/marks)
+/** Brand marks: drawn from a static asset under `/public/marks`. */
+export const BRAND_SERVICE_MARKS = [
   "nextjs",
   "nodejs",
   "python",
@@ -21,7 +20,11 @@ export const SERVICE_MARK_KINDS = [
   "github",
   "docker",
   "object-storage",
-  // generic glyphs (lucide) for kinds without a brand
+] as const;
+export type BrandServiceMarkKind = (typeof BRAND_SERVICE_MARKS)[number];
+
+/** Generic glyphs (interface icons) for kinds without a brand. */
+export const GENERIC_SERVICE_MARKS = [
   "web",
   "api",
   "static",
@@ -33,10 +36,14 @@ export const SERVICE_MARK_KINDS = [
   "external-database",
   "unknown",
 ] as const;
-export type ServiceMarkKind = (typeof SERVICE_MARK_KINDS)[number];
+export type GenericServiceMarkKind = (typeof GENERIC_SERVICE_MARKS)[number];
 
-/** Brand marks: drawn from a static asset rather than an interface icon. */
-export const BRAND_SERVICE_MARKS: readonly ServiceMarkKind[] = SERVICE_MARK_KINDS.slice(0, 11);
+/** Every mark `ServiceMark` can draw. Brand marks first, then generic glyphs. */
+export const SERVICE_MARK_KINDS = [...BRAND_SERVICE_MARKS, ...GENERIC_SERVICE_MARKS] as const;
+export type ServiceMarkKind = BrandServiceMarkKind | GenericServiceMarkKind;
+
+export const isBrandServiceMark = (kind: ServiceMarkKind): kind is BrandServiceMarkKind =>
+  (BRAND_SERVICE_MARKS as readonly string[]).includes(kind);
 
 /** Human name of each mark — the accessible name a caller usually wants. */
 export const SERVICE_MARK_NAME: Record<ServiceMarkKind, string> = {

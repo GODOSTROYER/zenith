@@ -29,9 +29,9 @@ export function Meter({ value, max = 100, tone, label, hint, className }: MeterP
   return (
     <div className={cx("w-full", className)}>
       {(label || hint) && (
-        <div className="mb-1.5 flex items-baseline justify-between gap-3 text-[12px]">
-          {label && <span className="text-ink-mute">{label}</span>}
-          {hint && <span className="tnum text-ink-faint">{hint}</span>}
+        <div className="mb-2 flex items-baseline justify-between gap-3 text-[13px]">
+          {label && <span className="font-medium text-ink">{label}</span>}
+          {hint && <span className="tnum font-mono text-[12px] text-ink-mute">{hint}</span>}
         </div>
       )}
       <div
@@ -41,7 +41,7 @@ export function Meter({ value, max = 100, tone, label, hint, className }: MeterP
         aria-valuemax={max}
         aria-label={label}
         title={`${pct}%`}
-        className="h-1.5 w-full overflow-hidden rounded-full bg-bg3"
+        className="h-1.5 w-full overflow-hidden rounded-full bg-line"
       >
         <div
           className={cx(

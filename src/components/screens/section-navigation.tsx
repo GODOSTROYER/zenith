@@ -38,7 +38,7 @@ export function SectionNavigation({ sections, label }: {
       {sections.map((section) => (
         <a key={section.id} href={`#${section.id}`} onClick={() => setActive(section.id)}
           aria-current={active === section.id ? "location" : undefined}
-          className="shrink-0 rounded-ctl px-3 text-[13px] text-ink-mute transition-colors hover:bg-bg2 hover:text-ink">
+          className="shrink-0 rounded-ctl px-3 text-[13px] text-ink-mute transition-colors hover:bg-inset hover:text-ink">
           {section.label}
         </a>
       ))}

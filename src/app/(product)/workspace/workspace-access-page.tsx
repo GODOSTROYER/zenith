@@ -42,7 +42,7 @@ export function WorkspaceAccessPage({ requestedWorkspaceId }: { requestedWorkspa
     {boot && boot.workspaces.length > 1 && <Card title="Your workspaces" padded={false}>
       <ul>{boot.workspaces.map((workspace) => <li key={workspace.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3 last:border-0">
         <div className="min-w-0"><p className="break-words text-sm font-medium text-ink">{workspace.name}</p><p className="mt-1 text-xs text-ink-mute">{workspace.role}{workspace.id === currentId ? " · Current workspace" : ""}</p></div>
-        <Link href={"/workspace?workspace=" + encodeURIComponent(workspace.id)} aria-label={"Share " + workspace.name} className="inline-flex min-h-9 items-center rounded-ctl border border-line px-3 text-sm font-medium text-ink hover:bg-bg2">Share</Link>
+        <Link href={"/workspace?workspace=" + encodeURIComponent(workspace.id)} aria-label={"Share " + workspace.name} className="inline-flex min-h-9 items-center rounded-ctl border border-line px-3 text-sm font-medium text-ink hover:bg-inset">Share</Link>
       </li>)}</ul>
     </Card>}
     {unavailable ? <Card title="This workspace is not available to your account"><p className="text-sm text-ink-mute">A workspace link does not grant access. Ask the owner or an admin to invite the email you use to sign in.</p><Link href="/invite" className="mt-3 inline-block text-sm text-signal underline">View your invitations</Link></Card>

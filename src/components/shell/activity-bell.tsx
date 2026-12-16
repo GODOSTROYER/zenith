@@ -149,7 +149,7 @@ export function ActivityBell() {
                       href={target.href}
                       onClick={close}
                       title={`Open the activity trail of ${target.projectName}`}
-                      className="flex items-start gap-2.5 px-3.5 py-2.5 transition-colors duration-[120ms] [transition-timing-function:var(--ease-swift)] hover:bg-bg2"
+                      className="flex items-start gap-2.5 px-3.5 py-2.5 transition-colors duration-[120ms] [transition-timing-function:var(--ease-swift)] hover:bg-inset"
                     >
                       {body}
                     </Link>

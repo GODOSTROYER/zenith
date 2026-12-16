@@ -132,7 +132,7 @@ export function Popover({
           style={width ? { width } : undefined}
           onKeyDown={onKeyDown}
           className={cx(
-            "fixed z-50 overflow-y-auto overscroll-contain rounded-card border border-line bg-bg3 shadow-overlay outline-none",
+            "fixed z-50 overflow-y-auto overscroll-contain rounded-card border border-control-line bg-bg2 py-1 shadow-overlay outline-none",
             "transition-[opacity,transform] duration-[var(--dur-base)] [transition-timing-function:var(--ease-swift)] motion-reduce:transition-none",
             shown ? "translate-y-0 opacity-100" : "-translate-y-0.5 opacity-0",
             className
@@ -166,9 +166,9 @@ export interface MenuItemProps {
 }
 
 const ROW =
-  "ui-menu-item flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] text-ink outline-none " +
+  "ui-menu-item flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[14px] text-ink outline-none " +
   "transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)] " +
-  "hover:bg-bg2 focus-visible:bg-bg2";
+  "hover:bg-inset focus-visible:bg-inset aria-checked:bg-signal-dim";
 
 /** One row in a Popover menu. Disabled rows still say why, as the kit requires. */
 export function MenuItem({
@@ -190,10 +190,10 @@ export function MenuItem({
       <span className="min-w-0 flex-1">
         <span className="block break-words">{children}</span>
         {description && (
-          <span className="mt-0.5 block text-[11.5px] text-ink-faint">{description}</span>
+          <span className="mt-0.5 block text-[12px] text-ink-mute">{description}</span>
         )}
       </span>
-      {hint && <span className="shrink-0 text-[11.5px] text-ink-faint">{hint}</span>}
+      {hint && <span className="shrink-0 text-[12px] text-ink-faint">{hint}</span>}
     </>
   );
   const cls = cx(ROW, disabled && "cursor-not-allowed opacity-55", className);
@@ -223,7 +223,7 @@ export function MenuItem({
 /** Non-interactive context at the top of a menu (who you are, what this is). */
 export function MenuNote({ children }: { children: ReactNode }) {
   return (
-    <p className="border-b border-line px-3 py-2 text-[11.5px] leading-relaxed text-ink-faint">
+    <p className="-mt-1 mb-1 border-b border-line px-3.5 py-2.5 text-[12px] leading-relaxed text-ink-mute">
       {children}
     </p>
   );

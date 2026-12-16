@@ -36,6 +36,8 @@ type ImageRule = { test: RegExp; mark: ServiceMarkKind; technology: string };
  * `library/node:20-alpine` or `bitnami/redis` match exactly one rule.
  */
 const IMAGE_RULES: ImageRule[] = [
+  // vendor namespace first: `supabase/postgres` is Supabase, not plain PostgreSQL
+  { test: /(^|\/)supabase\//, mark: "supabase", technology: "Supabase" },
   { test: /(^|[-_/])next(js)?($|[-_/])/, mark: "nextjs", technology: "Next.js" },
   { test: /(^|[-_/])node(js)?($|[-_/])/, mark: "nodejs", technology: "Node.js" },
   { test: /(^|[-_/])python($|[-_/\d])/, mark: "python", technology: "Python" },
@@ -43,7 +45,6 @@ const IMAGE_RULES: ImageRule[] = [
   { test: /(^|[-_/])redis($|[-_/])/, mark: "redis", technology: "Redis" },
   { test: /(^|[-_/])mongo(db)?($|[-_/])/, mark: "mongodb", technology: "MongoDB" },
   { test: /(^|[-_/])(mysql|mariadb)($|[-_/])/, mark: "mysql", technology: "MySQL" },
-  { test: /(^|\/)supabase\//, mark: "supabase", technology: "Supabase" },
 ];
 
 /** `ghcr.io/org/name:tag@sha256:…` → `org/name`. Lower-cased. */

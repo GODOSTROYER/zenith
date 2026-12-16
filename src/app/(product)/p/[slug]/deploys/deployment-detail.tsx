@@ -164,7 +164,7 @@ export function DeploymentDetail({
               </Chip>
             )}
             <Link href={changedHref}
-                className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-line bg-bg2 px-3 text-[13px] font-medium text-ink hover:border-line-strong hover:bg-bg3"
+                className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-line bg-bg2 px-3 text-[13px] font-medium text-ink hover:border-line-strong hover:bg-inset"
                 title={
                   previousNumber
                     ? `Diff r${previousNumber} against r${revisionNumber ?? "?"}`
@@ -189,7 +189,7 @@ export function DeploymentDetail({
         >
           <div className="flex gap-2">
             {approvalRoute.kind === "plan" ? <Link href={approvalRoute.href}
-              className="ui-button inline-flex h-9 items-center justify-center rounded-ctl border border-line bg-bg2 px-3 text-[13px] font-medium text-ink hover:border-line-strong hover:bg-bg3">
+              className="ui-button inline-flex h-9 items-center justify-center rounded-ctl border border-line bg-bg2 px-3 text-[13px] font-medium text-ink hover:border-line-strong hover:bg-inset">
               Review platform plan
             </Link> : approvalRoute.kind === "unavailable" ? <div className="space-y-2">
               <p role="status" className="text-[13px] text-ink-mute">{approvalRoute.loading ? "Loading the current platform approval." : "Platform approval is unavailable. Reload its current state before deciding."}</p>

@@ -108,17 +108,17 @@ re-skin of every existing route the design does not redraw (S11; list in `PLAN.m
 | --- | --- | --- | --- | --- | --- |
 | F-kit | `foundation/F-kit.md` | `claude/redesign-f-kit` | visual pass: tokens, kit, marks, gallery | running | |
 | F-shell | `foundation/F-shell.md` | `claude/redesign-f-shell` | chrome: top bar, project bar/toolbar, navigation | running | |
-| F-canvas | `foundation/F-canvas.md` | `claude/redesign-f-canvas` | 05 canvas, 24 popover hooks, panel host + registry | running | |
+| F-canvas | `foundation/F-canvas.md` | `claude/redesign-f-canvas` | 05 canvas, 24 popover hooks, panel host + registry | running | panel contract merged (`58610d1`); graph restyle, tools, thumbnail in progress |
 | S1 workspace-home | `slices/S1-workspace-home.md` | `claude/redesign-s1-workspace-home` | 01 02 03 06 42 | running | |
 | S2 team-access | `slices/S2-team-access.md` | `claude/redesign-s2-team-access` | 30 31 32 43 44 + Share, Settings index | running | |
 | S3 setup | `slices/S3-setup.md` | `claude/redesign-s3-setup` | 04 04b 04c 04d 04e 33 34 46 | running | |
 | S4 plan-release | `slices/S4-plan-release.md` | `claude/redesign-s4-plan-release` | 35a 35b 47 48 49 | running | |
 | S5 project-views | `slices/S5-project-views.md` | `claude/redesign-s5-project-views` | 07 27 09 10 | running | |
-| S6 service-inspector | `slices/S6-service-inspector.md` | — | 11 20 17 18 19 13 37 | waits for F-canvas | |
-| S7 service-flows | `slices/S7-service-flows.md` | — | 12 39 14 21 22 23 41 40 | waits for F-canvas | |
+| S6 service-inspector | `slices/S6-service-inspector.md` | `claude/redesign-s6-service-inspector` | 11 20 17 18 19 13 37 | running | |
+| S7 service-flows | `slices/S7-service-flows.md` | `claude/redesign-s7-service-flows` | 12 39 14 21 22 23 41 40 | running | |
 | S8 deploys | `slices/S8-deploys.md` | `claude/redesign-s8-deploys` | 08 15 15b 15c 16 16b 36 38 45 50 | running | |
-| S9 environments-recovery | `slices/S9-environments-recovery.md` | — | 25 26 28 29 51 52 53 | waits for F-canvas | |
-| S10 guide-simulation-gimbal | `slices/S10-guide-simulation-gimbal.md` | — | 54 55 56 60 61 62 + Gimbal | waits for F-canvas | |
+| S9 environments-recovery | `slices/S9-environments-recovery.md` | `claude/redesign-s9-environments-recovery` | 25 26 28 29 51 52 53 | running | |
+| S10 guide-simulation-gimbal | `slices/S10-guide-simulation-gimbal.md` | `claude/redesign-s10-guide-simulation-gimbal` | 54 55 56 60 61 62 + Gimbal | running | |
 | S11 legacy-and-quality | `slices/S11-legacy-and-quality.md` | — | existing routes, tests, docs | waits for F-shell | |
 
 ## Where the design and the product disagree

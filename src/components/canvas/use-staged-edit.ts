@@ -193,23 +193,35 @@ export function useStagedEdit(
   // A preview is a plan of *that* input; editing the input invalidates it.
   const inputKey = canonical({ actionId, input });
   const planned = useRef<string | null>(null);
+  /** the exact call the current preview is a plan of */
+  const plannedCall = useRef<{ actionId: string; input: Record<string, unknown> } | null>(null);
   useEffect(() => {
     if (planned.current !== null && planned.current !== inputKey) {
       planned.current = null;
+      plannedCall.current = null;
       setState((s) => (s.at === "applying" || s.at === "planning" ? s : { at: "idle" }));
     }
   }, [inputKey]);
 
   const scopeOf = () => {
     const { options: o, project: p } = latest.current;
-    return { projectId: p?.project.id, environmentId: p?.selectedEnvId, ...o.scope };
+    const own = Object.fromEntries(Object.entries(o.scope ?? {}).filter(([, v]) => v !== undefined));
+    return { projectId: p?.project.id, environmentId: p?.selectedEnvId, ...own };
   };
 
   const plan = useCallback(async () => {
     const { actionId: id, input: inp, options: o, shell: sh } = latest.current;
     setState({ at: "planning" });
-    planned.current = canonical({ actionId: id, input: inp });
+    const key = canonical({ actionId: id, input: inp });
+    planned.current = key;
     const next = await planStep(o.runner ?? DEFAULT_RUNNER, id, { input: inp, scope: scopeOf() }, sh?.boot?.role);
+    // The input changed while this plan was in flight: it is a plan of
+    // something nobody is editing any more, so it is never shown or applied.
+    if (planned.current !== key) {
+      setState({ at: "idle" });
+      return undefined;
+    }
+    plannedCall.current = { actionId: id, input: inp };
     setState(next);
     return next.at === "preview" ? next.preview : undefined;
      
@@ -221,7 +233,11 @@ export function useStagedEdit(
     const current = stateRef.current;
     const pv = current.at === "preview" ? current.preview : current.at === "error" ? current.preview : undefined;
     if (!pv) return undefined;
-    const { actionId: id, input: inp, options: o, project: p, toasts: t } = latest.current;
+    const call = plannedCall.current;
+    if (!call) return undefined;
+    // Execute exactly what was planned — never a newer input than the preview shows.
+    const { actionId: id, input: inp } = call;
+    const { options: o, project: p, toasts: t } = latest.current;
     setState({ at: "applying", preview: pv });
     const scope = scopeOf();
     const next = await applyStep(
@@ -241,6 +257,7 @@ export function useStagedEdit(
 
   const reset = useCallback(() => {
     planned.current = null;
+    plannedCall.current = null;
     setState({ at: "idle" });
   }, []);
 

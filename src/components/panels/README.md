@@ -19,7 +19,7 @@ everything else the panel needs in the same folder.
 | `connection` | `binding` | 13 | S6 |
 | `add-service` (wide) | `category` | 12 | S7 |
 | `service-setup` | `item` | 39 | S7 |
-| `review` (wide) | — | 14 | S7 |
+| `review` | — | 14 | S7 |
 | `domains` | `service`, `view`, `domain` (and `route` for a route node the canvas draws on its own) | 21, 22, 23, 41 | S7 |
 | `health-checks` | `service` | 40 | S7 |
 | `environment-create` | — | 25 | S9 |

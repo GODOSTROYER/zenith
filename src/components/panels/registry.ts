@@ -19,7 +19,7 @@ export interface PanelProps {
 
 export interface PanelEntry {
   load: () => Promise<{ default: ComponentType<PanelProps> }>;
-  /** "side": 468px card on the right (≥1024px). "wide": covers most of the canvas (12, 14). Phones: full sheet either way. */
+  /** "side": 468px card on the right (≥1024px). "wide": covers the canvas area (12). Phones: full sheet either way. */
   presentation: "side" | "wide";
   /** accessible name while the panel loads or fails */
   title: string;
@@ -30,7 +30,7 @@ export const PANELS: Record<PanelName, PanelEntry> = {
   connection: { load: () => import("./connection"), presentation: "side", title: "Connection" },
   "add-service": { load: () => import("./add-service"), presentation: "wide", title: "Add service" },
   "service-setup": { load: () => import("./service-setup"), presentation: "side", title: "Set up service" },
-  review: { load: () => import("./review"), presentation: "wide", title: "Review changes" },
+  review: { load: () => import("./review"), presentation: "side", title: "Review changes" },
   domains: { load: () => import("./domains"), presentation: "side", title: "Domains" },
   "health-checks": { load: () => import("./health-checks"), presentation: "side", title: "Health checks" },
   "environment-create": { load: () => import("./environment-create"), presentation: "side", title: "New environment" },

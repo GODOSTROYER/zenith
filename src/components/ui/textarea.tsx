@@ -27,7 +27,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
       className={cx(
         "ui-textarea w-full resize-y rounded-ctl border bg-bg2 px-3 py-2.5 text-[14px] leading-[1.6] text-ink",
         "transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)]",
-        "placeholder:text-ink-faint disabled:cursor-not-allowed disabled:opacity-55",
+        "placeholder:text-ink-mute disabled:cursor-not-allowed disabled:opacity-55",
         f.invalid ? "border-err" : "border-control-line hover:border-line-strong",
         mono && "font-mono text-[13px]",
         className

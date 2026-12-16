@@ -15,12 +15,13 @@ export interface SegmentedControlProps<T extends string = string> {
   options: SegmentedOption<T>[];
   value: T;
   onChange: (value: T) => void;
-  size?: "sm" | "md";
+  /** `lg`: the project bar's view tabs (05, 07) — 37px segments, 13px labels, at least 88px wide. */
+  size?: "sm" | "md" | "lg";
   /** accessible name for the group */
   label?: string;
   /**
    * `outline` (default): framed track, the selected option sits on the inset fill (01 view toggle, 09 filters).
-   * `raised`: inset track, the selected option is a raised card (18 Variables / Secrets).
+   * `raised`: inset track, the selected option is a raised card with accent text (18 Variables / Secrets).
    * `tinted`: framed track, the selected option is accent-tinted with accent text (05 view tabs, 31 role picker).
    */
   appearance?: "outline" | "raised" | "tinted";
@@ -37,7 +38,7 @@ const TRACK = {
 
 const SELECTED = {
   outline: "bg-inset text-ink",
-  raised: "bg-bg2 text-ink shadow-card ring-1 ring-control-line",
+  raised: "bg-bg2 text-signal-text shadow-card ring-1 ring-line",
   tinted: "bg-signal-dim text-signal-text",
 } as const;
 
@@ -117,7 +118,7 @@ export function SegmentedControl<T extends string = string>({
               "rounded-[calc(var(--r-ctl)-2px)] font-medium whitespace-nowrap",
               block && "flex-1",
               "transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)]",
-              size === "sm" ? "h-[26px] px-2.5 text-[13px]" : "h-8 px-3.5 text-[14px]",
+              size === "sm" ? "h-[26px] px-2.5 text-[13px]" : size === "lg" ? "h-[37px] min-w-[88px] px-4 text-[13px]" : "h-8 px-3.5 text-[14px]",
               o.disabled
                 ? "cursor-not-allowed text-ink-faint"
                 : active

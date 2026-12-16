@@ -39,7 +39,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         aria-required={f["aria-required"]}
         className={cx(
           "min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none",
-          "placeholder:text-ink-faint disabled:cursor-not-allowed",
+          "placeholder:text-ink-mute disabled:cursor-not-allowed",
           mono && "font-mono text-[13px]"
         )}
       />

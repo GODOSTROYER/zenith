@@ -1,43 +1,30 @@
 # components/shell — chrome and context
 
-The frame every product screen sits in: `product-chrome.tsx` (persistent
-collapsible navigation, workspace picker and single 56px context bar),
-`project-chrome.tsx` (authoritative project and environment controls),
-`command-palette.tsx`, `activity-bell.tsx`, `wordmark.tsx`, and the two
-contexts — `shell-context.tsx` (workspace bootstrap, role) and
-`project-context.tsx` (the polled project payload).
+The frame every product screen sits in (PLAN §4.3). Pages never render chrome.
 
-`project-context.tsx` is the single source of the project payload; screens read
-it through `screens/project-data.ts`, never directly. `error-boundary.tsx`
-wraps anything that can throw mid-edit. Nothing here knows about a specific
-screen's layout.
+- `shell-routes.ts` — `resolveShell(pathname): ShellMode` and `settingsFrame(pathname)`: one table from route to
+  chrome (workspace bar with or without tabs, project bar with or without toolbar, focused bar).
+- `destinations.ts` — every navigation list: `WORKSPACE_TABS`, `SETTINGS_NAV` / `SETTINGS_PAGES`, `AVATAR_MENU`,
+  `PROJECT_VIEWS`, `PROJECT_MORE`, `PROJECT_LEGACY`, `WORKSPACE_EXTRA`, with `isActive`, `activeEntry`,
+  `projectPath`, `projectSlugOf`. The top bar, view tabs, Settings nav, avatar menu and ⌘K palette all read it.
+- `app-chrome.tsx` — rendered by `(product)/layout.tsx`: `TopBar` in the route's mode, the phone tab row, the
+  Settings sub-navigation (`settings-nav.tsx`, `SettingsLayout`) where `settingsFrame()` says "nav", the ⌘K
+  palette (keyboard only) and `ActivityProvider`.
+- `top-bar.tsx` — brand, workspace switcher / project breadcrumb (`project-breadcrumb.tsx`) / focused name,
+  centre `WorkspaceTabs`, page actions, `AskGimbal`, `ShareProject`, `ThemeSwitch`, `AvatarMenu` or ✕.
+- `project-frame.tsx` — rendered by `p/[slug]/layout.tsx` inside `ProjectProvider`: portals `EnvironmentPill`
+  (`environment-pill.tsx`, screen 24) into the top bar and renders `ProjectToolbar` (`hosting-selector.tsx`,
+  `view-tabs.tsx`, `CostPill`, Add service).
+- `slots.tsx` — `TopBarActions` and `ToolbarRight`, portals into DOM nodes the chrome owns (`chrome-slot.tsx`;
+  `useChromeSlot()` kept for old callers). A mounted `ToolbarRight` replaces the default cost + Add service.
+- `use-project-href.ts` — `useProjectHref()(view, params)` builds project links that keep `?env=`.
+- `ask-gimbal.tsx` — `AskGimbal` (button / icon / link) → the `gimbal` panel, or a project chooser at
+  workspace level.
+- `avatar-menu.tsx` — identity, other workspaces, `AVATAR_MENU`, recent activity (`activity.tsx`, unread dot on
+  the avatar), theme choice (Light / Dark / AMOLED / System), sign out.
+- `environment-view.ts` — pure derivations the pill, switcher and hosting selector show.
 
-The action catalog arrives with `/api/bootstrap`, projected from the live
-server registry. Product layouts do not import execution handlers to render
-navigation. The shell context keeps its identity when its inputs do not change.
-Route `loading.tsx` boundaries reuse `ScreenLoading` so the existing chrome
-remains interactive while the next screen loads.
-Each destination selects a contextual skeleton (overview, list, map, source,
-settings or conversation). Loading stays inside the content region; native
-Next navigation has no global click interception, brand curtain or minimum
-display time. One polite status announces the destination, and decorative
-placeholders use theme tokens with a static reduced-motion presentation.
-
-`chrome-slot.tsx` exposes only the context bar's DOM destination. Project
-controls portal there while retaining their ProjectProvider ancestry. The
-project subtree is never remounted to animate navigation, collapse the rail,
-or update the environment. `navigation.tsx` provides every destination to both
-the desktop rail and the mobile Drawer. `workbench.css` is imported only by
-the product layout; approved landing layout and brand geometry are unchanged.
-
-The frame owns the viewport; each screen owns its primary scrolling surface.
-Desktop navigation is 208px expanded and 60px collapsed. Below 900px the same
-destinations use a focus-trapped Drawer with Escape and trigger-focus return.
-Rail collapse persists under `zenith-shell-collapsed`; all prior keys remain.
-
-Environment deep links synchronize with the existing provider even when only
-the query changes. Manual selection validates project membership and replaces
-the URL's `env` parameter, retaining other filters and the hash. The existing
-`zenith-env-{projectId}` preference remains authoritative for links without an
-environment. Workspace switching returns to Overview to avoid retaining a
-route that belongs to the previous workspace.
+The two data contexts are unchanged: `shell-context.tsx` (workspace bootstrap, role) and `project-context.tsx`
+(the polled project payload; screens read it through `screens/project-data.ts`). The frame owns the viewport;
+each screen owns its scroll region inside `main`. The project subtree is never remounted by the chrome.
+Route `loading.tsx` boundaries reuse `ScreenLoading`.

@@ -23,9 +23,16 @@ import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useProjectData } from "@/components/shell/project-context";
-import type { InspectorTarget } from "@/components/inspector/inspector";
 import { PlanFirst } from "@/components/inspector/plan-first";
-import { DeployDock } from "@/components/deploy/deploy-dock";
+import { CanvasPanelHost } from "@/components/canvas/panel-host";
+import { usePanelRoute } from "@/components/canvas/use-panel-route";
+import {
+  routeForBinding,
+  routeForNode,
+  selectionFromRoute,
+  translateLegacySelect,
+  type NodeRole,
+} from "@/components/canvas/selection";
 import { useJson } from "@/lib/client/api";
 import type { Revision } from "@/lib/domain/types";
 import { DRIFT_POLL_MS, type DriftResponse } from "@/lib/drift";
@@ -53,9 +60,6 @@ function LoadingTool({ label }: { label: string }) {
     <Skeleton height={12} width="75%" />
   </div>;
 }
-const Inspector = dynamic(() => import("@/components/inspector/inspector").then((m) => m.Inspector), {
-  ssr: false, loading: () => <LoadingTool label="Opening editor…" />,
-});
 const BlueprintDialog = dynamic(() => import("./dialogs").then((m) => m.BlueprintDialog), {
   ssr: false, loading: () => <LoadingTool label="Opening blueprints…" />,
 });
@@ -85,13 +89,14 @@ interface MenuState {
 function SystemMapInner({ blueprints }: SystemMapProps) {
   const { project, changesets, selectedEnvId, selectedEnv } = useProjectData();
   const rf = useReactFlow();
-  const [target, setTarget] = useState<InspectorTarget | null>(null);
+  const route = usePanelRoute();
+  const { nodeId: selectedNodeId, bindingId: selectedBindingId } = selectionFromRoute(route.panel, route.params);
   const [binding, setBinding] = useState(false);
   const [bindFrom, setBindFrom] = useState<string | null>(null);
   const [bindPair, setBindPair] = useState<{ from: string; to: string } | null>(null);
   /** which node holds the graph's single tab stop */
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [liveTargets, setLiveTargets] = useState<string[]>([]);
+  const [liveTargets] = useState<string[]>([]);
   const [dialog, setDialog] = useState<"blueprint" | "compose" | null>(null);
   const [query, setQuery] = useState("");
   const [hidden, setHidden] = useState<Stratum[]>([]);
@@ -146,62 +151,69 @@ function SystemMapInner({ blueprints }: SystemMapProps) {
 
   const { centerOn, focusNode } = useNodeFocus(rf);
 
-  // Deep link: /p/<slug>?select=<nodeId> (Security findings link here).
-  // Read once from location.search to avoid the useSearchParams Suspense
-  // requirement; strip the param afterwards so refresh doesn't re-force it.
-  // /p/<slug>?review=1 (Security's "review the pending changes") opens the
-  // deploy dock on the changes review; read once alongside ?select.
-  const [openReview, setOpenReview] = useState(false);
+  /** The node drawn for an id: a route folded into its service resolves to that service. */
+  const resolveNode = useCallback(
+    (id: string): { role: NodeRole; id: string } | null => {
+      if (m.services.some((s) => s.id === id)) return { role: "service", id };
+      if (m.resources.some((r) => r.id === id)) return { role: "resource", id };
+      if (m.routes.some((r) => r.id === id)) return { role: "route", id };
+      return null;
+    },
+    [m]
+  );
+
+  // Legacy deep links, translated once into the panel route:
+  // `?select=<nodeId>` (Security findings, old bookmarks) and `?review=1`
+  // ("review the pending changes").
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("review")) {
-      setOpenReview(true);
-      params.delete("review");
-      const qs = params.toString();
-      window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : ""));
+    const select = params.get("select");
+    const review = params.get("review");
+    if (!select && !review) return;
+    if (review) {
+      route.open("review");
+      return;
     }
-    const wanted = params.get("select");
-    if (!wanted) return;
-    const exists =
-      m.services.some((s) => s.id === wanted) ||
-      m.resources.some((r) => r.id === wanted) ||
-      m.routes.some((r) => r.id === wanted);
-    if (exists) setTarget({ kind: "node", nodeId: wanted });
-    params.delete("select");
-    const qs = params.toString();
-    window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
+    const next = translateLegacySelect(select, resolveNode);
+    if (next) route.open(next.panel, next.params);
+    else {
+      params.delete("select");
+      const qs = params.toString();
+      window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const closeMenu = useCallback(() => setMenu(null), []);
-  const closeTarget = useCallback(
-    (back: string | undefined) => {
-      setTarget(null);
-      if (back) {
-        setFocusedId(back);
-        focusNode(back);
-      }
-    },
-    [focusNode]
-  );
+  /** After a panel closes, the caret goes back to the node it was about. */
+  const selectedRef = useRef<{ node: string | null; binding: string | null }>({ node: null, binding: null });
+  selectedRef.current = { node: selectedNodeId, binding: selectedBindingId };
+  const onPanelClosed = useCallback(() => {
+    const { node, binding: edge } = selectedRef.current;
+    const back = node ?? (edge ? m.bindings.find((b) => b.id === edge)?.from : undefined);
+    if (back) {
+      setFocusedId(back);
+      focusNode(back);
+    }
+  }, [focusNode, m.bindings]);
 
   useMapKeyboard({
-    searchRef: search,
     menuNodeId: menu?.nodeId ?? null,
     binding,
-    target,
-    bindings: m.bindings,
     focusNode,
     closeMenu,
     exitBind,
-    closeTarget,
   });
 
   const onNodeActivate = useCallback(
     (nodeId: string) => {
       setBindFrom((from) => {
         if (!binding) {
-          setTarget({ kind: "node", nodeId });
+          const hit = resolveNode(nodeId);
+          if (hit) {
+            const next = routeForNode(hit.id, hit.role);
+            route.open(next.panel, next.params);
+          }
           return null;
         }
         if (!from) return nodeId;
@@ -210,11 +222,10 @@ function SystemMapInner({ blueprints }: SystemMapProps) {
         return null;
       });
     },
-    [binding]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [binding, resolveNode, route.open]
   );
 
-  const selectedNodeId = target?.kind === "node" ? target.nodeId : null;
-  const selectedBindingId = target?.kind === "binding" ? target.bindingId : null;
   const liveKey = liveTargets.join(",");
   const mKey = manifestKey(m);
   const dKey = diffKey(changeset);
@@ -404,7 +415,7 @@ function SystemMapInner({ blueprints }: SystemMapProps) {
   };
 
   const pick = (nodeId: string) => {
-    setTarget({ kind: "node", nodeId });
+    onNodeActivate(nodeId);
     setFocusedId(nodeId);
     centerOn(nodeId);
   };
@@ -440,7 +451,7 @@ function SystemMapInner({ blueprints }: SystemMapProps) {
                   >
                     Import a file
                   </Button>
-                  <Button variant="quiet" onClick={() => setTarget({ kind: "add-service" })}>
+                  <Button variant="quiet" onClick={() => route.open("add-service")}>
                     Add your first service
                   </Button>
                 </div>
@@ -496,7 +507,10 @@ function SystemMapInner({ blueprints }: SystemMapProps) {
             // shows the whole graph, so the per-node viewport test on every pan
             // frame would cost something and save nothing.
             onlyRenderVisibleElements={nodeCount > 60}
-            onEdgeClick={(_, edge) => setTarget({ kind: "binding", bindingId: edge.id })}
+            onEdgeClick={(_, edge) => {
+              const next = routeForBinding(edge.id);
+              route.open(next.panel, next.params);
+            }}
             onPaneClick={() => setMenu(null)}
             zoomOnScroll
             panOnDrag
@@ -537,7 +551,7 @@ function SystemMapInner({ blueprints }: SystemMapProps) {
           searchRef={search}
           matchCount={matches ? matches.size : null}
           simulatedHealth={Boolean(deployed && health?.simulated)}
-          onAdd={(kind) => setTarget({ kind })}
+          onAdd={() => route.open("add-service")}
           onOpenDialog={setDialog}
           onToggleBinding={() => (binding ? exitBind() : setBinding(true))}
           onQueryChange={setQuery}
@@ -579,18 +593,7 @@ function SystemMapInner({ blueprints }: SystemMapProps) {
         </div>
       </div>
 
-      {target && <Inspector
-        target={target}
-        onClose={() => closeTarget(target.kind === "node" ? target.nodeId : target.kind === "binding" ? m.bindings.find((b) => b.id === target.bindingId)?.from : undefined)}
-        onSelect={setTarget}
-      />}
-
-      <DeployDock
-        onLiveTargets={setLiveTargets}
-        onAddRoute={() => setTarget({ kind: "add-route" })}
-        inspectorOpen={target !== null}
-        openReview={openReview}
-      />
+      <CanvasPanelHost onClose={onPanelClosed} />
 
       {dialog === "blueprint" && <BlueprintDialog
         open={dialog === "blueprint"}
@@ -639,7 +642,7 @@ function SystemMapInner({ blueprints }: SystemMapProps) {
             confirmWhen="high-risk"
             onDone={() => {
               setRemoving(null);
-              setTarget(null);
+              route.close();
             }}
             onCancel={() => setRemoving(null)}
           />

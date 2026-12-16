@@ -122,7 +122,7 @@ export function KitSectionsC() {
 
     <Section name="TimeSeriesChart" screens="10, 27, 28, 62">
       <div className="grid gap-12">
-        <Demo label="axis + marker (10)">
+        <Demo label="axis + marker (10, 1176px column)">
           <TimeSeriesChart
             label="API response time, p95, last hour"
             data={SERIES_10}
@@ -133,12 +133,12 @@ export function KitSectionsC() {
             markers={[{ x: 45, label: "Revision 2", icon: <GitCommitHorizontal /> }]}
           />
         </Demo>
-        <div className="grid gap-12 md:grid-cols-2">
-          <Demo label="threshold + shaded breach, no y axis (27, 28)">
+        <Demo label="threshold + shaded breach, no y axis (27 incident card, 700px)">
+          <div className="max-w-[700px]">
             <TimeSeriesChart
               label="API response time, last 15 minutes"
               data={SERIES_27}
-              height={140}
+              height={120}
               showYAxis={false}
               xTickCount={3}
               formatX={(x) => clock(x + 45)}
@@ -148,23 +148,45 @@ export function KitSectionsC() {
               threshold={{ y: 1, label: "1 s limit" }}
               window={{ from: 8.6 }}
             />
+          </div>
+        </Demo>
+        <div className="grid gap-12 md:grid-cols-2">
+          <Demo label="same, panel width (28, 412px)">
+            <div className="max-w-[412px]">
+              <TimeSeriesChart
+                label="API response time, last 15 minutes"
+                data={SERIES_27}
+                height={120}
+                showYAxis={false}
+                xTickCount={3}
+                formatX={(x) => clock(x + 45)}
+                formatY={(v) => `${v} s`}
+                yDomain={[0, 2]}
+                yTickCount={1}
+                threshold={{ y: 1, label: "1 s limit" }}
+                window={{ from: 8.6 }}
+              />
+            </div>
           </Demo>
-          <Demo label="projected (62)">
-            <TimeSeriesChart
-              label="Estimated CPU usage, live and projected"
-              data={SERIES_62_LIVE}
-              projected={SERIES_62_PROJECTED}
-              tone="mute"
-              height={150}
-              yDomain={[0, 100]}
-              formatY={(v) => `${v}%`}
-              formatX={(x) => `minute ${x}`}
-              window={{ from: 10, edge: true }}
-              xRegionLabels={[
-                { from: 0, to: 10, label: "Live" },
-                { from: 10, to: 20, label: "Projected", tone: "signal" },
-              ]}
-            />
+          <Demo label="projected (62, 412px)">
+            <div className="max-w-[412px]">
+              <TimeSeriesChart
+                label="Estimated CPU usage, live and projected"
+                data={SERIES_62_LIVE}
+                projected={SERIES_62_PROJECTED}
+                tone="mute"
+                height={140}
+                yDomain={[0, 100]}
+                yTickCount={4}
+                formatY={(v) => `${v}%`}
+                formatX={(x) => `minute ${x}`}
+                window={{ from: 10, edge: true }}
+                xRegionLabels={[
+                  { from: 0, to: 10, label: "Live" },
+                  { from: 10, to: 20, label: "Projected", tone: "signal" },
+                ]}
+              />
+            </div>
           </Demo>
         </div>
         <Demo label="empty">

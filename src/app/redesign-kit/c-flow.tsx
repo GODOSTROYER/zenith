@@ -112,32 +112,38 @@ export function KitFlow() {
 
         <Demo label="FocusedFlow · placement centre + StatusCard (04c deploying, 04d live, 04e stopped)">
           <PageArea>
-            <FocusedFlow ground="dots" placement="center" title="Deploying your service" subtitle="This usually takes about a minute.">
-              <div className="grid gap-4 sm:grid-cols-3">
-                <StatusCard
-                  mark={<ServiceMark kind="github" size={26} />}
-                  title="Web service"
-                  source="GitHub repository"
-                  status={<StatusBadge tone="running">Deploying</StatusBadge>}
-                  price="$8/mo est."
-                />
-                <StatusCard
-                  mark={<ServiceMark kind="github" size={26} />}
-                  title="Web service"
-                  source="GitHub repository"
-                  status={<StatusBadge tone="ok">Online</StatusBadge>}
-                  price="$8/mo est."
-                />
-                <StatusCard
-                  mark={<ServiceMark kind="github" size={26} />}
-                  title="Web service"
-                  source="GitHub repository"
-                  status={<StatusBadge tone="err">Stopped</StatusBadge>}
-                  price="$0/mo est."
-                />
-              </div>
+            <FocusedFlow ground="dots" placement="center" title="Deploying service" subtitle="Checking your service before it goes live.">
+              <StatusCard
+                mark={<ServiceMark kind="github" size={26} />}
+                title="Web service"
+                source="GitHub repository"
+                status={<StatusBadge tone="running">Deploying</StatusBadge>}
+                price="$8/mo est."
+              />
+              <p className="mt-6 text-center text-[14px] text-ink-mute">Revision 1 · Production</p>
             </FocusedFlow>
           </PageArea>
+        </Demo>
+
+        <Demo label="StatusCard · live (04d), stopped (04e)">
+          <div className="flex flex-wrap gap-6">
+            <StatusCard
+              className="mx-0"
+              mark={<ServiceMark kind="github" size={26} />}
+              title="Web service"
+              source="GitHub repository"
+              status={<StatusBadge tone="ok">Online</StatusBadge>}
+              price="$8/mo est."
+            />
+            <StatusCard
+              className="mx-0"
+              mark={<ServiceMark kind="github" size={26} />}
+              title="Web service"
+              source="GitHub repository"
+              status={<StatusBadge tone="err">Stopped</StatusBadge>}
+              price="$0/mo est."
+            />
+          </div>
         </Demo>
 
         <Demo label="PageLayout document + PageHeader + TwoColumn + DetailCard (30, 48, 50)">

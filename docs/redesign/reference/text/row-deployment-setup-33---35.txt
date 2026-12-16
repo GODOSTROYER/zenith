@@ -1,0 +1,8 @@
+33 – 35
+
+Deployment setup
+Connect GitHub
+Cloud accounts
+Application manifest
+Infrastructure plan
+

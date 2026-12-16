@@ -1,0 +1,39 @@
+zenith    /     04       First service   Bring code or data into the project. Review each choice before it goes live.                                                                                                                                       1440 × 900   /       390 × 844                   LIGHT    +   DARK
+
+
+
+
+    zenith           Meridian                                                                                           Share   Meridian                        Share
+                                                                                                                                                                            zenith     Meridian                                                     Share                    Meridian                         Share
+
+
+                                                                                                                                Projects                                                                                                                                     Projects
+     Projects                                                                                                                                                               Projects
+
+
+
+
+                                                                                                                                   Add your first service                                                                                                                       Add your first service
+                                                                                                                                  Choose what you want to run or connect.                                                                                                      Choose what you want to run or connect.
+
+                                                       Add your first service                                                                                                                          Add your first service
+                                                                                                                                    Import from GitHub                                                                                                                           Import from GitHub
+                                                          Choose what you want to run or connect.                                                                                                         Choose what you want to run or connect.
+                                                                                                                                    Start with a repository                                                                                                                      Start with a repository
+
+
+                                                  Import from GitHub                                                                Add PostgreSQL                                                Import from GitHub                                                             Add PostgreSQL
+                                                  Start with a repository                                                           Create a managed database                                     Start with a repository                                                        Create a managed database
+
+
+                                                  Add PostgreSQL                                                                    Connect Supabase                                              Add PostgreSQL                                                                 Connect Supabase
+                                                  Create a managed database                                                         Link an existing database                                     Create a managed database                                                      Link an existing database
+
+
+                                                  Connect Supabase                                                                  Use a Docker image                                            Connect Supabase                                                               Use a Docker image
+                                                  Link an existing database                                                         Run an existing container                                     Link an existing database                                                      Run an existing container
+
+
+                                                  Use a Docker image                                                                                                                              Use a Docker image
+                                                  Run an existing container                                                                                                                       Run an existing container
+

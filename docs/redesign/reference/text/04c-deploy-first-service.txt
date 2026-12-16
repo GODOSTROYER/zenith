@@ -1,0 +1,31 @@
+zenith    /     04c    Deploy first service   Start revision 1. Press F in the prototype to simulate a failed health check.                                                                                                                                 1440 × 900   /       390 × 844                  LIGHT      +    DARK
+
+
+
+
+    zenith        Meridian                                                                                                Share   Meridian                        Share
+                                                                                                                                                                                 zenith     Meridian                                                Share                    Meridian                        Share
+
+
+
+                                                                                                                                  Projects                                                                                                                                   Projects
+     Projects                                                                                                                                                                    Projects
+
+
+
+
+                                                                                                                                        Deploying service                                                                                                                          Deploying service
+                                               Deploying service                                                                    Checking your service before it goes live.                          Deploying service                                                      Checking your service before it goes live.
+                                              Checking your service before it goes live.                                                                                                               Checking your service before it goes live.
+
+                                                                                                                                         Web service                                                                                                                                Web service
+                                                   Web service                                                                     GitHub repository                                                        Web service                                                       GitHub repository
+
+                                              GitHub repository                                                                                                                                        GitHub repository
+                                                                                                                                     Deploying                      $8 / month                                                                                                  Deploying                      $8 / month
+
+                                                Deploying                     $8 / month                                                                                                                 Deploying                     $8 / month
+                                                                                                                                             Revision 1 · Production                                                                                                                    Revision 1 · Production
+
+                                                       Revision 1 · Production                                                                                                                                  Revision 1 · Production
+

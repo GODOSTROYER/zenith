@@ -1,0 +1,40 @@
+zenith          /     projects                Share project          Invite people during setup or from the project header.
+
+
+
+
+     Share project                                                     Share project                                         Share project                                                     Share project
+     Atlas                                                            Atlas                                                  Atlas                                                            Atlas
+
+
+ Invite by email                                Who has access     Invite by email                  Who has access       Invite by email                                Who has access     Invite by email                  Who has access
+
+
+          Jules Park                                                        Jules Park                                            Jules Park                                                        Jules Park
+    JP                                                                JP                                                    JP                                                                JP
+          jules@kepler.example                                              jules@kepler.example                                  jules@kepler.example                                              jules@kepler.example
+
+
+          Imani Ali                                                         Imani Ali                                             Imani Ali                                                         Imani Ali
+     IA                                                               IA                                                     IA                                                               IA
+          imani@kepler.example                                              imani@kepler.example                                  imani@kepler.example                                              imani@kepler.example
+
+
+ Project role                                                      Project role                                          Project role                                                      Project role
+
+                Viewer                        Developer                       Viewer                 Developer                          Viewer                        Developer                       Viewer                 Developer
+
+ Can view services, logs and metrics. Cannot deploy.               Can view services, logs and metrics. Cannot deploy.   Can view services, logs and metrics. Cannot deploy.               Can view services, logs and metrics. Cannot deploy.
+
+
+
+                            Send invitation                                            Send invitation                                              Send invitation                                            Send invitation
+
+
+
+                                                                   Restricted link                                                                                                         Restricted link
+ Restricted link                                                                                                         Restricted link
+                                                       Copy link   Only people with access can           Copy link                                                             Copy link   Only people with access can           Copy link
+ Only people with access can open it.                                                                                    Only people with access can open it.
+                                                                   open it.                                                                                                                open it.
+

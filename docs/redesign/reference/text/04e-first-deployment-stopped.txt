@@ -1,0 +1,32 @@
+zenith    /     04e    First deployment stopped                  Keep the draft and choose whether to change the service or try again.                                                                                                                                               1440 × 900   /        390 × 844                 LIGHT       +       DARK
+
+
+
+
+    zenith        Meridian                                                                                                   Share        Meridian                        Share
+                                                                                                                                                                                            zenith     Meridian                                                              Share                     Meridian                        Share
+
+
+
+                                                                                                                                         Projects                                                                                                                                                     Projects
+     Projects                                                                                                                                                                               Projects
+
+
+
+
+                                                                                                                                              Deployment stopped                                                                                                                                           Deployment stopped
+                                               Deployment stopped                                                                        The health check timed out. Your draft is saved.                                 Deployment stopped                                                          The health check timed out. Your draft is saved.
+                                               The health check timed out. Your draft is saved.                                                                                                                           The health check timed out. Your draft is saved.
+
+                                                                                                                                                 Web service                                                                                                                                                  Web service
+                                                         Web service                                                                       GitHub repository                                                                        Web service                                                         GitHub repository
+
+                                                 GitHub repository                                                                                                                                                          GitHub repository
+                                                                                                                                             Stopped                        $8 / month                                                                                                                    Stopped                        $8 / month
+
+                                                      Stopped                     $8 / month                                                                                                                                     Stopped                     $8 / month
+
+                                                                                                                                         Review draft              Retry deployment                                                                                                                   Review draft              Retry deployment
+
+                                       Review draft                          Retry deployment                                                                                                                     Review draft                          Retry deployment
+

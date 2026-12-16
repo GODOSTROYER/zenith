@@ -1,0 +1,49 @@
+02         /        ASSETS
+
+Brand, services & tools
+SERVICE MARKS          /         PROVIDERS      /         PRODUCT GRAPHICS
+
+
+
+
+        Next.js                     Node.js              Python             Postgres                  Redis                      MongoDB                    Supabase                   GitHub                  Docker               Object storage        Zenith               AWS             Google Cloud      Azure
+
+
+
+
+        Oracle             Wordmark icon                  Avatar             Gimbal                Starter stack                 Web trend                  API trend                Worker trend             SQL trend              Redis trend          Web tile           Node tile           SQL tile      Cache tile
+
+
+
+INTERFACE ICONS             /         LUCIDE
+
+
+
+
+       Activity            ArrowDown           ArrowDownRight        ArrowLeft             ArrowRight              ArrowRightLeft               ArrowUp                 ArrowUpRight                 Bell                     Box              Boxes            Braces           ChartLine           Check      CheckCircle2
+
+
+
+
+  ChevronDown              ChevronRight              Circle         CircleCheck            CircleHelp                     Cloud                     Code                   Copy              CornerDownLeft                   Cpu            Database          Download              llipsis
+                                                                                                                                                                                                                                                                                     E                E   ye       EyeOff
+
+
+
+
+       FileText            FolderOpen            F  olderPlus        G   itBranch      itCommitHorizontal
+                                                                                       G                                 H istory               Infinity                   Layers                   Layers3        LayoutDashboard           LayoutGrid              Leaf            Link2          Link2Off           List
+
+
+
+
+     LoaderCircle               LogOut                  Logs          M   apPin                aximize
+                                                                                               M                   MessageSquare                 M   inus                  M   oon              N    etwork         PanelsTopLeft              P   ause            P encil       PencilLine           Play          P u l s
+
+
+
+
+       Rocket                   Search              Settings         Settings2             hieldCheck
+                                                                                           S                       S d li ersHorizontal   SquareArrowOutUpRight          SquarePen                   Su n                 erminal
+                                                                                                                                                                                                                          T                    Trash2          UserRound             Wallet               X            Zap
+

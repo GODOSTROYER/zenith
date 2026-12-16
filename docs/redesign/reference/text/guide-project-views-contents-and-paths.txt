@@ -1,0 +1,51 @@
+                                                                                                                                                                 07   –   10
+     zenith              Project views
+
+
+
+
+Inspect the latest deployment
+
+Open a view                                 What’s inside                                                Try it in Atlas
+
+
+
+
+07   Overview                               Service health, instances, monthly estimates and API         Select api to inspect it. Open its logs or metrics without
+
+                                            performance. The latest release and any cleared warning      losing the project.
+     Light   Phone · light   Phone · dark
+                                            sit beside the services.
+
+
+
+
+08   Deploys                                Release history, current status, hosting, changes in cost    Switch between revisions 1 and 2. Open the logs for the
+
+                                            and the time spent building, deploying and checking the      selected release.
+     Light   Phone · light   Phone · dark
+                                            release.
+
+
+
+
+09   Logs                                   Events in UTC, filtered by revision, service and severity.   Choose Warnings and open the cache miss. Check the API
+
+                                            Each entry explains what happened and which service was      response time in Metrics.
+     Light   Phone · light   Phone · dark
+                                            involved.
+
+
+
+
+10   Metrics                                Throughput, response time, CPU and memory for each           Select a metric, then open a revision marker to see what
+
+                                            hosted service. Compare the last hour with the last 2  4     changed at that time.
+     Light   Phone · light   Phone · dark
+                                            hours.
+
+
+
+
+Atlas and Orbit use example data. Select a view title to open its dark desktop design.                                                                     Back to Projects
+

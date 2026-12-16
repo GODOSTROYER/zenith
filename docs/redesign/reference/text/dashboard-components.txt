@@ -1,0 +1,27 @@
+                                                                  Zenith us-east-1                    AWS us-west-2
+                                                                                                                                     web                                  api                                     worker                                                Postgres
+                                                                                                                               atlas.zenith.app                      api.atlas.app                         src/worker                                            postgres://atlas
+
+                                                                                                                                Online                  2 replicas    Online            3 replicas           Online                        1 replica                 Online                    1 replica
+
+
+
+
+     Redis                                          web                                   api                                   Postgres                                                             web                          Online                       api                           Online
+                                                                                                                                                                         100%
+redis://atlas                                  orbit.zenith.app                  api.orbit.app                         orbit.db.example.com                                                    atlas.zenith.app                    2 replicas            api.atlas.app                        3 replicas
+
+  Online               1 replica                Online            AWS                  Online                   AWS      Linked                     Direct
+
+
+
+
+    Postgres                Online                       worker         Online                      Redis             Online                      web                Online              api                       Online                           Postgres                  Linked                       Cancel
+
+postgres://atlas                   1 replica        src/worker             1 replica            redis://atlas            1 replica          orbit.zenith.app                  AWS    api.orbit.app                          AWS                 orbit.db.example.com                Direct
+
+
+
+
+ Stage target change
+

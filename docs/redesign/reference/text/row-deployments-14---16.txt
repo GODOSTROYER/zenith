@@ -1,0 +1,7 @@
+14 – 16
+
+Deployments
+Review changes    Build
+Deploy services   Verify health
+Result            Stopped
+

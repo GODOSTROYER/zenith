@@ -1,0 +1,42 @@
+zenith   /    34       Cloud accounts     Choose who hosts your services and verify access to your cloud account.                                                                                                                                                      1440 × 900   /        390 × 844                     LIGHT    +       DARK
+
+
+
+
+     zenith        Meridian                                                                                            Meridian
+                                                                                                                                                                        zenith   Meridian                                                                                                  Meridian
+
+
+
+
+                                                                                                                              Cloud accounts                                                                                                                                                      Cloud accounts
+                                                          Cloud accounts                                              Choose an account and region for hosting.
+                                                                                                                                                                                                              Cloud accounts                                                              Choose an account and region for hosting.
+                                                      Choose an account and region for hosting.                                                                                                           Choose an account and region for hosting.
+
+                                                                                                                    Current              Zenith managed · us-east-1                                                                                                                     Current              Zenith managed · us-east-1
+                                        Current                                     Zenith managed · us-east-1                                                                              Current                                     Zenith managed · us-east-1
+
+                                                                                                                          Zenith-managed                                                                                                                                                      Zenith-managed
+                                              Zenith-managed                                                              Zenith handles hosting and billing.                                     Zenith-managed                                                                              Zenith handles hosting and billing.
+                                              Zenith handles hosting and billing.                                                                                                                 Zenith handles hosting and billing.
+                                                                                                                          Amazon Web Services                                                                                                                                                 Amazon Web Services
+                                                                                                                          Connect an AWS account                                                                                                                                              Connect an AWS account
+                                              Amazon Web Services                                                                                                                                 Amazon Web Services
+                                              Connect an AWS account                                                                                                                              Connect an AWS account
+                                                                                                                          Google Cloud                                                                                                                                                        Google Cloud
+                                                                                                                          Connect a Google Cloud project                                                                                                                                      Connect a Google Cloud project
+                                              Google Cloud                                                                                                                                        Google Cloud
+                                              Connect a Google Cloud project                                                                                                                      Connect a Google Cloud project
+                                                                                                                          Microsoft Azure                                                                                                                                                     Microsoft Azure
+                                                                                                                          Connect an Azure subscription                                                                                                                                       Connect an Azure subscription
+                                              Microsoft Azure                                                                                                                                     Microsoft Azure
+                                              Connect an Azure subscription                                                                                                                       Connect an Azure subscription
+                                                                                                                      Gimbal recommends Zenith for a quick start. Use                                                                                                                     Gimbal recommends Zenith for a quick start. Use
+                                                                                                                      your own cloud to spend existing credits.                                                                                                                           your own cloud to spend existing credits.
+                                         Gimbal recommends Zenith for a quick start. Use your own cloud to spend                                                                             Gimbal recommends Zenith for a quick start. Use your own cloud to spend
+                                         existing credits.                                                                           Connection health                                       existing credits.                                                                                           Connection health
+
+
+                                                                     Connection health                                                                                                                                   Connection health
+

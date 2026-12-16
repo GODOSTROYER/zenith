@@ -1,0 +1,47 @@
+zenith    /     04b    Review first service             Review the selected service, hosting and cost before deploying it.                                                                                                                                                                                                      1440 × 900   /        390 × 844                   LIGHT       +      DARK
+
+
+
+
+    zenith        Meridian                                                                                                        Share              Meridian                         Share
+                                                                                                                                                                                                           zenith     Meridian                                                                                       Share                        Meridian                         Share
+
+
+
+                                                                                                                                                    Projects              Simulate               Explain                                                                                                                                         Projects              Simulate               Explain
+     Projects                                                                                                          Simulate changes   Explain                                                          Projects                                                                                       Simulate changes   Explain
+
+
+
+
+                                                                                                                                                               Review changes                                                                                                                                                                               Review changes
+                                                          Review changes                                                                                      First deployment to Production                                                      Review changes                                                                                           First deployment to Production
+                                                            First deployment to Production                                                                                                                                                          First deployment to Production
+
+                                                                                                                                                         Web service                           +$8/mo                                                                                                                                                 Web service                           +$8/mo
+
+                                            Web service                                                +$8/mo                                                                                                                         Web service                                              +$8/mo
+                                                                                                                                                    Project                                Meridian                                                                                                                                              Project                                Meridian
+
+                                       Project                                                        Meridian                                      Source                        GitHub repository                              Project                                                      Meridian                                           Source                        GitHub repository
+
+                                       Source                                                GitHub repository                                                                                                                   Source                                              GitHub repository
+                                                                                                                                                    Hosting                       Zenith       Change                                                                                                                                            Hosting                       Zenith       Change
+
+                                       Hosting                                               Zenith    Change                                                                                                                    Hosting                                             Zenith    Change
+                                                                                                                                                    Region                                 us-east-1                                                                                                                                             Region                                 us-east-1
+
+                                       Region                                                         us-east-1                                                                                                                  Region                                                       us-east-1
+                                                                                                                                                    Current estimate                           $0/mo                                                                                                                                             Current estimate                           $0/mo
+
+                                       Current estimate                                                 $0/mo                                       After deployment                            $8/mo                            Current estimate                                               $0/mo                                            After deployment                            $8/mo
+
+                                       After deployment                                                 $8/mo                                                                                                                    After deployment                                               $8/mo
+                                                                                                                                                               View infrastructure plan                                                                                                                                                                     View infrastructure plan
+
+                                                             View infrastructure plan                                                                                                                                                                View infrastructure plan
+
+                                                                                                                                                     Edit draft                 Deploy service                                                                                                                                                    Edit draft                 Deploy service
+
+                                           Edit draft                             Deploy service                                                                                                                                     Edit draft                           Deploy service
+

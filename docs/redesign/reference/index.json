@@ -1,0 +1,404 @@
+[
+ {
+  "num": "01",
+  "title": "Projects",
+  "slug": "01-projects",
+  "states": 1
+ },
+ {
+  "num": "02",
+  "title": "First sign-in",
+  "slug": "02-first-sign-in",
+  "states": 1
+ },
+ {
+  "num": "03",
+  "title": "New project",
+  "slug": "03-new-project",
+  "states": 1
+ },
+ {
+  "num": "04",
+  "title": "First service",
+  "slug": "04-first-service",
+  "states": 1
+ },
+ {
+  "num": "04b",
+  "title": "Review first service",
+  "slug": "04b-review-first-service",
+  "states": 1
+ },
+ {
+  "num": "04c",
+  "title": "Deploy first service",
+  "slug": "04c-deploy-first-service",
+  "states": 1
+ },
+ {
+  "num": "04d",
+  "title": "First service live",
+  "slug": "04d-first-service-live",
+  "states": 1
+ },
+ {
+  "num": "04e",
+  "title": "First deployment stopped",
+  "slug": "04e-first-deployment-stopped",
+  "states": 1
+ },
+ {
+  "num": "05",
+  "title": "Project workspace",
+  "slug": "05-project-workspace",
+  "states": 1
+ },
+ {
+  "num": "06",
+  "title": "Workspace settings",
+  "slug": "06-workspace-settings",
+  "states": 1
+ },
+ {
+  "num": "07",
+  "title": "Overview",
+  "slug": "07-overview",
+  "states": 1
+ },
+ {
+  "num": "08",
+  "title": "Deploys",
+  "slug": "08-deploys",
+  "states": 1
+ },
+ {
+  "num": "09",
+  "title": "Logs",
+  "slug": "09-logs",
+  "states": 1
+ },
+ {
+  "num": "10",
+  "title": "Metrics",
+  "slug": "10-metrics",
+  "states": 1
+ },
+ {
+  "num": "11",
+  "title": "Service inspector",
+  "slug": "11-service-inspector",
+  "states": 1
+ },
+ {
+  "num": "12",
+  "title": "Add service",
+  "slug": "12-add-service",
+  "states": 1
+ },
+ {
+  "num": "13",
+  "title": "Service connections",
+  "slug": "13-service-connections",
+  "states": 1
+ },
+ {
+  "num": "14",
+  "title": "Review changes",
+  "slug": "14-review-changes",
+  "states": 1
+ },
+ {
+  "num": "15",
+  "title": "Deployment in progress",
+  "slug": "15-deployment-in-progress",
+  "states": 1
+ },
+ {
+  "num": "15b",
+  "title": "Deploy services",
+  "slug": "15b-deploy-services",
+  "states": 1
+ },
+ {
+  "num": "15c",
+  "title": "Verify health",
+  "slug": "15c-verify-health",
+  "states": 1
+ },
+ {
+  "num": "16",
+  "title": "Deployment result",
+  "slug": "16-deployment-result",
+  "states": 1
+ },
+ {
+  "num": "16b",
+  "title": "Deployment stopped",
+  "slug": "16b-deployment-stopped",
+  "states": 1
+ },
+ {
+  "num": "17",
+  "title": "Service configuration",
+  "slug": "17-service-configuration",
+  "states": 1
+ },
+ {
+  "num": "18",
+  "title": "Variables and secrets",
+  "slug": "18-variables-and-secrets",
+  "states": 1
+ },
+ {
+  "num": "19",
+  "title": "Resources and scaling",
+  "slug": "19-resources-and-scaling",
+  "states": 1
+ },
+ {
+  "num": "20",
+  "title": "Service summary",
+  "slug": "20-service-summary",
+  "states": 1
+ },
+ {
+  "num": "21",
+  "title": "Domains and networking",
+  "slug": "21-domains-and-networking",
+  "states": 1
+ },
+ {
+  "num": "22",
+  "title": "Connect a domain",
+  "slug": "22-connect-a-domain",
+  "states": 1
+ },
+ {
+  "num": "23",
+  "title": "Domain status",
+  "slug": "23-domain-status",
+  "states": 1
+ },
+ {
+  "num": "24",
+  "title": "Environment switcher",
+  "slug": "24-environment-switcher",
+  "states": 1
+ },
+ {
+  "num": "25",
+  "title": "Create environment",
+  "slug": "25-create-environment",
+  "states": 1
+ },
+ {
+  "num": "26",
+  "title": "Compare and promote",
+  "slug": "26-compare-and-promote",
+  "states": 1
+ },
+ {
+  "num": "27",
+  "title": "Alerts and health",
+  "slug": "27-alerts-and-health",
+  "states": 1
+ },
+ {
+  "num": "28",
+  "title": "Incident details",
+  "slug": "28-incident-details",
+  "states": 1
+ },
+ {
+  "num": "29",
+  "title": "Review recovery",
+  "slug": "29-review-recovery",
+  "states": 1
+ },
+ {
+  "num": "30",
+  "title": "Team and access",
+  "slug": "30-team-and-access",
+  "states": 1
+ },
+ {
+  "num": "31",
+  "title": "Invite teammates",
+  "slug": "31-invite-teammates",
+  "states": 1
+ },
+ {
+  "num": "32",
+  "title": "Manage access",
+  "slug": "32-manage-access",
+  "states": 1
+ },
+ {
+  "num": "33",
+  "title": "Connect GitHub",
+  "slug": "33-connect-github",
+  "states": 1
+ },
+ {
+  "num": "34",
+  "title": "Cloud accounts",
+  "slug": "34-cloud-accounts",
+  "states": 1
+ },
+ {
+  "num": "35a",
+  "title": "Application manifest",
+  "slug": "35a-application-manifest",
+  "states": 1
+ },
+ {
+  "num": "35b",
+  "title": "Infrastructure plan",
+  "slug": "35b-infrastructure-plan",
+  "states": 1
+ },
+ {
+  "num": "36",
+  "title": "Build failed",
+  "slug": "36-build-failed",
+  "states": 2
+ },
+ {
+  "num": "37",
+  "title": "Service health",
+  "slug": "37-service-health",
+  "states": 2
+ },
+ {
+  "num": "38",
+  "title": "Restore a revision",
+  "slug": "38-restore-a-revision",
+  "states": 2
+ },
+ {
+  "num": "39",
+  "title": "Service setup",
+  "slug": "39-service-setup",
+  "states": 2
+ },
+ {
+  "num": "40",
+  "title": "Health checks",
+  "slug": "40-health-checks",
+  "states": 2
+ },
+ {
+  "num": "41",
+  "title": "Custom domains",
+  "slug": "41-custom-domains",
+  "states": 2
+ },
+ {
+  "num": "42",
+  "title": "Usage and billing",
+  "slug": "42-usage-and-billing",
+  "states": 2
+ },
+ {
+  "num": "43",
+  "title": "Production approvals",
+  "slug": "43-production-approvals",
+  "states": 2
+ },
+ {
+  "num": "44",
+  "title": "Audit log",
+  "slug": "44-audit-log",
+  "states": 2
+ },
+ {
+  "num": "45",
+  "title": "Source activity",
+  "slug": "45-source-activity",
+  "states": 2
+ },
+ {
+  "num": "46",
+  "title": "Cloud connection health",
+  "slug": "46-cloud-connection-health",
+  "states": 2
+ },
+ {
+  "num": "47",
+  "title": "Infrastructure drift",
+  "slug": "47-infrastructure-drift",
+  "states": 2
+ },
+ {
+  "num": "48",
+  "title": "Multi-service draft",
+  "slug": "48-multi-service-draft",
+  "states": 2
+ },
+ {
+  "num": "49",
+  "title": "Deployment readiness",
+  "slug": "49-deployment-readiness",
+  "states": 3
+ },
+ {
+  "num": "50",
+  "title": "Deployment details",
+  "slug": "50-deployment-details",
+  "states": 3
+ },
+ {
+  "num": "51",
+  "title": "Backups",
+  "slug": "51-backups",
+  "states": 3
+ },
+ {
+  "num": "52",
+  "title": "Restore to a copy",
+  "slug": "52-restore-to-a-copy",
+  "states": 3
+ },
+ {
+  "num": "53",
+  "title": "Verify and reconnect",
+  "slug": "53-verify-and-reconnect",
+  "states": 4
+ },
+ {
+  "num": "54",
+  "title": "Workspace tour",
+  "slug": "54-workspace-tour",
+  "states": 3
+ },
+ {
+  "num": "55",
+  "title": "Project walkthrough",
+  "slug": "55-project-walkthrough",
+  "states": 4
+ },
+ {
+  "num": "56",
+  "title": "Explain this screen",
+  "slug": "56-explain-this-screen",
+  "states": 3
+ },
+ {
+  "num": "60",
+  "title": "Simulation setup",
+  "slug": "60-simulation-setup",
+  "states": 4
+ },
+ {
+  "num": "61",
+  "title": "Simulation Canvas",
+  "slug": "61-simulation-canvas",
+  "states": 4
+ },
+ {
+  "num": "62",
+  "title": "Simulation results",
+  "slug": "62-simulation-results",
+  "states": 4
+ }
+]

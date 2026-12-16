@@ -1,0 +1,55 @@
+zenith   /    01       Projects            Open Atlas or Orbit to see how services connect. Meridian is ready for its first service.                                                                                                                                                                                                                                          1440 × 900   /         390 × 844                    LIGHT       +       DARK
+
+
+
+
+    zenith         Kepler Labs                                   Projects           Usage      Settings                                            Ask Gimbal        Kepler Labs                                    zenith     Kepler Labs                                   Projects           Usage      Settings                                            Ask Gimbal                        Kepler Labs
+
+
+
+                                                                                                                                                                  Projects                            New project                                                                                                                                                                          Projects                                  New project
+
+
+             Projects                                                                                        Search projects       /               New project
+                                                                                                                                                                      Search projects                                    Projects                                                                                        Search projects       /               New project
+                                                                                                                                                                                                                                                                                                                                                                                                  Search projects
+
+
+
+              Atlas                                  Online           Orbit                                Online        Meridian                         Empty
+                                                                                                                                                                   Atlas                                                     Atlas                               Online           Orbit                                Online        Meridian                         Empty
+                                                                                                                                                                                                                                                                                                                                                                                               Atlas
+                                                                                                                                                                     5 services                                                                                                                                                                                                                  5 services
+
+                                                                                                                                                                   Zenith · $65/mo                                                                                                                                                                                                             Zenith · $65/mo
+
+
+
+
+                                                                                                                                                                   Orbit                                                                                                                                                                                                                       Orbit
+                                                                                                                                                                     3 services                                                                                                                                                                                                                  3 services
+
+                                                                                                                                                                   AWS · $36/mo                                                                                                                                                                                                                AWS · $36/mo
+                    Zenith · 5 services            $65/mo                   AWS · 3 services              $36/mo         Add your first service                                                                                 Zenith · 5 services            $65/mo                   AWS · 3 services              $36/mo         Add your first service
+
+                                                                                                                                                                   Meridian                                                                                                                                                                                                                    Meridian
+                                                                                                                                                                   No services                                                                                                                                                                                                                 No services
+
+             Recent deployments                                                                                                                                    Add a service                                         Recent deployments                                                                                                                                                    Add a service
+
+
+
+                Atlas                     Scaled api from 1 to 3 replicas                             Production                 Rev. 2           16 min ago                                                                  Atlas                   Scaled api from 1 to 3 replicas                             Production                 Rev. 2           16 min ago
+                                                                                                                                                                  Recent deployments                                                                                                                                                                                                       Recent deployments
+
+                Orbit                     Updated service configuration                               Production                 Rev. 2           16 min ago        Atlas                              16 min ago             Orbit                   Updated service configuration                               Production                 Rev. 2           16 min ago                        Atlas                                 16 min ago
+                                                                                                                                                                    Scaled api from 1 to 3 replicas                                                                                                                                                                                             Scaled api from 1 to 3 replicas
+
+
+                Atlas                     Initial deployment                                          Production                 Rev. 1            1 day ago        Orbit                              16 min ago             Atlas                   Initial deployment                                          Production                 Rev. 1            1 day ago                        Orbit                                 16 min ago
+                                                                                                                                                                    Updated service configuration                                                                                                                                                                                               Updated service configuration
+
+
+                                                                                                                                                                    Atlas                               1 day ago                                                                                                                                                                               Atlas                                     1 day ago
+                                                                                                                                                                    Initial deployment                                                                                                                                                                                                          Initial deployment
+

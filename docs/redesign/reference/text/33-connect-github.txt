@@ -1,0 +1,38 @@
+zenith      /   33   Connect GitHub   Choose a repository and branch, then check how Zenith will build it.                                                                                                                                                      1440 × 900   /      390 × 844                   LIGHT        +     DARK
+
+
+
+
+    zenith       Meridian                                                                                       Meridian
+                                                                                                                                                                  zenith   Meridian                                                                                              Meridian
+
+
+                                                                                                                Back                                                                                                                                                             Back
+     Back                                                                                                                                                         Back
+
+
+
+
+                                                    Connect GitHub                                                        Connect GitHub                                                            Connect GitHub                                                                         Connect GitHub
+                                                                                                                  Choose a repository to deploy with Zenith.                                                                                                                       Choose a repository to deploy with Zenith.
+                                                 Choose a repository to deploy with Zenith.                                                                                                      Choose a repository to deploy with Zenith.
+
+                                                                                                                       team                      2 repositories
+                                                                                                                                                                                                                                                                                        team                      2 repositories
+                                          team                                                                         GitHub organization                                                team                                                                                          GitHub organization
+                                                                                               2 repositories                                                                                                                                  2 repositories
+                                          GitHub organization                                                                                                                             GitHub organization
+                                                                                                                   Read code and branches                                                                                                                                           Read code and branches
+                                                                                                                   Only team/atlas-api and team/meridian-web.                                                                                                                       Only team/atlas-api and team/meridian-web.
+                                       Read code and branches                                                                                                                          Read code and branches
+                                       Only team/atlas-api and team/meridian-web.                                  Receive push events                                                 Only team/atlas-api and team/meridian-web.                                                   Receive push events
+                                                                                                                   Notify Zenith when you push to the branch                                                                                                                        Notify Zenith when you push to the branch
+                                       Receive push events                                                         you choose.                                                         Receive push events                                                                          you choose.
+                                       Notify Zenith when you push to the branch you choose.                                                                                           Notify Zenith when you push to the branch you choose.
+                                                                                                                  Zenith can’t make changes to your code.                                                                                                                          Zenith can’t make changes to your code.
+                                      Zenith can’t make changes to your code.                                                                                                         Zenith can’t make changes to your code.
+
+                                                                                                                 Cancel                Authorize GitHub                                                                                                                           Cancel                Authorize GitHub
+
+                                       Cancel                             Authorize GitHub                                                                                             Cancel                             Authorize GitHub
+

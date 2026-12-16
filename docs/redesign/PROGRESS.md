@@ -5,6 +5,12 @@ Updated by the orchestrator at each integration; slice sessions keep `progress/<
 
 ## Status at a glance
 
+> **Paused 16 Dec 2026, ~12:57 UTC.** The account's weekly usage reached 98% with thirteen sessions running, so
+> every session was told to stop its workers, commit its working tree as a save point on its own branch
+> (`wip(redesign): <id> save point`), and leave a hand-off note in `progress/<id>.md`. Save points may not
+> typecheck. The limit resets at 17:00 UTC the same day; sessions resume only on the owner's say-so.
+> S11 (legacy routes, tests, docs) was never launched.
+
 | Wave | What | Status |
 | --- | --- | --- |
 | Mapping | 67 screens mapped to routes, components and backend (six maps under `map/`) | done |

@@ -1,9 +1,9 @@
 import { Children, cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
-import { Check, CircleCheck, CircleDashed, CircleX, Minus, X } from "lucide-react";
+import { Activity, Check, CircleCheck, CircleDashed, CircleX, History, Minus, X } from "lucide-react";
 import { cx } from "@/lib/format";
 
 export type StepState = "done" | "active" | "pending" | "failed" | "skipped";
-export type StepListVariant = "numbered" | "check" | "checklist";
+export type StepListVariant = "numbered" | "check" | "checklist" | "tile";
 
 const STATE_WORD: Record<StepState, string> = {
   done: "Done",
@@ -26,6 +26,8 @@ export interface StepProps {
   meta?: ReactNode;
   /** extra content under the description (an error excerpt, a log link) */
   children?: ReactNode;
+  /** `tile` variant: the 16px icon inside the tile, replacing the state's default */
+  icon?: ReactNode;
   /** @internal set by StepList */
   index?: number;
   /** @internal set by StepList */
@@ -42,7 +44,9 @@ export interface StepListProps {
   /**
    * `numbered` — numbered circles, done steps ticked, "In progress"/"Waiting" shown by default (15, 15b);
    * `check` — the same markers without default meta words, for finished runs with durations (16);
-   * `checklist` — ruled rows with ✓ / spinner / pending and a trailing word (23, 39, 40).
+   * `checklist` — ruled rows (a hairline above, between and below) with ✓ / spinner / pending and a trailing word (23);
+   * `tile` — a round tinted tile with an icon, title and description, no rule and no meta (39, 40 "Checking access").
+   * Pending titles are muted on `numbered` and `check` (15, 15b, 15c) and stay ink on `tile` (39, 40).
    */
   variant?: StepListVariant;
   /** the thin segmented progress bar above the steps (15) */
@@ -64,9 +68,9 @@ export function StepList({ children, variant = "numbered", progress = false, lab
   return (
     <div className={cx("min-w-0", className)}>
       {progress && (
-        <div aria-hidden="true" className="mb-8 flex gap-1.5">
+        <div aria-hidden="true" className="mb-[35px] flex gap-[5px]">
           {steps.map((s, i) => (
-            <span key={i} className="h-[3px] flex-1 overflow-hidden rounded-full bg-line">
+            <span key={i} className="h-1 flex-1 overflow-hidden rounded-full bg-line">
               <span
                 className={cx(
                   "block h-full rounded-full transition-[width] duration-[var(--dur-slow)]",
@@ -78,7 +82,7 @@ export function StepList({ children, variant = "numbered", progress = false, lab
           ))}
         </div>
       )}
-      <ol aria-label={label} className={cx("flex flex-col", variant === "checklist" && "[&>li+li]:border-t [&>li+li]:border-line")}>
+      <ol aria-label={label} className={cx("flex flex-col", variant === "checklist" && "border-y border-line [&>li+li]:border-t [&>li+li]:border-line")}>
         {steps.map((s, i) =>
           cloneElement(s, {
             key: s.key ?? i,
@@ -107,6 +111,14 @@ function Spinner({ className }: { className?: string }) {
   );
 }
 
+const TILE: Record<StepState, { cls: string; Icon: typeof Check }> = {
+  done: { cls: "bg-inset text-ok", Icon: CircleCheck },
+  active: { cls: "bg-signal-dim text-signal-text", Icon: Activity },
+  pending: { cls: "bg-inset text-ink-mute", Icon: History },
+  failed: { cls: "bg-err-dim text-err", Icon: X },
+  skipped: { cls: "bg-inset text-ink-faint", Icon: Minus },
+};
+
 function Marker({ state, index, variant }: { state: StepState; index: number; variant: StepListVariant }) {
   if (variant === "checklist") {
     const cls = "h-[18px] w-[18px]";
@@ -116,7 +128,7 @@ function Marker({ state, index, variant }: { state: StepState; index: number; va
     if (state === "skipped") return <Minus aria-hidden="true" className={cx(cls, "text-ink-faint")} />;
     return <CircleDashed aria-hidden="true" className={cx(cls, "text-ink-faint")} />;
   }
-  const ring = "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border-[1.5px] bg-bg2 text-[11.5px] font-semibold tabular-nums";
+  const ring = "flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border-2 bg-bg2 text-[11.5px] font-semibold tabular-nums";
   if (state === "done")
     return (
       <span aria-hidden="true" className={cx(ring, "border-ok text-ok")}>
@@ -152,6 +164,7 @@ export function Step({
   description,
   meta,
   children,
+  icon,
   index = 0,
   variant = "numbered",
   last = true,
@@ -163,6 +176,26 @@ export function Step({
     (variant === "numbered" && (state === "active" || state === "pending") ? word : undefined);
   const metaTone =
     state === "active" ? "text-signal-text" : state === "failed" ? "text-err" : "text-ink-mute";
+
+  if (variant === "tile") {
+    const tile = TILE[state];
+    return (
+      <li aria-current={state === "active" ? "step" : undefined} className="flex gap-3 pb-[22px] last:pb-0">
+        <span
+          aria-hidden="true"
+          className={cx("mt-px flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full [&_svg]:h-4 [&_svg]:w-4", tile.cls)}
+        >
+          {icon ?? <tile.Icon strokeWidth={1.75} />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14.5px] font-semibold leading-5 text-ink">{title}</span>
+          {description != null && <span className="mt-0.5 block text-[13px] leading-5 text-ink-mute">{description}</span>}
+          {children && <div className="mt-2">{children}</div>}
+          <span className="sr-only">{word}</span>
+        </span>
+      </li>
+    );
+  }
 
   if (variant === "checklist") {
     return (
@@ -184,12 +217,12 @@ export function Step({
   }
 
   return (
-    <li aria-current={state === "active" ? "step" : undefined} className="relative flex gap-[18px] pb-[38px] last:pb-0">
+    <li aria-current={state === "active" ? "step" : undefined} className="relative flex gap-[18px] pb-[43px] last:pb-0">
       {!last && (
         <span
           aria-hidden="true"
           className={cx(
-            "absolute left-[10.5px] top-[26px] bottom-1 w-px",
+            "absolute left-[10.5px] top-[23px] bottom-0 w-px",
             state === "done" && nextStarted ? "bg-ok" : "bg-line"
           )}
         />
@@ -199,14 +232,16 @@ export function Step({
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-4">
-          <span className={cx("text-[17px] font-medium leading-6", state === "pending" || state === "skipped" ? "text-ink-mute" : "text-ink")}>
+          <span className={cx("text-[17px] font-semibold leading-6", state === "pending" || state === "skipped" ? "text-ink-mute" : "text-ink")}>
             {title}
           </span>
           {shownMeta != null && (
-            <span className={cx("shrink-0 text-[12.5px] font-medium tabular-nums", metaTone)}>{shownMeta}</span>
+            <span className={cx("relative -top-0.5 shrink-0 text-[12.5px] tabular-nums", state === "active" ? "font-semibold" : "font-medium", metaTone)}>
+              {shownMeta}
+            </span>
           )}
         </span>
-        {description != null && <span className="mt-1.5 block text-[13.5px] leading-5 text-ink-mute">{description}</span>}
+        {description != null && <span className="mt-1 block text-[13px] leading-5 text-ink-mute">{description}</span>}
         {children && <div className="mt-2">{children}</div>}
         {shownMeta !== word && <span className="sr-only">{word}</span>}
       </span>

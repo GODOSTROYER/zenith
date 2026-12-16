@@ -88,7 +88,7 @@ export function StarterStackIllustration({ size = "lg", ground = true, className
           </radialGradient>
         </defs>
 
-        {ground && <rect width={W} height={H} fill={`url(#${id}-dots)`} opacity="0.35" />}
+        {ground && <rect width={W} height={H} fill={`url(#${id}-dots)`} opacity="0.18" />}
 
         {/* outward hairlines and the dotted guides between tiles and block */}
         <g className="stroke-signal" strokeWidth="1">
@@ -124,6 +124,16 @@ export function StarterStackIllustration({ size = "lg", ground = true, className
               <polygon points={p.right} className={lead ? "fill-black" : "fill-white"} fillOpacity={lead ? 0.26 : 0.1} />
               <polygon points={p.top} className="fill-signal stroke-signal" />
               {!lead && <polygon points={p.top} className="fill-white" fillOpacity="0.28" />}
+              {/* the lit rim the design draws round each glass layer */}
+              {!lead && (
+                <polyline
+                  points={`${p.left.split(" ")[0]} ${p.left.split(" ")[3]} ${p.left.split(" ")[2]} ${p.right.split(" ")[3]} ${p.right.split(" ")[0]}`}
+                  className="stroke-white"
+                  strokeOpacity="0.55"
+                  strokeWidth="1.2"
+                  fill="none"
+                />
+              )}
             </g>
           );
         })}

@@ -5,6 +5,7 @@ import {
   Plus,
 } from "lucide-react";
 import { GimbalMark } from "@/components/marks/gimbal-mark";
+import { StarterStackIllustration } from "@/components/marks/starter-stack";
 import { Button } from "@/components/ui/button";
 import { Sparkline } from "@/components/ui/sparkline";
 import { CoachMark } from "@/components/ui/coach-mark";
@@ -16,6 +17,8 @@ import { StatTile, StatTileGroup } from "@/components/ui/stat-tile";
 import { Step, StepList } from "@/components/ui/step-list";
 import { TimeSeriesChart } from "@/components/ui/time-series-chart";
 import { SERIES_10, SERIES_27, SERIES_62_LIVE, SERIES_62_PROJECTED, clock } from "./kit-data";
+import { KitFlow } from "./c-flow";
+import { KitMarks } from "./c-marks";
 import { Demo, Section } from "./kit-parts";
 
 /** Gallery sections owned by worker group C. */
@@ -65,11 +68,11 @@ export function KitSectionsC() {
       </div>
     </Section>
 
-    <Section name="StepList" screens="15, 15b, 16, 23, 39, 40">
-      <div className="grid gap-12 md:grid-cols-3">
+    <Section name="StepList" screens="15, 15b, 15c, 16, 23, 39, 40, 04c">
+      <div className="grid gap-12 md:grid-cols-2 xl:grid-cols-4">
         <Demo label="numbered + progress (15b)">
           <div className="max-w-[390px]">
-            <p className="mb-5 text-[19px] font-semibold">Deployment steps</p>
+            <p className="mb-5 text-[18px] font-semibold">Deployment steps</p>
             <StepList progress label="Deployment steps">
               <Step state="done" title="Build" description="Release ready" meta="4s" />
               <Step state="active" title="Deploy" description="Start the new revision" />
@@ -88,6 +91,17 @@ export function KitSectionsC() {
               <Step state="done" title="Build" meta="4s" />
               <Step state="failed" title="Deploy" description="PostgreSQL timed out" meta="30s" />
               <Step state="skipped" title="Verify" />
+            </StepList>
+          </div>
+        </Demo>
+        <Demo label="tile (39, 40)">
+          <div className="max-w-[412px]">
+            <p className="mb-1 text-[24px] font-semibold tracking-[-0.01em]">Checking access</p>
+            <p className="mb-7 text-[13px] text-ink-mute">PostgreSQL 16</p>
+            <StepList variant="tile" label="Access checks">
+              <Step state="done" title="Connection details" description="The endpoint and database are set." />
+              <Step state="active" title="Test connection" description="Waiting for a response…" />
+              <Step state="pending" title="Confirm access" description="Check that the service can connect." />
             </StepList>
           </div>
         </Demo>
@@ -206,11 +220,7 @@ export function KitSectionsC() {
 
     <Section name="EmptyHero" screens="02, 04">
       <EmptyHero
-        illustration={
-          <div className="flex h-[160px] w-[360px] items-center justify-center rounded-card bg-inset text-[12px] text-ink-faint">
-            illustration slot
-          </div>
-        }
+        illustration={<StarterStackIllustration />}
         title="Create your first project"
         primary={<Button variant="primary" size="lg" icon={<Plus className="h-4 w-4" />} className="min-w-[164px]">New project</Button>}
         secondary={{ label: "Explore sample projects", href: "#EmptyHero" }}
@@ -225,6 +235,9 @@ export function KitSectionsC() {
         <EstimateBlock current="$65/mo" after="$57/mo" afterLabel="After change" change="−$8/mo" changeTone="decrease" />
       </div>
     </Section>
+
+    <KitMarks />
+    <KitFlow />
     </>
   );
 }

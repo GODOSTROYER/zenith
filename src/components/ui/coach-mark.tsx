@@ -101,7 +101,11 @@ export function placeCoach(
   const maxLeft = Math.max(MARGIN, viewport.width - MARGIN - card.width);
   const maxTop = Math.max(MARGIN, viewport.height - MARGIN - card.height);
   left = Math.min(maxLeft, Math.max(MARGIN, left));
-  top = Math.min(maxTop, Math.max(MARGIN, top));
+  // Clamp into the viewport only while the anchor is on screen: an anchor
+  // scrolled out of view keeps its card beside it instead of pinning the card
+  // to the viewport edge, far from what it explains.
+  const anchorVisible = anchor.top + anchor.height > 0 && anchor.top < viewport.height;
+  if (anchorVisible) top = Math.min(maxTop, Math.max(MARGIN, top));
   const arrow =
     side === "right" || side === "left"
       ? Math.min(card.height - 18, Math.max(18, cy0 - top))
@@ -117,8 +121,8 @@ function resolve(anchor: CoachMarkProps["anchor"]): HTMLElement | null {
 
 /**
  * A dark popover anchored to an element, with an accent ring around the
- * element (54, 55, 56). Portals to body, flips and clamps to the viewport,
- * follows scroll and resize. Non-modal: focus moves to it on open and returns
+ * element (54, 55, 56). Portals to body (document coordinates), flips and clamps to the
+ * viewport while the anchor is in view, follows scroll and resize. Non-modal: focus moves to it on open and returns
  * on close; Esc closes.
  */
 export function CoachMark({
@@ -158,8 +162,8 @@ export function CoachMark({
     const cardSize = { width: box.offsetWidth || WIDTH, height: box.offsetHeight || 200 };
     if (!el) {
       setLayout({
-        top: Math.max(MARGIN, (vh - cardSize.height) / 2),
-        left: Math.max(MARGIN, (vw - cardSize.width) / 2),
+        top: Math.max(MARGIN, (vh - cardSize.height) / 2) + window.scrollY,
+        left: Math.max(MARGIN, (vw - cardSize.width) / 2) + window.scrollX,
         side: "bottom",
         arrow: -1,
         ring: null,
@@ -168,9 +172,18 @@ export function CoachMark({
     }
     const r = el.getBoundingClientRect();
     const rect = { top: r.top, left: r.left, width: r.width, height: r.height };
+    // Placed in viewport coordinates, then drawn in document coordinates
+    // (position: absolute on body), so card and ring travel with the page —
+    // between scroll events and in full-page captures — instead of staying
+    // fixed to the viewport while the anchor moves.
+    const sx = window.scrollX;
+    const sy = window.scrollY;
+    const at = placeCoach(rect, cardSize, { width: vw, height: vh }, placement);
     setLayout({
-      ...placeCoach(rect, cardSize, { width: vw, height: vh }, placement),
-      ring: { top: r.top - RING, left: r.left - RING, width: r.width + RING * 2, height: r.height + RING * 2 },
+      ...at,
+      top: at.top + sy,
+      left: at.left + sx,
+      ring: { top: r.top - RING + sy, left: r.left - RING + sx, width: r.width + RING * 2, height: r.height + RING * 2 },
     });
   }, [anchor, placement]);
 
@@ -231,7 +244,7 @@ export function CoachMark({
       {highlight && layout?.ring && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed z-[60] rounded-[calc(var(--r-ctl)+4px)] border-2 border-signal motion-safe:transition-all motion-safe:duration-[var(--dur-fast)]"
+          className="pointer-events-none absolute z-[60] rounded-[calc(var(--r-ctl)+4px)] border-[1.5px] border-signal motion-safe:transition-all motion-safe:duration-[var(--dur-fast)]"
           style={layout.ring}
         />
       )}
@@ -243,7 +256,7 @@ export function CoachMark({
         aria-describedby={children != null ? bodyId : undefined}
         tabIndex={-1}
         className={cx(
-          "fixed z-[61] w-[352px] max-w-[calc(100vw-24px)] rounded-card border border-coach-line bg-coach p-5 text-on-coach shadow-overlay outline-none",
+          "absolute z-[61] w-[352px] max-w-[calc(100vw-24px)] rounded-card border border-coach-line bg-coach px-5 pb-3.5 pt-4 text-on-coach shadow-overlay outline-none",
           !layout && "invisible",
           className
         )}
@@ -257,10 +270,14 @@ export function CoachMark({
           />
         )}
         <div className="flex items-start justify-between gap-3">
-          <p className="flex min-w-0 items-center gap-2.5 font-mono text-[12px] leading-5 text-coach-mute">
-            {mark && <span aria-hidden="true" className="inline-flex shrink-0 [&_svg]:h-4 [&_svg]:w-auto">{mark}</span>}
+          <p className="flex min-w-0 items-center gap-2 font-mono text-[12px] leading-5 text-on-coach/70">
+            {mark && (
+              <span aria-hidden="true" className="-my-[3px] -ml-px inline-flex shrink-0 [&_svg]:h-[26px] [&_svg]:w-[26px]">
+                {mark}
+              </span>
+            )}
             {context != null && <span className="truncate">{context}</span>}
-            {context != null && step && <span aria-hidden="true">·</span>}
+            {context != null && step && <span aria-hidden="true" className="mx-2">·</span>}
             {step && (
               <span className="shrink-0">
                 {step.current} of {step.total}
@@ -271,16 +288,16 @@ export function CoachMark({
             type="button"
             onClick={onClose}
             aria-label={closeLabel}
-            className="-m-1.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ctl text-coach-mute hover:text-on-coach [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+            className="-m-1.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ctl text-on-coach/80 hover:text-on-coach [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
           >
             <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
-        <h2 id={titleId} className="mt-2.5 text-[16px] font-semibold leading-6">
+        <h2 id={titleId} className="mt-3 text-[16px] font-semibold leading-6">
           {title}
         </h2>
         {children != null && (
-          <div id={bodyId} className="mt-1.5 text-[14px] leading-[21px] text-coach-mute">
+          <div id={bodyId} className="mt-1 text-[14px] leading-[21px] text-on-coach/90">
             {children}
           </div>
         )}
@@ -290,7 +307,7 @@ export function CoachMark({
               <button
                 type="button"
                 onClick={secondary.onClick}
-                className="inline-flex h-11 items-center rounded-ctl px-3 text-[14px] font-medium text-on-coach hover:bg-coach-line/40 -ml-3"
+                className="inline-flex h-11 items-center rounded-ctl px-3 text-[14px] font-medium text-on-coach hover:bg-coach-line/40"
               >
                 {secondary.label}
               </button>

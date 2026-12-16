@@ -8,10 +8,13 @@ Updated by the orchestrator at each integration; slice sessions keep `progress/<
 | Wave | What | Status |
 | --- | --- | --- |
 | Mapping | 67 screens mapped to routes, components and backend (six maps under `map/`) | done |
-| 0a | Tokens + kit restyle · new kit primitives · marks + view models · stub framework and ledger | in progress |
-| 0b | Shell (top bar, project bar/toolbar) · canvas + panel host · flows + route scaffolding | not started |
-| 1 | Eleven slice sessions (S1–S11) | not started |
+| 0a | Tokens + kit restyle · 19 new kit primitives · marks + view models · stub framework and ledger · flow layouts + scaffolded routes | built on the integration branch; unit-tested; visual pass pending (F-kit) |
+| 0b | Three foundation sessions: **F-kit** (visual pass on tokens, kit, marks), **F-shell** (top bar, project bar and toolbar, navigation table), **F-canvas** (canvas, panel host, panel registry) | see Sessions |
+| 1 | Eleven slice sessions (S1–S11) | see Sessions |
 | 2 | Integration, redirects of replaced routes, full verification | not started |
+
+Work is spread over separate cloud sessions so that no machine carries more than a lead and four workers, one
+dev server and one browser (`PLAN.md` §7.6). The orchestrator session only plans, merges and verifies.
 
 ## Frontend ↔ backend, in numbers
 
@@ -99,21 +102,24 @@ Also tracked, not numbered in the design: workspace top bar and avatar menu (W0)
 Share project sheet (S2), Settings index (S2), `gimbal` panel and Ask Gimbal entry points (S10), and the
 re-skin of every existing route the design does not redraw (S11; list in `PLAN.md` §3a).
 
-## Slices
+## Sessions
 
-| Slice | Session | Branch | Screens | Status | Notes |
+| Session | Brief | Branch | Scope | Status | Notes |
 | --- | --- | --- | --- | --- | --- |
-| S1 workspace-home | — | — | 01 02 03 06 42 | not started | |
-| S2 team-access | — | — | 30 31 32 43 44 + Share, Settings index | not started | |
-| S3 setup | — | — | 04 04b 04c 04d 04e 33 34 46 | not started | |
-| S4 plan-release | — | — | 35a 35b 47 48 49 | not started | |
-| S5 project-views | — | — | 07 27 09 10 | not started | |
-| S6 service-inspector | — | — | 11 20 17 18 19 13 37 | not started | |
-| S7 service-flows | — | — | 12 39 14 21 22 23 41 40 | not started | |
-| S8 deploys | — | — | 08 15 15b 15c 16 16b 36 38 45 50 | not started | |
-| S9 environments-recovery | — | — | 25 26 28 29 51 52 53 | not started | |
-| S10 guide-simulation-gimbal | — | — | 54 55 56 60 61 62 + Gimbal | not started | |
-| S11 legacy-and-quality | — | — | existing routes, tests, docs | not started | |
+| F-kit | `foundation/F-kit.md` | — | visual pass: tokens, kit, marks, gallery | not started | |
+| F-shell | `foundation/F-shell.md` | — | chrome: top bar, project bar/toolbar, navigation | not started | |
+| F-canvas | `foundation/F-canvas.md` | — | 05 canvas, 24 popover hooks, panel host + registry | not started | |
+| S1 workspace-home | `slices/S1-workspace-home.md` | — | 01 02 03 06 42 | not started | |
+| S2 team-access | `slices/S2-team-access.md` | — | 30 31 32 43 44 + Share, Settings index | not started | |
+| S3 setup | `slices/S3-setup.md` | — | 04 04b 04c 04d 04e 33 34 46 | not started | |
+| S4 plan-release | `slices/S4-plan-release.md` | — | 35a 35b 47 48 49 | not started | |
+| S5 project-views | `slices/S5-project-views.md` | — | 07 27 09 10 | not started | |
+| S6 service-inspector | `slices/S6-service-inspector.md` | — | 11 20 17 18 19 13 37 | waits for F-canvas | |
+| S7 service-flows | `slices/S7-service-flows.md` | — | 12 39 14 21 22 23 41 40 | waits for F-canvas | |
+| S8 deploys | `slices/S8-deploys.md` | — | 08 15 15b 15c 16 16b 36 38 45 50 | not started | |
+| S9 environments-recovery | `slices/S9-environments-recovery.md` | — | 25 26 28 29 51 52 53 | waits for F-canvas | |
+| S10 guide-simulation-gimbal | `slices/S10-guide-simulation-gimbal.md` | — | 54 55 56 60 61 62 + Gimbal | waits for F-canvas | |
+| S11 legacy-and-quality | `slices/S11-legacy-and-quality.md` | — | existing routes, tests, docs | waits for F-shell | |
 
 ## Where the design and the product disagree
 

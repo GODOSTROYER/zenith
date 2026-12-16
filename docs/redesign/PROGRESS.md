@@ -11,6 +11,25 @@ Updated by the orchestrator at each integration; slice sessions keep `progress/<
 > typecheck. The limit resets at 17:00 UTC the same day; sessions resume only on the owner's say-so.
 > S11 (legacy routes, tests, docs) was never launched.
 
+Save points (all pushed; each branch carries its hand-off note in `progress/<id>.md`, except S8 whose note is
+still to be written):
+
+| Session | Branch | Save point | Files changed vs base | Lines added |
+| --- | --- | --- | --- | --- |
+| F | `claude/redesign-f-canvas` | `339eb1f` | 64 | 4997 |
+| F | `claude/redesign-f-kit` | `5aefb99` | 49 | 1958 |
+| F | `claude/redesign-f-shell` | `6601883` | 52 | 2824 |
+| S1 | `claude/redesign-s1-workspace-home` | `eddf8fb` | 40 | 3187 |
+| S2 | `claude/redesign-s2-team-access` | `ae9a423` | 38 | 4837 |
+| S3 | `claude/redesign-s3-setup` | `f59952b` | 32 | 4454 |
+| S4 | `claude/redesign-s4-plan-release` | `afe9ac9` | 37 | 5211 |
+| S5 | `claude/redesign-s5-project-views` | `c2ebea9` | 30 | 4585 |
+| S6 | `claude/redesign-s6-service-inspector` | `2444e74` | 35 | 1709 |
+| S7 | `claude/redesign-s7-service-flows` | `421ddea` | 29 | 1487 |
+| S8 | `claude/redesign-s8-deploys` | `5aaa353` | 35 | 4456 |
+| S9 | `claude/redesign-s9-environments-recovery` | `2970b64` | 36 | 2598 |
+| S10 | `claude/redesign-s10-guide-simulation-gimbal` | `c9d9358` | 41 | 2120 |
+
 | Wave | What | Status |
 | --- | --- | --- |
 | Mapping | 67 screens mapped to routes, components and backend (six maps under `map/`) | done |

@@ -1,22 +1,14 @@
 import type { Metadata } from "next";
-import { SystemMapLoader } from "@/components/map/system-map-loader";
-import type { BlueprintCard } from "@/components/map/dialogs";
-import { blueprints } from "@/lib/blueprints";
+import { CanvasScreen } from "./canvas-screen";
 
-export const metadata: Metadata = { title: "System" };
+export const metadata: Metadata = { title: "Canvas" };
 
 /**
- * The System Map. Rendered on the server only to hand the blueprint catalog
- * to the client — everything else the map shows comes from the API, so the
- * map can never disagree with the rest of the product.
+ * The project canvas (05): the service graph, its floating tools and the
+ * right-hand panels addressed by `?panel=` (PLAN §4.4). Everything it shows
+ * comes from the API through the project provider, so the canvas can never
+ * disagree with the rest of the product.
  */
-export default function SystemMapPage() {
-  const cards: BlueprintCard[] = blueprints.map((b) => ({
-    id: b.id,
-    name: b.name,
-    description: b.description,
-    icon: b.icon,
-    highlights: b.highlights,
-  }));
-  return <SystemMapLoader blueprints={cards} />;
+export default function CanvasPage() {
+  return <CanvasScreen />;
 }

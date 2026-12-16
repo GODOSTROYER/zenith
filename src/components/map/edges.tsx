@@ -2,7 +2,6 @@
 import { useState } from "react";
 import {
   EdgeLabelRenderer,
-  getBezierPath,
   getSmoothStepPath,
   type Edge,
   type EdgeProps,
@@ -18,6 +17,8 @@ export interface BindingEdgeData extends Record<string, unknown> {
   diff?: "create" | "delete";
   /** a filter is running and neither end of this edge matches */
   dimmed?: boolean;
+  /** either end is selected or changed: draw in the signal orange */
+  highlighted?: boolean;
 }
 
 export type BindingEdge = Edge<BindingEdgeData, "binding">;
@@ -28,9 +29,14 @@ const DIFF_CHIP = {
   delete: { tone: "err" as const, text: "removing" },
 };
 
+/** Endpoint dot radius (the small hollow ports on screen 05). */
+const DOT_R = 3;
+
 /**
- * A binding, drawn. The full explanation lives in the Inspector, which is now
- * reachable: clicking the edge opens it.
+ * A binding, drawn as the design draws it: a thin neutral orthogonal
+ * connector with a small dot at each end. Orange when either end is selected
+ * or changed; dashed while staged; marching only during a real deployment.
+ * The full explanation lives in the panel — clicking the edge opens it.
  */
 export function BindingEdgeView({
   sourceX,
@@ -44,36 +50,32 @@ export function BindingEdgeView({
 }: EdgeProps<BindingEdge>) {
   const [hover, setHover] = useState(false);
 
-  // Columns are fixed by stratum, so a binding between two nodes in the same
-  // column has its target to the LEFT of its source. A bezier drawn that way
-  // loops back across both nodes and reads as an arrow pointing the wrong way;
-  // a step path goes out, along, and back in — which is what it does.
-  const backwards = targetX <= sourceX + 24;
-  const geom = {
+  const [path, labelX, labelY] = getSmoothStepPath({
     sourceX,
     sourceY,
     sourcePosition,
     targetX,
     targetY,
     targetPosition,
-  };
-  const [path, labelX, labelY] = backwards
-    ? getSmoothStepPath({ ...geom, borderRadius: 12, offset: 30 })
-    : getBezierPath(geom);
+    borderRadius: 8,
+    offset: 24,
+  });
 
+  const hot = Boolean(data?.highlighted || selected);
   const stroke =
     data?.diff === "delete"
       ? "var(--err)"
-      : data?.diff === "create"
+      : data?.diff === "create" || hot
         ? "var(--signal)"
-        : hover || selected
+        : hover
           ? "var(--ink-faint)"
           : "var(--line-strong)";
 
   const chip = data?.diff ? DIFF_CHIP[data.diff] : undefined;
   // Dense graphs can put unrelated edge midpoints at precisely the same
   // coordinate. Reveal one inspected binding, leaving all topology visible.
-  const showCapability = Boolean(data?.capability) && (hover || selected);
+  const showCapability = Boolean(data?.capability) && (hover || Boolean(selected));
+  const opacity = data?.dimmed ? 0.2 : data?.diff === "delete" ? 0.5 : 1;
 
   return (
     <>
@@ -81,12 +83,28 @@ export function BindingEdgeView({
         d={path}
         fill="none"
         stroke={stroke}
-        strokeWidth={hover || selected ? 2 : 1.25}
+        strokeWidth={hot || hover ? 1.75 : 1.25}
         strokeDasharray={data?.diff ? "5 5" : undefined}
-        strokeOpacity={data?.dimmed ? 0.2 : data?.diff === "delete" ? 0.5 : 1}
+        strokeOpacity={opacity}
         className={cx(data?.live && "edge-live")}
         style={{ transition: "stroke var(--dur-fast) var(--ease-swift)" }}
       />
+      {[
+        [sourceX, sourceY],
+        [targetX, targetY],
+      ].map(([x, y], i) => (
+        <circle
+          key={i}
+          cx={x}
+          cy={y}
+          r={DOT_R}
+          fill="var(--bg2)"
+          stroke={stroke}
+          strokeWidth={1.25}
+          opacity={opacity}
+          pointerEvents="none"
+        />
+      ))}
       <path
         d={path}
         fill="none"
@@ -107,11 +125,9 @@ export function BindingEdgeView({
           >
             {/* Pending state stays explicit when inspecting a binding. */}
             {chip && <Chip tone={chip.tone}>{chip.text}</Chip>}
-            {showCapability && (
-              <span className="rounded-ctl border border-line bg-bg3 px-2 py-1 font-mono text-[12px] text-ink shadow-card">
-                {data?.capability}
-              </span>
-            )}
+            <span className="rounded-ctl border border-line bg-bg3 px-2 py-1 font-mono text-[12px] text-ink shadow-card">
+              {data?.capability}
+            </span>
           </div>
         </EdgeLabelRenderer>
       )}

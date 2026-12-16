@@ -30,3 +30,47 @@
   --xy-edge-label-color: var(--ink);
   --xy-resize-background-color: var(--signal);
 }
+
+/* ------------------------------------------------------------------------ */
+/* Redesign (F-canvas): dotted canvas ground and card-styled nodes.          */
+/*                                                                          */
+/* The lead renders <Background variant={BackgroundVariant.Dots} gap={20}   */
+/* size={1.2} /> inside <ReactFlow className="zenith-canvas">. The class     */
+/* sets the ground to `--canvas` and the dots to the hairline colour, in    */
+/* both themes.                                                             */
+/* ------------------------------------------------------------------------ */
+.react-flow.zenith-canvas {
+  --xy-background-color: var(--canvas);
+  --xy-background-pattern-color: var(--line-strong);
+  background: var(--canvas);
+}
+
+.react-flow.zenith-canvas .react-flow__background {
+  background: var(--canvas);
+}
+
+.react-flow.zenith-canvas .react-flow__background pattern circle {
+  opacity: 0.55;
+}
+
+/* The card draws its own frame, focus ring and selection; React Flow's node
+   chrome would double it. */
+.react-flow .react-flow__node-route,
+.react-flow .react-flow__node-service,
+.react-flow .react-flow__node-resource {
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.react-flow .react-flow__node:focus,
+.react-flow .react-flow__node:focus-visible {
+  outline: none;
+}
+
+/* Ports exist for geometry only — the edge draws its endpoint dots. */
+.react-flow .react-flow__handle {
+  pointer-events: none;
+}

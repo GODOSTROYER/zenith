@@ -78,6 +78,8 @@ export function Stepper({
       title={disabled ? (disabledReason ?? "Locked.") : undefined}
       className={cx(
         "inline-flex h-[38px] w-[132px] shrink-0 items-stretch overflow-hidden rounded-ctl border border-control-line bg-bg2 [@media(pointer:coarse)]:h-11",
+        // the box clips its children, so the focused value rings the whole stepper instead (F-kit item 8)
+        "has-focus-visible:border-focus has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus has-focus-visible:outline-solid",
         disabled && "opacity-55",
         className
       )}
@@ -102,7 +104,7 @@ export function Stepper({
         aria-valuemax={Number.isFinite(max) ? max : undefined}
         aria-disabled={disabled || undefined}
         onKeyDown={onKey}
-        className="flex min-w-0 flex-1 items-center justify-center text-[14px] font-medium tabular-nums text-ink"
+        className="flex min-w-0 flex-1 items-center justify-center text-[14px] font-medium tabular-nums text-ink focus-visible:outline-none!"
       >
         {text}
       </div>

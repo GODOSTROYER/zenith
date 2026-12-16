@@ -115,7 +115,7 @@ export function ChoiceGroup({
           layout === "grid" && cx("grid grid-cols-1 gap-2.5", columns === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"),
           layout === "stack" && "flex flex-col gap-2.5",
           layout === "list" &&
-            "flex flex-col overflow-hidden rounded-card border border-line [&>*+*]:border-t [&>*+*]:border-line",
+            "flex flex-col overflow-hidden rounded-card border border-control-line [&>*+*]:border-t [&>*+*]:border-line",
           className
         )}
       >
@@ -180,13 +180,17 @@ export function ChoiceCard({
         }
       }}
       className={cx(
-        "group relative flex min-h-16 min-w-0 cursor-pointer items-center gap-3.5 px-4 py-3 text-left",
+        "group relative flex min-h-16 min-w-0 cursor-pointer items-center text-left",
         "transition-colors duration-[var(--dur-fast)] focus-visible:z-10",
         list
-          ? cx(selected ? "bg-signal-dim" : "hover:bg-inset", "px-5 py-4")
+          ? // 41: the ring is drawn inside the row, since the list clips its children
+            cx(
+              selected ? "bg-signal-dim" : "hover:bg-inset",
+              "gap-3 px-3.5 py-[18px] focus-visible:rounded-none! focus-visible:outline-offset-[-2px]!"
+            )
           : cx(
-              "rounded-card border",
-              selected ? "border-signal bg-signal-dim" : "border-line bg-bg2 hover:border-line-strong"
+              "gap-3.5 rounded-card border px-4 py-3 focus-visible:rounded-card!",
+              selected ? "border-signal bg-signal-dim" : "border-control-line bg-bg2 hover:border-line-strong"
             ),
         disabled && "cursor-not-allowed opacity-55",
         className
@@ -198,13 +202,13 @@ export function ChoiceCard({
           aria-hidden="true"
           className={cx(
             "inline-flex shrink-0 [&_svg]:h-4 [&_svg]:w-4",
-            selected ? "text-signal-text" : "text-ink-mute"
+            selected ? "text-signal-text" : "text-ink"
           )}
         >
           {icon}
         </span>
       )}
-      <span className="flex min-w-0 flex-1 flex-col gap-1">
+      <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
         <span className="flex min-w-0 items-baseline gap-2">
           <span className="min-w-0 truncate text-[14.5px] font-semibold leading-5 text-ink">{title}</span>
           {badge != null && (
@@ -236,7 +240,8 @@ function Radio({ on }: { on: boolean }) {
       aria-hidden="true"
       className={cx(
         "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border bg-bg2",
-        on ? "border-signal" : "border-control-line"
+        // the empty ring carries the "this is a choice" cue, so it keeps 3:1 (F-kit item 8)
+        on ? "border-signal" : "border-ink-faint"
       )}
     >
       {on && <span className="h-2 w-2 rounded-full bg-signal" />}

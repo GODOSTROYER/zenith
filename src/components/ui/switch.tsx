@@ -10,6 +10,8 @@ export interface SwitchProps {
   disabledReason?: string;
   /** accessible name when there is no surrounding `<Field>` */
   label?: string;
+  /** ids of elements describing the switch; merged with a surrounding `<Field>`'s help */
+  "aria-describedby"?: string;
   id?: string;
   className?: string;
 }
@@ -21,10 +23,11 @@ export function Switch({
   disabled = false,
   disabledReason,
   label,
+  "aria-describedby": describedBy,
   id,
   className,
 }: SwitchProps) {
-  const f = useFieldProps(id, { "aria-label": label });
+  const f = useFieldProps(id, { "aria-label": label, "aria-describedby": describedBy });
   return (
     <button
       type="button"

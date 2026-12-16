@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { cx } from "@/lib/format";
 import { Switch } from "./switch";
 
@@ -10,7 +10,7 @@ export interface ToggleRowProps {
   description?: ReactNode;
   checked: boolean;
   onChange: (checked: boolean) => void;
-  /** a word before the switch, e.g. "On" / "Off" / "Locked" (31) */
+  /** a word before the switch, e.g. "Can deploy" / "Needs approval" / "Locked" (31); ink and semibold while on */
   stateLabel?: ReactNode;
   disabled?: boolean;
   /** required when disabled — why, shown as the switch's tooltip and under the help */
@@ -41,15 +41,6 @@ export function ToggleRow({
   const describedBy = [description != null ? descId : null, disabled && disabledReason ? reasonId : null]
     .filter(Boolean)
     .join(" ");
-  // `Switch` takes its description only from a surrounding `Field`; set it on
-  // the rendered switch instead of widening the Switch API.
-  const wrap = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const el = wrap.current?.querySelector('[role="switch"]');
-    if (!el) return;
-    if (describedBy) el.setAttribute("aria-describedby", describedBy);
-    else el.removeAttribute("aria-describedby");
-  }, [describedBy]);
   return (
     <div
       className={cx(
@@ -75,19 +66,18 @@ export function ToggleRow({
       </div>
       <div className="flex shrink-0 items-center gap-2.5">
         {stateLabel != null && (
-          <span aria-hidden="true" className="text-[13px] text-ink-mute">
+          <span aria-hidden="true" className={cx("text-[13.5px]", checked ? "font-semibold text-ink" : "text-ink-mute")}>
             {stateLabel}
           </span>
         )}
-        <span ref={wrap} className="inline-flex">
-          <Switch
-            id={switchId}
-            checked={checked}
-            onChange={onChange}
-            disabled={disabled}
-            disabledReason={disabledReason}
-          />
-        </span>
+        <Switch
+          id={switchId}
+          checked={checked}
+          onChange={onChange}
+          disabled={disabled}
+          disabledReason={disabledReason}
+          aria-describedby={describedBy || undefined}
+        />
       </div>
     </div>
   );

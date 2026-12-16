@@ -15,7 +15,7 @@ export interface SegmentedControlProps<T extends string = string> {
   options: SegmentedOption<T>[];
   value: T;
   onChange: (value: T) => void;
-  /** `lg`: the project bar's view tabs (05, 07) — 37px segments, 13px labels, at least 88px wide. */
+  /** `lg`: the project bar's view tabs (05, 07) — 37px segments, 13px labels, at least 88px wide from 640px. */
   size?: "sm" | "md" | "lg";
   /** accessible name for the group */
   label?: string;
@@ -118,7 +118,7 @@ export function SegmentedControl<T extends string = string>({
               "rounded-[calc(var(--r-ctl)-2px)] font-medium whitespace-nowrap",
               block && "flex-1",
               "transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)]",
-              size === "sm" ? "h-[26px] px-2.5 text-[13px]" : size === "lg" ? "h-[37px] min-w-[88px] px-4 text-[13px]" : "h-8 px-3.5 text-[14px]",
+              size === "sm" ? "h-[26px] px-2.5 text-[13px]" : size === "lg" ? "h-[37px] px-3 text-[13px] sm:min-w-[88px] sm:px-4" : "h-8 px-3.5 text-[14px]",
               o.disabled
                 ? "cursor-not-allowed text-ink-faint"
                 : active

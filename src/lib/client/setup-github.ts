@@ -1,0 +1,154 @@
+"use client";
+/**
+ * 33 Connect GitHub — browser calls over the existing GitHub App routes
+ * (`/api/platform/v1/github/*`, all `workspaceRole: "admin"`, same-origin
+ * session only). Nothing here is new backend: the same requests
+ * `components/sources/repository-picker.tsx`, `p/[slug]/repository` and
+ * `platform/source/source-panel.tsx` make, with the workspace header.
+ */
+import { useCallback, useEffect, useState } from "react";
+import { api } from "@/lib/client/api";
+import type { GithubBindingRead, GithubBindingSummary } from "@/lib/view/setup-github";
+
+const BASE = "/api/platform/v1/github";
+
+function init(workspaceId: string, extra?: RequestInit): RequestInit {
+  return { credentials: "same-origin", ...extra, headers: { "x-zenith-workspace": workspaceId, ...(extra?.headers ?? {}) } };
+}
+
+export interface BindingList {
+  appConfigured: boolean;
+  bindings: GithubBindingSummary[];
+  nextCursor: string | null;
+}
+
+export function readBindings(workspaceId: string, signal?: AbortSignal): Promise<BindingList> {
+  return api<BindingList>(`${BASE}/binding`, init(workspaceId, { signal }));
+}
+
+export interface GithubBranch {
+  name: string;
+  commitSha: string;
+  protected: boolean;
+}
+
+export function readBranches(
+  workspaceId: string,
+  bindingId: string,
+  signal?: AbortSignal
+): Promise<{ branches: GithubBranch[]; nextCursor?: string | null }> {
+  const query = new URLSearchParams({ bindingId });
+  return api(`${BASE}/branches?${query}`, init(workspaceId, { signal }));
+}
+
+/** The inspection fields this screen reads (`SourceInspection` in repository-picker has the rest). */
+export interface GithubInspection {
+  owner: string;
+  repo: string;
+  repositoryId: number;
+  bindingId?: string;
+  bindingVersion?: number;
+  viaBinding: boolean;
+  commitSha: string;
+  candidates: { root: string; strategy: string; dockerfile?: string; language?: string; needsDockerfile?: boolean; confidence: string; note: string }[];
+  selected?: GithubInspection["candidates"][number];
+  monorepo: boolean;
+  truncated: boolean;
+  unknowns: string[];
+}
+
+/** Static build detection on a connected repository at a ref (nothing is executed). */
+export function inspectRepository(
+  workspaceId: string,
+  input: { repository: string; ref: string; root?: string; commit?: string },
+  signal?: AbortSignal
+): Promise<GithubInspection> {
+  const query = new URLSearchParams({
+    repository: input.repository,
+    accessKind: "installed",
+    ref: input.commit ?? input.ref,
+    root: input.root ?? "",
+    contextDir: "",
+  });
+  return api<GithubInspection>(`${BASE}/inspect?${query}`, init(workspaceId, { signal }));
+}
+
+export interface ProjectSourceView {
+  projectId: string;
+  bindingId: string;
+  repository: string;
+  ref: string;
+  root: string;
+  contextDir: string;
+  version: number;
+}
+
+export function readProjectSource(
+  workspaceId: string,
+  projectId: string,
+  signal?: AbortSignal
+): Promise<{ source: ProjectSourceView | null; version: number }> {
+  const query = new URLSearchParams({ projectId });
+  return api(`${BASE}/project-source?${query}`, init(workspaceId, { signal }));
+}
+
+/** Attach a connected repository to the project (as `p/[slug]/repository` does). */
+export function attachProjectSource(
+  workspaceId: string,
+  body: { projectId: string; bindingId: string; expectedVersion: number; ref: string; root: string; contextDir: string }
+): Promise<{ source: ProjectSourceView; version: number }> {
+  return api(`${BASE}/project-source`, init(workspaceId, { method: "POST", body: JSON.stringify(body) }));
+}
+
+/**
+ * Install-first GitHub App discovery: returns the github.com install URL.
+ * The server only accepts `/platform/source` or `/platform/coding-agent` as a
+ * return path, and the discovery callback always lands on `/platform/source`,
+ * where the admin picks repositories; see the screen's note.
+ */
+export function beginGithubInstall(workspaceId: string): Promise<{ installUrl: string }> {
+  return api(`${BASE}/discovery`, init(workspaceId, { method: "POST", body: JSON.stringify({ returnTo: "/platform/source" }) }));
+}
+
+/** GitHub is the only destination an install link may send the browser to. */
+export function isGithubUrl(value: string | undefined): value is string {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return url.origin === "https://github.com" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The binding read as a `GithubBindingRead`, with a retry. `enabled: false`
+ * (non-admins — the route is admin-only) skips the request and returns null.
+ */
+export function useGithubBindings(
+  workspaceId: string,
+  enabled: boolean,
+  describeError: (error: unknown) => string
+): { read: GithubBindingRead | null; retry: () => void } {
+  const [attempt, setAttempt] = useState(0);
+  const [read, setRead] = useState<GithubBindingRead>({ status: "loading" });
+  const describe = useCallback((error: unknown) => describeError(error), [describeError]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    setRead({ status: "loading" });
+    readBindings(workspaceId, controller.signal)
+      .then((out) => {
+        if (!controller.signal.aborted)
+          setRead({ status: "ready", appConfigured: out.appConfigured, bindings: out.bindings ?? [], hasMore: Boolean(out.nextCursor) });
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setRead({ status: "error", message: describe(error) });
+      });
+    return () => controller.abort();
+  }, [workspaceId, enabled, attempt, describe]);
+
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return { read: enabled ? read : null, retry };
+}

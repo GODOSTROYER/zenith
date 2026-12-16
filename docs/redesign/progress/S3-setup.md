@@ -25,3 +25,20 @@ old chrome; no screen is `verified` until the integration branch is merged and c
   attempt semantics are wanted.
 
 ## Verification
+
+## Hand-off note (save point — usage limit, workers stopped mid-task)
+
+- Status: all S3 screens are **in progress, unreviewed, untested**. None typechecked, linted or tested at this commit.
+- Workers were stopped mid-work; files may be half-finished or not compile:
+  - A (04, 04b): `setup/page.tsx`, `setup/first-service.tsx`, `setup/_parts/`, `setup/review/**`,
+    `src/lib/view/setup-first-service.ts`, `src/lib/client/setup-first-service.ts`.
+  - B (04c/d/e): `setup/deploy/[deploymentId]/**`, `src/lib/view/setup-deploy.ts`, `src/lib/client/setup-deploy.ts`.
+  - C (33): `setup/github/**` (consent + choose-step), `src/lib/view/setup-github.ts`, `src/lib/client/setup-github.ts`.
+  - D (34, 46): `p/[slug]/cloud-accounts/**` (`_components/`, `health/`), `workspace/cloud-accounts/**`,
+    `src/lib/view/setup-connections.ts`.
+- No tests yet under `tests/redesign/setup/`.
+- Next: resume each worker area (brief: scratchpad `common-brief.md` is lost with the container — rebuild from
+  `docs/redesign/slices/S3-setup.md` + map §04–46), run `node scripts/redesign/typecheck-paths.mjs` per area, write
+  tests, visual compare vs reference frames, then full typecheck/lint/test, update the table above.
+- Shared request to file: cloud-accounts components live in `p/[slug]/cloud-accounts/_components/` and are
+  imported by `workspace/cloud-accounts/**`; should move to `src/components/cloud-accounts/` at integration.

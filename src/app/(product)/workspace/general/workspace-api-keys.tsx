@@ -1,6 +1,6 @@
 "use client";
 /**
- * All keys — every member's API keys in the active workspace, for admins.
+ * Workspace API keys — every member's API keys in the active workspace, for admins.
  * Admins can revoke any active key; owners keep creating their own keys on
  * the Account screen.
  */
@@ -24,8 +24,8 @@ import {
   RevokeKeyDialog,
   mutedRow,
   useApiKeys,
-} from "../account/account-api-keys";
-import { API_KEYS_PATH, ownerLabel, sortKeys, type ApiKeyView } from "../account/api-keys-format";
+} from "../../account/account-api-keys";
+import { API_KEYS_PATH, ownerLabel, sortKeys, type ApiKeyView } from "../../account/api-keys-format";
 
 type Filter = "active" | "all";
 
@@ -125,7 +125,7 @@ export function WorkspaceKeysCard({ currentUserId }: { currentUserId?: string })
   return (
     <div data-testid="workspace-keys-card">
       <Card
-        title="All keys"
+        title="Workspace API keys"
         subtitle="Review every member's API keys in this workspace and revoke any you no longer trust."
         actions={filterControl || undefined}
         padded={!(data && all.length > 0)}
@@ -141,7 +141,7 @@ export function WorkspaceKeysCard({ currentUserId }: { currentUserId?: string })
               title="No API keys in this workspace"
               body="When members create API keys for scripts or CI, they appear here so you can review and revoke them."
               action={
-                <Link href="/account#api-keys" className="text-[13px] text-signal underline">
+                <Link href="/account#api-keys" className="text-[13px] font-medium text-signal-text hover:underline underline-offset-4">
                   Create your own key
                 </Link>
               }

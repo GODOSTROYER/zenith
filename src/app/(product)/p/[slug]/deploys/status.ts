@@ -30,13 +30,23 @@ export const STATUS_LABEL: Record<DeploymentStatus, string> = {
   applying: "Applying",
   verifying: "Verifying",
   succeeded: "Succeeded",
-  failed: "Failed",
+  // "Stopped" for both: the design's one word for a run that did not land.
+  failed: "Stopped",
   rolling_back: "Rolling back",
   rolled_back: "Rolled back",
-  cancelled: "Cancelled",
+  cancelled: "Stopped",
 };
 
 export const isLive = (s: DeploymentStatus) => !TERMINAL.includes(s);
+
+/**
+ * The badge one deployment wears on 08: "Live" for the one that put the
+ * environment's running revision there, otherwise its status word.
+ */
+export function deploymentBadge(d: Pick<Deployment, "status">, isLiveRelease: boolean): { tone: DotStatus; label: string } {
+  if (isLiveRelease) return { tone: "ok", label: "Live" };
+  return { tone: STATUS_DOT[d.status], label: STATUS_LABEL[d.status] };
+}
 
 /** One page of `GET /api/environments/:id/deployments`. */
 export interface DeploymentPage {

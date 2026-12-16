@@ -1,9 +1,15 @@
 import type { Metadata } from "next";
-import { ScreenPlaceholder } from "@/components/screens/screen-placeholder";
+import { Suspense } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { SourceView } from "./source-view";
 
 export const metadata: Metadata = { title: "Source activity" };
 
-/** Scaffold (Wave 0) — replaced by the real screen in S8 deploys. */
+/** 45 Source activity — the repository, automatic deploys and recent pushes. */
 export default function Page() {
-  return <ScreenPlaceholder title="Source activity" screens={["45"]} slice="S8 deploys" />;
+  return (
+    <Suspense fallback={<div className="p-10"><Skeleton height={28} width="30%" /></div>}>
+      <SourceView />
+    </Suspense>
+  );
 }

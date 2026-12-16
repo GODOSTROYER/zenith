@@ -2,6 +2,8 @@
 import { useState } from "react";
 import {
   Activity,
+  ArrowRight,
+  ChevronRight,
   Box,
   Braces,
   Cpu,
@@ -40,6 +42,16 @@ import { Stepper } from "@/components/ui/stepper";
 import { ToggleRow } from "@/components/ui/toggle-row";
 import { Demo, PANEL_PLACE, PanelFrame, Section } from "./kit-parts";
 
+function Conn({ from, fromKind, to, toKind }: { from: string; fromKind: "nextjs" | "nodejs"; to: string; toKind: "nodejs" | "postgres" }) {
+  return (
+    <span className="flex items-center gap-2 text-[15px] font-semibold text-ink">
+      <ServiceMark kind={fromKind} size={18} /> {from}
+      <ArrowRight aria-hidden="true" className="mx-1.5 h-4 w-4 text-ink-mute" />
+      <ServiceMark kind={toKind} size={18} /> {to}
+    </span>
+  );
+}
+
 /** Gallery sections owned by worker group B. */
 export function KitSectionsB() {
   const [entityOpen, setEntityOpen] = useState(true);
@@ -74,7 +86,7 @@ export function KitSectionsB() {
                   </StatusBadge>
                 }
                 subtitle="api.atlas.app"
-                action={<Button variant="link" arrow>Domains</Button>}
+                action={<Button variant="link">Domains <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" /></Button>}
               >
                 <Tabs
                   spread
@@ -100,6 +112,7 @@ export function KitSectionsB() {
                   <StatTile size="compact" label="Memory" value="430 MiB" href="#StatTile" />
                 </StatTileGroup>
                 <PanelSection
+                  className="pt-6"
                   title="Connections"
                   action={<Button variant="ghost" size="sm" icon={<Plus className="h-4 w-4" />}>Connect</Button>}
                 >
@@ -107,20 +120,20 @@ export function KitSectionsB() {
                     <KeyValueRow
                       variant="action"
                       href="#KeyValueRow"
-                      label={<span className="flex items-center gap-2 text-ink"><ServiceMark kind="nextjs" size={16} /> web → api</span>}
+                      label={<Conn from="web" fromKind="nextjs" to="api" toKind="nodejs" />}
                       value=""
                     />
                     <KeyValueRow
                       variant="action"
                       href="#KeyValueRow"
-                      label={<span className="flex items-center gap-2 text-ink"><ServiceMark kind="nodejs" size={16} /> api → Postgres</span>}
+                      label={<Conn from="api" fromKind="nodejs" to="Postgres" toKind="postgres" />}
                       value=""
                     />
                     <KeyValueRow
                       variant="action"
                       onClick={() => undefined}
                       icon={<GitCommitHorizontal />}
-                      label={<span className="text-ink">Revision 2</span>}
+                      label={<span className="text-[15px] font-medium text-ink">Revision 2</span>}
                       value=""
                       meta="16 min ago"
                     />
@@ -160,7 +173,7 @@ export function KitSectionsB() {
                   </div>
                 </PanelSection>
                 <PanelSection title="Hosting" divider>
-                  <KeyValueList>
+                  <KeyValueList dense>
                     <KeyValueRow label="Provider" value="Zenith" />
                     <KeyValueRow label="Region" value="us-east-1" mono />
                   </KeyValueList>
@@ -184,12 +197,19 @@ export function KitSectionsB() {
               <PanelHeader variant="task" title="Domains & networking" breadcrumb={["web", "Production"]} onBack={() => undefined} />
               <PanelBody>
                 <PanelSection
+                  size="sm"
                   title="Public address"
-                  action={<StatusBadge tone="ok" variant="soft">HTTPS active</StatusBadge>}
+                  action={<StatusBadge tone="ok" variant="soft" icon={<ShieldCheck />}>HTTPS active</StatusBadge>}
                 >
                   <AddressField label="Public address" value="atlas.zenith.app" href="https://atlas.zenith.app" />
                 </PanelSection>
-                <PanelSection title="Private network" icon={<Network />} description="Only services in this project can use this address." divider>
+                <PanelSection
+                  size="sm"
+                  title="Private network"
+                  action={<Network aria-hidden="true" className="h-4 w-4 text-ink-mute" />}
+                  description="Only services in this project can use this address."
+                  divider
+                >
                   <AddressField label="Private address" value="web.atlas.internal" icon={null} className="mt-2" />
                   <KeyValueList className="mt-3">
                     <KeyValueRow label="Service port" value="3000" variant="editable" mono onEdit={() => undefined} />

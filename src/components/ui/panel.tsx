@@ -87,8 +87,9 @@ export function Panel({ open, onClose, labelledBy, title, children, className }:
         aria-label={title}
         tabIndex={-1}
         className={cx(
-          "flex min-h-0 w-full flex-col overflow-hidden bg-bg2 text-ink outline-none",
-          "lg:w-[468px] lg:rounded-[calc(var(--r-card)+2px)] lg:border lg:border-line lg:shadow-card",
+          "flex min-h-0 w-full flex-col overflow-hidden bg-bg1 text-ink outline-none",
+          // 14px corner measured on 11, 14, 17, 21, 28 (light and dark); see F-kit item 4
+          "lg:w-[468px] lg:rounded-[calc(var(--r-card)+4px)] lg:border lg:border-control-line lg:shadow-card",
           className
         )}
       >
@@ -170,6 +171,8 @@ export function PanelHeader({
 }: PanelHeaderProps) {
   const ctx = useContext(PanelContext);
   const ruled = divider ?? variant !== "entity";
+  // 28: a bare "← Incident details" bar is a tighter 66px strip
+  const compactTask = variant === "task" && breadcrumb == null && subtitle == null;
   const heading = (cls: string) => (
     <h2 id={ctx?.headingId} data-panel-heading tabIndex={-1} className={cx("min-w-0 font-semibold text-ink outline-none", cls)}>
       {title}
@@ -206,17 +209,18 @@ export function PanelHeader({
             {mark}
           </IconTile>
         )}
-        <div className="min-w-0 flex-1">
+        {/* fitted, not flex-1: the action ends under the status (11 "Domains ›") */}
+        <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            {heading("truncate text-[22px] leading-7 tracking-[-0.01em]")}
+            {heading("truncate text-[22px] leading-6 tracking-[-0.01em]")}
             {status}
           </div>
-          <div className="mt-1 flex min-w-0 items-center justify-between gap-3">
-            {subtitle != null && <p className="min-w-0 truncate font-mono text-[12.5px] text-ink-mute">{subtitle}</p>}
-            {action && <div className="flex shrink-0 items-center text-[13.5px] font-semibold text-signal-text">{action}</div>}
+          <div className="mt-1 flex min-h-5 min-w-0 items-center justify-between gap-3">
+            {subtitle != null && <p className="min-w-0 truncate font-mono text-[12.5px] leading-5 text-ink-mute">{subtitle}</p>}
+            {action && <div className="ml-auto flex shrink-0 items-center text-[13.5px] font-semibold text-signal-text">{action}</div>}
           </div>
         </div>
-        {closeBtn}
+        <span className="ml-auto inline-flex shrink-0">{closeBtn}</span>
       </div>
     );
   } else if (variant === "icon") {
@@ -228,19 +232,19 @@ export function PanelHeader({
           </IconTile>
         )}
         <div className="min-w-0 flex-1">
-          {heading("truncate text-[19px] leading-6")}
-          {subtitle != null && <p className="mt-0.5 truncate text-[13.5px] leading-5 text-ink-mute">{subtitle}</p>}
+          {heading("truncate text-[19px] leading-5")}
+          {subtitle != null && <p className="mt-1 truncate text-[13.5px] leading-5 text-ink-mute">{subtitle}</p>}
         </div>
         {closeBtn}
       </div>
     );
   } else if (variant === "task") {
-    const compact = breadcrumb == null && subtitle == null;
+    const compact = compactTask;
     row = (
       <div className={cx("flex min-w-0 gap-2.5", compact ? "items-center" : "items-start")}>
-        {back && <span className={cx("inline-flex", !compact && "mt-1.5")}>{back}</span>}
+        {back && <span className={cx("inline-flex", !compact && "mt-1")}>{back}</span>}
         <div className="min-w-0 flex-1">
-          {heading(compact ? "truncate text-[16px] leading-6" : "truncate text-[19px] leading-7")}
+          {heading(compact ? "truncate text-[15px] leading-6" : "truncate text-[19px] leading-6")}
           {crumbLine}
           {subtitle != null && <p className="mt-0.5 truncate text-[13.5px] leading-5 text-ink-mute">{subtitle}</p>}
         </div>
@@ -255,7 +259,7 @@ export function PanelHeader({
           {closeBtn}
         </div>
         {(breadcrumb != null || action) && (
-          <div className="mt-2 flex min-w-0 items-center justify-between gap-3">
+          <div className="mt-3 flex min-w-0 items-center justify-between gap-3">
             {crumbLine ? <div className="min-w-0 [&>p]:mt-0">{crumbLine}</div> : <span />}
             {action && <div className="flex shrink-0 items-center">{action}</div>}
           </div>
@@ -265,10 +269,11 @@ export function PanelHeader({
   }
 
   return (
-    <header className={cx("shrink-0 px-5 pt-5 sm:px-7 sm:pt-6", className)}>
-      <div className={cx(ruled ? "border-b border-line pb-5" : children ? "pb-3" : "pb-4")}>
+    <header className={cx("shrink-0 px-5 sm:px-7", compactTask ? "pt-4" : "pt-5 sm:pt-6", className)}>
+      <div className={cx(ruled ? cx("border-b border-line", variant === "page" ? "pb-6" : compactTask ? "pb-[18px]" : "pb-5") : children ? (variant === "entity" ? undefined : "pb-3") : "pb-4")}>
         {row}
-        {children && <div className="mt-4">{children}</div>}
+        {/* entity (11): the tabs sit close under the title block and their own rule ends the header */}
+        {children && <div className={variant === "entity" ? "mt-2.5" : "mt-4"}>{children}</div>}
       </div>
     </header>
   );
@@ -299,22 +304,24 @@ export interface PanelSectionProps {
   description?: ReactNode;
   /** hairline above the section (sections after the first are ruled on 14) */
   divider?: boolean;
+  /** title size: `md` 17px (11 "Connections", 14 "Hosting"); `sm` 15px (21 "Public address", "Private network") */
+  size?: "md" | "sm";
   children?: ReactNode;
   className?: string;
 }
 
 /** A titled group inside `PanelBody`. */
-export function PanelSection({ title, icon, action, description, divider = false, children, className }: PanelSectionProps) {
+export function PanelSection({ title, icon, action, description, divider = false, size = "md", children, className }: PanelSectionProps) {
   const id = useId();
   return (
     <section
       aria-labelledby={title != null ? id : undefined}
-      className={cx("py-5", divider && "border-t border-line", className)}
+      className={cx("py-4", divider && "border-t border-line", className)}
     >
       {title != null && (
         <div className="mb-2 flex min-w-0 flex-col gap-1">
           <div className="flex min-h-8 min-w-0 items-center justify-between gap-3">
-            <h3 id={id} className="flex min-w-0 items-center gap-2.5 text-[17px] font-semibold leading-6 text-ink">
+            <h3 id={id} className={cx("flex min-w-0 items-center gap-2.5 font-semibold text-ink", size === "md" ? "text-[17px] leading-6" : "text-[15px] leading-5")}>
               {icon && <span aria-hidden="true" className="inline-flex shrink-0 [&_svg]:h-4 [&_svg]:w-4">{icon}</span>}
               <span className="min-w-0 truncate">{title}</span>
             </h3>

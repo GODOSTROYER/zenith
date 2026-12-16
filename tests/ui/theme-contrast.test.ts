@@ -88,10 +88,17 @@ it("draws the redesign's palette: white and near-black grounds, one orange", () 
   const dark = colors(root);
   const day = { ...dark, ...colors(light) };
   expect([day.bg0, day.bg2, day.canvas, day.inset]).toEqual(["#ffffff", "#ffffff", "#fafafa", "#f5f5f5"]);
-  expect([dark.bg0, dark.bg2, dark.bg3, dark.canvas]).toEqual(["#1a1816", "#211f1d", "#2a2827", "#141414"]);
+  expect([dark.bg0, dark.bg2, dark.inset, dark.canvas]).toEqual(["#1a1816", "#211f1d", "#2a2827", "#141414"]);
   expect(day.signal).toBe("#ff5e1e");
   expect(dark.signal).toBe("#ff5e1e");
   // Legacy Navigator screens follow the brand orange, not the old violet.
   expect(day["nav-accent"]).toBe(day["signal-text"]);
   expect(dark["nav-accent"]).toBe(dark["signal-text"]);
+});
+
+it.each(Object.keys(themes) as Theme[])("keeps %s hover and selection visible: raised, inset and card are distinct", (theme) => {
+  const tokens = { ...colors(root), ...colors(themes[theme]) };
+  // Hover and selected states fill with `inset`; on a raised (`bg3`) surface they must still show.
+  expect(tokens.inset, `${theme}: inset vs bg3`).not.toBe(tokens.bg3);
+  expect(tokens.inset, `${theme}: inset vs bg2`).not.toBe(tokens.bg2);
 });

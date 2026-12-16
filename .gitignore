@@ -18,3 +18,6 @@ next-env.d.ts
 
 # graphify knowledge-graph cache and outputs
 graphify-out/
+
+# written by `next dev` (experimental.agentUpgrade) on every run; not project documentation
+/AGENTS.md

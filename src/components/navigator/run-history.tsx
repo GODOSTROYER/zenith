@@ -8,8 +8,8 @@ import { TimeAgo } from "@/components/ui/time-ago";
 import { cx } from "@/lib/format";
 import type { Deployment, NavigatorRun } from "@/lib/domain/types";
 import { isExecutable } from "@/lib/navigator/shared";
-import { NavigatorGlyph } from "./glyph";
-import { gimbalPresentationFor, gimbalStateForRun } from "./gimbal-state";
+import { GimbalMark } from "@/components/marks/gimbal-mark";
+import { gimbalPresentationFor } from "./gimbal-state";
 import { ProviderChecks } from "./provider-checks";
 import { RunReceipt, StepReceipt } from "./recorded-receipt";
 
@@ -21,7 +21,7 @@ export interface RunHistoryProps {
   activeRunId?: string;
 }
 
-/** Everything the Navigator has been asked to do on this project. */
+/** Everything Gimbal has been asked to do on this project. */
 export function RunHistory({ runs, loading, activeRunId, deployments = [] }: RunHistoryProps) {
   const past = (runs ?? []).filter((r) => r.id !== activeRunId);
 
@@ -36,9 +36,9 @@ export function RunHistory({ runs, loading, activeRunId, deployments = [] }: Run
   if (past.length === 0)
     return (
       <EmptyState
-        icon={<NavigatorGlyph size={18} className="text-nav-accent" />}
+        icon={<GimbalMark size={20} />}
         title="No earlier runs"
-        body="Every goal you give the Navigator is kept here with its steps, its results and its errors."
+        body="Every goal you give Gimbal is kept here with its steps, its results and its errors."
       />
     );
 
@@ -64,11 +64,7 @@ function HistoryRow({ run, deployments }: { run: NavigatorRun; deployments: Depl
         aria-expanded={open}
         className="flex w-full flex-wrap items-center gap-3 px-1 py-3 text-left transition-colors duration-[var(--dur-fast)] hover:bg-bg1"
       >
-        <NavigatorGlyph
-          size={20}
-          state={gimbalStateForRun(run)}
-          className="text-nav-accent"
-        />
+        <GimbalMark size={20} />
         <ChevronRight
           className={cx(
             "h-3.5 w-3.5 shrink-0 text-ink-faint transition-transform duration-[var(--dur-base)] [transition-timing-function:var(--ease-swift)]",

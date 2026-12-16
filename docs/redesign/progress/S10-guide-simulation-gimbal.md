@@ -14,6 +14,16 @@ F-canvas merge (playbook §1).
 | 62 | Simulation results | s1–s4 | in progress | — | — | — |
 | — | Gimbal panel + entry points | — | in progress | — | — | — |
 
+## Hand-off note (save point, usage limit)
+
+Workers were stopped mid-task; nothing below has been reviewed, typechecked or tested.
+- Done and committed earlier: `src/components/guide/types.ts`, `guide-context.ts` (`useGuide()`), `src/components/gimbal/gimbal-note-card.tsx`.
+- In progress, Worker A (guide engine, 54/56): `src/components/guide/guide-storage.ts`, `guide-engine.ts` exist; still missing: `guide-provider.tsx`, tour scrim, phone dock, `explain-mode.tsx`, `/guide` page rewrite, guide README, tests.
+- In progress, Worker B (content): `src/components/guide/content/` (tours/tips/explain partly written; `hooks.ts`, README and tests next).
+- In progress, Worker C (Gimbal): restyle edits in `src/components/navigator/{autonomy-dial,command-bar,run-history,run-panel,step-card}.tsx` (glyph → GimbalMark, copy Navigator → Gimbal); not started: `panels/gimbal/index.tsx`, `gimbal-link.tsx`, `ask-gimbal.tsx`, workbench refactor, README, tests. Existing `tests/navigator/**` may fail at this commit.
+- Worker D (Simulation 60–62): had not written files yet; `panels/simulate/index.tsx` is still the placeholder.
+- Worker briefs: the lead's session transcript (common rules were in the scratchpad, not committed). Next: re-brief workers from the files above, then review, full typecheck/lint/test, shared requests, report.
+
 ## Shared requests
 
 ## Decisions taken (where the map left a choice)

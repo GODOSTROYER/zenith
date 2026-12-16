@@ -50,11 +50,11 @@ export function CostPill() {
           aria-expanded={open}
           aria-label={`Estimated ${amount} for ${where}${pricing?.simulated ? ", simulated" : ""}${pending ? `, ${pending} pending change${pending === 1 ? "" : "s"}` : ""}`}
           onClick={() => setOpen((o) => !o)}
-          className="inline-flex h-full shrink-0 items-center gap-1.5 rounded-[5px] px-3 text-[14px] text-ink outline-none hover:bg-inset focus-visible:ring-2 focus-visible:ring-focus"
+          className="inline-flex h-full shrink-0 items-center gap-1.5 rounded-[5px] px-2 text-[14px] text-ink lg:px-3 outline-none hover:bg-inset focus-visible:ring-2 focus-visible:ring-focus"
         >
           <span className="text-[13px] text-ink-mute">Est.</span>
           <span className="font-semibold tnum">{amount}</span>
-          {pricing?.simulated && <span className="text-[12px] text-ink-faint">Simulated</span>}
+          {pricing?.simulated && <span className="hidden text-[12px] text-ink-faint lg:inline">Simulated</span>}
           {pending > 0 && (
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-signal" title={`${pending} pending`} />
           )}
@@ -95,7 +95,7 @@ function AddService() {
       href={href("", { panel: "add-service" })}
       data-tour="add-service"
       className={cx(
-        "inline-flex h-full shrink-0 items-center gap-1.5 rounded-[5px] bg-signal px-3.5 text-[14px] font-semibold text-on-signal outline-none",
+        "inline-flex h-full shrink-0 items-center gap-1.5 rounded-[5px] bg-signal px-2.5 text-[14px] font-semibold lg:px-3.5 text-on-signal outline-none",
         "transition-colors duration-[var(--dur-fast)] hover:bg-signal-strong focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1"
       )}
     >
@@ -135,7 +135,7 @@ export function ProjectToolbar({ slot }: { slot: (node: HTMLDivElement | null) =
       */}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:gap-4">
         <ViewTabs className="order-1 col-span-2 w-full lg:order-2 lg:col-span-1 lg:w-auto" />
-        <div className={cx("order-2 min-w-0 justify-start lg:order-1 lg:flex", onCanvas ? "flex" : "hidden")}>
+        <div className={cx("order-2 min-w-0 justify-start *:min-w-0 *:flex-1 lg:order-1 lg:flex lg:*:flex-none", onCanvas ? "flex" : "hidden")}>
           <HostingSelector className="max-w-full min-w-0 flex-1 lg:flex-none" />
         </div>
         <div

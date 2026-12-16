@@ -41,7 +41,7 @@ function Dot({ env, className }: { env: Pick<Environment, "class">; className?: 
 }
 
 const PILL =
-  "inline-flex h-10 min-w-0 shrink-0 items-center gap-2 rounded-ctl bg-inset px-3 text-[14px] font-medium text-ink " +
+  "inline-flex h-10 min-w-0 shrink-0 items-center gap-1.5 rounded-ctl bg-inset px-2.5 text-[14px] font-medium text-ink lg:gap-2 lg:px-3 " +
   "[@media(pointer:coarse)]:h-11";
 
 export function EnvironmentPill() {

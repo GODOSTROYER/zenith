@@ -44,7 +44,7 @@ export function ViewTabs({ className }: { className?: string }) {
               aria-current={active ? "page" : undefined}
               className={cx(
                 TAB,
-                "flex-1 px-3 lg:min-w-[86px] lg:flex-none lg:px-4",
+                "flex-1 px-1.5 lg:min-w-[86px] lg:flex-none lg:px-4",
                 active ? "bg-signal-dim text-signal-text" : "text-ink-mute hover:bg-inset hover:text-ink"
               )}
             >

@@ -53,7 +53,7 @@ export function ProjectBreadcrumb() {
         href="/overview"
         aria-label="Back to projects"
         className={cx(
-          "inline-flex h-10 shrink-0 items-center gap-2 rounded-ctl px-2 text-[15px] text-ink-mute outline-none",
+          "inline-flex h-10 shrink-0 items-center gap-2 rounded-ctl px-1.5 text-[15px] text-ink-mute outline-none lg:px-2",
           "hover:text-ink focus-visible:ring-2 focus-visible:ring-focus [@media(pointer:coarse)]:h-11"
         )}
       >

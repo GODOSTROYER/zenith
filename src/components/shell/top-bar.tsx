@@ -92,7 +92,9 @@ export function TopBar({ mode, actionsRef, contextRef }: TopBarProps) {
         <div ref={actionsRef} className="flex items-center gap-1 empty:hidden lg:gap-4" />
         {tabs && (
           <>
-            <AskGimbal variant="button" className="hidden lg:inline-flex" />
+            <span className="hidden lg:contents">
+              <AskGimbal variant="button" />
+            </span>
             {/* Phone, on Projects: Gimbal and the other tabs as icons (01). */}
             {onProjects && (
               <span className="flex items-center lg:hidden">
@@ -102,7 +104,11 @@ export function TopBar({ mode, actionsRef, contextRef }: TopBarProps) {
             )}
           </>
         )}
-        {projectBar && <AskGimbal variant="icon" className="hidden lg:inline-flex" />}
+        {projectBar && (
+          <span className="hidden lg:contents">
+            <AskGimbal variant="icon" />
+          </span>
+        )}
         {slug && mode.level === "project" && (
           <ShareProject slug={slug} name={projectName} />
         )}

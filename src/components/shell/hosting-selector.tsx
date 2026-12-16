@@ -54,16 +54,16 @@ export function HostingSelector({ className }: { className?: string }) {
           onClick={() => setOpen((o) => !o)}
           className={cx(
             TOOLBAR_GROUP,
-            "min-w-0 gap-2.5 px-3.5 text-[14px] text-ink outline-none",
+            "min-w-0 gap-2 px-3 text-[14px] lg:gap-2.5 lg:px-3.5 text-ink outline-none",
             "transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)]",
             "hover:border-line-strong focus-visible:ring-2 focus-visible:ring-focus [@media(pointer:coarse)]:h-11",
             className
           )}
         >
           {mark}
-          <span className="truncate font-medium">{hosting.name}</span>
-          {hosting.region && <span className="truncate font-mono text-[12.5px] text-ink-mute">{hosting.region}</span>}
-          {hosting.simulated && <span className="shrink-0 text-[12px] text-ink-faint">Simulated</span>}
+          <span className="hidden min-w-0 truncate font-medium sm:inline">{hosting.name}</span>
+          {hosting.region && <span className="min-w-0 truncate font-mono text-[12.5px] text-ink-mute">{hosting.region}</span>}
+          {hosting.simulated && <span className="hidden shrink-0 text-[12px] text-ink-faint lg:inline">Simulated</span>}
           <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-ink-mute" aria-hidden="true" />
         </button>
       }

@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { ScreenPlaceholder } from "@/components/screens/screen-placeholder";
+import { OverviewScreen } from "./overview-screen";
 
 export const metadata: Metadata = { title: "Overview" };
 
-/** Scaffold (Wave 0) — replaced by the real screen in S5 project-views. */
+/** 07 Overview — health, instances, monthly cost and the latest release of the selected environment. */
 export default function Page() {
-  return <ScreenPlaceholder title="Overview" screens={["07"]} slice="S5 project-views" />;
+  return <OverviewScreen />;
 }

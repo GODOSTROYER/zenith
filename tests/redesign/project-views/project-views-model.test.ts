@@ -34,7 +34,8 @@ describe("project-views model", () => {
     expect(primaryServiceId({ ...manifest, bindings: [] })).toBe("web");
     expect(primaryServiceId({ ...manifest, services: [] })).toBeUndefined();
     expect(subjectName("api")).toBe("API");
-    expect(subjectName("checkout")).toBe("checkout");
+    expect(subjectName("checkout")).toBe("Checkout");
+    expect(subjectName("web")).toBe("Web");
   });
 
   it("formats metrics as the design writes them", () => {

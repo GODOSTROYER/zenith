@@ -58,9 +58,12 @@ export function primaryServiceId(manifest: ManifestGraph | null | undefined): st
   return (manifest.services.find((s) => s.kind === "web") ?? manifest.services[0])?.id;
 }
 
-/** How a service name reads as the subject of a tile: "api" → "API", "checkout" → "checkout". */
+const ACRONYMS = new Set(["api", "cdn", "db", "sql", "ui", "gql", "grpc"]);
+
+/** How a service name reads as the subject of a tile: "api" → "API", "web" → "Web", "checkout" → "Checkout". */
 export function subjectName(name: string): string {
-  return name.length <= 3 ? name.toUpperCase() : name;
+  if (ACRONYMS.has(name.toLowerCase())) return name.toUpperCase();
+  return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 const grouped = (n: number, dp = 0) =>

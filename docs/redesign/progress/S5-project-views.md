@@ -13,6 +13,18 @@ Shared S5 layer (lead): `src/lib/client/project-views-running.ts` (`useRunningSy
 health, D6 statuses, primary service, provider, latest deployment) and `src/lib/view/project-views-model.ts`
 (node rows, primary service, metric formatting, healthy count, UTC clock).
 
+## Hand-off (save point, usage limit)
+- Done, committed: shared layer (`src/lib/client/project-views-running.ts`, `src/lib/view/project-views-model.ts`);
+  10 Metrics (`metrics/**`, `project-views-metrics.ts`); 07 Overview (`overview/{page,overview-screen,overview-parts}.tsx`,
+  `project-views-overview.ts`). Both typecheck/eslint/vitest clean on their paths; status `built`.
+- In progress (workers stopped mid-way, saved as-is): 27 Alerts (`overview/alerts/*`, `project-views-alerts.ts`; worker
+  said its typecheck passed, lint/screens not done, no tests yet); 09 Logs (`logs/*`, `project-views-logs.ts`,
+  `src/lib/client/project-views-logs.ts`; built, screenshots/tests not done). Not reviewed by the lead.
+- Next: review 27 and 09 against frames, add their tests, run full typecheck/lint/test, fill the status table,
+  shared requests below, report to orchestrator. Wait for F-shell/F-canvas merge before `verified`.
+- Shared requests to record: StatTile `role="radio"` option; Select icon slot; PageHeader phone actions on title row
+  / full width.
+
 ## Shared requests
 
 ## Decisions taken (where the map left a choice)

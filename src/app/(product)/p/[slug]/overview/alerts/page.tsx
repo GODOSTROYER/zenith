@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { ScreenPlaceholder } from "@/components/screens/screen-placeholder";
+import { AlertsScreen } from "./alerts-screen";
 
 export const metadata: Metadata = { title: "Alerts and health" };
 
-/** Scaffold (Wave 0) — replaced by the real screen in S5 project-views. */
+/** 27 Alerts and health — the overview's alerts and service health page. */
 export default function Page() {
-  return <ScreenPlaceholder title="Alerts and health" screens={["27"]} slice="S5 project-views" />;
+  return <AlertsScreen />;
 }

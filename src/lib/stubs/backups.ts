@@ -166,7 +166,7 @@ const get = readStub(
   {
     id: "backups.get",
     kind: "read",
-    summary: "One recovery point by id.",
+    summary: "One recovery point of a database by id — time, size, automatic or manual, recent or archived, status — for the restore review.",
     screens: ["52", "53"],
     replaceWith: "platform portability export record (src/lib/controlplane/db/repos/portability.ts)",
     label: "Example backup — Zenith doesn't list backups yet",

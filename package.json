@@ -43,6 +43,7 @@
     "seed": "tsx scripts/seed.ts",
     "smoke": "tsx scripts/smoke.ts",
     "screenshots": "tsx scripts/screenshots.ts",
+    "redesign:stubs": "tsx scripts/redesign/stubs-report.ts",
     "seed:users": "tsx scripts/seed-users.ts",
     "migrate:postgres": "tsx --env-file-if-exists=.env.local scripts/migrate-to-postgres.ts",
     "migrate:hosted": "tsx --env-file-if-exists=.env.local scripts/migrate-hosted-to-postgres.ts",

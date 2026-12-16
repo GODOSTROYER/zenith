@@ -39,7 +39,7 @@ function useStubLabel(stubId: string | undefined, skip: boolean): string | undef
       live = false;
     };
   }, [stubId, skip]);
-  return found?.id === stubId ? found.label : undefined;
+  return found && found.id === stubId ? found.label : undefined;
 }
 
 export function ExampleDataChip({ label, stubId, className }: ExampleDataChipProps) {

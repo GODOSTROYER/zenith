@@ -1,23 +1,22 @@
 "use client";
 /**
  * The map's keyboard behaviour, kept out of the component that draws it:
- * where focus goes when a panel closes, and what Escape and "/" do.
+ * where focus goes when a panel closes, and what Escape does.
  *
  * The roving tab stop itself lives on the nodes (see nodes.tsx) — these two
- * hooks are the parts that need the React Flow instance or a window listener.
+ * hooks are the parts that need the React Flow instance or a document listener.
+ * "/" belongs to Gimbal on the canvas (PLAN D14, `canvas/gimbal-pill.tsx`) and
+ * Escape on an open panel belongs to the panel (`ui/panel.tsx`).
  */
 import { useCallback, useEffect } from "react";
-import type { RefObject } from "react";
 import type { useReactFlow } from "@xyflow/react";
-import type { Binding } from "@/lib/domain/types";
-import type { InspectorTarget } from "@/components/inspector/inspector";
 
 type FlowApi = ReturnType<typeof useReactFlow>;
 
 export interface NodeFocus {
   /** Bring a node into view without changing the zoom the user chose. */
   centerOn: (id: string) => void;
-  /** Escape out of the inspector puts the caret back where it came from. */
+  /** Closing a panel puts the caret back on the node it came from. */
   focusNode: (id: string) => void;
 }
 
@@ -50,73 +49,33 @@ export function useNodeFocus(rf: FlowApi): NodeFocus {
 }
 
 export interface MapKeyboardOptions {
-  searchRef: RefObject<HTMLInputElement | null>;
   /** the node whose context menu is open, or null */
   menuNodeId: string | null;
   binding: boolean;
-  target: InspectorTarget | null;
-  bindings: Binding[];
   focusNode: (id: string) => void;
   closeMenu: () => void;
   exitBind: () => void;
-  /** `back` is the node focus should return to, when there is one */
-  closeTarget: (back: string | undefined) => void;
 }
 
-/** Escape unwinds one layer at a time — menu, then bind mode, then the panel. */
-export function useMapKeyboard({
-  searchRef,
-  menuNodeId,
-  binding,
-  target,
-  bindings,
-  focusNode,
-  closeMenu,
-  exitBind,
-  closeTarget,
-}: MapKeyboardOptions): void {
+/**
+ * Escape unwinds the map's own layers — the node menu, then connect mode —
+ * before an open panel sees it. Captured on the document so the panel's
+ * bubbling listener finds `defaultPrevented` and stays open.
+ */
+export function useMapKeyboard({ menuNodeId, binding, focusNode, closeMenu, exitBind }: MapKeyboardOptions): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      const typing =
-        el instanceof HTMLElement &&
-        (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
-
-      // "/" is the find shortcut everywhere else; it is here too.
-      if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        searchRef.current?.focus();
-        searchRef.current?.select();
-        return;
-      }
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       if (menuNodeId) {
+        e.preventDefault();
         closeMenu();
         focusNode(menuNodeId);
-      } else if (binding) exitBind();
-      else if (target) {
-        // Focus came from a node, so it goes back to that node — not to the
-        // top of the document, which is where it landed before.
-        closeTarget(
-          target.kind === "node"
-            ? target.nodeId
-            : target.kind === "binding"
-              ? bindings.find((b) => b.id === target.bindingId)?.from
-              : undefined
-        );
+      } else if (binding) {
+        e.preventDefault();
+        exitBind();
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [
-    searchRef,
-    menuNodeId,
-    binding,
-    target,
-    bindings,
-    focusNode,
-    closeMenu,
-    exitBind,
-    closeTarget,
-  ]);
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [menuNodeId, binding, focusNode, closeMenu, exitBind]);
 }

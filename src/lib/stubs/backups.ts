@@ -104,8 +104,10 @@ export interface SwitchPlan {
 const GB = 1024 ** 3;
 
 function exampleBackups(environmentId: string, resourceId: string, now: string): Backup[] {
+  /** before 02:00 UTC today's backup has not happened yet, so the newest one is yesterday's */
+  const shift = now.slice(11, 16) < "02:00" ? 1 : 0;
   /** 02:00 UTC on the day `days` before `now` — "Today, 02:00 UTC" */
-  const at = (days: number) => `${daysAgo(now, days).slice(0, 10)}T02:00:00.000Z`;
+  const at = (days: number) => `${daysAgo(now, days + shift).slice(0, 10)}T02:00:00.000Z`;
   return [
     { id: exampleId("backup", environmentId, resourceId, 0), resourceId, at: at(0), sizeBytes: Math.round(6.4 * GB), kind: "automatic", tier: "recent", status: "ready" },
     { id: exampleId("backup", environmentId, resourceId, 1), resourceId, at: at(1), sizeBytes: Math.round(6.2 * GB), kind: "automatic", tier: "recent", status: "ready" },
@@ -125,14 +127,22 @@ const policy = readStub(
     replaceWith: "PoliciesV2.backup (src/lib/resources/manifest-v2.ts), rds-compile.ts backupRetentionFor, providers/zenith/database.ts",
     label: "Example backup schedule — Zenith doesn't take backups yet",
   },
-  (_environmentId: string, resourceId: string): BackupPolicy => ({
+  (
+    _environmentId: string,
+    resourceId: string,
+    hints: { requested?: BackupPolicy["requested"]; enforcedBy?: BackupPolicy["enforcedBy"]; note?: string } = {}
+  ): BackupPolicy => ({
     resourceId,
-    requested: "daily",
-    enforcedBy: "zenith",
+    requested: hints.requested ?? "daily",
+    // Zenith never takes backups itself; a provider may (AWS RDS keeps 7 days).
+    enforcedBy: hints.enforcedBy ?? "none",
+    // example only: the manifest has no backup time or retention field
     schedule: { dailyAtUtc: "02:00", retentionDays: 7 },
-    storageEstimate: { usdMonthly: 0, basis: "included" },
-    protected: true,
-    note: "Daily at 02:00 UTC, kept for 7 days.",
+    // the catalog has no backup storage prices (LIMITATIONS.md) — never "Included"
+    storageEstimate: null,
+    // nothing verifies a successful backup, so nothing is "Protected"
+    protected: false,
+    note: hints.note ?? "Requested: daily. Zenith doesn't take backups itself.",
   })
 );
 
@@ -232,17 +242,19 @@ const restorePlan = readStub(
     environmentId: string,
     resourceId: string,
     backupId: string,
-    hints: { resourceName?: string; location?: string; projectMonthlyUsd?: number; now?: string } = {}
+    hints: { resourceName?: string; location?: string; projectMonthlyUsd?: number; copyMonthlyUsd?: number; now?: string } = {}
   ): RestorePlan => {
     const source = hints.resourceName ?? "postgres";
-    const point = exampleBackups(environmentId, resourceId, hints.now ?? EXAMPLE_NOW)[0]!;
+    const all = exampleBackups(environmentId, resourceId, hints.now ?? EXAMPLE_NOW);
+    const point = all.find((b) => b.id === backupId) ?? all[0]!;
     return {
       resourceId,
       recoveryPoint: { ...point, id: backupId },
       source,
       newName: `${source}-restore`,
       location: hints.location ?? "Zenith · us-east-1",
-      testCopyUsdMonthly: null,
+      // priced by the caller from the source's own size (pricing.ts) when it can; never assumed free
+      testCopyUsdMonthly: hints.copyMonthlyUsd ?? null,
       afterSwitchUsdMonthly: hints.projectMonthlyUsd ?? 65,
       notes: ["Changes made after this backup won't be in the copy. You can test it before switching."],
     };
@@ -268,13 +280,24 @@ const restoreStatus = readStub(
     replaceWith: "PortabilityRestore status (verified | mismatch)",
     label: NO_RESTORE,
   },
-  (environmentId: string, restoreId: string, hints: { resourceId?: string; to?: string; now?: string } = {}): RestoreProgress => ({
-    restoreId,
-    status: "running",
-    from: exampleBackups(environmentId, hints.resourceId ?? "", hints.now ?? EXAMPLE_NOW)[0]!,
-    to: hints.to ?? "postgres-restore",
-    safeToRetry: true,
-  })
+  (
+    environmentId: string,
+    restoreId: string,
+    hints: { resourceId?: string; backupId?: string; to?: string; now?: string } = {}
+  ): RestoreProgress => {
+    const all = exampleBackups(environmentId, hints.resourceId ?? "", hints.now ?? EXAMPLE_NOW);
+    const from = all.find((b) => b.id === hints.backupId) ?? all[0]!;
+    // the example of the design's state 3: an archived backup is slow to read and the restore stops
+    const archived = from.tier === "archived";
+    return {
+      restoreId,
+      status: archived ? "stopped" : "running",
+      from,
+      to: hints.to ?? "postgres-restore",
+      ...(archived ? { error: "The archived backup took too long to respond." } : {}),
+      safeToRetry: true,
+    };
+  }
 );
 
 const cancelRestore = writeStub<[environmentId: string, restoreId: string]>({
@@ -330,16 +353,23 @@ const switchPlan = readStub(
     _environmentId: string,
     restoreId: string,
     serviceId: string,
-    hints: { current?: string; after?: string; projectMonthlyUsd?: number } = {}
-  ): SwitchPlan => ({
-    restoreId,
-    serviceId,
-    envKey: "DATABASE_URL",
-    current: hints.current ?? "postgres",
-    after: hints.after ?? "postgres-restore",
-    projectUsdMonthly: hints.projectMonthlyUsd ?? 65,
-    notes: ["Newer changes stay in the original database. Later changes won't be merged into the copy."],
-  })
+    hints: { current?: string; after?: string; projectMonthlyUsd?: number; envKey?: string; afterEnvKey?: string } = {}
+  ): SwitchPlan => {
+    const envKey = hints.envKey ?? "DATABASE_URL";
+    const notes = ["Changes made after the recovery point stay in the original database and won't be merged into the copy."];
+    // bindingEnv() names the key after the target, so a rebind renames it until bindings can carry an alias
+    if (hints.afterEnvKey && hints.afterEnvKey !== envKey)
+      notes.push(`Rebinding today would rename ${envKey} to ${hints.afterEnvKey}; keeping ${envKey} needs a binding alias Zenith doesn't have yet.`);
+    return {
+      restoreId,
+      serviceId,
+      envKey,
+      current: hints.current ?? "postgres",
+      after: hints.after ?? "postgres-restore",
+      projectUsdMonthly: hints.projectMonthlyUsd ?? 65,
+      notes,
+    };
+  }
 );
 
 const switchConnection = writeStub<
@@ -351,6 +381,26 @@ const switchConnection = writeStub<
     "Rebind a service from the original database to the restored copy and deploy it ({ deploymentId, status: awaiting_approval | applying, finalBackupId? }), keeping the consumer's env key, honouring approval, and — only once it exists — pausing writes and taking a final backup of the original first.",
   screens: ["53"],
   replaceWith: "system.unbind / system.bind + deploy.apply (approval via deploy.approve)",
+  label: NO_RESTORE,
+});
+
+const withdrawSwitch = writeStub<[environmentId: string, restoreId: string]>({
+  id: "backups.withdrawSwitch",
+  kind: "write",
+  summary:
+    "Withdraw a connection switch that is waiting for production approval: cancel the parked deployment so the service stays on the original database.",
+  screens: ["53"],
+  replaceWith: "deploy.cancel on the deployment switchConnection parked as awaiting_approval",
+  label: NO_RESTORE,
+});
+
+const approveSwitch = writeStub<[environmentId: string, restoreId: string]>({
+  id: "backups.approveSwitch",
+  kind: "write",
+  summary:
+    "Review and approve, as an owner or admin, a connection switch waiting for production approval; the deployment then rebinds the service to the restored copy.",
+  screens: ["53"],
+  replaceWith: "deploy.approve (admin) on the deployment switchConnection parked as awaiting_approval",
   label: NO_RESTORE,
 });
 
@@ -371,4 +421,6 @@ export const backups = {
   discardCopy,
   switchPlan,
   switchConnection,
+  withdrawSwitch,
+  approveSwitch,
 } as const;

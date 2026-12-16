@@ -1,11 +1,61 @@
 "use client";
 /**
- * Placeholder for the `service` panel (S6 service-inspector). Params: service, tab=summary|configuration|variables|scaling.
- * The owning slice replaces this file; keep the default export taking `PanelProps`.
+ * The `service` canvas panel (S6): screens 11/20 Summary (37 is its failure
+ * state), 17 Configuration, 18 Variables, 19 Scaling.
+ *
+ *   ?panel=service&service=<id>[&tab=configuration|variables|scaling]
+ *   ?panel=service&resource=<id>[&tab=configuration]
+ *
+ * The host supplies the Panel shell, ✕/Esc, focus return, Suspense and the
+ * error boundary; this renders the header and the selected tab. Each tab
+ * renders its own PanelBody and PanelFooter (the footers differ per tab).
  */
-import { PanelPlaceholder } from "@/components/canvas/panel-placeholder";
+import { PanelBody, PanelHeader } from "@/components/ui/panel";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Button } from "@/components/ui/button";
 import type { PanelProps } from "@/components/panels/registry";
+import { ServiceHeader } from "./service-header";
+import { useServiceNode } from "./use-service-node";
+import { SummaryTab } from "./summary-tab";
+import { ConfigurationTab } from "./configuration-tab";
+import { VariablesTab } from "./variables-tab";
+import { ScalingTab } from "./scaling-tab";
 
-export default function ServicePanel({ params }: PanelProps) {
-  return <PanelPlaceholder title="Service" screens={["11", "20", "17", "18", "19", "37"]} slice="S6 service-inspector" params={params} />;
+export default function ServicePanel({ params, close }: PanelProps) {
+  const node = useServiceNode(params);
+
+  if (node.at !== "ready") {
+    const missing = node.at === "missing";
+    return (
+      <>
+        <PanelHeader variant="task" title={missing ? "Not in this project" : "Service"} />
+        <PanelBody className="pt-5">
+          <EmptyState
+            title={missing ? `There is no ${node.key} “${node.id}” in the working copy` : "No service selected"}
+            body={
+              missing
+                ? "It may have been removed or renamed. Pick a node on the canvas to inspect it."
+                : "Pick a service or resource on the canvas to inspect it."
+            }
+            action={
+              <Button variant="quiet" onClick={close}>
+                Close panel
+              </Button>
+            }
+          />
+        </PanelBody>
+      </>
+    );
+  }
+
+  const { ctx } = node;
+  return (
+    <>
+      <ServiceHeader ctx={ctx} />
+      {ctx.tab === "summary" && <SummaryTab ctx={ctx} close={close} />}
+      {ctx.tab === "configuration" && <ConfigurationTab ctx={ctx} close={close} />}
+      {ctx.tab === "variables" && <VariablesTab ctx={ctx} close={close} />}
+      {ctx.tab === "scaling" && <ScalingTab ctx={ctx} close={close} />}
+    </>
+  );
 }

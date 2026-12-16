@@ -2,7 +2,7 @@
 import { use, type ReactNode } from "react";
 import { ErrorBoundary } from "@/components/shell/error-boundary";
 import { ProjectProvider } from "@/components/shell/project-context";
-import { ProjectChrome, ProjectChromeFallback } from "@/components/shell/project-chrome";
+import { ProjectFrame, ProjectFrameFallback } from "@/components/shell/project-frame";
 
 export default function ProjectLayout({
   children,
@@ -18,16 +18,12 @@ export default function ProjectLayout({
       key={slug}
       slug={slug}
       fallback={({ loading, error }) => (
-        <ProjectChromeFallback
-          loading={loading && !error}
-          message={error?.message}
-          fix={error?.fix}
-        />
+        <ProjectFrameFallback loading={loading && !error} message={error?.message} fix={error?.fix} />
       )}
     >
-      <ProjectChrome slug={slug}>
+      <ProjectFrame>
         <ErrorBoundary what="This project view">{children}</ErrorBoundary>
-      </ProjectChrome>
+      </ProjectFrame>
     </ProjectProvider>
   );
 }

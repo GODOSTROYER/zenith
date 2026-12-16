@@ -1,13 +1,14 @@
 import type { ReactNode } from "react";
 import { ToastProvider } from "@/components/ui/toast";
+import { AppChrome } from "@/components/shell/app-chrome";
 import { ErrorBoundary } from "@/components/shell/error-boundary";
-import { ProductChrome } from "@/components/shell/product-chrome";
 import { ShellProvider } from "@/components/shell/shell-context";
 import { requireProductPageAccess } from "@/lib/waitlist/enforcement";
-import "@/components/shell/workbench.css";
 
 /**
- * The product shell: one top bar, one toast queue, one notification home.
+ * The product shell: one top bar (its mode comes from `resolveShell()`), one
+ * toast queue, one notification home. Each screen owns its scroll region
+ * inside `main`.
  *
  * The bootstrap response carries the real action catalog. Rendering the shell
  * does not import deployment engines and action handlers just to list titles.
@@ -25,11 +26,11 @@ export default async function ProductLayout({ children }: { children: ReactNode 
           >
             Skip to content
           </a>
-          <ProductChrome>
+          <AppChrome>
             <main id="main" tabIndex={-1} className="min-h-0 min-w-0 flex-1 bg-bg0 outline-none">
               <ErrorBoundary what="This screen">{children}</ErrorBoundary>
             </main>
-          </ProductChrome>
+          </AppChrome>
         </div>
       </ShellProvider>
     </ToastProvider>

@@ -1,9 +1,14 @@
 import type { Metadata } from "next";
-import { ScreenPlaceholder } from "@/components/screens/screen-placeholder";
+import { Suspense } from "react";
+import { ManifestScreen } from "./manifest-screen";
 
 export const metadata: Metadata = { title: "Application manifest" };
 
-/** Scaffold (Wave 0) — replaced by the real screen in S4 plan-release. */
+/** 35a Application manifest — `/p/[slug]/plan/manifest?env=&node=&view=visual|yaml`. */
 export default function Page() {
-  return <ScreenPlaceholder title="Application manifest" screens={["35a"]} slice="S4 plan-release" />;
+  return (
+    <Suspense fallback={null}>
+      <ManifestScreen />
+    </Suspense>
+  );
 }

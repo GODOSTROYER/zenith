@@ -11,8 +11,7 @@ Updated by the orchestrator at each integration; slice sessions keep `progress/<
 > typecheck. The limit resets at 17:00 UTC the same day; sessions resume only on the owner's say-so.
 > S11 (legacy routes, tests, docs) was never launched.
 
-Save points (all pushed; each branch carries its hand-off note in `progress/<id>.md`, except S8 whose note is
-still to be written):
+Save points (all pushed; each branch carries its hand-off note in `progress/<id>.md`):
 
 | Session | Branch | Save point | Files changed vs base | Lines added |
 | --- | --- | --- | --- | --- |

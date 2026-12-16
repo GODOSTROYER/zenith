@@ -23,3 +23,13 @@ Branch `claude/redesign-s7-service-flows`. Panels: `add-service`, `service-setup
 ## Decisions taken (where the map left a choice)
 
 ## Verification
+
+## Hand-off (save point, usage limit)
+
+- Done: branch created, deps installed, seed + dev server checked (placeholders render), progress file.
+- Worker briefs written (not in repo): split A = 12+39 (`panels/add-service`, `panels/service-setup`,
+  `lib/view/service-flows-catalog.ts`), B = 14 (`panels/review`, `lib/client/service-flows-review.ts` — real
+  client-side Discard via `project.updateManifest`), C = 21/22/23/41 (`panels/domains` with `view=`,
+  `lib/client/service-flows-domains.ts` over `/api/platform/v1/environments/:id/domains`), D = 40 (`panels/health-checks`).
+- All four workers were stopped while still reading docs; no panel code written yet. Next: relaunch the four workers.
+- Nothing broken at this commit (panels are still the Wave 0 placeholders).

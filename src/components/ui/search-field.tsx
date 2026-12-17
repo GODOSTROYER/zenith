@@ -52,6 +52,8 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
       className={cx(
         "ui-input flex min-w-0 items-center gap-2.5 rounded-ctl border border-control-line bg-bg2 px-3.5 text-ink",
         "hover:border-line-strong",
+        // a 2px orange edge while focused, not only the 1px one inputs share (F-kit item 8)
+        "focus-within:shadow-[inset_0_0_0_1px_var(--focus),0_0_0_3px_var(--signal-dim)]!",
         size === "md" ? "h-10" : "h-11",
         className
       )}
@@ -67,7 +69,7 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
         defaultValue={defaultValue}
         onChange={(e) => onValueChange?.(e.target.value)}
         aria-keyshortcuts={focusOnSlash ? "/" : undefined}
-        className="h-full min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-mute [&::-webkit-search-cancel-button]:hidden"
+        className="h-full min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:font-medium placeholder:text-ink-mute [&::-webkit-search-cancel-button]:hidden"
       />
       {showShortcut && (
         <span aria-hidden="true" className="inline-flex">

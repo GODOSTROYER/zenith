@@ -208,15 +208,16 @@ export function planFromDiff(
   before: AnyManifest,
   after: AnyManifest,
   summary: string,
-  extra: { details?: string[]; warnings?: string[] } = {}
+  extra: { details?: string[]; warnings?: string[]; pricer?: Parameters<typeof diffManifests>[2] } = {}
 ): ActionPlan {
-  const cs = diffManifests(before, after);
+  const cs = diffManifests(before, after, extra.pricer);
   return {
     summary,
     details: [
       ...(extra.details ?? []),
       ...cs.items.map((i) => i.explanation),
       `Projected monthly total after this change: ${fmtUsd(cs.projectedMonthlyUsd)} (estimate).`,
+      ...(cs.cost ? [cs.cost.label] : []),
       WORKING_COPY_NOTE,
     ],
     costDeltaUsd: cs.totalCostDeltaUsd,

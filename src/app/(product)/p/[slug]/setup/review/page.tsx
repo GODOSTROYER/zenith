@@ -1,9 +1,14 @@
 import type { Metadata } from "next";
-import { ScreenPlaceholder } from "@/components/screens/screen-placeholder";
+import { Suspense } from "react";
+import { ReviewFirstService } from "./review-first-service";
 
 export const metadata: Metadata = { title: "Review changes" };
 
-/** Scaffold (Wave 0) — replaced by the real screen in S3 setup. */
+/** 04b Review first service. */
 export default function Page() {
-  return <ScreenPlaceholder title="Review changes" screens={["04b"]} slice="S3 setup" />;
+  return (
+    <Suspense>
+      <ReviewFirstService />
+    </Suspense>
+  );
 }

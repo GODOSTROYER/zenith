@@ -56,7 +56,8 @@ export async function createRun(
   projectId: string,
   goal: string,
   /** Server actions recheck access after the model yields, before persistence. */
-  authorize?: () => void
+  authorize?: () => void,
+  scope?: { environmentId?: string }
 ): Promise<{ run: NavigatorRun; parsing: Parsing }> {
   registerAllActions();
   // Observe is the one notch whose promise is about planning, not executing:
@@ -77,15 +78,21 @@ export async function createRun(
       `That goal is ${trimmed.length} characters and the limit is ${GOAL_MAX}. Shorten it to the outcome you want, and split anything left over into a second run.`
     );
 
-  const environments = q.environmentsOf(project.id);
-  const findings = db().findings.filter((f) => f.projectId === project.id);
+  const environments = q.environmentsOf(project.id).filter(e => !scope?.environmentId || e.id === scope.environmentId);
+  if (scope?.environmentId && !environments.length) throw new Error("The selected environment is no longer available.");
+  const findings = db().findings.filter(f => f.projectId === project.id
+    && (!scope?.environmentId || !f.environmentId || f.environmentId === scope.environmentId));
   // With an ANTHROPIC_API_KEY configured, a language model translates the
   // freeform goal into the canonical grammar. The typed planner below remains
   // the only planning authority either way.
   authorize?.();
-  const { text, ...parsing } = await normalizeGoal(trimmed, project, environments);
+  // Before a model can reinterpret the wording, preserve fail-closed named
+  // target refusals from the supported deterministic grammar.
+  const original = scope?.environmentId ? parseGoal(trimmed, project, environments, findings, scope.environmentId) : undefined;
+  const refused = original?.some(s => s.actionId === "_blocked" && s.rationale.startsWith("The named environment"));
+  const { text, ...parsing } = refused ? { text: trimmed, usedLlm: false } : await normalizeGoal(trimmed, project, environments);
   authorize?.();
-  const steps = parseGoal(text, project, environments, findings);
+  const steps = refused && original ? original : parseGoal(text, project, environments, findings, scope?.environmentId);
 
   const run: NavigatorRun = {
     id: id(),

@@ -42,6 +42,8 @@ export interface ServiceStatusView {
   tone: StatusTone;
   /** true when the word comes from simulated health — the UI must say "Simulated" */
   simulated: boolean;
+  /** true only when the scoped health reader reported this node. */
+  healthChecked?: boolean;
   /** the producer's own sentence, when it gave one (health `reason`) */
   reason?: string;
   /** "2/3 ready" when replica counts are known */
@@ -103,7 +105,7 @@ export function serviceStatus(input: ServiceStatusInput): ServiceStatusView {
     // No adapter reports resource health: the honest claim is "provisioned by
     // the last successful deployment", not a measurement.
     return view("online", {
-      simulated: health?.simulated ?? false,
+      label: "Provisioned", tone: "idle", healthChecked: false,
       reason: "Provisioned by the last successful deployment. Not health-checked.",
     });
   }
@@ -112,13 +114,13 @@ export function serviceStatus(input: ServiceStatusInput): ServiceStatusView {
   if (!h) {
     // Deployed, but no health answer (payload not loaded yet, or the service
     // is not managed): say what is known — it is deployed — and nothing more.
-    return { state: "online", label: "Deployed", tone: "idle", simulated: false };
+    return { state: "online", label: "Deployed", tone: "idle", simulated: false, healthChecked: false };
   }
   const replicas = `${h.replicasReady}/${h.replicasDesired} ready`;
   const simulated = health?.simulated ?? false;
-  if (h.replicasDesired > 0 && h.replicasReady === 0) return view("crashed", { simulated, reason: h.reason, replicas });
-  if (h.status === "degraded") return view("degraded", { simulated, reason: h.reason, replicas });
-  return view("online", { simulated, reason: h.reason, replicas });
+  if (h.replicasDesired > 0 && h.replicasReady === 0) return view("crashed", { simulated, healthChecked: true, reason: h.reason, replicas });
+  if (h.status === "degraded") return view("degraded", { simulated, healthChecked: true, reason: h.reason, replicas });
+  return view("online", { simulated, healthChecked: true, reason: h.reason, replicas });
 }
 
 /* ------------------------------- project card ------------------------------ */

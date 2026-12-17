@@ -6,5 +6,6 @@
       "path": "/api/internal/keepalive",
       "schedule": "0 6 * * *"
     }
-  ]
+  ],
+  "git": { "deploymentEnabled": { "review/zenith-dashboard-stubs": false } }
 }

@@ -117,7 +117,7 @@ export function computeDrift(deployed: Manifest, live: LiveState): DriftItem[] {
         severity: stateful ? "high" : "medium",
         detail: stateful
           ? `${node.name} is in the deployed revision, but the provider cannot find it. If it was deleted outside Zenith, its data is gone — deploying again creates an empty one.`
-          : `${node.name} is in the deployed revision, but the provider cannot find it. Deploy this environment again to put it back.`,
+          : `${node.name} is in the deployed revision, but the provider cannot find it. Review deployment and provider state before planning recovery.`,
       });
       continue;
     }
@@ -141,7 +141,7 @@ export function computeDrift(deployed: Manifest, live: LiveState): DriftItem[] {
         severity: "medium",
         detail: `${node.name} does not match the deployed revision: ${fields
           .map((f) => `${f.field} is ${f.observed}, the revision says ${f.expected}`)
-          .join("; ")}. Deploying again resets it to the revision.`,
+          .join("; ")}. Review the reported difference before making any changes.`,
         fields,
       });
   }

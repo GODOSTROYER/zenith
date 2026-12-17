@@ -1,8 +1,8 @@
 /**
  * The map's layout contract (ARCHITECTURE ADR 5): a node's column always means
  * the same thing, so dagre only decides vertical order. The interesting case is
- * a binding between two nodes in the SAME column — the edge then runs right to
- * left, which is why edges.tsx routes those as a step path instead of a bezier.
+ * a binding between two services: services take their dependency rank, so the
+ * caller sits left of the callee and the connector runs forwards.
  */
 import { describe, expect, it } from "vitest";
 import { NODE_SIZE, layoutGraph } from "@/components/map/layout";
@@ -24,7 +24,9 @@ describe("layoutGraph", () => {
     expect(out.s1.x).toBeLessThan(out.d1.x);
   });
 
-  it("keeps two bound services in one column, so the edge runs backwards", () => {
+  it("puts a service right of the service that calls it, so edges run forwards", () => {
+    // Screen 05: web → api/worker → Postgres/Redis. Services take their
+    // dependency rank, so a service → service binding never runs backwards.
     const out = layoutGraph(
       [
         { id: "a", stratum: "service" },
@@ -32,11 +34,7 @@ describe("layoutGraph", () => {
       ],
       [{ source: "a", target: "b" }]
     );
-    expect(out.a.x).toBe(out.b.x);
-    // The source's right handle sits a whole node width past the target's left
-    // handle: any bezier drawn between them doubles back over both nodes.
-    const sourceHandleX = out.a.x + NODE_SIZE.service.width;
-    expect(sourceHandleX).toBeGreaterThan(out.b.x);
+    expect(out.a.x + NODE_SIZE.service.width).toBeLessThan(out.b.x);
   });
 
   it("never overlaps two nodes in the same column", () => {

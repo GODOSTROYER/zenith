@@ -14,7 +14,7 @@ export interface NextPayment {
   currency: "usd";
   /** ISO date the charge is due ("1 Jan 2027") */
   dueAt: string;
-  /** "Pro subscription and usage" */
+  /** "Subscription and usage" — the screen words it with the real plan name when there is one */
   description: string;
   /** "invoice" = an issued, unpaid invoice; "forecast" = priced from usage so far this period */
   basis: "invoice" | "forecast";
@@ -74,7 +74,7 @@ const nextPayment = readStub(
       amountCents: 10100,
       currency: "usd",
       dueAt: due.toISOString().slice(0, 10),
-      description: "Pro subscription and usage",
+      description: "Subscription and usage",
       basis: "forecast",
       provisional: true,
     };
@@ -137,16 +137,17 @@ const invoice = readStub(
     replaceWith: "src/lib/billing/store.ts getInvoice (GET /api/admin/billing/invoices is operator-only)",
     label: "Example receipt — receipt details aren't available yet",
   },
-  (_workspaceId: string, invoiceId: string): InvoiceDetail => {
+  (_workspaceId: string, invoiceId: string, opts: { planName?: string } = {}): InvoiceDetail => {
     const october = /10$|oct/i.test(invoiceId);
+    const plan = opts.planName ? `${opts.planName} plan` : "Plan";
     return {
       id: invoiceId,
       period: october ? "2026-10" : "2026-11",
       periodLabel: october ? "October 2026" : "November 2026",
       status: "paid",
       lines: october
-        ? [{ description: "Pro plan", amountCents: 4900 }, { description: "Usage", amountCents: 3000 }]
-        : [{ description: "Pro plan", amountCents: 4900 }, { description: "Usage", amountCents: 3600 }],
+        ? [{ description: plan, amountCents: 4900 }, { description: "Usage", amountCents: 3000 }]
+        : [{ description: plan, amountCents: 4900 }, { description: "Usage", amountCents: 3600 }],
       subtotalCents: october ? 7900 : 8500,
       paidAt: october ? "2026-11-01T08:00:00.000Z" : "2026-12-01T08:00:00.000Z",
     };

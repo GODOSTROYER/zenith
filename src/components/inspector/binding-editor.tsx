@@ -4,7 +4,6 @@ import { v1View } from "@/lib/resources/upgrade";
 import { useState } from "react";
 import { ArrowRight, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Callout } from "@/components/ui/callout";
 import { Chip } from "@/components/ui/chip";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -30,20 +29,13 @@ export interface BindingEditorProps {
   binding: Binding;
 }
 
-/**
- * A connection, opened on its own. There is no update action for a binding:
- * `system.bind` refuses an edge that already exists, so changing the capability
- * or the note is genuinely two changes — remove, then draw again — and the
- * panel says so rather than pretending one button does it.
- */
+/** A connection, edited in place so its note and alias remain on the same binding. */
 export function BindingEditor({ binding }: BindingEditorProps) {
   const { project } = useProjectData();
   const m = v1View(project.workingManifest);
   const [editing, setEditing] = useState(false);
   const [capability, setCapability] = useState<string>(binding.capability);
   const [note, setNote] = useState(binding.note ?? "");
-  /** step 2 of the redraw: the old edge is gone, the new one is not there yet */
-  const [removed, setRemoved] = useState(false);
 
   const injected = bindingEnv(m, binding);
   const changed = capability !== binding.capability || note !== (binding.note ?? "");
@@ -72,40 +64,16 @@ export function BindingEditor({ binding }: BindingEditorProps) {
         ]}
       />
 
-      {removed ? (
-        // Mid-way through a two-step redraw: the operator has to be told the
-        // system is in the in-between state, not left to notice it.
-        <Callout tone="warn" live="alert">
-          <p className="text-[13px] text-ink">
-            Step 2 of 2. The connection is out of the working copy right now — the Changes panel
-            lists the removal. Draw it again with the new values, or leave it removed.
-          </p>
-          <PlanFirst
-            className="mt-3"
-            actionId="system.bind"
-            input={{
-              from: binding.from,
-              to: binding.to,
-              capability,
-              note: note.trim() || undefined,
-            }}
-            label="Preview the new connection"
-            onDone={() => {
-              setRemoved(false);
-              setEditing(false);
-            }}
-          />
-        </Callout>
-      ) : editing ? (
+      {editing ? (
         <div className="space-y-3 rounded-card border border-line p-3">
           <p className="text-[12.5px] text-ink-mute">
-            Zenith has no action that edits a connection in place, so this is two changes: the
-            connection is removed, then drawn again with the values below. Both are previewed
-            before anything happens, and neither touches a running environment until you deploy.
+            The connection stays on the same edge. A draft edit does not change the running workload.
+            {binding.envAlias ? " Clear its URL alias before changing the capability." : ""}
           </p>
           <Field label="Capability" help="Decides which environment variables get injected.">
             <Select
               options={CAPABILITY_OPTIONS}
+              disabled={!!binding.envAlias}
               value={capability}
               onChange={(e) => setCapability(e.target.value)}
             />
@@ -114,12 +82,12 @@ export function BindingEditor({ binding }: BindingEditorProps) {
             <Input value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
           <PlanFirst
-            actionId="system.unbind"
-            input={{ bindingId: binding.id }}
-            label="Step 1 — preview the removal"
+            actionId="system.bind"
+            input={{ from: binding.from, to: binding.to, capability, note: note.trim() }}
+            label="Review connection change"
             disabled={!changed}
-            disabledReason="Change the capability or the note first — there is nothing to redraw yet."
-            onDone={() => setRemoved(true)}
+            disabledReason="Change the capability or the note first."
+            onDone={() => setEditing(false)}
             onCancel={() => {
               setCapability(binding.capability);
               setNote(binding.note ?? "");
@@ -140,7 +108,7 @@ export function BindingEditor({ binding }: BindingEditorProps) {
         </div>
       )}
 
-      {!editing && !removed && (
+      {!editing && (
         <div className="space-y-2 border-t border-line pt-4">
           <p className="text-[13px] text-ink-mute">
             {nodeLabel(m, binding.from)} loses its {binding.capability} configuration for{" "}

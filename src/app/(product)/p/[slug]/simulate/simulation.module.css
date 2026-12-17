@@ -1,0 +1,38 @@
+/* Figma 60–62: one affected path and one inspector, not a second app shell. */
+.screen { display:flex; flex-direction:column; min-width:0; height:100%; min-height:0; background:var(--bg0) }
+.toolbar { display:grid; grid-template-columns:1fr minmax(300px,470px) 1fr; gap:12px; align-items:center; flex:0 0 auto; padding:20px 28px }
+.back { justify-self:start; height:42px; padding:0 20px; margin:0; border:1px solid var(--line); background:var(--bg2); color:var(--ink) }
+.steps { display:grid; grid-template-columns:repeat(3,1fr); align-items:center; min-height:42px; border:1px solid var(--line); border-radius:7px; padding:3px; background:var(--bg2); font-size:13px; font-weight:600; text-align:center; color:var(--ink-mute) }
+.steps li { display:grid; align-content:center; min-height:34px; border-radius:4px }
+.steps li[aria-current="step"] { color:var(--signal-text); background:var(--signal-dim) }
+.stage { position:relative; flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 468px; gap:12px; padding:0 16px 16px 0 }
+.safety { position:absolute; top:18px; left:28px; display:flex; align-items:center; gap:9px; color:var(--ink-mute); font-size:14px }
+.graph { align-self:center; justify-self:center; width:min(86%,746px); min-width:0; text-align:center }
+.graph h1 { color:var(--ink); font-size:23px; font-weight:700; line-height:1.4; letter-spacing:-.02em }
+.project { margin-top:5px; font-size:14px; font-weight:600; color:var(--ink-mute) }
+.path { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(12px,2vw,43px); margin: min(6vh,50px) auto 0; position:relative; align-items:stretch }
+.path::before { position:absolute; content:""; top:50%; height:2px; background:var(--signal); left:5%; right:5% }
+.node { isolation:isolate; position:relative; overflow-wrap:anywhere; border:1px solid var(--line); border-radius:8px; padding:14px; min-height:112px; background:var(--bg2); color:var(--ink); text-align:left }
+.node span { display:flex; align-items:center; gap:8px; color:var(--ink-mute); font-size:13px; font-weight:600 }
+.node strong { display:block; margin-top:15px; font-size:15px; font-weight:700 }
+.node[data-highlight=true],.node[aria-expanded=true],.node:hover { border-color:var(--signal) }
+.node:focus-visible {outline:2px solid var(--focus);outline-offset:2px}
+.detail { margin:14px auto 0; font-size:13px; color:var(--ink-mute) }
+.estimate { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:14px; margin: min(6vh,50px) auto 0; font-size:14px }
+.estimate span {color:var(--ink-mute)} .estimate strong {font-variant-numeric:tabular-nums}
+.panel { align-self:stretch; min-height:0!important }
+.screen[data-phase=running] .stage { display:block }
+.screen[data-phase=running] .graph { margin:auto; position:relative; top:42%; transform:translateY(-50%) }
+.screen[data-phase=running] .panel { position:absolute; bottom:5%; left:50%; transform:translateX(-50%); width:min(584px,calc(100% - 32px)); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow-card) }
+@media(max-width:1023px) {
+ .toolbar { grid-template-columns:1fr; padding:8px 16px;gap:6px }
+ .back { display:none }
+ .steps { width:100%;min-height:36px; } .steps li { min-height:28px }
+ .stage { display:flex; flex-direction:column; padding:0; gap:0 }
+ .safety,.graph { display:none }
+ .panel { flex:1; min-height:0; }
+ .screen[data-phase=running] .safety { display:flex; position:relative;left:0;top:0;padding:10px 16px }
+ .screen[data-phase=running] .graph { display:block; width:calc(100% - 32px); top:30%; }
+ .screen[data-phase=running] .panel { bottom:22px; }
+ .node { padding:9px;min-height:84px } .node span {font-size:11px} .node span svg {width:13px} .node strong {font-size:12px;margin-top:9px} .path {gap:9px}
+}

@@ -7,7 +7,7 @@
  */
 import type { Sql } from "@/lib/controlplane/types";
 import { billingConfigFromEnv, type BillingConfig, type Env } from "./config";
-import { generateInvoice } from "./invoice";
+import { generateInvoice, priceInvoice } from "./invoice";
 import { activePeriods, collectUsage } from "./metering";
 import { periodBounds, periodOf } from "./period";
 import { BILLABLE_METERS, DEFAULT_PLAN_ID, INFORMATIONAL_METERS, METER_UNITS, PACKAGE_ROWS, PLAN_NOTICE, PRICING_DECISION, ZCU_DEFINITION, ZCU_METER, getPlan, isKnownPlanId, listPlanViews, planView, type PlanView } from "./plans";
@@ -85,6 +85,8 @@ export interface BillingView {
   managedTierSource: "billing_assignment" | "unknown";
   period: string;
   usage: MeterView[];
+  /** Test-mode projection at usage observed so far, not an invoice or scheduled charge. */
+  currentPeriodEstimate?: { period: string; amountCents: number; currency: "usd" };
   invoices: Pick<Invoice, "id" | "period" | "status" | "subtotalCents" | "currency" | "dueAt" | "paidAt" | "planProvisional">[];
   whatSuspensionMeans: string;
 }
@@ -104,9 +106,13 @@ export async function billingView(sql: Sql, workspaceId: string, now: Date): Pro
     ...INFORMATIONAL_METERS.map((meter) => ({ meter, unit: METER_UNITS[meter], used: totals.find((t) => t.meter === meter)?.quantity ?? 0, estimated: totals.find((t) => t.meter === meter)?.estimated ?? meter === "egress_gb_estimated", charged: false })),
   ];
   const invoices = (await listInvoices(sql, workspaceId, 12)).map((i) => ({ id: i.id, period: i.period, status: i.status, subtotalCents: i.subtotalCents, currency: i.currency, ...(i.dueAt ? { dueAt: i.dueAt } : {}), ...(i.paidAt ? { paidAt: i.paidAt } : {}), planProvisional: i.planProvisional }));
+  const currentPeriodEstimate = account && isKnownPlanId(account.planId) && plan.pricing.kind !== "contract"
+    ? { period, amountCents: priceInvoice(plan, totals, period).subtotalCents, currency: "usd" as const }
+    : undefined;
   return {
     mode: "managed", provisional: false, pricingDecision: PRICING_DECISION, zcuDefinition: ZCU_DEFINITION, notice: PLAN_NOTICE,
     account: account ? { planId: account.planId, status: account.status, ...(account.suspensionReason ? { suspensionReason: account.suspensionReason } : {}), ...(account.pastDueSince ? { pastDueSince: account.pastDueSince } : {}), ...(account.suspendedAt ? { suspendedAt: account.suspendedAt } : {}) } : null,
-    plan: planView(plan), packages: listPlanViews(), packageRows: PACKAGE_ROWS, assigned: Boolean(account), managedTier: account && isKnownPlanId(account.planId) ? plan.managedTier : null, managedTierSource: account && isKnownPlanId(account.planId) ? "billing_assignment" : "unknown", period, usage, invoices, whatSuspensionMeans: SUSPENSION_MEANING,
+    plan: planView(plan), packages: listPlanViews(), packageRows: PACKAGE_ROWS, assigned: Boolean(account), managedTier: account && isKnownPlanId(account.planId) ? plan.managedTier : null, managedTierSource: account && isKnownPlanId(account.planId) ? "billing_assignment" : "unknown", period, usage, invoices,
+    ...(currentPeriodEstimate ? { currentPeriodEstimate } : {}), whatSuspensionMeans: SUSPENSION_MEANING,
   };
 }

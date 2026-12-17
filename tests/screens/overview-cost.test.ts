@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import type { ReactElement } from "react";
 import type { CloudConnection, Manifest, Service } from "@/lib/domain/types";
-import type { ProjectRow } from "@/app/(product)/overview/rows";
+import type { HomeProject as ProjectRow } from "@/lib/view/workspace-home-model";
 
 process.env.ZENITH_DATA = fs.mkdtempSync(path.join(os.tmpdir(), "zenith-overview-cost-"));
 
@@ -16,7 +16,6 @@ const { resetDb } = await import("@/lib/db/store");
 const { estimateManifestCost } = await import("@/lib/cost/estimate");
 const { monthlyCostUsd } = await import("@/lib/cost/pricing");
 const { emptyManifest } = await import("@/lib/domain/types");
-const { SimulatedChip } = await import("@/components/cost/cost-provenance");
 const OverviewPage = (await import("@/app/(product)/overview/page")).default;
 
 const NOW = "2026-09-01T10:00:00.000Z";
@@ -65,19 +64,22 @@ beforeAll(async () => {
 
 describe("overview cost", () => {
   it("prices each environment from the catalog for its provider, not the flat table", () => {
-    const [dev, prod] = rows[0].environments;
-    expect(prod.projectedUsd).toBe(price(working, aws, "prod", "production"));
-    expect(dev.projectedUsd).toBe(price(working, sim, "dev", "staging"));
-    expect(prod.projectedUsd).not.toBe(monthlyCostUsd(working));
+    const prod = rows[0].environments.find(e=>e.id==="prod")!;
+    const dev = rows[0].environments.find(e=>e.id==="dev")!;
+    expect(prod.workingUsd).toBe(price(working, aws, "prod", "production"));
+    expect(dev.workingUsd).toBe(price(working, sim, "dev", "staging"));
+    expect(prod.workingUsd).not.toBe(monthlyCostUsd(working));
   });
 
   it("prices the working copy for the production environment and sums deployed cost", () => {
     expect(rows[0].workingUsd).toBe(price(working, aws, "prod", "production"));
     const expected = Math.round((price(deployed, aws, "prod", "production") + price(deployed, sim, "dev", "staging")) * 100) / 100;
-    expect(rows[0].deployedUsd).toBeCloseTo(expected, 2);
+    expect(rows[0].monthlyUsd).toBeCloseTo(expected, 2);
   });
 
   it("marks the simulated share of deployed cost as not billed", () => {
-    expect(find(tree, (el) => el.type === SimulatedChip)).toBeDefined();
+    expect(rows[0].simulatedUsd).toBeCloseTo(price(deployed, sim, "dev", "staging"),2);
+    expect(rows[0].environments.find(e=>e.id==="dev")?.hosting.simulated).toBe(true);
+    expect(rows[0].environments.find(e=>e.id==="prod")?.hosting.simulated).toBe(false);
   });
 });

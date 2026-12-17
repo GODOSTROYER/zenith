@@ -5,8 +5,12 @@
  * built once with everything they need. No node is created here.
  */
 import type { Binding } from "@/lib/domain/types";
+import { bindingAliasKind, validBindingAlias } from "@/lib/domain/binding-alias";
+import { bindingAliasCollision } from "@/lib/domain/graph";
+import { objectName } from "@/lib/providers/kubernetes/naming";
+import { managedDatabaseConnectionRef } from "@/lib/providers/zenith/database";
 import type { Ctx, ResInfo, SvcInfo } from "./expand-context";
-import { cmp, secretAddress, type Place } from "./expand-support";
+import { cmp, ManifestExpansionError, secretAddress, type Place } from "./expand-support";
 import { looksSecretKey, urlHasCredentials } from "./secrets";
 
 export const LB_ADDRESS = "load_balancer/public";
@@ -121,6 +125,10 @@ export function analyzeBindings(ctx: Ctx): FirewallCandidate[] {
   const b = ctx.b;
 
   for (const bd of ctx.bindings) {
+    const alias = bd.envAlias;
+    if (alias && (!validBindingAlias(alias) || !bindingAliasKind(ctx.m,bd) || bindingAliasCollision(ctx.m,bd,alias))) {
+      throw new ManifestExpansionError("An environment alias is reserved, conflicting or unsupported by its binding; review the binding's URL alias.");
+    }
     if (routeIds.has(bd.from)) continue;
     const from = ctx.svcs.get(bd.from);
     if (!from) {
@@ -163,6 +171,29 @@ export function analyzeBindings(ctx: Ctx): FirewallCandidate[] {
     // Ordering: a store must exist before its client. Service → service calls are runtime
     // dependencies, not provisioning order (two services may call each other).
     if (toRes && to.managed) from.deps.add(to.address);
+
+    if (alias && ctx.env.provider === "sandbox") {
+      b.note("binding", `${bd.id} has a URL alias in the manifest. Sandbox does not run containers or issue credentials.`);
+    } else if (alias) {
+      // Only the managed platform has both the same-namespace discovery and
+      // the environment-scoped generated Postgres secret. Other execution
+      // paths refuse rather than dropping a name a workload may now require.
+      if (ctx.env.provider !== "zenith" || from.place.provider !== "zenith" || to.place.provider !== "zenith" ||
+          from.place.region !== to.place.region) {
+        throw new ManifestExpansionError("This provider's deployment runtime cannot emit a binding URL alias. Clear the alias or deploy both endpoints to the same managed Zenith environment.");
+      }
+      if (bd.capability === "sql" && toRes?.r.kind === "postgres") {
+        const ref = managedDatabaseConnectionRef(ctx.env.id, toRes.address);
+        from.env.push({ key: alias, secretRef: ref });
+        from.secretReads.push({ key: alias, ref });
+        from.deps.add(secretAddress(ref));
+        grant(from, secretAddress(ref), ["read"], `env:${alias}`, true);
+      } else if (bd.capability === "http" && toSvc?.s.port) {
+        from.env.push({ key: alias, value: `http://${objectName(toSvc)}:${toSvc.s.port}` });
+      } else {
+        throw new ManifestExpansionError("The binding no longer has the managed database or HTTP service required by its URL alias.");
+      }
+    }
 
     // Identity grants: exact target, explicit verbs.
     if (bd.capability === "blob" && canGrant(ctx, from, toRes!)) grant(from, to.address, BLOB_ACCESS, "binding:blob", to.managed);

@@ -54,7 +54,7 @@ would miss 4.5:1. Every name below is a Tailwind colour (`bg-*`, `text-*`,
 | `bg0` | `#ffffff` | `#1a1816` | `#000000` | page ground |
 | `bg1` | `#ffffff` | `#1a1816` | `#080706` | chrome (top bar, toolbar), right-hand panel, sheets, dialogs |
 | `bg2` | `#ffffff` | `#211f1d` | `#0f0e0d` | card, control (input, quiet button, segmented track), popover, toast |
-| `bg3` | `#ffffff` | `#2a2827` | `#1a1918` | raised control (environment pill) |
+| `bg3` | `#ffffff` | `#33312f` | `#242321` | raised control (environment pill) |
 | `canvas` | `#fafafa` | `#141414` | `#000000` | service-graph ground, graph thumbnails |
 | `inset` | `#f5f5f5` | `#2a2827` | `#1a1918` | sunken tile, hover fill, table header, segmented selection, disabled primary |
 | `line` | `#e8e8e8` | `#363432` | `#2a2826` | hairlines, dividers, table rows |
@@ -93,7 +93,7 @@ with a `control-line` edge.
   1.8:1 on dark) are below the 3:1 non-text guideline in Light and Dark; they are
   kept as drawn, and AMOLED keeps its 3:1 edges. Inputs carry labels and placeholders.
 - Radii (`rounded-*`): `ctl` 6 px (buttons, inputs, selects, segmented controls),
-  `card` 10 px (cards, panels, sheets, dialogs, popovers), `pill` 6 px (tags and
+  `card` 10 px (cards, sheets, dialogs, popovers), `panel` 14 px (floating canvas panels), `pill` 6 px (tags and
   badges — the design draws rounded tags, not capsules; use `rounded-full` for
   true capsules such as the Gimbal pill, avatars and switches).
 - Controls: 32 px (`sm`), 40 px (`md`, default), 44 px (`lg`); at least 44 px on

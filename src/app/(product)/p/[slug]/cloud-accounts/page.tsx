@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { ScreenPlaceholder } from "@/components/screens/screen-placeholder";
+import { CloudAccountsScreen } from "./_components/cloud-accounts-screen";
 
 export const metadata: Metadata = { title: "Cloud accounts" };
 
-/** Scaffold (Wave 0) — replaced by the real screen in S3 setup. */
+/** 34 Cloud accounts, for the selected environment (`?env=`). */
 export default function Page() {
-  return <ScreenPlaceholder title="Cloud accounts" screens={["34"]} slice="S3 setup" />;
+  return <CloudAccountsScreen />;
 }

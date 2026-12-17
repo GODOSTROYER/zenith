@@ -6,18 +6,24 @@
  */
 import { z } from "zod";
 import { defineAction, type ActionContext, type ActionPlan } from "@/lib/actions/core";
-import { db, q, revisionManifestAsync, save } from "@/lib/db/store";
+import { db, flushPendingAsync, isPostgres, q, revisionManifestAsync, save } from "@/lib/db/store";
+import { isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
+import { isServerless } from "@/lib/serverless";
+import { digest } from "@/lib/controlplane/digest";
 import { diffManifests, validateManifest } from "@/lib/domain/graph";
 import {
+  contentHash,
   emptyManifest,
   id,
   type Changeset,
+  type Deployment,
   type Environment,
   type AnyManifest,
   type Project,
   type Revision,
 } from "@/lib/domain/types";
 import { getEngine } from "./_engine";
+import { sandboxRetryRefusal } from "./retry-sandbox-guard";
 import { isV2 } from "@/lib/resources/manifest-v2";
 import { environmentPricer } from "@/lib/cost/environment";
 import { fmtUsd } from "@/lib/format";
@@ -150,6 +156,8 @@ async function deployPlan(ctx: ActionContext, env: Environment, project: Project
 const PlanInput = z.object({
   projectId: z.string().optional(),
   environmentId: z.string().optional(),
+  expectedDraftHash: z.string().min(1).max(128).optional(),
+  expectedDeployedRevisionId: z.string().min(1).max(128).nullable().optional(),
 });
 type PlanInput = z.infer<typeof PlanInput>;
 
@@ -163,11 +171,24 @@ defineAction<PlanInput>({
   input: PlanInput,
   async plan(ctx, input) {
     const env = requireEnvironment(ctx, input.environmentId);
-    return await deployPlan(ctx, env, requireProject(ctx, input.projectId ?? env.projectId));
+    const project = requireProject(ctx, input.projectId ?? env.projectId);
+    if (env.projectId !== project.id
+      || input.expectedDraftHash !== undefined && input.expectedDraftHash !== contentHash(project.workingManifest)
+      || input.expectedDeployedRevisionId !== undefined && input.expectedDeployedRevisionId !== (env.deployedRevisionId ?? null))
+      return {
+        summary: "Deployment plan unavailable for this draft and environment.",
+        blocked: "The draft or serving revision changed, or the environment does not belong to the selected project. Reload before reviewing the plan.",
+        costDeltaUsd: 0, warnings: [], risk: "low", details: [], requiresApproval: env.policies.approvalRequired,
+      };
+    return await deployPlan(ctx, env, project);
   },
   async execute(ctx, input) {
     const env = requireEnvironment(ctx, input.environmentId);
     const project = requireProject(ctx, input.projectId ?? env.projectId);
+    if (env.projectId !== project.id
+      || input.expectedDraftHash !== undefined && input.expectedDraftHash !== contentHash(project.workingManifest)
+      || input.expectedDeployedRevisionId !== undefined && input.expectedDeployedRevisionId !== (env.deployedRevisionId ?? null))
+      return { ok: false, summary: "The plan no longer matches this draft and environment. Reload before reviewing." };
     const changeset = await changesetForAsync(env, project);
     return {
       ok: true,
@@ -297,6 +318,115 @@ defineAction<ApplyInput>({
   },
 });
 
+/* ------------------------------- approval-only ------------------------------- */
+
+const RequestApproval = z.object({
+  reviewedManifestHash: z.string().regex(/^[0-9a-f]{8}$/),
+  reviewedRevisionId: z.string().min(1).nullable(),
+  reviewedConnectionId: z.string().min(1),
+}).strict();
+type RequestApproval = z.infer<typeof RequestApproval>;
+
+const requestBlocked = (ctx: ActionContext, input: RequestApproval, project: Project, env: Environment): string | undefined => {
+  const member = db().members.find((m) => m.workspaceId === ctx.workspaceId && m.id === ctx.actor.id);
+  const demo = ctx.actor.id === "local" && isDemoMode() && !isSupabaseConfigured();
+  if (ctx.actor.type !== "user" || ctx.integration || (!demo && member?.role !== "admin" && member?.role !== "editor"))
+    return "A signed-in workspace Developer or Admin must request approval.";
+  if (isPostgres() || isServerless())
+    return "Standalone approval requests are not available on this installation. No deployment was started.";
+  const connection = q.connection(env.connectionId);
+  if (connection?.workspaceId !== ctx.workspaceId || connection.provider !== "sandbox" || connection.status === "disconnected")
+    return "Standalone approval requests are currently available only on a connected Sandbox environment.";
+  if (env.policies.approvalRequired !== true)
+    return "This environment no longer requires approval. No deployment was started.";
+  if (env.activeDeploymentId)
+    return "A deployment is already active in this environment. Wait for it to finish, then review the new baseline.";
+  if (input.reviewedManifestHash !== contentHash(project.workingManifest) ||
+      input.reviewedRevisionId !== (env.deployedRevisionId ?? null) || input.reviewedConnectionId !== env.connectionId)
+    return "The draft or target changed after review. Reload and review the current draft before requesting approval.";
+  if (project.workingManifest.version !== 1)
+    return "Standalone Sandbox approval is unavailable for this manifest version.";
+  if (!project.workingManifest.services.length && !project.workingManifest.resources.length)
+    return "There is nothing to deploy. Add a service or resource first.";
+  return undefined;
+};
+
+const approvalTarget = (ctx: ActionContext) => {
+  if (!ctx.projectId || !ctx.environmentId) throw new Error("Choose an explicit project and environment.");
+  const project = requireProject(ctx);
+  const env = requireEnvironment(ctx);
+  if (env.projectId !== project.id) throw new Error("That environment does not belong to the selected project.");
+  return { project, env };
+};
+
+defineAction<RequestApproval>({
+  id: "deploy.requestApproval",
+  title: "Request approval",
+  category: "deploy",
+  risk: "high",
+  requiredRole: "editor",
+  mutates: true,
+  input: RequestApproval,
+  async plan(ctx, input) {
+    const { project, env } = approvalTarget(ctx);
+    const blocked = requestBlocked(ctx, input, project, env);
+    if (blocked) return { summary: "Approval request unavailable.", blocked, details: [blocked], costDeltaUsd: 0, risk: "high", warnings: [], requiresApproval: true };
+    const plan = await deployPlan(ctx, env, project);
+    return {
+      ...plan, summary: `Request approval for ${project.name} in ${env.name}.`,
+      details: ["Saves a Sandbox revision for review. Nothing starts or changes the running environment.", ...plan.details],
+    };
+  },
+  async execute(ctx, input) {
+    const target = approvalTarget(ctx);
+    const refused = (error: string) => ({ ok: false as const, summary: "Approval request was not created.", error });
+    const initial = requestBlocked(ctx, input, target.project, target.env);
+    if (initial) return refused(initial);
+    const reviewedDraft = digest(target.project.workingManifest);
+    const reviewedEnv = digest(target.env);
+    const invalid = blockingIssues(target.project.workingManifest);
+    if (invalid.length) return refused(invalid.join(" "));
+    const changeset = await changesetForAsync(target.env, target.project);
+    if (!changeset.items.length) return refused("There are no draft changes to request approval for.");
+    const destructive = await statefulDeletionBlock(target.env, changeset);
+    if (destructive) return refused(destructive);
+    const engine = await getEngine();
+    // The read above yields. Look up all authority/policy and content again
+    // inside the single-writer gate, then stage both rows without another await.
+    const { project, env } = approvalTarget(ctx);
+    const latest = requestBlocked(ctx, input, project, env);
+    if (latest) return refused(latest);
+    if (digest(project.workingManifest) !== reviewedDraft || digest(env) !== reviewedEnv)
+      return refused("The draft or target changed after review. Reload before requesting approval.");
+    const match = q.deploymentsOf(env.id).find((d) =>
+      d.projectId === project.id && d.status === "awaiting_approval" && d.actor.id === ctx.actor.id &&
+      d.approvalOnlyConnectionId === env.connectionId && d.approvalOnlyEnvironmentDigest === reviewedEnv &&
+      d.approvalOnlyRequesterRole === (db().members.find(m => m.workspaceId === ctx.workspaceId && m.id === ctx.actor.id)?.role ?? "admin") &&
+      d.previousRevisionId === env.deployedRevisionId && digest(q.revision(d.revisionId)?.manifest) === reviewedDraft
+    );
+    const changeSummary = tally(changeset);
+    const revision: Revision = {
+      id: id(), projectId: project.id, number: q.revisionsOf(project.id).reduce((max, item) => Math.max(max, item.number), 0) + 1,
+      manifest: clone(project.workingManifest), message: `${changeSummary} (${env.name})`, author: ctx.actor, createdAt: new Date().toISOString(),
+    };
+    const d = match ?? engine.parkApproval({
+      workspaceId: ctx.workspaceId, projectId: project.id, environmentId: env.id,
+      connectionId: env.connectionId, previousRevisionId: env.deployedRevisionId ?? null, revision,
+      changeSummary, estCostDeltaUsd: changeset.totalCostDeltaUsd, actorId: ctx.actor.id, actorName: ctx.actor.name,
+    });
+    const data = { deploymentId: d.id, revisionId: d.revisionId, status: "awaiting_approval" as const };
+    try {
+      // Close the file store's coalescing window before telling the caller
+      // its request exists; both rows share the store's atomic snapshot write.
+      save(project.id);
+      await flushPendingAsync();
+    } catch {
+      return { ok: false, summary: "Approval request storage could not be confirmed.", error: "Inspect the approvals list before retrying; no deployment was started.", data };
+    }
+    return { ok: true, summary: match ? "This draft is already waiting for approval." : "Request saved. The Sandbox deployment is waiting for approval.", data };
+  },
+});
+
 /* ------------------- approve / cancel / rollback (engine) ------------------ */
 
 const DeploymentRef = z.object({ deploymentId: z.string().min(1) });
@@ -316,6 +446,18 @@ type DeploymentApproval = z.infer<typeof DeploymentApproval>;
  * refuses, and an execute that runs is the whole estate.
  */
 
+async function retryApprovalBlock(ctx: ActionContext, deployment: Deployment, environment?: Environment): Promise<string | undefined> {
+  if (!deployment.retryOf) return undefined;
+  const refusal = sandboxRetryRefusal(ctx, deployment, environment, "approve");
+  if (refusal || !environment) return refusal || "The retry environment is no longer available.";
+  const revision = await revisionManifestAsync(deployment.revisionId);
+  const currentId = environment.deployedRevisionId;
+  const current = currentId ? await revisionManifestAsync(currentId) : undefined;
+  if (!revision || (currentId && !current)) return "A required immutable snapshot is unavailable. Review a new deployment instead.";
+  const changes = diffManifests(current ?? emptyManifest(), revision, environmentPricer(environment));
+  return await statefulDeletionBlock(environment, changes);
+}
+
 defineAction<DeploymentApproval>({
   id: "deploy.approve",
   title: "Approve deployment",
@@ -328,6 +470,7 @@ defineAction<DeploymentApproval>({
     const d = requireDeployment(ctx, input.deploymentId);
     const env = q.environment(d.environmentId);
     const separation = approvalSeparation(ctx, d, env);
+    const retryBlock = await retryApprovalBlock(ctx, d, env);
     if (d.executor === "workflow") {
       const plan = await workflowApprovalPlan(ctx, d);
       if (separation.blocked) plan.blocked = separation.blocked;
@@ -352,7 +495,7 @@ defineAction<DeploymentApproval>({
       requiresApproval: false,
       blocked:
         d.status === "awaiting_approval"
-          ? separation.blocked
+          ? separation.blocked ?? retryBlock
           : `This deployment is ${d.status}, not awaiting approval, so there is nothing to approve. Start a new deployment from the Changes drawer instead.`,
     };
   },
@@ -374,7 +517,13 @@ defineAction<DeploymentApproval>({
       if (result.ok && separation.selfApproved) result.summary += " Self-approved (sole admin).";
       return result;
     }
+    const retryBlock = await retryApprovalBlock(ctx, deployment, q.environment(deployment.environmentId));
+    if (retryBlock) return { ok: false, summary: "The retry is no longer safe to approve.", error: retryBlock };
     const engine = await getEngine();
+    if (deployment.retryOf) {
+      const stale = sandboxRetryRefusal(ctx, deployment, q.environment(deployment.environmentId), "approve");
+      if (stale) return { ok: false, summary: "The retry is no longer safe to approve.", error: stale };
+    }
     const d = await engine.approve(deployment.id);
     return {
       ok: true,

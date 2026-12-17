@@ -52,6 +52,7 @@ const { GET: deploymentGet } = await import("@/app/api/deployments/[id]/route");
 const { GET: healthGet } = await import("@/app/api/health/[envId]/route");
 const { GET: logsGet } = await import("@/app/api/logs/[envId]/[serviceId]/route");
 const { GET: streamGet } = await import("@/app/api/projects/[id]/stream/route");
+const { GET: alertGet } = await import("@/app/api/projects/[id]/alerts/events/[eventId]/route");
 
 const AT = "2026-01-01T00:00:00.000Z";
 
@@ -153,6 +154,32 @@ interface ErrorBody {
 beforeEach(() => {
   seed();
   session.user = ada;
+});
+
+describe("recorded alert detail scope", () => {
+  it("reads a historical alert only from its own workspace, project and requested environment", async () => {
+    db().environments.push(environment("env-a2", "pa"));
+    db().alertEvents.push({
+      id: "alert-a", ruleId: "rule-a", projectId: "pa", environmentId: "env-a", firedAt: AT,
+      summary: "Recorded alert", detail: "The condition was observed in env-a.", severity: "medium", simulated: true,
+    }, {
+      id: "alert-b", ruleId: "rule-b", projectId: "pb", environmentId: "env-b", firedAt: AT,
+      summary: "Other workspace signal", detail: "Never shown to A.", severity: "medium", simulated: true,
+    });
+    const readAlert = (id: string, eventId: string, environmentId: string) =>
+      call(alertGet, `/api/projects/${id}/alerts/events/${eventId}?env=${environmentId}`, { id, eventId });
+    const own = await readAlert("pa", "alert-a", "env-a");
+    expect(own.status).toBe(200); expect(await own.json()).toMatchObject({event: {id: "alert-a", simulated: true}});
+    const absent = await readAlert("pa", "unknown", "env-a");
+    const denied = [await readAlert("pa", "alert-b", "env-a"), await readAlert("pa", "alert-a", "env-a2"), await readAlert("pa", "alert-a", "env-b")];
+    expect(absent.status).toBe(404);
+    const missingBody = await absent.json();
+    for (const res of denied) {
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual(missingBody);
+    }
+    expect((await readAlert("pb", "alert-b", "env-b")).status).toBe(404);
+  });
 });
 
 /* ---------------------------- cross-tenant reads --------------------------- */

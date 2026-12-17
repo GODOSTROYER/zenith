@@ -24,6 +24,7 @@ const bearerRoutes = [
   ["POST", "/environments/env_1/compute-recommendations"],
   ["GET", "/connections"], ["GET", "/connections/conn_1"], ["POST", "/connections/conn_1/verify"], ["POST", "/connections/conn_1/revoke"],
   ["GET", "/environments/env_1/state-backend"], ["POST", "/environments/env_1/state-backend/probe"], ["POST", "/environments/env_1/state-backend/restores"],
+  ["GET", "/environments/env_1/domains/status"],
   ["GET", "/effects"], ["GET", "/effects/fx_1"], ["POST", "/effects/fx_1/readback"],
 ];
 const browserRoutes = [
@@ -40,6 +41,7 @@ const browserRoutes = [
   ["POST", "/runners/run_1/revoke"], ["POST", "/machines/mac_1/revoke"],
   ["GET", "/runners/run_1/update"], ["POST", "/runners/run_1/update"],
   ["GET", "/machines/mac_1/update"], ["POST", "/machines/mac_1/update"],
+  ["POST", "/environments/env_1/domains/probe"],
   ["POST", "/effects/fx_1/resolve"],
   ["POST", "/environments/env_1/spend"],
   ["POST", "/connections"], ["POST", "/connections/conn_1/rotate"], ["POST", "/connections/conn_1/rotation/promote"], ["POST", "/connections/conn_1/rotation/abort"],
@@ -131,6 +133,15 @@ describe("platform bearer cookie-gate bypass", () => {
     for (const method of ["GET", "POST", "PUT"]) expect(isPlatformBearerRequest(`${ROOT}${suffix}`, method, TOKEN)).toBe(false);
   });
 
+  it("classifies managed domain status as a read and probes as browser-only", () => {
+    const domains = `${ROOT}/environments/env_1/domains`;
+    expect(platformAccess(`${domains}/status`, "GET")).toBe("bearer-capable");
+    expect(platformAccess(`${domains}/probe`, "POST")).toBe("browser-only");
+    expect(isPlatformBearerRequest(`${domains}/probe`, "POST", TOKEN)).toBe(false);
+    expect(platformAccess(`${domains}/status`, "POST")).toBeUndefined();
+    expect(platformAccess(`${domains}/probe`, "GET")).toBeUndefined();
+  });
+
   it("keeps hosted routing first", async () => {
     gate.hosted.mockReturnValue(NextResponse.redirect("https://app.example.test"));
     expect((await middleware(new NextRequest(`https://zenith.test${ROOT}/operations`, { headers: { authorization: TOKEN } }))).status).toBe(307);
@@ -180,7 +191,9 @@ describe("platform route inventory", () => {
     }
     expect(seen).toContain(`POST ${ROOT}/environments/x/compute-recommendations`);
     // master 119; +8 PR #74 (fix/github-connect); +3 fix/api-keys; +1 PR #67 compute-recommendations.
-    expect(seen.size).toBe(131);
+    expect(seen).toContain(`GET ${ROOT}/environments/x/domains/status`);
+    expect(seen).toContain(`POST ${ROOT}/environments/x/domains/probe`);
+    expect(seen.size).toBe(133); // +2 managed domain status and probe
     for (const entry of PLATFORM_PATHS) {
       expect(entry.path.source.startsWith("^")).toBe(true);
       expect(entry.path.source.endsWith("$")).toBe(true);

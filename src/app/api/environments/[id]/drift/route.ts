@@ -16,27 +16,22 @@
  * returning an empty, reassuring list.
  */
 import { computeDrift, type DriftResponse } from "@/lib/drift";
-import { inWorkspace, q } from "@/lib/db/store";
+import { q, revisionManifestAsync } from "@/lib/db/store";
+import { reviewDriftItem } from "@/lib/view/plan-release-redaction";
 import { v1View } from "@/lib/resources/upgrade";
 import { ensureEngine } from "@/lib/engine/engine";
 import { providerRegistry, type LiveState } from "@/lib/providers/types";
-import { ApiError, notFound, requireWorkspace, route } from "@/lib/server/context";
+import { planningEnvironment } from "@/lib/planning/scoped-environment";
+import { ApiError, route } from "@/lib/server/context";
 
 export const dynamic = "force-dynamic";
 
 export const GET = route<{ id: string }>(async (_req, { id }) => {
-  ensureEngine(); // adapters register on first touch
-
-  const env = q.environment(id);
-  // Scoped by the owning project's workspace: an id alone is not a read grant.
-  if (!env || !inWorkspace(requireWorkspace().id, env.projectId))
-    throw notFound(
-      `Environment "${id}"`,
-      "Pick an environment from the project's environment switcher, or create one in Settings → Environments."
-    );
+  const { environment: env, workspace } = planningEnvironment(id);
+  ensureEngine(); // adapters register on first touch, only after scope has resolved
 
   const conn = q.connection(env.connectionId);
-  if (!conn)
+  if (!conn || conn.workspaceId !== workspace.id)
     throw new ApiError(`${env.name} has no cloud connection.`, 409, {
       fix: "Reconnect one in Settings → Connections, then check drift again.",
     });
@@ -66,14 +61,16 @@ export const GET = route<{ id: string }>(async (_req, { id }) => {
     });
 
   const revision = q.revision(env.deployedRevisionId);
-  if (!revision)
+  if (!revision || revision.projectId !== env.projectId)
     throw new ApiError(
       `${env.name} points at revision "${env.deployedRevisionId}", which is not in the store.`,
       409,
       { fix: "Deploy the environment again to re-establish a known-good revision." }
     );
 
-  const manifest = v1View(revision.manifest);
+  const snapshot = await revisionManifestAsync(revision.id);
+  if (!snapshot) throw new ApiError("The deployed revision manifest is unavailable.", 409);
+  const manifest = v1View(snapshot);
   let live: LiveState;
   try {
     live = await adapter.observe(env, manifest);
@@ -91,7 +88,7 @@ export const GET = route<{ id: string }>(async (_req, { id }) => {
   return {
     simulated: live.simulated,
     observedAt: live.observedAt,
-    items: computeDrift(manifest, live),
+    items: computeDrift(manifest, live).map(reviewDriftItem),
     provider,
     /** what the comparison was made against, so the UI never has to guess */
     revision: { id: revision.id, number: revision.number },

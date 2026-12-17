@@ -1,35 +1,51 @@
 "use client";
 /**
- * Everything that happened inside one deployment. A deployment in flight
- * streams; a finished one replays the same event log from seq 0, so history
- * and live look identical and a refresh loses nothing.
+ * 08's right column: the selected deployment. "Revision N · ● Live" with
+ * View logs, its message and timing, the impact box, the three deployment
+ * steps (Build / Deploy / Verify over the engine's four phases), and links to
+ * the metrics marker and the full deployment page.
+ *
+ * A deployment in flight streams; a finished one replays the same event log
+ * from seq 0, so history and live look identical and a refresh loses nothing.
+ * Approve, cancel and roll back are not drawn in the design but stay here as
+ * secondary controls, gated by the caller's role.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { GitCompare } from "lucide-react";
+import { ChartLine, GitCompare } from "lucide-react";
 import { useEventStream } from "@/lib/client/api";
 import type { Deployment, DeploymentEvent, StepStatus } from "@/lib/domain/types";
 import { followsStatus } from "@/lib/domain/deployment-status";
-import { fmtDuration } from "@/lib/format";
+import { deployPhases } from "@/lib/view/deploy-phases";
+import { deploymentTiming } from "@/lib/view/deploys-history";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
-import { CostDelta } from "@/components/ui/cost-delta";
 import { LogViewer, type LogLine } from "@/components/ui/log-viewer";
-import { PhaseTimeline } from "@/components/ui/phase-timeline";
-import { StatusDot } from "@/components/ui/status-dot";
-import { TimeAgo } from "@/components/ui/time-ago";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { Step, StepList } from "@/components/ui/step-list";
 import { useShell } from "@/components/shell/shell-context";
 import { roleAllows, roleReason, useRequiredRole } from "@/components/deploy/caller-role";
 import { ActionConfirm, ErrorNote } from "@/components/screens/shared";
-import { ConnectedDetail } from "@/components/screens/connected-detail";
 import { OutputRow } from "./output-row";
-import { isLive, STATUS_DOT, STATUS_LABEL, STREAM_EVENTS } from "./status";
+import { ImpactStats, useImpactHeadline } from "./impact-stats";
+import { buildProjectHref } from "@/components/shell/use-project-href";
+import { releaseLinks } from "@/components/deploy/run/release-links";
+import { LinkButton } from "./link-button";
+import { deploymentBadge, isLive, STREAM_EVENTS } from "./status";
 import { useOperationApprovalRoute } from "@/components/deploy/operation-review";
 
 /** A long deployment must not grow the tab's memory without bound. */
 const MAX_BUFFERED_LINES = 2000;
 const FINISHED_STEP = new Set<StepStatus>(["done", "failed", "skipped"]);
+
+/** "4s", "28s", "1m 12s" — the step rows' trailing duration. */
+export function shortDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  if (ms < 1000) return "<1s";
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+}
 
 export interface DeploymentDetailProps {
   snapshot: Deployment;
@@ -40,6 +56,15 @@ export interface DeploymentDetailProps {
   projectId: string | undefined;
   slug: string;
   revisionNumbers: Map<string, number>;
+  /** revision id → its message ("Scaled api from 1 to 3 instances") */
+  revisionMessages?: Map<string, string>;
+  /** this deployment put the environment's running revision there */
+  liveRelease?: boolean;
+  /** today's running estimate for the environment, for the live release's before → after */
+  currentMonthlyUsd?: number;
+  /** pricing provenance for the estimate's tooltip */
+  pricingLabel?: string;
+  openRunLog?: boolean;
   onChanged: () => void;
 }
 
@@ -52,23 +77,35 @@ export function DeploymentDetail({
   projectId,
   slug,
   revisionNumbers,
+  revisionMessages,
+  liveRelease = false,
+  currentMonthlyUsd,
+  pricingLabel,
+  openRunLog = false,
   onChanged,
 }: DeploymentDetailProps) {
   const { boot } = useShell();
   const approveRole = useRequiredRole("deploy.approve", "admin");
+  const cancelRole = useRequiredRole("deploy.cancel", "editor");
+  const rollbackRole = useRequiredRole("deploy.rollback", "editor");
   const [dep, setDep] = useState<Deployment>(snapshot);
   const [lines, setLines] = useState<LogLine[]>([]);
   const [confirm, setConfirm] = useState<null | "approve" | "cancel" | "rollback">(null);
-  const [selectedStepId, setSelectedStepId] = useState<string>();
 
   const revisionNumber = revisionNumbers.get(snapshot.revisionId);
+  const links = releaseLinks(slug, environmentId, snapshot.id, revisionNumber);
+  const logDisclosure = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!openRunLog || !logDisclosure.current) return;
+    logDisclosure.current.open = true;
+    logDisclosure.current.scrollIntoView?.({ block: "start" });
+  }, [snapshot.id, openRunLog]);
 
   useEffect(() => {
     setDep(snapshot);
   }, [snapshot]);
   useEffect(() => {
     setConfirm(null);
-    setSelectedStepId(undefined);
     setLines([]);
   }, [snapshot.id]);
 
@@ -113,73 +150,86 @@ export function DeploymentDetail({
     onChanged
   );
 
+  const head = useImpactHeadline(snapshot.projectId, snapshot.revisionId, snapshot.previousRevisionId);
   const scope = { projectId, environmentId };
   const approvalDeployment = dep.id === snapshot.id && dep.operationId === snapshot.operationId && dep.revisionId === snapshot.revisionId ? dep : undefined;
   const approvalRoute = useOperationApprovalRoute(approvalDeployment, { workspaceId: boot?.workspace?.id, projectId, environmentId });
   const inlineApproval = approvalRoute.kind === "legacy" || approvalRoute.kind === "initial";
   const live = isLive(dep.status);
-  const selectedStep = dep.steps.find((step) => step.id === selectedStepId);
+  // A live release is only "Live" while it is still the one that landed.
+  const badge = deploymentBadge(dep, liveRelease && dep.status === "succeeded");
   const previousNumber = dep.previousRevisionId
     ? revisionNumbers.get(dep.previousRevisionId)
     : undefined;
+  const title = `Revision ${revisionNumber ?? "?"}`;
+  const message = revisionMessages?.get(dep.revisionId) || dep.changeSummary;
+  const timing = deploymentTiming(dep);
+  const phases = deployPhases(dep, { rollback: dep.status === "rolling_back" || dep.status === "rolled_back" });
   // "What changed" is the diff between the revision this replaced and the one
   // it deployed — the Revisions screen already renders exactly that.
-  const changedHref = dep.previousRevisionId
-    ? `/p/${slug}/revisions?compare=${dep.previousRevisionId},${dep.revisionId}`
-    : `/p/${slug}/revisions?view=${dep.revisionId}`;
+  const changedHref = buildProjectHref(slug, "revisions", {
+    env: environmentId,
+    ...(dep.previousRevisionId ? { compare: `${dep.previousRevisionId},${dep.revisionId}` } : { view: dep.revisionId }),
+  });
   // Only the sandbox hands out addresses nothing answers on. `undefined` until
   // the workspace payload lands — unknown is not "real".
   const connection = boot?.connections.find((c) => c.id === connectionId);
   const envSimulated = connection ? connection.provider === "sandbox" : undefined;
   const simulated = envSimulated === true || dep.outputs.some((output) => output.simulated === true);
+  const canCancel = roleAllows(boot, cancelRole);
+  const canRollback = roleAllows(boot, rollbackRole);
+  const rollbackLabel = `Roll back to Revision ${previousNumber ?? "?"}`;
 
   return (
-    <div className="space-y-5">
-      <Card
-        prod={isProd}
-        title={
-          <span className="flex flex-wrap items-center gap-2.5">
-            <StatusDot status={STATUS_DOT[dep.status]} pulse={live} />
-            {STATUS_LABEL[dep.status]}
-            <span className="tnum font-mono text-[13px] text-ink-mute">
-              r{revisionNumber ?? "?"}
-            </span>
-            {simulated && <Chip title="This deployment includes simulated execution or outputs. Simulated outcomes do not verify real infrastructure.">Simulation</Chip>}
-          </span>
-        }
-        subtitle={
-          <>
-            {dep.changeSummary} · {envName} · <TimeAgo iso={dep.createdAt} /> ·{" "}
-            <span title="Estimated change to the monthly bill this deployment carried.">
-              <CostDelta usd={dep.estCostDeltaUsd} /> estimated
-            </span>
-          </>
-        }
-        actions={
-          <>
-            {isProd && <Chip tone="prod">production</Chip>}
+    <div className="space-y-9">
+      <header>
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <h2 className="text-[24px] font-semibold leading-8 tracking-[-0.01em] text-ink">{title}</h2>
+            <StatusBadge variant="soft" tone={badge.tone}>{badge.label}</StatusBadge>
             {live && (
               <Chip tone={connected ? "signal" : "warn"}>
                 {connected ? "streaming" : "reconnecting"}
               </Chip>
             )}
-            <Link href={changedHref}
-                className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-line bg-bg2 px-3 text-[13px] font-medium text-ink hover:border-line-strong hover:bg-inset"
-                title={
-                  previousNumber
-                    ? `Diff r${previousNumber} against r${revisionNumber ?? "?"}`
-                    : `Show r${revisionNumber ?? "?"} — the first revision this environment ran`
-                }
-              >
-                <GitCompare className="h-3.5 w-3.5" aria-hidden="true" />
-                {dep.previousRevisionId ? "What changed" : "View revision"}
-            </Link>
-          </>
-        }
-      >
-        <p className="mb-5 break-all font-mono text-[12px] text-ink-mute">{dep.id}</p>
-        <PhaseTimeline steps={dep.steps} selectedStepId={selectedStepId} onSelectStep={(step) => setSelectedStepId(step.id)} />
-      </Card>
+            {isProd && <Chip tone="prod">production</Chip>}
+          </div>
+          <LinkButton href={links.logs} arrow>
+            {links.logsLabel}
+          </LinkButton>
+        </div>
+        <p className="mt-4 break-words text-[17px] font-medium leading-6 text-ink">{message}</p>
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[14px] leading-6 text-ink-mute">
+          {timing.when && <span>{timing.when}</span>}
+          {timing.took && (
+            <>
+              <span aria-hidden="true" className="text-ink-faint">·</span>
+              <span>{timing.took}</span>
+            </>
+          )}
+          {message !== dep.changeSummary && (
+            <>
+              <span aria-hidden="true" className="text-ink-faint">·</span>
+              <span className="break-words">{dep.changeSummary}</span>
+            </>
+          )}
+          {simulated && (
+            <Chip title="This deployment ran on the Sandbox: execution and outputs are simulated and do not verify real infrastructure.">
+              simulated
+            </Chip>
+          )}
+        </p>
+      </header>
+
+      <ImpactStats
+        deployment={dep}
+        head={head}
+        live={liveRelease && dep.status === "succeeded"}
+        currentMonthlyUsd={currentMonthlyUsd}
+        pricingLabel={pricingLabel}
+        hosting={connection?.label}
+        simulated={envSimulated}
+      />
 
       {dep.status === "awaiting_approval" && (
         <Card
@@ -187,21 +237,27 @@ export function DeploymentDetail({
           title="This deployment is waiting for you"
           subtitle={`${envName} requires approval before anything is applied. Nothing has changed yet.`}
         >
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {approvalRoute.kind === "plan" ? <Link href={approvalRoute.href}
-              className="ui-button inline-flex h-9 items-center justify-center rounded-ctl border border-line bg-bg2 px-3 text-[13px] font-medium text-ink hover:border-line-strong hover:bg-inset">
+              className="ui-button inline-flex h-9 items-center justify-center rounded-ctl border border-control-line bg-bg2 px-3 text-[13px] font-medium text-ink hover:border-line-strong hover:bg-inset">
               Review platform plan
             </Link> : approvalRoute.kind === "unavailable" ? <div className="space-y-2">
               <p role="status" className="text-[13px] text-ink-mute">{approvalRoute.loading ? "Loading the current platform approval." : "Platform approval is unavailable. Reload its current state before deciding."}</p>
               <Button variant="quiet" onClick={approvalRoute.refresh}>Reload approval</Button>
             </div> : <Button
+              variant="primary"
               onClick={() => setConfirm("approve")}
               disabled={!roleAllows(boot, approveRole)}
               disabledReason={roleReason(boot, approveRole, "Approving a deployment")}
             >
               Approve and apply
             </Button>}
-            <Button variant="quiet" onClick={() => setConfirm("cancel")}>
+            <Button
+              variant="quiet"
+              onClick={() => setConfirm("cancel")}
+              disabled={!canCancel}
+              disabledReason={roleReason(boot, cancelRole, "Cancelling a deployment")}
+            >
               Cancel deployment
             </Button>
           </div>
@@ -210,46 +266,95 @@ export function DeploymentDetail({
 
       {(dep.status === "failed" || dep.status === "cancelled") && (
         <Card
-          title={dep.status === "failed" ? "This deployment failed" : "This deployment was cancelled"}
+          title="This deployment stopped"
           subtitle={
             dep.status === "failed"
               ? "Remaining steps were skipped. The environment is between two revisions until you roll back or deploy again."
-              : "Steps that had already finished stayed applied. The environment is between two revisions until you roll back or deploy again."
+              : "It was cancelled. Steps that had already finished stayed applied. The environment is between two revisions until you roll back or deploy again."
           }
         >
           {dep.error && <ErrorNote error={new Error(dep.error)} className="mb-3" />}
           <Button
             variant="danger"
-            disabled={!dep.previousRevisionId}
-            disabledReason={`This was the first deployment to ${envName} — there is no earlier revision to return to. Fix the working copy and deploy again.`}
+            disabled={!dep.previousRevisionId || !canRollback}
+            disabledReason={
+              !dep.previousRevisionId
+                ? `This was the first deployment to ${envName} — there is no earlier revision to return to. Fix the working copy and deploy again.`
+                : roleReason(boot, rollbackRole, "Rolling back")
+            }
             onClick={() => setConfirm("rollback")}
           >
-            Roll {envName} back{previousNumber ? ` to r${previousNumber}` : ""}
+            {dep.previousRevisionId ? rollbackLabel : `Roll ${envName} back`}
           </Button>
         </Card>
       )}
 
-      {/* A good deployment can still be the one you want to undo. */}
-      {dep.status === "succeeded" && dep.previousRevisionId && (
-        <div className="flex justify-end">
-          <Button
-            variant="quiet"
-            size="sm"
-            onClick={() => setConfirm("rollback")}
-            title={`Deploy r${previousNumber ?? "?"} — what ${envName} ran before this — as a new deployment`}
-          >
-            Roll {envName} back to r{previousNumber ?? "?"}
-          </Button>
-        </div>
-      )}
+      <section aria-labelledby={`steps-${dep.id}`}>
+        <h3 id={`steps-${dep.id}`} className="mb-6 text-[19px] font-semibold leading-7 text-ink">
+          Deployment steps
+        </h3>
+        <StepList variant={live ? "numbered" : "check"} label="Deployment steps">
+          {phases.map((p) => (
+            <Step
+              key={p.key}
+              state={p.state}
+              title={p.label}
+              description={p.subtitle}
+              meta={p.durationMs !== undefined ? shortDuration(p.durationMs) : undefined}
+            />
+          ))}
+        </StepList>
+      </section>
 
-      {live && dep.status !== "awaiting_approval" && (
-        <div className="flex justify-end">
-          <Button variant="quiet" size="sm" onClick={() => setConfirm("cancel")}>
-            Cancel deployment
-          </Button>
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <LinkButton
+          variant="link"
+          href={links.metrics}
+          icon={<ChartLine className="h-4 w-4" aria-hidden="true" />}
+          arrow
+        >
+          View current {envName} metrics
+        </LinkButton>
+        <LinkButton variant="link" href={links.details} arrow>
+          Open deployment
+        </LinkButton>
+      </div>
+
+      {/* Not drawn in the design; the real controls stay, quietly. */}
+      <div className="flex flex-wrap items-center gap-2 border-t border-line pt-5">
+          <Link
+            href={changedHref}
+            className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-control-line bg-bg2 px-2.5 text-[13px] font-medium text-ink hover:border-line-strong hover:bg-inset"
+            title={previousNumber ? `Diff Revision ${previousNumber} against Revision ${revisionNumber ?? "?"}` : `Show Revision ${revisionNumber ?? "?"} — the first revision this environment ran`}
+          >
+            <GitCompare className="h-3.5 w-3.5" aria-hidden="true" />
+            {dep.previousRevisionId ? "What changed" : "View revision"}
+          </Link>
+          {/* A good deployment can still be the one you want to undo. */}
+          {dep.status === "succeeded" && dep.previousRevisionId && (
+            <Button
+              variant="quiet"
+              size="sm"
+              onClick={() => setConfirm("rollback")}
+              disabled={!canRollback}
+              disabledReason={roleReason(boot, rollbackRole, "Rolling back")}
+              title={`Deploy Revision ${previousNumber ?? "?"} — what ${envName} ran before this — as a new deployment`}
+            >
+              {rollbackLabel}
+            </Button>
+          )}
+          {live && dep.status !== "awaiting_approval" && (
+            <Button
+              variant="quiet"
+              size="sm"
+              onClick={() => setConfirm("cancel")}
+              disabled={!canCancel}
+              disabledReason={roleReason(boot, cancelRole, "Cancelling a deployment")}
+            >
+              Cancel deployment
+            </Button>
+          )}
+      </div>
 
       {dep.outputs.length > 0 && (
         <Card
@@ -265,35 +370,27 @@ export function DeploymentDetail({
         </Card>
       )}
 
-      <div>
-        <h3 className="mb-3 text-[14px] font-medium text-ink">
-          Deployment log
-        </h3>
-        <LogViewer
-          lines={lines}
-          height={340}
-          label={`Deployment log for r${revisionNumber ?? "?"} on ${envName}`}
-          downloadName={`${envName}-r${revisionNumber ?? "x"}-deploy.log`}
-          emptyMessage={
-            live
-              ? "Waiting for the first line — steps narrate as they run."
-              : "This deployment recorded no log lines."
-          }
-        />
-      </div>
-
-      <ConnectedDetail open={Boolean(selectedStep)} onClose={() => setSelectedStepId(undefined)} title={selectedStep?.title ?? "Deployment step"} resourceId={selectedStep?.targetId || undefined} environment={envName} context={`r${revisionNumber ?? "?"} · deployment step`}>
-        {selectedStep && <div className="space-y-5">
-          <div className="flex flex-wrap items-center gap-2"><Chip>{selectedStep.phase}</Chip><Chip tone={selectedStep.status === "failed" ? "err" : selectedStep.status === "done" ? "ok" : "neutral"}>{selectedStep.status}</Chip></div>
-          <dl className="divide-y divide-line text-[13px]">
-            <div className="py-3"><dt className="text-ink-mute">Step identity</dt><dd className="mt-1 break-all font-mono text-ink">{selectedStep.id}</dd></div>
-            {selectedStep.startedAt && <div className="py-3"><dt className="text-ink-mute">Started</dt><dd className="mt-1 text-ink"><TimeAgo iso={selectedStep.startedAt} /></dd></div>}
-            {selectedStep.startedAt && selectedStep.endedAt && <div className="py-3"><dt className="text-ink-mute">Elapsed</dt><dd className="mt-1 font-mono text-ink">{fmtDuration(new Date(selectedStep.endedAt).getTime() - new Date(selectedStep.startedAt).getTime())}</dd></div>}
-          </dl>
-          {selectedStep.error && <ErrorNote error={new Error(selectedStep.error)} />}
-          <p className="text-[13px] text-ink-mute">This record belongs to the selected deployment. Step completion describes execution; environment verification remains a separate phase.</p>
-        </div>}
-      </ConnectedDetail>
+      <details ref={logDisclosure} id="deployment-log" className="group scroll-mt-6 border-t border-line pt-5" open={live || openRunLog || undefined}>
+        <summary className="cursor-pointer list-none text-[15px] font-semibold text-ink marker:hidden [&::-webkit-details-marker]:hidden">
+          <span className="inline-flex items-center gap-2">
+            <span aria-hidden="true" className="inline-block text-ink-mute transition-transform group-open:rotate-90">›</span>
+            Deployment log
+          </span>
+        </summary>
+        <div className="mt-4">
+          <LogViewer
+            lines={lines}
+            height={340}
+            label={`Deployment log for Revision ${revisionNumber ?? "?"} on ${envName}`}
+            downloadName={`${envName}-r${revisionNumber ?? "x"}-deploy.log`}
+            emptyMessage={
+              live
+                ? "Waiting for the first line — steps narrate as they run."
+                : "This deployment recorded no log lines."
+            }
+          />
+        </div>
+      </details>
 
       {inlineApproval && <ActionConfirm
         open={confirm === "approve"}
@@ -325,8 +422,8 @@ export function DeploymentDetail({
         // happens to have replaced most recently.
         input={{ environmentId, toRevisionId: dep.previousRevisionId }}
         scope={scope}
-        title={`Roll ${envName} back${previousNumber ? ` to r${previousNumber}` : ""}`}
-        description="Runs as a normal deployment, with its own steps and logs. It restores the system definition, not data written since."
+        title={`Roll ${envName} back${previousNumber ? ` to Revision ${previousNumber}` : ""}`}
+        description="Runs as a normal deployment, with its own steps and logs. It restores the system definition; data stays where it is."
         confirmLabel="Roll back"
         danger
         typeToConfirm={isProd ? envName : undefined}

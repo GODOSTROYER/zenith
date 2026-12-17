@@ -263,16 +263,18 @@ html:has(.zenith-landing)::-webkit-scrollbar { width: 0; height: 0; display: non
    The original porcelain/ink composition remains the default for Light/Dark.
    Reset landing aliases before referencing core tokens to avoid variable cycles. */
 html[data-theme="amoled"] .zenith-landing {
-  --bg0: inherit; --bg1: inherit; --bg2: inherit; --bg3: inherit;
-  --ink: inherit; --ink-mute: inherit; --ink-faint: inherit;
-  --line: inherit; --line-strong: inherit; --control-line: inherit;
-  --signal: inherit; --signal-strong: inherit; --on-signal: inherit;
-  --on-danger: inherit; --on-nav: inherit;
-  --ok: inherit; --warn: inherit; --err: inherit; --info: inherit;
-  --prod: inherit; --nav-accent: inherit;
-  --ok-dim: inherit; --warn-dim: inherit; --err-dim: inherit;
-  --info-dim: inherit; --signal-dim: inherit; --nav-dim: inherit;
-  --shadow-1: inherit; --shadow-2: inherit;
+  /* Pinned to the pre-redesign AMOLED palette (PLAN D10): the product tokens moved on. */
+  --bg0: #000000; --bg1: #080908; --bg2: #11130f; --bg3: #1a1d17;
+  --ink: #e6e6df; --ink-mute: #b4b7ab; --ink-faint: #afb2a5;
+  --line: #30352d; --line-strong: #818575; --control-line: #747b6c;
+  --signal: #ff886c; --signal-strong: #ffa18b; --on-signal: #22241f;
+  --on-danger: #22241f; --on-nav: #22241f;
+  --ok: #84d5a5; --warn: #efc26e; --err: #ff8fbb; --info: #88c7e4;
+  --prod: #efc26e; --nav-accent: #bca8ee;
+  --ok-dim: rgba(132,213,165,0.09); --warn-dim: rgba(239,194,110,0.09); --err-dim: rgba(255,143,187,0.09);
+  --info-dim: rgba(136,199,228,0.09); --signal-dim: rgba(255,136,108,0.08); --nav-dim: rgba(188,168,238,0.09);
+  --shadow-1: 0 0 0 1px rgba(230,230,223,0.05), 0 8px 24px rgba(0,0,0,0.65);
+  --shadow-2: 0 0 0 1px rgba(230,230,223,0.08), 0 16px 48px rgba(0,0,0,0.8);
   --landing-card: var(--bg1);
   --landing-raised: var(--bg2);
   --landing-hover: var(--bg3);

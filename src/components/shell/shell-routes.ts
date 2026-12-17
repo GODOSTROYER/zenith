@@ -44,6 +44,7 @@ export const SHELL_RULES: readonly ShellRule[] = [
   // 34 Cloud accounts is drawn with a ✕ that returns to the project's canvas.
   { pattern: "/p/*/cloud-accounts/**", mode: ([slug]) => ({ level: "focused", close: `/p/${slug}` }) },
   { pattern: "/p/*/setup/**", mode: { level: "project", toolbar: false } },
+  { pattern: "/p/*/simulate", mode: { level: "focused" } },
   { pattern: "/p/*/plan/**", mode: { level: "project", toolbar: false } },
   { pattern: "/p/*/draft/**", mode: { level: "project", toolbar: false } },
 

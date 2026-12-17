@@ -33,9 +33,11 @@ vi.mock("@/lib/supabase/route", () => ({
   sessionUserFromRequest: async () => session.user,
 }));
 
-const { resetDb } = await import("@/lib/db/store");
+const { resetDb, appendAudit } = await import("@/lib/db/store");
 const { GET: projectGet } = await import("@/app/api/projects/[id]/route");
 const { GET: revisionsGet } = await import("@/app/api/projects/[id]/revisions/route");
+const { GET: memberActivityGet } = await import("@/app/api/workspace/member-activity/route");
+const { GET: workspaceAuditGet } = await import("@/app/api/workspace/audit/route");
 const { GET: auditGet } = await import("@/app/api/projects/[id]/audit/route");
 const { GET: alertsGet } = await import("@/app/api/projects/[id]/alerts/route");
 
@@ -170,4 +172,54 @@ describe("a foreign id is still refused, and says nothing", () => {
         expect(text).not.toContain(leak);
     });
   }
+});
+
+describe("workspace audit list and detail share a filter contract", () => {
+  beforeEach(() => {
+    resetDb({
+      workspaces: [workspace("ws-a","Kepler Labs","kepler")],
+      members: [{...member(ada,"ws-a"),role:"viewer"}],
+      projects: [project("pa","ws-a","Atlas"), {...project("pb","ws-a","Orbit"),slug:"orbit"}],
+      environments: [environment("stage","pa"),environment("prod","pa"),environment("orbit-env","pb")],
+    });
+    appendAudit({id:"build-1", workspaceId:"ws-a", projectId:"pa", environmentId:"stage", ts:AT,
+      actor:{type:"user",id:ada.id,name:ada.name},actionId:"deploy.plan",input:{},result:"ok",summary:"Release prepared"});
+  });
+
+  it("resolves a viewer's filtered list row and detail within its project and environment", async()=>{
+    const query = "project=atlas&env=stage&actor=user&action=deploy.&result=ok&q=Release";
+    const list=await call(workspaceAuditGet,"/api/workspace/audit?"+query,{});
+    expect(list.status).toBe(200);
+    expect((await list.json()).events.map((e:{id:string})=>e.id)).toEqual(["build-1"]);
+    const detail=await call(workspaceAuditGet,"/api/workspace/audit?id=build-1&"+query,{});
+    expect(detail.status).toBe(200);
+    expect((await detail.json()).events).toMatchObject([{id:"build-1",projectId:"pa",environmentId:"stage"}]);
+  });
+
+  it.each(["project=orbit", "project=atlas&env=prod", "result=error", "q=unrelated"])(
+    "returns no matching event for the current viewer's nonmatching filter %s", async(query)=>{
+      const list=await call(workspaceAuditGet,"/api/workspace/audit?"+query,{});
+      expect((await list.json()).events).toEqual([]);
+      const detail=await call(workspaceAuditGet,"/api/workspace/audit?id=build-1&"+query,{});
+      expect(detail.status).toBe(404);
+    });
+});
+
+describe("scoped member activity", () => {
+  it("returns only listed members’ latest audited actions in this workspace", async () => {
+    const old = new Date(Date.now() - 3_600_000).toISOString();
+    const latest = new Date(Date.now() - 1_800_000).toISOString();
+    const elsewhere = new Date(Date.now() - 10_000).toISOString();
+    for (const [id,workspaceId,actor,ts] of [
+      ["older","ws-a",ada,old], ["latest","ws-a",ada,latest],
+      ["outside","ws-b",ada,elsewhere], ["outsider","ws-a",bo,elsewhere],
+    ] as const) appendAudit({id,workspaceId,ts,actor:{id:actor.id,name:actor.name,type:"user"},actionId:"test.memberActivity",input:{},result:"ok",summary:"Action observed"});
+    const response = await call(memberActivityGet,"/api/workspace/member-activity?workspaceId=ws-a",{});
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({workspaceId:"ws-a",latest:{[ada.id]:latest},partial:false});
+    expect((await call(memberActivityGet,"/api/workspace/member-activity?workspaceId=ws-b",{})).status).toBe(409);
+    session.user = bo;
+    const other = await call(memberActivityGet,"/api/workspace/member-activity",{});
+    expect(await other.json()).toMatchObject({workspaceId:"ws-b",latest:{[bo.id]:null}});
+  });
 });

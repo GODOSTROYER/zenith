@@ -50,7 +50,8 @@ const get = readStub(
   },
   (alertEventId: string, hints: { environmentId?: string; serviceId?: string; serviceName?: string; now?: string } = {}): Incident => {
     const name = hints.serviceName ?? "API";
-    const label = name.length <= 3 ? name.toUpperCase() : name;
+    // "API responses are slow"; any other name keeps its spelling, sentence-cased ("Web responses are slow").
+    const label = /^api$/i.test(name) ? "API" : name.charAt(0).toUpperCase() + name.slice(1);
     return {
       id: alertEventId,
       ...(hints.environmentId ? { environmentId: hints.environmentId } : {}),
@@ -63,6 +64,10 @@ const get = readStub(
     };
   }
 );
+
+const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+const ORDINAL: Record<number, string> = { 2: "second", 3: "third", 4: "fourth", 5: "fifth", 6: "sixth", 7: "seventh", 8: "eighth", 9: "ninth", 10: "tenth" };
+const count = (n: number) => `${WORDS[n] ?? n} instance${n === 1 ? "" : "s"}`;
 
 const assess = readStub(
   {
@@ -78,7 +83,7 @@ const assess = readStub(
     const replicas = hints.replicas ?? 3;
     return {
       incidentId: alertEventId,
-      summary: `CPU reached 94% across ${replicas === 3 ? "three" : replicas} instances. A ${replicas === 3 ? "fourth" : "new one"} could shorten the wait for visitors.`,
+      summary: `CPU reached 94% across ${count(replicas)}. A ${ORDINAL[replicas + 1] ?? "new one"} could shorten the wait for visitors.`,
       evidence: ["CPU 94% for 6 minutes", "Response time p95 1.8 s, usually 96 ms", "No deployment in the last 15 minutes"],
       suggestion: { kind: "scale", ...(hints.serviceId ? { serviceId: hints.serviceId } : {}), replicasTo: replicas + 1 },
       basis: "rules",

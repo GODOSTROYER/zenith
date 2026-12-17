@@ -45,6 +45,7 @@ type NodeType = "service" | "resource" | "route";
 interface Ctx {
   manifest: Manifest;
   envs: Environment[];
+  boundEnvironmentId?: string;
   findings: SecurityFinding[];
   /** nodes this plan will have created by the time later steps run */
   pending: { name: string; type: NodeType }[];
@@ -173,10 +174,11 @@ function nearMatch(ref: string, ctx: Ctx): string | undefined {
 function resolveEnv(ref: string | undefined, ctx: Ctx): Environment | undefined {
   if (!ref) return undefined;
   const raw = strip(ref).toLowerCase().replace(/\s+environment$/, "");
-  const byName = ctx.envs.find((e) => e.name.toLowerCase() === raw);
-  if (byName) return byName;
+  const byName = ctx.envs.filter((e) => e.name.toLowerCase() === raw);
+  if (byName.length) return byName.length === 1 ? byName[0] : undefined;
   const klass = raw === "prod" ? "production" : raw;
-  return ctx.envs.find((e) => e.class === klass) ?? ctx.envs.find((e) => e.name.toLowerCase().includes(raw));
+  const matches = ctx.envs.filter((e) => e.class === klass);
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 /** When no environment is named, take the least dangerous one that exists. */
@@ -245,6 +247,14 @@ function claimName(raw: string, fallback: string, type: NodeType, ctx: Ctx): str
 const envList = (ctx: Ctx): string =>
   ctx.envs.length ? ctx.envs.map((e) => e.name).join(", ") : "(none — create one first)";
 
+const missingTarget = (verb: string, ref: string | undefined, ctx: Ctx) =>
+  blocked("Cannot "+verb, ref
+    ? `The named environment "${ref}" is not one unambiguous target in this plan. Available: ${envList(ctx)}. Pick the correct target before planning again.`
+    : `This project has no environments. Available: ${envList(ctx)}.`);
+
+/** Named targets are a binding requirement, never permission to pick a different default. */
+const target = (ref: string | undefined, ctx: Ctx) => ref !== undefined ? resolveEnv(ref, ctx) : defaultEnv(ctx);
+
 /* ----------------------------- fragment parsing ---------------------------- */
 
 /** Returns null when nothing in the grammar matched this clause. */
@@ -254,7 +264,9 @@ function parseFragment(frag: string, ctx: Ctx): Draft[] | null {
 
   /* investigate — read-only analysis, runs at any autonomy above observe */
   if (/\b(investigate|diagnose|look into|what went wrong|why did .* fail)\b/i.test(f)) {
-    const env = resolveEnv(lower.match(/\b(?:in|on)\s+([a-z0-9-]+)/)?.[1], ctx);
+    const ref = f.match(/\b(?:in|on)\s+([a-z0-9 -]+)[.!?]?$/i)?.[1];
+    const env = target(ref, ctx);
+    if (ref !== undefined && !env) return [missingTarget("investigate", ref, ctx)];
     return [
       {
         actionId: INVESTIGATE,
@@ -291,9 +303,9 @@ function parseFragment(frag: string, ctx: Ctx): Draft[] | null {
   /* rollback */
   const rollback = f.match(/\broll\s?back\b(?:\s+(?:to\s+)?([a-z0-9-]+))?/i);
   if (rollback) {
-    const env = resolveEnv(rollback[1], ctx) ?? defaultEnv(ctx);
-    if (!env)
-      return [blocked("Cannot roll back", `This project has no environments. Known environments: ${envList(ctx)}.`)];
+    const ref = f.match(/\broll\s?back\s+(?:(?:to|in|on)\s+)?([a-z0-9 -]+)[.!?]?$/i)?.[1];
+    const env = target(ref, ctx);
+    if (!env) return [missingTarget("roll back", ref, ctx)];
     return [
       {
         actionId: "deploy.rollback",
@@ -307,10 +319,10 @@ function parseFragment(frag: string, ctx: Ctx): Draft[] | null {
 
   /* deploy → a read-only plan step, then the apply step */
   if (/\b(deploy|ship|release|push)\b/i.test(f) && !/\bdeployment\b/i.test(lower)) {
-    const env = resolveEnv(f.match(/\bto\s+([a-z0-9- ]+)$/i)?.[1], ctx) ?? defaultEnv(ctx);
-    if (!env)
-      return [blocked("Cannot deploy", `This project has no environments. Create one first (known: ${envList(ctx)}).`)];
-    const named = /\bto\s+/i.test(f);
+    const ref = f.match(/\bto\s+(.+)$/i)?.[1];
+    const env = target(ref, ctx);
+    if (!env) return [missingTarget("deploy", ref, ctx)];
+    const named = ref !== undefined;
     return [
       {
         actionId: "deploy.plan",
@@ -325,7 +337,10 @@ function parseFragment(frag: string, ctx: Ctx): Draft[] | null {
         title: `Deploy to ${env.name}`,
         rationale: named
           ? `Snapshots a revision and applies it to ${env.name}.${env.policies.approvalRequired ? ` ${env.name} requires approval, so the deployment will wait at "awaiting approval".` : ""}`
-          : `No environment was named, so the Navigator picked ${env.name} — the least exposed environment on this project.${env.policies.approvalRequired ? ` It requires approval before anything is applied.` : ""}`,
+          : (ctx.boundEnvironmentId
+            ? `This plan is bound to ${env.name}, the environment selected when Gimbal was opened.`
+            : `No environment was named, so Gimbal picked ${env.name}, the least exposed environment on this project.`)
+            + (env.policies.approvalRequired ? " It requires approval before anything is applied." : ""),
         input: { environmentId: env.id, message: `Navigator: ${ctx.goal.slice(0, 80)}` },
         env,
       },
@@ -337,8 +352,8 @@ function parseFragment(frag: string, ctx: Ctx): Draft[] | null {
   if (restart) {
     const name = resolveNode(restart[1], ctx);
     if (!name) return [unresolved(restart[1], ctx, "restart")];
-    const env = resolveEnv(restart[2], ctx) ?? defaultEnv(ctx);
-    if (!env) return [blocked("Cannot restart", `This project has no environments (known: ${envList(ctx)}).`)];
+    const env = target(restart[2], ctx);
+    if (!env) return [missingTarget("restart", restart[2], ctx)];
     return [
       {
         actionId: "ops.restartService",
@@ -413,8 +428,9 @@ function parseFragment(frag: string, ctx: Ctx): Draft[] | null {
   /* budget */
   if (/\bbudget\b/i.test(f)) {
     const amount = f.match(/\$\s*(\d+(?:\.\d+)?)|\b(\d+(?:\.\d+)?)\s*(?:usd|dollars)\b/i);
-    const env = resolveEnv(f.match(/\bon\s+([a-z0-9-]+)/i)?.[1], ctx) ?? defaultEnv(ctx);
-    if (!env) return [blocked("Cannot set a budget", `This project has no environments (known: ${envList(ctx)}).`)];
+    const ref = f.match(/\bon\s+([a-z0-9 -]+)[.!?]?$/i)?.[1];
+    const env = target(ref, ctx);
+    if (!env) return [missingTarget("set a budget", ref, ctx)];
     if (/\b(remove|clear|drop|no)\b/i.test(f) && !amount)
       return [
         {
@@ -574,12 +590,14 @@ export function parseGoal(
   goal: string,
   project: Project,
   environments: Environment[],
-  findings: SecurityFinding[] = []
+  findings: SecurityFinding[] = [],
+  boundEnvironmentId?: string
 ): NavigatorStep[] {
   registerAllActions();
   const ctx: Ctx = {
     manifest: v1View(project.workingManifest),
     envs: environments,
+    boundEnvironmentId,
     findings: findings.filter((f) => f.status === "open"),
     pending: [],
     aliases: {},

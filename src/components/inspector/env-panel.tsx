@@ -222,9 +222,12 @@ function EnvRow({
 
 export interface EnvPanelProps {
   service: Service;
+  /** Optional redesigned inspector segment. The legacy editor keeps both. */
+  segment?: "variables" | "secrets";
 }
 
-export function EnvPanel({ service }: EnvPanelProps) {
+export function EnvPanel({ service, segment }: EnvPanelProps) {
+  const entries = segment ? service.env.filter(e => segment === "secrets" ? Boolean(e.secretRef) : !e.secretRef) : service.env;
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
   const [secretKey, setSecretKey] = useState("");
@@ -238,15 +241,14 @@ export function EnvPanel({ service }: EnvPanelProps) {
   return (
     <div className="space-y-5">
       <div className="space-y-2">
-        <SectionTitle>Set on {service.name}</SectionTitle>
-        {service.env.length === 0 ? (
+        <SectionTitle>{segment === "secrets" ? "Secrets" : segment === "variables" ? "Environment" : "Set on " + service.name}</SectionTitle>
+        {entries.length === 0 ? (
           <p className="text-[13px] text-ink-mute">
-            No variables of its own yet. Anything this service is connected to already injects its
-            own configuration — see the Connections tab.
+            {segment === "secrets" ? "No secret references set on this service." : "No variables set directly on this service. Connections may supply additional keys."}
           </p>
         ) : (
           <ul className="divide-y divide-line rounded-card border border-line">
-            {service.env.map((e) => (
+            {entries.map((e) => (
               <EnvRow
                 key={e.key}
                 serviceId={service.id}
@@ -259,8 +261,8 @@ export function EnvPanel({ service }: EnvPanelProps) {
         )}
       </div>
 
-      <div className="space-y-3 border-t border-line pt-4">
-        <SectionTitle>Add a variable</SectionTitle>
+      {segment !== "secrets" && <details className="space-y-3 border-t border-line pt-4" open={segment ? undefined : true}>
+        <summary className="cursor-pointer py-1 text-sm font-semibold">Add a variable</summary>
         <div className="grid grid-cols-2 gap-2">
           <Field label="Key">
             <Input value={key} mono onChange={(e) => setKey(e.target.value)} placeholder="LOG_LEVEL" />
@@ -280,10 +282,10 @@ export function EnvPanel({ service }: EnvPanelProps) {
             setValue("");
           }}
         />
-      </div>
+      </details>}
 
-      <div className="space-y-3 border-t border-line pt-4">
-        <SectionTitle>Add a secret</SectionTitle>
+      {segment !== "variables" && <details className="space-y-3 border-t border-line pt-4" open={segment ? undefined : true}>
+        <summary className="cursor-pointer py-1 text-sm font-semibold">Add a secret</summary>
         <p className="text-[12.5px] text-ink-mute">
           The manifest records only the reference <code className="font-mono">vault:KEY</code> — the
           value never lands in the diff, a revision, the audit log or an export bundle.
@@ -335,7 +337,7 @@ export function EnvPanel({ service }: EnvPanelProps) {
             refresh();
           }}
         />
-      </div>
+      </details>}
     </div>
   );
 }

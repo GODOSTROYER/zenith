@@ -196,7 +196,7 @@ export const PROJECT_LEGACY: readonly ProjectDestination[] = [
 
 /** Workspace screens only the palette lists (they are reached from page content). */
 export const WORKSPACE_EXTRA: readonly WorkspaceDestination[] = [
-  { id: "new-project", label: "New project", href: "/onboarding?step=3", icon: Boxes, match: "exact", description: "Create a project" },
+  { id: "new-project", label: "New project", href: "/projects/new", icon: Boxes, match: "exact", description: "Create a project" },
 ];
 
 /* ---------------------------------- helpers --------------------------------- */

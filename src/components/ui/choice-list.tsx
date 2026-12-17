@@ -17,7 +17,8 @@ export function ChoiceList({ children, label, className }: ChoiceListProps) {
     <ul
       aria-label={label}
       className={cx(
-        "flex flex-col overflow-hidden rounded-card border border-line bg-bg2 shadow-card",
+        // 04: the same 14px corner as the panel (F-kit item 4)
+        "flex flex-col overflow-hidden rounded-[calc(var(--r-card)+4px)] border border-control-line bg-bg1 shadow-card",
         className
       )}
     >
@@ -64,12 +65,12 @@ export function ChoiceListItem({
           {mark}
         </span>
       )}
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5 border-b border-line py-4 pr-1 [li:last-child_&]:border-b-0">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 border-b border-line py-[18px] pr-1 [li:last-child_&]:border-b-0">
         <span className="flex min-w-0 items-center justify-between gap-3">
           <span className="min-w-0">
             <span className="block truncate text-[15px] font-semibold leading-5 text-ink">{title}</span>
             {description != null && (
-              <span className="mt-1 block text-[13px] leading-[18px] text-ink-mute">{description}</span>
+              <span className="mt-[3px] block text-[13px] leading-[18px] text-ink-mute">{description}</span>
             )}
             {disabled && disabledReason && (
               <span className="mt-1 block text-[12.5px] leading-[18px] text-ink-faint">{disabledReason}</span>
@@ -77,7 +78,7 @@ export function ChoiceListItem({
           </span>
           <span className="flex shrink-0 items-center gap-3">
             {trailing != null && <span className="text-[13px] text-ink-mute">{trailing}</span>}
-            <ChevronRight aria-hidden="true" className="h-4 w-4 text-ink-mute" />
+            <ChevronRight aria-hidden="true" className="h-4 w-4 text-ink" />
           </span>
         </span>
       </span>
@@ -85,7 +86,7 @@ export function ChoiceListItem({
   );
   const cls = cx(
     "flex w-full min-w-0 items-center gap-4 pl-[22px] pr-[22px] text-left",
-    "transition-colors duration-[var(--dur-fast)] focus-visible:outline-offset-[-2px]",
+    "transition-colors duration-[var(--dur-fast)] focus-visible:rounded-none! focus-visible:outline-offset-[-2px]!",
     disabled ? "cursor-not-allowed opacity-55" : "hover:bg-inset"
   );
   return (

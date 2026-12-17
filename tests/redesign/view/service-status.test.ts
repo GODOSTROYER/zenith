@@ -21,17 +21,17 @@ describe("serviceStatus", () => {
   });
   it("reads health: online, degraded, crashed — and carries simulated", () => {
     const ok = serviceStatus({ node: web, nodeType: "service", environment: env, health: health({ web: { status: "ok", replicasReady: 2, replicasDesired: 2, reason: "fine" } }) });
-    expect(ok).toEqual({ state: "online", label: "Online", tone: "ok", simulated: true, reason: "fine", replicas: "2/2 ready" });
+    expect(ok).toEqual({ state: "online", label: "Online", tone: "ok", simulated: true, healthChecked: true, reason: "fine", replicas: "2/2 ready" });
     expect(serviceStatus({ node: web, nodeType: "service", environment: env, health: health({ web: { status: "degraded", replicasReady: 1, replicasDesired: 2 } }) }).state).toBe("degraded");
     const crashed = serviceStatus({ node: web, nodeType: "service", environment: env, health: health({ web: { status: "degraded", replicasReady: 0, replicasDesired: 2 } }, false) });
     expect(crashed).toMatchObject({ state: "crashed", tone: "err", simulated: false });
   });
   it("says Deployed, not Online, when there is no health answer", () => {
-    expect(serviceStatus({ node: web, nodeType: "service", environment: env })).toEqual({ state: "online", label: "Deployed", tone: "idle", simulated: false });
+    expect(serviceStatus({ node: web, nodeType: "service", environment: env })).toMatchObject({ state: "online", label: "Deployed", tone: "idle", simulated: false, healthChecked: false });
   });
-  it("resources are online per the last deploy and say they were not checked", () => {
+  it("marks a managed resource provisioned without calling it healthy", () => {
     const s = serviceStatus({ node: res("pg", "postgres"), nodeType: "resource", environment: env, health: health({}) });
-    expect(s).toMatchObject({ state: "online", simulated: true });
+    expect(s).toMatchObject({ label: "Provisioned", tone: "idle", simulated: false, healthChecked: false });
     expect(s.reason).toMatch(/Not health-checked/);
   });
   it("isNodeDeployed prefers the deployed manifest over the changeset op", () => {

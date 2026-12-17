@@ -1,19 +1,23 @@
-# components/map — the system map
+# Project canvas
 
-`system-map.tsx` wires the pieces and owns the selection. Around it:
-`graph-model.ts` turns the manifest, changeset and health into nodes and edges
-(pure, no hooks, memo keys included); `layout.ts` is the dagre pass;
-`nodes.tsx` and `edges.tsx` are the React Flow renderers; `toolbar.tsx` is the
-chrome; `keyboard.ts` is focus and Escape; `node-menu.tsx` is the right-click
-menu; `dialogs.tsx` is import and blueprint.
+The project home is the live service graph, not a fixed design screenshot.
+`graph-model.ts` derives nodes, bindings, health and proposed changes from
+the working manifest, deployed revision and environment. Public routes belonging
+to one service are folded into its card; the underlying data remains available.
+Ghost nodes and removed binding endpoints come from the deployed revision.
 
-Keep `graph-model.ts` free of React so the drawing stays testable. Ghost nodes
-(staged removals) go through the same arrays as real ones — never a separate
-path, or the map and the Changes panel start disagreeing.
+`layout.ts` calculates left-to-right service columns on desktop and a
+top-to-bottom stack on phones. `service-node-card.tsx`, `nodes.tsx` and
+`edges.tsx` render the graph; `system-map.tsx` connects them to React Flow.
+Node activation opens `?panel=service&service=…`; binding activation opens
+`?panel=connection&binding=…`. The canvas panel host keeps the environment,
+history navigation and focus restoration consistent. A node's context menu
+offers inspection and plan-first actions. Connecting or removing infrastructure
+never bypasses the existing preview and confirmation path.
 
-Removed binding endpoints come from the exact deployed revision manifest,
-never parsed display names. The revision API is read-only and workspace scoped.
-Node positions remain presentation state. The toolbar owns layout space above
-the canvas; the deploy dock is bounded to the map workspace. Binding labels
-appear on hover/selection to avoid coincident midpoint labels in dense graphs;
-the keyboard-accessible inspector Connections tab retains their full detail.
+Find service is in the project header. The view tools, Gimbal and simulation
+are available on desktop and in the phone dock. Auto layout restores all
+node layers and fits the graph. Undo/Redo restore recent pan, zoom and layer
+choices for this canvas only; they do not undo configuration or deployments.
+Arrows navigate actual nodes, Enter opens a node, F finds a service and / opens
+Gimbal. The command palette retains the import and blueprint flows.

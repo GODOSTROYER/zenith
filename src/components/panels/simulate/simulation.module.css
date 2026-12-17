@@ -1,0 +1,12 @@
+/* 61: the graph stays visible during the read. This is the existing panel host,
+   moved into the bottom progress card, not a second focus or Escape handler. */
+:global(section[role="dialog"]):has(> :global([data-panel="simulate"]) > .running) {
+  inset: auto auto 84px 50%; transform: translateX(-50%);
+  width: min(580px, calc(100% - 32px)); height: auto;
+  border: 1px solid var(--line); border-radius: var(--r-card);
+  box-shadow: var(--shadow-card);
+}
+.running { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:16px; padding:18px 20px; }
+@media (max-width:767px) {
+  :global(section[role="dialog"]):has(> :global([data-panel="simulate"]) > .running) { bottom:64px; }
+}

@@ -58,6 +58,7 @@ const privileged = [
   ["/api/platform/v1/runners/runner/update", "POST"],
   ["/api/platform/v1/machines/machine/update", "POST"],
   ["/api/platform/v1/audit/exports", "POST"],
+  ["/api/platform/v1/environments/env/domains/probe", "POST"],
   ["/api/platform/v1/environments/env/domains", "POST"], ["/api/platform/v1/environments/env/domains/verify", "POST"], ["/api/platform/v1/environments/env/domains/revoke", "POST"],
   ["/api/platform/v1/recovery/items/item/decide", "POST"],
   ["/api/platform/v1/operations/op/approve", "POST"], ["/api/platform/v1/operations/op/reject", "POST"], ["/api/platform/v1/operations/op/cancel", "POST"],
@@ -112,6 +113,7 @@ describe("privileged route inventory through the real request wrapper", () => {
     expect((await mutation(request("/api/platform/v1/operations", {}, "GET"), ctx)).status).toBe(200);
     expect((await mutation(request("/api/platform/v1/audit/exports", {}, "GET"), ctx)).status).toBe(200);
     expect((await mutation(request("/api/platform/v1/environments/env/domains", {}, "GET"), ctx)).status).toBe(200);
+    expect((await mutation(request("/api/platform/v1/environments/env/domains/status", {}, "GET"), ctx)).status).toBe(200);
     expect((await mutation(request("/api/platform/v1/environments/env/optimizer", {}, "GET"), ctx)).status).toBe(200);
     expect((await mutation(request("/api/platform/v1/capabilities/propose"), ctx)).status).toBe(200);
     expect(mocks.claims).not.toHaveBeenCalled();

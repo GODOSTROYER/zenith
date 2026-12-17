@@ -9,17 +9,16 @@ import type { Workspace } from "@/lib/domain/types";
 
 const state = vi.hoisted(() => ({
   shell: undefined as unknown,
-  api: vi.fn(), refresh: vi.fn(), sharing: vi.fn(),
+  api: vi.fn(), refresh: vi.fn(),
 }));
 vi.mock("@/lib/client/api", async (original) => ({
   ...(await original<typeof import("@/lib/client/api")>()),
   api: state.api,
 }));
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => state.shell }));
-vi.mock("@/components/workspace/workspace-sharing", () => ({ WorkspaceSharing: state.sharing }));
 vi.mock("next/link", () => ({ default: (props: AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props} /> }));
 
-import { WorkspaceAccessPage } from "@/app/(product)/workspace/workspace-access-page";
+import { SettingsIndex } from "@/app/(product)/workspace/settings-index";
 
 const atlas: Workspace = { id: "atlas", name: "Atlas", slug: "atlas", createdAt: "2026-09-01T00:00:00Z" };
 const orbit: Workspace = { id: "orbit", name: "Orbit", slug: "orbit", createdAt: "2026-09-01T00:00:00Z" };
@@ -36,17 +35,13 @@ let host: HTMLDivElement;
 let shell: ShellData;
 
 const show = async (requestedWorkspaceId?: string) => {
-  await act(async () => root.render(<StrictMode><WorkspaceAccessPage requestedWorkspaceId={requestedWorkspaceId} /></StrictMode>));
+  await act(async () => root.render(<StrictMode><SettingsIndex requestedWorkspaceId={requestedWorkspaceId} /></StrictMode>));
 };
 const button = (label: string) => [...host.querySelectorAll("button")].find((node) => node.textContent?.trim() === label)!;
 
 beforeEach(() => {
   state.api.mockReset();
   state.refresh.mockReset();
-  state.sharing.mockReset();
-  state.sharing.mockImplementation(({ boot }: { boot: Bootstrap | undefined }) => boot
-    ? <div data-testid="workspace-access-controls">Controls for {boot.workspace.name}</div>
-    : <div role="status">Loading workspace</div>);
   shell = { boot: bootstrap(), loading: false, error: undefined, refresh: state.refresh, catalog: [] };
   state.shell = shell;
   host = document.createElement("div");
@@ -59,14 +54,13 @@ afterEach(async () => {
   host.remove();
 });
 
-describe("workspace sharing links", () => {
-  it.each([undefined, "atlas"])("shows the current workspace's access when the target is %s", async (target) => {
+describe("workspace-scoped settings links", () => {
+  it.each([undefined, "atlas"])("shows the active workspace for %s", async(target)=>{
     await show(target);
-    expect(host.textContent).toContain("Share Atlas");
-    expect(host.textContent).toContain("Controls for Atlas");
-    expect(state.sharing).toHaveBeenCalledWith({ boot: shell.boot, refresh: state.refresh }, undefined);
+    expect(host.querySelector('[data-testid="settings-index"]')).not.toBeNull();
+    expect(host.querySelector('a[href="/workspace/team"]')).not.toBeNull();
+    expect(host.textContent).toContain("Atlas");
     expect(state.api).not.toHaveBeenCalled();
-    expect(host.querySelector('a[aria-label="Share Orbit"]')?.getAttribute("href")).toBe("/workspace?workspace=orbit");
   });
 
   it("selects a known membership once and waits for matching bootstrap before showing controls", async () => {
@@ -78,26 +72,26 @@ describe("workspace sharing links", () => {
       method: "POST", body: JSON.stringify({ workspaceId: "orbit" }),
     });
     expect(host.querySelector('[role="status"][aria-label="Selecting workspace"]')).not.toBeNull();
-    expect(state.sharing).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="settings-index"]')).toBeNull();
     await act(async () => selected({ workspace: orbit }));
     expect(state.refresh).toHaveBeenCalledOnce();
-    expect(state.sharing).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="settings-index"]')).toBeNull();
 
     shell.boot = bootstrap(orbit);
     await show("orbit");
-    expect(host.textContent).toContain("Share Orbit");
-    expect(host.textContent).toContain("Controls for Orbit");
-    expect(host.textContent).not.toContain("Controls for Atlas");
+    expect(host.textContent).toContain("Orbit");
+    expect(host.querySelector('[data-testid="settings-index"]')).not.toBeNull();
+    expect(host.textContent).not.toContain("Atlas");
     expect(state.api).toHaveBeenCalledOnce();
   });
 
   it("refuses an unknown workspace without selecting it or rendering membership controls", async () => {
     await show("unknown-workspace");
-    expect(host.textContent).toContain("This workspace is not available to your account");
-    expect(host.textContent).toContain("A workspace link does not grant access");
+    expect(host.textContent).toContain("This workspace isn't available to your account");
+    expect(host.textContent).toContain("A workspace link doesn't grant access");
     expect(host.querySelector('a[href="/invite"]')).not.toBeNull();
     expect(state.api).not.toHaveBeenCalled();
-    expect(state.sharing).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="settings-index"]')).toBeNull();
   });
 
   it("shows a selection refusal and retries only when requested", async () => {
@@ -106,7 +100,7 @@ describe("workspace sharing links", () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Workspace selection failed.");
     expect(host.textContent).toContain("Please try again.");
     expect(state.api).toHaveBeenCalledOnce();
-    expect(state.sharing).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="settings-index"]')).toBeNull();
     expect(state.refresh).not.toHaveBeenCalled();
 
     state.api.mockResolvedValue({ workspace: orbit });
@@ -117,10 +111,10 @@ describe("workspace sharing links", () => {
     });
     expect(state.refresh).toHaveBeenCalledOnce();
     expect(host.querySelector('[role="alert"]')).toBeNull();
-    expect(state.sharing).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="settings-index"]')).toBeNull();
     shell.boot = bootstrap(orbit);
     await show("orbit");
-    expect(host.textContent).toContain("Controls for Orbit");
+    expect(host.querySelector('[data-testid="settings-index"]')).not.toBeNull();
   });
 
   it("offers a bootstrap retry and invitations when the account has no workspace data", async () => {
@@ -130,7 +124,7 @@ describe("workspace sharing links", () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Your workspace could not be loaded.");
     expect(host.querySelector('a[href="/invite"]')).not.toBeNull();
     expect(state.api).not.toHaveBeenCalled();
-    expect(state.sharing).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="settings-index"]')).toBeNull();
     await act(async () => button("Retry loading workspace").click());
     expect(state.refresh).toHaveBeenCalledOnce();
   });
@@ -140,6 +134,6 @@ describe("workspace sharing links", () => {
     await show("atlas");
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Workspace access could not be refreshed.");
     expect(state.api).not.toHaveBeenCalled();
-    expect(state.sharing).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-testid="settings-index"]')).toBeNull();
   });
 });

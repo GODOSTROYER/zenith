@@ -1,155 +1,109 @@
 "use client";
 /**
- * The left rail: every apply this environment has seen, newest first, with the
- * status filter that the endpoint understands and a search over what is
- * loaded. It says which of the two it is doing in the heading, because
- * "3 of 41" and "3 loaded match" are different claims.
+ * 08's left column, "Deployment history": every deployment to this
+ * environment, newest first, as revision cards. A vertical list on desktop, a
+ * horizontal two-up row on phones. Older pages load on demand ("Load older"),
+ * and the count says how many are not loaded yet.
  */
-import { Search } from "lucide-react";
 import type { Deployment } from "@/lib/domain/types";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
-import { StatusDot } from "@/components/ui/status-dot";
-
-import { TimeAgo } from "@/components/ui/time-ago";
-import { ActorDot } from "@/components/screens/shared";
-import { FILTER_LABEL, isLive, PAGE_SIZE, STATUS_DOT, STATUS_LABEL, type StatusFilter } from "./status";
+import { PAGE_SIZE } from "./status";
+import { RevisionCard } from "./revision-card";
 
 export interface DeploymentListProps {
   envName: string;
   /** undefined while the first page is loading */
   list: Deployment[] | undefined;
-  /** `list` narrowed by the search box, or undefined when nothing is typed */
-  shown: Deployment[] | undefined;
   total: number;
-  status: StatusFilter;
-  query: string;
   cursor: string | undefined;
   loadingOlder: boolean;
   selectedId: string | undefined;
   revisionNumbers: Map<string, number>;
-  onStatus: (status: StatusFilter) => void;
-  onQuery: (query: string) => void;
+  revisionMessages?: Map<string, string>;
+  /** id of the deployment that put the running revision there */
+  liveId: string | undefined;
   onSelect: (id: string) => void;
   onLoadOlder: () => void;
+  /** selects the live release; undefined when there is none to select */
+  onLatest?: () => void;
+  /** why "Latest release" cannot select anything */
+  latestDisabledReason?: string;
 }
 
 export function DeploymentList({
   envName,
   list,
-  shown,
   total,
-  status,
-  query,
   cursor,
   loadingOlder,
   selectedId,
   revisionNumbers,
-  onStatus,
-  onQuery,
+  revisionMessages,
+  liveId,
   onSelect,
   onLoadOlder,
+  onLatest,
+  latestDisabledReason,
 }: DeploymentListProps) {
-  const needle = query.trim();
-
   return (
-    <aside className="min-w-0 lg:sticky lg:top-0 lg:flex lg:max-h-[calc(100dvh-190px)] lg:flex-col">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[13px] font-medium text-ink-mute">
-          {envName} ·{" "}
-          {!list
-            ? "loading…"
-            : needle
-              ? `${shown?.length ?? 0} of ${list.length} loaded ${FILTER_LABEL[status]}${(shown?.length ?? 0) === 1 ? "" : "s"} match`
-              : `${list.length === total ? list.length : `${list.length} of ${total}`} ${FILTER_LABEL[status]}${total === 1 ? "" : "s"}`}
+    <section aria-labelledby="deploy-history-title" className="min-w-0">
+      <div className="mb-5 hidden min-h-8 items-center justify-between gap-3 lg:flex">
+        <h2 id="deploy-history-title" className="text-[17px] font-semibold text-ink">
+          Deployment history
         </h2>
-        <SegmentedControl<StatusFilter>
+        <Button
+          variant="link"
           size="sm"
-          label="Filter deployments by status"
-          value={status}
-          onChange={onStatus}
-          options={[
-            { value: "all", label: "All" },
-            { value: "live", label: "In flight", title: "Planning, applying, verifying or awaiting approval" },
-            { value: "terminal", label: "Finished", title: "Succeeded, failed, rolled back or cancelled" },
-          ]}
-        />
+          arrow
+          onClick={onLatest}
+          disabled={!onLatest}
+          disabledReason={latestDisabledReason}
+          title={`Select the release running in ${envName}`}
+        >
+          Latest release
+        </Button>
       </div>
-      <div className="mb-2">
-        <Input
-          value={query}
-          onChange={(e) => onQuery(e.target.value)}
-          placeholder="Search loaded deployments"
-          aria-label="Search deployments by summary, who ran them, status or revision"
-          prefix={<Search className="h-3.5 w-3.5" aria-hidden="true" />}
-        />
-      </div>
-      <div className="min-h-0 max-h-[420px] overflow-y-auto rounded-card border border-line bg-bg2 lg:max-h-none">
-        {!list ? (
-          <div className="space-y-2 p-4">
-            <Skeleton height={44} />
-            <Skeleton height={44} />
-            <Skeleton height={44} />
-          </div>
-        ) : list.length === 0 ? (
-          <div className="space-y-3 px-4 py-5 text-[13px] text-ink-mute">
-            <p>
-              No {FILTER_LABEL[status]}s in {envName} right now
-              {total === 0 && " — nothing matches this filter."}
-            </p>
-            <Button size="sm" variant="quiet" onClick={() => onStatus("all")}>
-              Show all deployments
-            </Button>
-          </div>
-        ) : shown && shown.length === 0 ? (
-          <div className="space-y-3 px-4 py-5 text-[13px] text-ink-mute">
-            <p>
-              Nothing loaded matches “{needle}”. Older deployments are fetched a page at
-              a time — load more, or clear the search.
-            </p>
-            <Button size="sm" variant="quiet" onClick={() => onQuery("")}>
-              Clear search
-            </Button>
-          </div>
-        ) : (
-          <ul aria-label={`Deployments to ${envName}, newest first`} className="divide-y divide-line">
-            {(shown ?? list).map((d) => (
-              <li key={d.id}>
-                <button
-                  type="button"
-                  onClick={() => onSelect(d.id)}
-                  aria-pressed={selectedId === d.id}
-                  aria-label={`Inspect r${revisionNumbers.get(d.revisionId) ?? "?"}: ${d.changeSummary}, ${STATUS_LABEL[d.status]}`}
-                  className={`relative block w-full border-l-2 px-4 py-4 text-left transition-colors duration-[var(--dur-fast)] ${selectedId === d.id ? "border-l-signal bg-signal-dim" : "border-l-transparent hover:bg-bg1"}`}
-                >
-                  <span className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className="tnum font-mono text-[13px] font-medium text-ink">r{revisionNumbers.get(d.revisionId) ?? "?"}</span>
-                    <span className="flex items-center gap-1.5 text-[12px] text-ink-mute"><StatusDot status={STATUS_DOT[d.status]} pulse={isLive(d.status)} />{STATUS_LABEL[d.status]}</span>
-                  </span>
-                  <span className="block break-words text-[13px] font-medium leading-relaxed text-ink">{d.changeSummary}</span>
-                  <span className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] text-ink-mute"><ActorDot actor={d.actor} /><span className="break-words">{d.actor.name}</span><span aria-hidden="true">·</span><TimeAgo iso={d.createdAt} /></span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {list && cursor ? (
-          <div className="border-t border-line p-2">
-            <Button
-              size="sm"
-              variant="quiet"
-              block
-              busy={loadingOlder}
-              onClick={onLoadOlder}
-              title={`Fetch the next ${PAGE_SIZE} older deployments`}
-            >
-              Load older ({total - list.length} more)
-            </Button>
-          </div>
-        ) : null}
-      </div>
-    </aside>
+      <h2 className="sr-only lg:hidden">Deployment history</h2>
+      {!list ? (
+        <div className="flex gap-3 lg:flex-col" aria-busy="true" aria-label="Loading deployment history">
+          <Skeleton height={96} className="flex-1 lg:flex-none" />
+          <Skeleton height={96} className="flex-1 lg:flex-none" />
+        </div>
+      ) : (
+        <ul
+          aria-label={`Deployments to ${envName}, newest first`}
+          className="-mx-5 flex snap-x gap-3 overflow-x-auto px-5 pb-1 sm:-mx-8 sm:px-8 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0 lg:pb-0"
+        >
+          {list.map((d) => (
+            <li key={d.id} className="w-[calc(50%-6px)] shrink-0 snap-start lg:w-auto">
+              <RevisionCard
+                deployment={d}
+                revisionNumber={revisionNumbers.get(d.revisionId)}
+                message={revisionMessages?.get(d.revisionId)}
+                selected={selectedId === d.id}
+                liveRelease={d.id === liveId}
+                onSelect={() => onSelect(d.id)}
+              />
+            </li>
+          ))}
+          {cursor ? (
+            <li className="flex w-[calc(50%-6px)] shrink-0 snap-start items-stretch lg:w-auto">
+              <Button
+                size="sm"
+                variant="ghost"
+                block
+                busy={loadingOlder}
+                onClick={onLoadOlder}
+                title={`Fetch the next ${PAGE_SIZE} older deployments`}
+                className="h-auto min-h-10"
+              >
+                Load older ({Math.max(0, total - list.length)} more)
+              </Button>
+            </li>
+          ) : null}
+        </ul>
+      )}
+    </section>
   );
 }

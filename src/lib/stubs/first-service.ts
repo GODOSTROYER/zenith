@@ -11,8 +11,7 @@ export interface ExternalDatabaseInput {
   provider: "supabase" | "postgres";
   /** resource name in the manifest ("supabase") */
   name: string;
-  /** the connection string; stored only in the secret store, never in the manifest */
-  connectionString: string;
+  // No password or connection string: this preview does not persist changes.
 }
 
 const connectExternalDatabase = writeStub<[projectId: string, input: ExternalDatabaseInput]>({

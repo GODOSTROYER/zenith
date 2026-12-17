@@ -1,3 +1,2 @@
-import { WorkspaceGuide } from "@/components/guide/workspace-guide";
-
-export default function GuidePage() { return <WorkspaceGuide />; }
+import { redirect } from "next/navigation";
+export default function GuidePage(){ redirect("/overview?tour=workspace"); }

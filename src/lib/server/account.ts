@@ -21,6 +21,8 @@ import { id } from "@/lib/domain/types";
 import type { Actor, AuditEvent, Member, Workspace } from "@/lib/domain/types";
 import type { SessionUser } from "@/lib/auth/session";
 import { log } from "@/lib/log";
+import { readGuidePreferences, removeGuidePreferences } from "@/lib/guide/preferences";
+import type { GuidePreferences } from "@/lib/guide/progress";
 import { ApiError } from "@/lib/server/errors";
 import { readInvites } from "@/lib/server/membership";
 import { currentRequest } from "@/lib/server/request";
@@ -232,6 +234,7 @@ export interface AccountExport {
 
 export interface AccountExportWorkspace {
   workspace: Workspace;
+  guideProgress?: GuidePreferences;
   membership: { role: Member["role"]; name: string; email: string } | null;
   projects: {
     id: string;
@@ -285,7 +288,9 @@ function exportWorkspace(
   auditEvents: AuditEvent[]
 ): AccountExportWorkspace {
   const member = d.members.find((m) => m.workspaceId === ws.id && m.id === user.id);
+  const guideProgress = readGuidePreferences(user.id, ws.id);
   return {
+    ...(Object.keys(guideProgress).length ? { guideProgress } : {}),
     workspace: { id: ws.id, name: ws.name, slug: ws.slug, ownerId: ws.ownerId, createdAt: ws.createdAt },
     membership: member
       ? { role: member.role, name: member.name, email: member.email }
@@ -522,6 +527,8 @@ export async function removeAccountRecordsAsync(user: SessionUser, operationId =
     }
     throw error;
   }
+
+  removeGuidePreferences(d.settings, user.id);
 
   // `save` is deliberately after the required audit writes. The route edge
   // awaits the pending write before returning 204.

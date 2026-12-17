@@ -8,6 +8,8 @@
 import { z } from "zod";
 import { defineAction, type ActionContext } from "@/lib/actions/core";
 import { v1View } from "@/lib/resources/upgrade";
+import { environmentCopyHash } from "@/lib/view/env-recovery-create";
+import { estimateManifestCost, costTargetFor } from "@/lib/cost/estimate";
 import { monthlyCostUsd } from "@/lib/cost/pricing";
 import { db, q, save } from "@/lib/db/store";
 import {
@@ -146,6 +148,7 @@ const CreateEnv = z.object({
   region: z.string().optional(),
   approvalRequired: z.boolean().optional(),
   budgetUsdMonthly: z.number().positive().optional(),
+  copySource: z.object({ environmentId: z.string().min(1), expectedSettingsHash: z.string().min(1).max(128) }).optional(),
   /** D3: how Zenith runs it (manual, Zenith-managed, fully managed); unset = not chosen yet */
   managementMode: ManagementMode.optional(),
 });
@@ -169,6 +172,17 @@ export function buildEnvironment(
   ctx: ActionContext,
   persist = true
 ): { env: Environment; connection: CloudConnection } {
+  const source = input.copySource ? requireEnvironment(ctx, input.copySource.environmentId) : undefined;
+  if (source) {
+    if (source.projectId !== project.id) throw new Error("Choose a copy source from this project.");
+    if (input.copySource!.expectedSettingsHash !== environmentCopyHash(source))
+      throw new Error("The source environment's settings changed. Reload before copying it.");
+    if (input.class !== undefined && input.class !== "staging")
+      throw new Error("This copy workflow creates a staging environment; use the explicit production workflow when needed.");
+    input = { ...input, class: "staging", connectionId: input.connectionId ?? source.connectionId,
+      region: input.region ?? source.region, approvalRequired: source.policies.approvalRequired,
+      budgetUsdMonthly: source.policies.budgetUsdMonthly };
+  }
   const klass = input.class ?? "sandbox";
   const taken = q.environmentsOf(project.id).map((e) => e.name);
   const name = uniqueName(slugify(input.name ?? klass, klass), taken);
@@ -198,6 +212,8 @@ export function buildEnvironment(
 }
 
 export function envPlanDetails(project: Project, env: Environment, conn: CloudConnection): string[] {
+  const estimate = estimateManifestCost(project.workingManifest, costTargetFor(env, conn.provider, env.region),
+    { envName: env.name, envClass: env.class });
   return [
     `Class "${env.class}" in ${env.region}.`,
     `Deploys through ${connectionLabel(conn)}.`,
@@ -208,7 +224,7 @@ export function envPlanDetails(project: Project, env: Environment, conn: CloudCo
     env.policies.budgetUsdMonthly
       ? `Budget ${fmtUsd(env.policies.budgetUsdMonthly)}/month; plans that exceed it are flagged before you deploy.`
       : "No budget set. Set one with env.setBudget to get warned before a plan gets expensive.",
-    `Creating an environment costs nothing on its own — the current system would cost ${fmtUsd(monthlyCostUsd(v1View(project.workingManifest)))}/month once deployed (estimate).`,
+    `Creating an environment costs nothing on its own — the current system would cost ${fmtUsd(estimate.totalUsd)}/month once deployed (${estimate.simulated ? "simulated, not billed" : "estimate"}).`,
   ];
 }
 
@@ -227,6 +243,7 @@ defineAction<CreateEnv>({
     return {
       summary: `Create the "${env.name}" environment for ${project.name}.`,
       details: [
+        ...(input.copySource ? ["Copies hosting/region defaults, the budget and approval requirement to staging. No deployment, data, secrets or permission grants are copied."] : []),
         ...envPlanDetails(project, env, connection),
         mode
           ? `Runs as ${mode.title}: ${mode.onDeploy} Needs: ${mode.prerequisites.join(" ")}`

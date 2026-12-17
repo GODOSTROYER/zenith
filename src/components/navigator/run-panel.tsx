@@ -47,8 +47,8 @@ const OUTCOME_LINK = "ui-button inline-flex min-h-9 items-center justify-center 
 
 const RUN_TONE = {
   planning: "neutral",
-  awaiting_approval: "nav",
-  executing: "nav",
+  awaiting_approval: "signal",
+  executing: "signal",
   done: "neutral",
   failed: "err",
   cancelled: "neutral",
@@ -101,7 +101,7 @@ export function RunPanel({
   const previewed = run.steps.flatMap((step) => costs[step.id] === undefined ? [] : [costs[step.id]]);
   const previewTotal = previewed.reduce((a, b) => a + b, 0);
 
-  // Your role is the floor under the whole plan: the Navigator executes with
+  // Your role is the floor under the whole plan: Gimbal executes with
   // your permissions, not its own, so a step you could not run yourself stops
   // the run server-side. Say it at the button instead of after the click.
   const roleReason = roleBlock(runnable, role);
@@ -111,8 +111,8 @@ export function RunPanel({
       ? "You cancelled this run, so it cannot be resumed — the steps that had not started were never applied. Plan the remaining work as a new run."
       : !canExecuteAtAll(autonomy)
         ? autonomy === "plan"
-          ? "Autonomy is set to plan — Navigator prepares but never executes. Raise the dial to approve to run this plan."
-          : "Autonomy is set to observe — Navigator explains and suggests, and never executes. Raise the dial to approve to run this plan."
+          ? "Autonomy is set to plan — Gimbal prepares but never executes. Raise the dial to approve to run this plan."
+          : "Autonomy is set to observe — Gimbal explains and suggests, and never executes. Raise the dial to approve to run this plan."
         : runnable.length === 0
           ? run.steps.some((s) => isExecutable(s.actionId) && s.status === "proposed")
             ? "Approve at least one step first — nothing here runs without your say-so."
@@ -122,7 +122,7 @@ export function RunPanel({
   const cancellable = run.status === "executing" || run.status === "awaiting_approval";
 
   return (
-    <section className="space-y-4" aria-label="Active Navigator plan">
+    <section className="space-y-4" aria-label="Active Gimbal plan">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 className="text-[16px] font-semibold leading-relaxed text-ink">
           Plan <span className="text-ink-mute">— {run.goal}</span>
@@ -131,7 +131,7 @@ export function RunPanel({
           {run.status === "executing" && <StatusDot status="running" label="Executing" />}
           <Chip tone={RUN_TONE[run.status]}>{run.status === "done" ? "Completed" : run.status.replace("_", " ")}</Chip>
           {role && (
-            <Chip title="Every step runs with your workspace permissions, not the Navigator's own.">
+            <Chip title="Every step runs with your workspace permissions, not Gimbal’s own.">
               you: {role}
             </Chip>
           )}
@@ -148,7 +148,7 @@ export function RunPanel({
             <span className="tnum font-mono text-ink-mute">{completed} / {run.steps.length} completed</span>
           </div>
           <div className="h-1 overflow-hidden bg-bg1" role="progressbar" aria-label="Completed plan steps" aria-valuemin={0} aria-valuemax={run.steps.length || 1} aria-valuenow={completed}>
-            <div className="h-full bg-nav-accent transition-[width] duration-[var(--dur-base)] motion-reduce:transition-none" style={{ width: `${run.steps.length ? completed / run.steps.length * 100 : 0}%` }} />
+            <div className="h-full bg-signal transition-[width] duration-[var(--dur-base)] motion-reduce:transition-none" style={{ width: `${run.steps.length ? completed / run.steps.length * 100 : 0}%` }} />
           </div>
         </div>
       )}
@@ -209,7 +209,7 @@ export function RunPanel({
               icon={<Square className="h-3.5 w-3.5" />}
               title={
                 run.status === "executing"
-                  ? "Stops the run before its next step. A step already in flight finishes and is recorded — the Navigator does not abandon a half-applied action."
+                  ? "Stops the run before its next step. A step already in flight finishes and is recorded — Gimbal does not abandon a half-applied action."
                   : "Abandons this plan. Nothing is running, so the steps that never started are marked not run."
               }
             >
@@ -279,8 +279,8 @@ export function RunPanel({
           </dl>
           {selectedStep.error && <Callout tone="err">{selectedStep.error}</Callout>}
           {selectedStep.resultSummary && <div className="border-t border-line pt-4 text-[13px] leading-relaxed"><StepReceipt step={selectedStep} verification={run.verification} deployment={deployments.find(deployment => deployment.id === selectedStep.deploymentId)} /></div>}
-          {selectedResource && <Link href={`/p/${slug}?select=${encodeURIComponent(selectedResource.id)}`} className="block text-[13px] text-signal underline">Open current resource in System</Link>}
-          {selectedStep.deploymentId && <Link href={`/p/${slug}/deploys?deployment=${encodeURIComponent(selectedStep.deploymentId)}`} className="inline-block text-[13px] text-signal underline">Inspect deployment</Link>}
+          {selectedResource && <Link href={`/p/${slug}?select=${encodeURIComponent(selectedResource.id)}`} className="block text-[13px] text-signal-text underline">Open current resource in System</Link>}
+          {selectedStep.deploymentId && <Link href={`/p/${slug}/deploys?deployment=${encodeURIComponent(selectedStep.deploymentId)}`} className="inline-block text-[13px] text-signal-text underline">Inspect deployment</Link>}
         </div>}
       </ConnectedDetail>
     </section>

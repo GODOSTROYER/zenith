@@ -9,9 +9,11 @@
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/core";
 import { q } from "@/lib/db/store";
-import { ServiceSize, type Environment } from "@/lib/domain/types";
+import { contentHash, ServiceSize, type Environment } from "@/lib/domain/types";
 import { providerRegistry } from "@/lib/providers/types";
 import { SIZE_SPECS } from "@/lib/cost/pricing";
+import { environmentPricer } from "@/lib/cost/environment";
+import { scalableService } from "@/lib/view/guide-sim-evidence";
 import { getEngine } from "./_engine";
 import { clone, requireEnvironment, requireProject, requireService } from "./_shared";
 import { manifestAction } from "./system";
@@ -134,6 +136,12 @@ const Scale = z.object({
   serviceId: z.string().min(1),
   replicas: z.number().int().min(0).max(10).optional(),
   size: ServiceSize.optional(),
+  /** The simulation stage path binds a review to a draft and pricing target. */
+  previewBinding: z.object({
+    environmentId: z.string().min(1).max(128),
+    draftHash: z.string().min(1).max(128),
+    deployedRevisionId: z.string().min(1).max(128).nullable(),
+  }).strict().optional(),
 });
 type Scale = z.infer<typeof Scale>;
 
@@ -142,11 +150,19 @@ manifestAction<Scale>({
   title: "Scale service",
   risk: "low",
   input: Scale,
-  build(project, input) {
+  build(project, input, ctx) {
+    const binding = input.previewBinding;
+    const refuse = (blocked: string) => ({ next: project.workingManifest, what: "Compare the scaling draft", blocked });
+    const env = binding ? requireEnvironment(ctx, binding.environmentId) : undefined;
+    if (binding && (env?.projectId !== project.id || ctx.projectId !== project.id || ctx.environmentId !== binding.environmentId
+      || contentHash(project.workingManifest) !== binding.draftHash
+      || (env.deployedRevisionId ?? null) !== binding.deployedRevisionId))
+      return refuse("This scaling preview no longer matches the selected draft and environment. Run it again before staging.");
     if (input.replicas === undefined && !input.size)
       throw new Error("Say what to change: pass replicas, size, or both.");
     const next = clone(project.workingManifest);
     const service = requireService(next, input.serviceId);
+    if (binding && !scalableService(service)) return refuse("Only a managed web service or worker can use this scaling preview.");
     const from = `${service.replicas}× ${service.size}`;
     if (input.replicas !== undefined) service.replicas = input.replicas;
     if (input.size) service.size = input.size;
@@ -164,6 +180,7 @@ manifestAction<Scale>({
       details: [`Each replica gets ${spec.vcpu} vCPU and ${spec.memoryMb} MB.`],
       warnings,
       data: { serviceId: service.id, replicas: service.replicas, size: service.size },
+      ...(env ? { pricer: environmentPricer(env) } : {}),
     };
   },
 });

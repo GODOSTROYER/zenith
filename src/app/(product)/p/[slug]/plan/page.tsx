@@ -1,9 +1,14 @@
 import type { Metadata } from "next";
-import { ScreenPlaceholder } from "@/components/screens/screen-placeholder";
+import { Suspense } from "react";
+import { PlanScreen } from "./plan-screen";
 
 export const metadata: Metadata = { title: "Infrastructure plan" };
 
-/** Scaffold (Wave 0) — replaced by the real screen in S4 plan-release. */
+/** 35b Infrastructure plan — `/p/[slug]/plan?env=<id>&tab=summary|terraform|drift`. */
 export default function Page() {
-  return <ScreenPlaceholder title="Infrastructure plan" screens={["35b"]} slice="S4 plan-release" />;
+  return (
+    <Suspense fallback={null}>
+      <PlanScreen />
+    </Suspense>
+  );
 }

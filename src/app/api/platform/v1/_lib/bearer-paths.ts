@@ -97,7 +97,10 @@ export const PLATFORM_PATHS: readonly {
   // revoking a domain decide who may serve a hostname, so they need an admin's own browser.
   { path: new RegExp(`^${ROOT}/managed-services$`), methods: { GET: "bearer-capable" } },
   { path: new RegExp(`^${ROOT}/environments/${ID}/domains$`), methods: { GET: "bearer-capable", POST: "browser-only" } },
+  { path: new RegExp(`^${ROOT}/environments/${ID}/domains/status$`), methods: { GET: "bearer-capable" } },
   { path: new RegExp(`^${ROOT}/environments/${ID}/domains/(?:verify|revoke)$`), methods: { POST: "browser-only" } },
+  // An outbound observation is a same-origin admin action, never a bearer read.
+  { path: new RegExp(`^${ROOT}/environments/${ID}/domains/probe$`), methods: { POST: "browser-only" } },
   { path: new RegExp(`^${ROOT}/workspace/policy$`), methods: { GET: "bearer-capable", PUT: "browser-only" } },
   // Installation and repository binding require the human admin's browser session.
   { path: new RegExp(`^${ROOT}/github/callback$`), methods: { GET: "browser-only", POST: "browser-only" } },

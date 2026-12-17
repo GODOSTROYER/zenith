@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import { ScreenPlaceholder } from "@/components/screens/screen-placeholder";
+// Shared with the project route; moves to src/components/cloud-accounts/ at integration.
+import { CloudAccountsScreen } from "@/app/(product)/p/[slug]/cloud-accounts/_components/cloud-accounts-screen";
 
 export const metadata: Metadata = { title: "Cloud accounts" };
 
-/** Scaffold (Wave 0) — replaced by the real screen in S3 setup. */
+/** 34 Cloud accounts, workspace list — no "Current" row (no environment here). */
 export default function Page() {
-  return <ScreenPlaceholder title="Cloud accounts" screens={["34", "46"]} slice="S3 setup" />;
+  return <CloudAccountsScreen />;
 }

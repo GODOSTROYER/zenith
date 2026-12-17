@@ -166,7 +166,7 @@ export interface MenuItemProps {
 }
 
 const ROW =
-  "ui-menu-item flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[14px] text-ink outline-none " +
+  "ui-menu-item mx-1.5 flex w-[calc(100%-12px)] items-center gap-2.5 rounded-ctl px-2.5 py-2.5 text-left text-[14px] text-ink outline-none " +
   "transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)] " +
   "hover:bg-inset focus-visible:bg-inset aria-checked:bg-signal-dim";
 

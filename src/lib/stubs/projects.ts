@@ -6,6 +6,7 @@
  */
 import { readStub } from "./define";
 import { seeded } from "./example";
+import { slugify } from "@/lib/importers/types";
 
 export interface SuggestedProjectName {
   name: string;
@@ -18,7 +19,8 @@ const WORDS = [
   "Northwind", "Solstice", "Tidewater", "Kestrel", "Aurora", "Basalt", "Cobalt", "Harbor",
 ] as const;
 
-const slugOf = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+/** The server's own rule (`newProject()` → `slugify(name, "project")`), so "taken" means what it will mean there. */
+const slugOf = (name: string): string => slugify(name.trim(), "project");
 
 const suggestName = readStub(
   {
@@ -32,10 +34,24 @@ const suggestName = readStub(
   },
   (workspaceId: string, opts: { taken?: string[]; attempt?: number } = {}): SuggestedProjectName => {
     const taken = new Set((opts.taken ?? []).map(slugOf));
+    const attempt = Math.max(0, Math.floor(opts.attempt ?? 0));
     const free = WORDS.filter((w) => !taken.has(slugOf(w)));
-    const r = seeded("projects.suggestName", workspaceId, [...taken].sort(), opts.attempt ?? 0);
-    const name = free.length > 0 ? r.pick(free) : `${r.pick(WORDS)} ${r.int(2, 99)}`;
-    return { name, slug: slugOf(name) };
+    // The seed leaves `attempt` out on purpose: it picks where the walk starts,
+    // and each attempt then steps to the next free word, so two clicks in a row
+    // never offer the same name while more than one is free.
+    const r = seeded("projects.suggestName", workspaceId, [...taken].sort());
+    if (free.length > 0) {
+      const name = free[(r.int(0, free.length - 1) + attempt) % free.length];
+      return { name, slug: slugOf(name) };
+    }
+    // Every word is used: number them ("Vega 2"…), and return the attempt-th
+    // numbered name that is still free, so attempts stay distinct.
+    const base = r.int(0, WORDS.length - 1);
+    for (let i = 0, found = 0; ; i++) {
+      const name = `${WORDS[(base + i) % WORDS.length]} ${2 + Math.floor(i / WORDS.length)}`;
+      if (taken.has(slugOf(name))) continue;
+      if (found++ === attempt) return { name, slug: slugOf(name) };
+    }
   }
 );
 

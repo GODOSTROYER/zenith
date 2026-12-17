@@ -54,7 +54,7 @@ export function StatTile({
     <>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={cx("truncate text-ink-mute", compact ? "text-[12.5px]" : "text-[14px]")}>{label}</span>
-        <span className={cx("flex min-w-0 items-center gap-1.5", compact ? "mt-2" : "mt-2.5")}>
+        <span className={cx("flex min-w-0 items-center gap-1.5", compact ? "mt-2" : "mt-2")}>
           <span
             className={cx(
               "truncate font-semibold tabular-nums tracking-[-0.01em] text-ink",
@@ -78,7 +78,7 @@ export function StatTile({
   );
   const cls = cx(
     "relative flex min-w-0 items-center gap-4 text-left",
-    compact ? "min-h-[72px] px-4 py-3" : "min-h-[98px] px-5 py-4",
+    compact ? "min-h-[72px] px-4 py-3" : "min-h-[98px] px-5 pb-4 pt-[13px]",
     selectable &&
       cx(
         "rounded-t-ctl after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:content-['']",

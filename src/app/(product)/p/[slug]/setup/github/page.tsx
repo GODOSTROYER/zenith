@@ -1,9 +1,14 @@
 import type { Metadata } from "next";
-import { ScreenPlaceholder } from "@/components/screens/screen-placeholder";
+import { Suspense } from "react";
+import { ConnectGithub } from "./connect-github";
 
 export const metadata: Metadata = { title: "Connect GitHub" };
 
-/** Scaffold (Wave 0) — replaced by the real screen in S3 setup. */
+/** 33 Connect GitHub — the repository GitHub App, not GitHub sign-in (docs/github-auth.md). */
 export default function Page() {
-  return <ScreenPlaceholder title="Connect GitHub" screens={["33"]} slice="S3 setup" />;
+  return (
+    <Suspense>
+      <ConnectGithub />
+    </Suspense>
+  );
 }

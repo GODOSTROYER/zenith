@@ -99,3 +99,38 @@ describe("system.bind edits an existing connection in place", () => {
     expect(preview.costDeltaUsd).toBe(0);
   });
 });
+
+describe("system.setBindingEnvAlias reviews, applies and clears a draft only", () => {
+  it("unifies the displayed key with a reviewed manifest change; never deploys or touches a running provider", async () => {
+    await exec("system.bind", { from: "api", to: "main-db" });
+    const id = manifest().bindings.find(b=>b.from===service("api").id)!.id;
+    const input = { bindingId:id, injected:"MAIN_DB_URL", alias:"DATABASE_URL" };
+    const saved = () => manifest().bindings.find(b=>b.id===id)!;
+    const env = q.environmentsOf(projectId)[0]!;
+    const before = env.deployedRevisionId;
+    const preview = await plan("system.setBindingEnvAlias",input);
+    expect(preview.blocked).toBeUndefined();
+    expect(preview.summary).toContain("DATABASE_URL");
+    expect(saved().envAlias).toBeUndefined();
+
+    expect((await exec("system.setBindingEnvAlias",input)).ok).toBe(true);
+    expect(saved().envAlias).toBe("DATABASE_URL");
+    expect(q.environment(env.id)?.deployedRevisionId).toBe(before);
+
+    const note = await exec("system.bind", { from: "api", to: "main-db", note: "API reads orders." });
+    expect(note.ok).toBe(true);
+    expect(saved()).toMatchObject({ id, envAlias:"DATABASE_URL", note:"API reads orders." });
+    expect((await plan("system.bind", { from:"api",to:"main-db",capability:"cache" })).blocked).toContain("Clear this");
+
+    const blockedEdit = await plan("system.setBindingEnvAlias",{...input,injected:"OUTDATED_URL",alias:"APP_DB_URL"});
+    expect(blockedEdit.blocked).toContain("binding changed");
+    const manual = await exec("system.setEnvVar",{serviceId:service("api").id,key:"APP_DB_URL",value:"fixture"});
+    expect(manual.ok).toBe(true);
+    expect((await plan("system.setBindingEnvAlias",{...input,alias:"APP_DB_URL"})).blocked).toContain("already uses that name");
+    expect(saved().envAlias).toBe("DATABASE_URL");
+
+    expect((await exec("system.setBindingEnvAlias",{...input,alias:null})).ok).toBe(true);
+    expect(saved().envAlias).toBeUndefined();
+    expect(q.environment(env.id)?.deployedRevisionId).toBe(before);
+  });
+});

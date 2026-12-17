@@ -9,6 +9,7 @@ import { actionRegistry, type ActionDef } from "@/lib/actions/core";
 
 import "./project";
 import "./project-manifest";
+import "./reviewed-draft";
 import "./project-analysis";
 import "./placement";
 import "./system";
@@ -16,6 +17,7 @@ import "./env";
 import "./env-target";
 import "./env-teardown";
 import "./deploy";
+import "./deploy-retry";
 import "./promote";
 import "./ops";
 import "./navigator";

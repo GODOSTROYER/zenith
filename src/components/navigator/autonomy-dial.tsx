@@ -49,7 +49,7 @@ export function AutonomyDial({ level, onChanged, workspaceName, role }: Autonomy
   // the control, not only in the docs.
   const scopeNote = `This dial is a workspace setting${
     workspaceName ? ` on ${workspaceName}` : ""
-  } — changing it changes the Navigator's autonomy in every project, not just this one.`;
+  } — changing it changes Gimbal’s autonomy in every project, not just this one.`;
 
   const change = (next: AutonomyLevel) => {
     if (next === shown) return;
@@ -76,7 +76,7 @@ export function AutonomyDial({ level, onChanged, workspaceName, role }: Autonomy
         <Chip title={scopeNote}>{workspaceName ? `all of ${workspaceName}` : "whole workspace"}</Chip>
         <SegmentedControl<AutonomyLevel>
           size="sm"
-          label="Navigator autonomy level"
+          label="Gimbal autonomy level"
           value={shown}
           onChange={change}
           options={AUTONOMY_LEVELS.map((l) => ({
@@ -87,7 +87,7 @@ export function AutonomyDial({ level, onChanged, workspaceName, role }: Autonomy
             disabledReason: denied,
           }))}
         />
-        <Chip tone="nav" title={`Level ${NOTCH[shown]} of 5`}>
+        <Chip tone="signal" title={`Level ${NOTCH[shown]} of 5`}>
           <span className="tnum">L{NOTCH[shown]}</span>
           {shown}
         </Chip>

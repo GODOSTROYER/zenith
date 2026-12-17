@@ -48,7 +48,7 @@ export {
 } from "./table";
 export { Tabs, type TabItem, type TabsProps } from "./tabs";
 export { Textarea, type TextareaProps } from "./textarea";
-export { ThemeToggle, type Theme } from "./theme-toggle";
+export { ThemeMenuItems, ThemeToggle, type Theme } from "./theme-toggle";
 export { TimeAgo, type TimeAgoProps } from "./time-ago";
 export {
   ToastProvider,

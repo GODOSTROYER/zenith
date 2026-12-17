@@ -84,6 +84,12 @@ export interface TimeSeriesChartProps {
 }
 
 const AXIS_TEXT = "fill-ink-mute font-mono text-[11px]";
+/** advance of one 11px monospace character, for spreading the x labels */
+const AXIS_CHAR = 6.6;
+/** the series line: between the fill accent and the text accent, as sampled on 10, 27, 28 */
+const LINE = "color-mix(in srgb, var(--signal) 55%, var(--signal-text))";
+/** the soft fill under the line (and 62's projection) */
+const AREA_OPACITY = 0.7;
 
 function evenTicks(domain: Domain, count: number): number[] {
   if (count < 2) return [domain[0]];
@@ -139,7 +145,7 @@ export function TimeSeriesChart({
 
   const yLabelWidth = showYAxis ? 52 : 0;
   const padding = {
-    top: markers.length > 0 ? 44 : threshold ? 20 : 10,
+    top: markers.length > 0 ? 38 : threshold ? 20 : 10,
     right: endDot ? 6 : 1,
     bottom: 30,
     left: yLabelWidth,
@@ -161,7 +167,7 @@ export function TimeSeriesChart({
   const projLine = projected ? linePath(projected, s.x, s.y) : "";
   const projArea = projected ? areaPath(projected, s.x, s.y, plot.bottom) : "";
   const last = (projected && projected.length > 0 ? projected : data).at(-1);
-  const stroke = tone === "signal" ? "stroke-signal" : "stroke-ink-mute";
+  const stroke = tone === "signal" ? { stroke: LINE } : { className: "stroke-ink-mute" };
   const text = summary ?? describeSeries([...data, ...(projected ?? [])], formatX, formatY);
 
   const shadeFrom = shade ? clamp(s.x(shade.from), plot.left, plot.right) : 0;
@@ -182,7 +188,7 @@ export function TimeSeriesChart({
           <defs>
             <linearGradient id={gradId} x1="0" x2="1" y1="0" y2="0">
               <stop offset="0" stopColor="var(--signal-dim)" stopOpacity="0" />
-              <stop offset={`${Math.min(1, 28 / Math.max(1, shadeTo - shadeFrom))}`} stopColor="var(--signal-dim)" stopOpacity="1" />
+              <stop offset={`${Math.min(1, 8 / Math.max(1, shadeTo - shadeFrom))}`} stopColor="var(--signal-dim)" stopOpacity="1" />
               <stop offset="1" stopColor="var(--signal-dim)" stopOpacity="1" />
             </linearGradient>
           </defs>
@@ -194,6 +200,8 @@ export function TimeSeriesChart({
               width={shadeTo - shadeFrom}
               height={plot.bottom - plot.top}
               fill={shade.edge ? "var(--signal-dim)" : `url(#${gradId})`}
+              // 62's projection is as strong as the area fill; 27/28's breach is a faint wash above the line
+              opacity={shade.edge ? AREA_OPACITY : 0.35}
             />
           )}
 
@@ -216,8 +224,8 @@ export function TimeSeriesChart({
             </g>
           ))}
 
-          {area && <path d={area} className="fill-signal-dim" />}
-          {projArea && <path d={projArea} className="fill-signal-dim" opacity={0.6} />}
+          {area && tone === "signal" && <path d={area} className="fill-signal-dim" opacity={AREA_OPACITY} />}
+          {projArea && !shade && <path d={projArea} className="fill-signal-dim" opacity={AREA_OPACITY} />}
 
           {threshold && (
             <g>
@@ -237,7 +245,7 @@ export function TimeSeriesChart({
           )}
 
           {shade?.edge && (
-            <line x1={shadeFrom} x2={shadeFrom} y1={plot.top} y2={plot.bottom} className="stroke-signal-text" strokeWidth={1} />
+            <line x1={shadeFrom} x2={shadeFrom} y1={plot.top} y2={plot.bottom} className="stroke-line-strong" strokeWidth={1} />
           )}
 
           {markers.map((m) => (
@@ -254,20 +262,28 @@ export function TimeSeriesChart({
           ))}
 
           {line && (
-            <path d={line} fill="none" className={stroke} strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" />
+            <path d={line} fill="none" {...stroke} strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" />
           )}
           {projLine && (
-            <path d={projLine} fill="none" className="stroke-signal" strokeWidth={1.75} strokeDasharray="4 4" strokeLinecap="round" />
+            <path d={projLine} fill="none" stroke={LINE} strokeWidth={1.75} strokeDasharray="4 4" strokeLinecap="round" />
           )}
           {endDot && last && (
-            <circle cx={s.x(last.x)} cy={s.y(last.y)} r={3.25} className="fill-signal" />
+            <circle cx={s.x(last.x)} cy={s.y(last.y)} r={3.25} fill={LINE} />
           )}
 
           {ticksX.map((t, i) => {
-            const anchor = i === 0 ? "start" : i === ticksX.length - 1 ? "end" : "start";
+            // As drawn (10, 27): the labels are spread edge to edge — first flush left, last flush
+            // right, the rest evenly between, each starting where an equal share puts it.
+            const text = formatX(t);
+            const room = plot.right - plot.left - text.length * AXIS_CHAR;
+            const x =
+              ticksX.length < 2 || xTicks
+                ? s.x(t)
+                : plot.left + (room * (t - ticksX[0])) / (ticksX[ticksX.length - 1] - ticksX[0]);
+            const anchor = xTicks && i === ticksX.length - 1 ? "end" : "start";
             return (
-              <text key={`x${t}`} x={s.x(t)} y={plot.bottom + 22} textAnchor={anchor} className={AXIS_TEXT}>
-                {formatX(t)}
+              <text key={`x${t}`} x={x} y={plot.bottom + 22} textAnchor={anchor} className={AXIS_TEXT}>
+                {text}
               </text>
             );
           })}

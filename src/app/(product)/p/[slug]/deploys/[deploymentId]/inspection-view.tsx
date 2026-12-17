@@ -1,0 +1,87 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, GitBranch, History, List, RotateCcw } from "lucide-react";
+import type { Deployment } from "@/lib/domain/types";
+import { PageLayout } from "@/components/flow/page-layout";
+import { DeploySteps } from "@/components/deploy/run/deploy-steps";
+import { GimbalLink, LinkButton, OutcomeFooter, OutcomeHeader } from "@/components/deploy/run/outcome";
+import type { ReleaseFacts } from "@/components/deploy/run/use-release-facts";
+import { LiveLog } from "@/components/deploy/run/live-log";
+import { SimulatedChip } from "@/components/screens/badges";
+import { useProjectHref } from "@/components/shell/use-project-href";
+import { Button } from "@/components/ui/button";
+import { RecordedSource, useRecordedRelease } from "./release-details";
+import { stopReason } from "@/lib/view/deploys-run";
+import { ReleaseInspection } from "./release-inspection";
+import type { RunLogLine } from "@/lib/view/deploys-narrate";
+import { RetryControl, RollbackControl, useGate } from "./controls";
+import { OutcomeGrid } from "./result-view";
+import { SANDBOX_RUN } from "./run-view";
+
+interface InspectionProps {
+  mode: "build-failed" | "details";
+  deployment: Deployment;
+  facts: ReleaseFacts;
+  logs: RunLogLine[];
+}
+
+export function InspectionView({ mode, deployment: d, facts, logs }: InspectionProps) {
+  const href = useProjectHref();
+  const [recovery, setRecovery] = useState(false);
+  const [choice, setChoice] = useState<"retry" | "restore">("retry");
+  const [showLogs, setShowLogs] = useState(false);
+  const [returnFocus, setReturnFocus] = useState(false);
+  const recoveryTitle = useRef<HTMLSpanElement>(null);
+  useEffect(() => { if (recovery) recoveryTitle.current?.focus(); }, [recovery]);
+  const source = useRecordedRelease(facts.projectId, mode === "build-failed" ? d.revisionId : undefined);
+  const retryGate = useGate("deploy.retry", "editor", "Retry");
+  const rollbackGate = useGate("deploy.rollback", "editor", "Restoring a revision");
+  const reason = stopReason(d);
+  const build = mode === "build-failed";
+  const failed = d.status === "failed";
+  const title = recovery ? "Review recovery" : build ? "Build failed" : "Deployment details";
+  const stillLive = facts.liveNumber !== null ? `Revision ${facts.liveNumber} is live in ${facts.envName}.` : "This environment has no deployment marked live.";
+  const firstError = reason.step && logs.find(l => l.stepId === reason.step?.id && /error|failed|timeout|denied/i.test(l.line))?.line || reason.raw;
+  const hasRestore = Boolean(d.previousRevisionId && facts.environment?.deployedRevisionId && (facts.isLiveNow || d.previousRevisionId === facts.environment.deployedRevisionId));
+  const restoreDisabled = !hasRestore ? "This deployment is not current or has no previous live revision." : d.previousRevisionId === facts.environment?.deployedRevisionId ? "The previous revision is already live." : undefined;
+  const titleLabel = facts.revisionNumber !== undefined ? `Revision ${facts.revisionNumber}` : "Revision";
+  if (!build && !recovery) {
+    return (
+      <ReleaseInspection deployment={d} facts={facts} logs={logs} focusReview={returnFocus} onRecovery={() => {
+        setReturnFocus(false);
+        setChoice(d.status === "succeeded" ? "restore" : "retry");
+        setRecovery(true);
+      }} />
+    );
+  }
+  return (
+    <PageLayout width="view">
+      <OutcomeHeader tone={failed && !recovery ? "err" : d.status === "succeeded" && !recovery ? "ok" : "idle"} title={<span tabIndex={recovery ? -1 : undefined} ref={recoveryTitle}>{title}</span>}
+        sentence={recovery ? `Choose how to recover this deployment. ${stillLive}` : build ? `The build stopped before it could ship. ${stillLive}` : `${titleLabel} · ${facts.envName}. ${stillLive}`}
+        badges={facts.envSimulated ? <SimulatedChip title={SANDBOX_RUN} /> : undefined} />
+      {recovery ? <section className="max-w-2xl space-y-4">
+        <h2 className="text-lg font-semibold">Choose an action</h2>
+        {(d.status === "succeeded" ? ["restore"] as const : ["retry", "restore"] as const).map(kind => <label key={kind} className={`flex cursor-pointer items-center gap-3 rounded-card border p-4 ${choice === kind ? "border-signal bg-signal-dim" : "border-line bg-bg2"}`}>
+          <input type="radio" name="recovery" checked={choice === kind} onChange={() => setChoice(kind)} />
+          <span><strong>{kind === "retry" ? "Retry this revision" : "Restore previous revision"}</strong><span className="block text-sm text-ink-mute">{kind === "retry" ? "Review a new run of the exact saved revision on the local Sandbox. All steps run again." : restoreDisabled || "Review the rollback plan before continuing."}</span></span>
+        </label>)}
+      </section> : <OutcomeGrid card={<div className="space-y-5 rounded-card border border-line bg-bg2 p-5 sm:p-6">
+        <div className="flex items-center gap-3"><GitBranch className="h-5 w-5" aria-hidden="true"/><div><p className="font-semibold">{facts.title}</p><p className="text-sm text-ink-mute">{titleLabel} · {facts.envName}</p></div></div>
+        <section className="border-t border-line pt-4">
+          <h2 className="mb-2 font-semibold">Source</h2>
+          <RecordedSource {...source} />
+        </section>
+        <section className="border-t border-line pt-4">
+          <h2 className="font-semibold text-err">{reason.step?.title || "Build error"}</h2>
+          <pre className="mt-3 whitespace-pre-wrap break-words rounded-ctl bg-inset p-3 text-xs">{firstError || "No provider error line was recorded."}</pre>
+        </section>
+      </div>} steps={<DeploySteps deployment={d} variant="summary" rollback={facts.rollback} />} />}
+      {showLogs && !recovery && <div className="mt-5"><LiveLog steps={d.steps} logs={logs} startedAt={d.startedAt ?? d.createdAt} endedAt={d.endedAt} live={false} /></div>}
+      <OutcomeFooter left={<>{recovery ? <Button onClick={()=>{setRecovery(false);setReturnFocus(true);}} icon={<ArrowLeft/>}>Back to details</Button> : <LinkButton href={href("deploys", { env: d.environmentId })} icon={<ArrowLeft/>}>All deployments</LinkButton>}
+      {!recovery && <GimbalLink href={href("",{env:d.environmentId,panel:"gimbal",ask:failed?"Why did this deployment stop?":"What changed in this deployment?",context:"deployment:"+d.id})}>{failed?"Why did it stop?":"What changed?"}</GimbalLink>}</>}
+      right={recovery ? (choice === "retry" ? <RetryControl deploymentId={d.id} environmentId={d.environmentId} projectId={facts.projectId} envName={facts.envName} isProd={facts.isProd} gate={retryGate} /> : <RollbackControl environmentId={d.environmentId} projectId={facts.projectId} envName={facts.envName} isProd={facts.isProd} toRevisionId={d.previousRevisionId} toNumber={facts.previousNumber} gate={rollbackGate} unavailable={restoreDisabled}/>) :
+        <><Button icon={<List/>} onClick={()=>setShowLogs(!showLogs)}>{showLogs?"Hide logs":build?"View build logs":"View logs"}</Button>{build ? <RetryControl deploymentId={d.id} environmentId={d.environmentId} projectId={facts.projectId} envName={facts.envName} isProd={facts.isProd} gate={retryGate} /> : <Button variant="primary" icon={failed?<RotateCcw/>:<History/>} onClick={()=>setRecovery(true)}>Review recovery</Button>}</>} />
+    </PageLayout>
+  );
+}

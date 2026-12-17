@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { ScreenPlaceholder } from "@/components/screens/screen-placeholder";
+import { NewProjectForm } from "./new-project-form";
 
 export const metadata: Metadata = { title: "New project" };
 
-/** Scaffold (Wave 0) — replaced by the real screen in S1 workspace-home. */
+/** 03 New project — a focused flow; the shell draws the bar (no Share: there is no project yet). */
 export default function Page() {
-  return <ScreenPlaceholder title="New project" screens={["03", "55"]} slice="S1 workspace-home" />;
+  return <NewProjectForm />;
 }

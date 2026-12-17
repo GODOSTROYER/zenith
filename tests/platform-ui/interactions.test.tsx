@@ -11,10 +11,11 @@ import { EnvironmentState } from "@/app/(product)/platform/environments/[id]/env
 import { WorkspacePolicyEditor } from "@/app/(product)/platform/settings/policy-editor";
 import { AwsConnectionFlow } from "@/app/(product)/platform/connections/aws/aws-flow";
 import { browserMutation } from "@/app/(product)/platform/_lib/browser-api";
-import { ShellNavigation } from "@/components/shell/navigation";
+import { SettingsNav } from "@/components/shell/settings-nav";
 
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
+const nav = vi.hoisted(() => ({ pathname: "/platform" }));
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => nav.pathname }));
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => { fetchMock.mockReset(); router.refresh.mockReset(); vi.stubGlobal("fetch", fetchMock); });
 const jsonReply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -144,8 +145,12 @@ describe("resource selection and safe text", () => {
     expect(el.querySelector("img")).toBeNull(); expect(text(el)).toContain("<img src=x onerror=alert(1)>"); expect(text(el)).toContain("simulated");
   });
   it("shows one Platform navigation entry and selects it for child routes", () => {
-    const el = mount(<ShellNavigation pathname="/platform/environments/env-prod" />);
-    const links = el.querySelectorAll('a[href="/platform"]'); expect(links).toHaveLength(1); expect(links[0].getAttribute("aria-current")).toBe("page");
+    nav.pathname = "/platform/operations/op_1";
+    const el = mount(<SettingsNav />);
+    // One entry per layout: the desktop column and the phone scroller.
+    const links = el.querySelectorAll('a[href="/platform"]'); expect(links).toHaveLength(2);
+    for (const link of links) expect(link.getAttribute("aria-current")).toBe("page");
+    expect([...el.querySelectorAll('[aria-current="page"]')].every((link) => link.getAttribute("href") === "/platform")).toBe(true);
   });
 });
 

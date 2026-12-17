@@ -92,6 +92,14 @@ export function useProjectAlerts(
   };
 }
 
+/** Exact scoped read; older incidents still work after falling out of the summary page. */
+export function useAlertEvent(projectId: string, environmentId: string | undefined, eventId: string | undefined): Loadable<{ event: AlertEvent }> {
+  const endpoint = environmentId && eventId
+    ? `/api/projects/${encodeURIComponent(projectId)}/alerts/events/${encodeURIComponent(eventId)}?${new URLSearchParams({ env: environmentId })}`
+    : null;
+  return useJson<{ event: AlertEvent }>(endpoint, ALERTS_POLL_MS);
+}
+
 /** Matches GET /api/projects/:id/alerts/events. */
 export interface AlertHistory {
   events: AlertEvent[];

@@ -64,14 +64,17 @@ const attacks: Attack[] = [
   { file: "api/environments/[id]/deployments/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/environments/${a}/deployments`, handler: A(() => import("@/app/api/environments/[id]/deployments/route") as never, "GET") },
   { file: "api/environments/[id]/drift/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/environments/${a}/drift`, handler: A(() => import("@/app/api/environments/[id]/drift/route") as never, "GET") },
   { file: "api/environments/[id]/export/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/environments/${a}/export`, handler: A(() => import("@/app/api/environments/[id]/export/route") as never, "GET") },
+  { file: "api/environments/[id]/planning-estimates/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/environments/${a}/planning-estimates?kind=catalog`, handler: A(() => import("@/app/api/environments/[id]/planning-estimates/route") as never, "GET") },
   { file: "api/environments/[id]/workspace/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/environments/${a}/workspace`, handler: A(() => import("@/app/api/environments/[id]/workspace/route") as never, "GET") },
   { file: "api/environments/[id]/plan-steps/route.ts", method: "POST", params: ["id"], url: ([a]) => `/api/environments/${a}/plan-steps`, handler: A(() => import("@/app/api/environments/[id]/plan-steps/route") as never, "POST"), body: {} },
   { file: "api/health/[envId]/route.ts", method: "GET", params: ["envId"], url: ([a]) => `/api/health/${a}`, handler: A(() => import("@/app/api/health/[envId]/route") as never, "GET") },
   { file: "api/logs/[envId]/[serviceId]/route.ts", method: "GET", params: ["envId", "serviceId"], url: ([a, b]) => `/api/logs/${a}/${b}`, handler: A(() => import("@/app/api/logs/[envId]/[serviceId]/route") as never, "GET") },
   { file: "api/navigator/runs/[id]/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/navigator/runs/${a}`, handler: A(() => import("@/app/api/navigator/runs/[id]/route") as never, "GET") },
+  { file: "api/projects/[id]/alerts/events/[eventId]/route.ts", method: "GET", params: ["id", "eventId"], url: ([a, b]) => `/api/projects/${a}/alerts/events/${b}?env=${alpha.prodEnvId}`, handler: A(() => import("@/app/api/projects/[id]/alerts/events/[eventId]/route") as never, "GET") },
   { file: "api/projects/[id]/alerts/events/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/projects/${a}/alerts/events`, handler: A(() => import("@/app/api/projects/[id]/alerts/events/route") as never, "GET") },
   { file: "api/projects/[id]/alerts/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/projects/${a}/alerts`, handler: A(() => import("@/app/api/projects/[id]/alerts/route") as never, "GET") },
   { file: "api/projects/[id]/audit/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/projects/${a}/audit`, handler: A(() => import("@/app/api/projects/[id]/audit/route") as never, "GET") },
+  { file: "api/projects/[id]/environment-estimate/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/projects/${a}/environment-estimate`, handler: A(() => import("@/app/api/projects/[id]/environment-estimate/route") as never, "GET") },
   { file: "api/projects/[id]/revisions/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/projects/${a}/revisions`, handler: A(() => import("@/app/api/projects/[id]/revisions/route") as never, "GET") },
   { file: "api/projects/[id]/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/projects/${a}`, handler: A(() => import("@/app/api/projects/[id]/route") as never, "GET") },
   { file: "api/projects/[id]/stream/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/projects/${a}/stream`, handler: A(() => import("@/app/api/projects/[id]/stream/route") as never, "GET") },
@@ -118,7 +121,7 @@ describe("route inventory", () => {
   });
 
   it("every product route with an identifier resolves it through a tenant-scoped lookup", () => {
-    const scoped = /scoped(?:Project|Environment|Deployment)\(|requireWorkspace\(|runAction\(|mutateSharing\(|sharingWorkspace\(|scopedRun|workspaceId/;
+    const scoped = /scoped(?:Project|Environment|Deployment)\(|planningEnvironment\(|requireWorkspace\(|runAction\(|mutateSharing\(|sharingWorkspace\(|scopedRun|workspaceId/;
     const offenders = attacks.map((a) => a.file).filter((f, i, all) => all.indexOf(f) === i).filter((f) => !scoped.test(readFileSync(path.join(process.cwd(), "src", "app", f), "utf8")));
     expect(offenders, "a route takes an id but names no tenant-scoped resolver").toEqual([]);
   });

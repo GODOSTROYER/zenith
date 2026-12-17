@@ -7,6 +7,7 @@
  * chosen environment — so they share a plan-first confirm and differ only in
  * the verb and in what they warn about.
  */
+import type { ActionResult } from "@/lib/actions/core";
 import type { Environment, Revision } from "@/lib/domain/types";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
@@ -17,7 +18,11 @@ import type { RevisionMeta } from "@/components/screens/project-data";
 import { ActionConfirm } from "@/components/screens/shared";
 import { LeavingNote } from "./compare";
 
-/** Roll one environment back to a revision it is not already running. */
+/**
+ * Roll one environment back to a revision it is not already running. Used by
+ * the Revisions page and by 38 Restore a revision ("Review restore"), which
+ * renames it and moves on to the new deployment from the result.
+ */
 export function RollbackDialog({
   env,
   projectId,
@@ -25,14 +30,20 @@ export function RollbackDialog({
   liveIn,
   onClose,
   onDone,
+  title,
+  confirmLabel = "Roll back",
 }: {
   env: Environment;
   projectId: string;
   /** the revision to roll back to; `undefined` keeps the dialog closed */
-  target: RevisionMeta | undefined;
+  target: Pick<RevisionMeta, "id" | "number"> | undefined;
   liveIn: Map<string, Environment[]>;
   onClose: () => void;
-  onDone: () => void;
+  /** the executed action's result — `data.deploymentId` names the rollback deployment */
+  onDone: (result: ActionResult) => void;
+  /** defaults to "Roll <env> back to r<N>" */
+  title?: string;
+  confirmLabel?: string;
 }) {
   return (
     <ActionConfirm
@@ -41,9 +52,9 @@ export function RollbackDialog({
       actionId="deploy.rollback"
       input={{ environmentId: env.id, toRevisionId: target?.id }}
       scope={{ projectId, environmentId: env.id }}
-      title={`Roll ${env.name} back to r${target?.number ?? ""}`}
+      title={title ?? `Roll ${env.name} back to r${target?.number ?? ""}`}
       description="Restores this system definition through a new deployment, with its own steps and logs. History is preserved. Deleted or changed application data is not recovered."
-      confirmLabel="Roll back"
+      confirmLabel={confirmLabel}
       danger
       typeToConfirm={env.class === "production" ? env.name : undefined}
       onDone={onDone}

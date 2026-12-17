@@ -15,9 +15,10 @@
   --bg0: #1a1816; /* page ground */
   --bg1: #1a1816; /* chrome: top bar, toolbar, side panel */
   --bg2: #211f1d; /* card, control, popover */
-  --bg3: #2a2827; /* raised control, overlay accent */
+  --bg3: #33312f; /* raised control, overlay accent: one step above inset so hover and
+                     selection on an inset tile stay visible */
   --canvas: #141414; /* service-graph ground, graph thumbnails */
-  --inset: #2a2827; /* sunken tile, hover fill, table header, segmented selection */
+  --inset: #2a2827; /* sunken tile, hover fill, table header, segmented track (one step above the card) */
   --line: #363432; /* hairlines and dividers */
   --line-strong: #5f5c59; /* hover edges, diagram lines */
   --control-line: #454342; /* control and card edges */
@@ -65,15 +66,16 @@
   --warn-dim: rgba(255,176,50,0.1);
   --err-dim: rgba(255,124,108,0.1);
   --info-dim: rgba(140,196,228,0.1);
-  --signal-dim: rgba(255,94,30,0.15);
-  --nav-dim: rgba(255,94,30,0.15);
+  --signal-dim: rgba(255,94,30,0.17);
+  --nav-dim: rgba(255,94,30,0.17);
 
   --shadow-1: 0 1px 2px rgba(0,0,0,0.24), 0 6px 18px rgba(0,0,0,0.24);
   --shadow-2: 0 4px 12px rgba(0,0,0,0.28), 0 18px 48px rgba(0,0,0,0.36);
 
   --scrim: rgba(0,0,0,0.23); /* behind dialogs and sheets, as drawn in both themes */
 
-  --r-card: 10px; /* cards, panels, dialogs, popovers */
+  --r-card: 10px; /* cards, dialogs, popovers */
+  --r-panel: 14px; /* floating canvas inspector / review cards */
   --r-ctl: 6px; /* buttons, inputs, selects, segmented controls */
   --r-pill: 6px; /* chips and badges (the design draws rounded tags, not capsules) */
 
@@ -98,10 +100,10 @@
   --signal: #ff5e1e;
   --signal-strong: #f0521a;
   --on-signal: #1f0d04;
-  --signal-text: #9c3d10;
+  --signal-text: #8a340c; /* sampled from the reference links (≈#87320a) */
   --focus: #d94a0c; /* the orange itself is under 3:1 on canvas and inset */
   --on-danger: #ffffff;
-  --nav-accent: #9c3d10;
+  --nav-accent: #8a340c;
   --on-nav: #ffffff;
 
   --gimbal-body: #2d3342;
@@ -114,18 +116,18 @@
   --gimbal-aperture: #4a2b12;
   --gimbal-planning: #7c3aed;
 
-  --ok: #22684e;
-  --warn: #8a5300;
+  --ok: #17694b;
+  --warn: #7d4e06;
   --err: #b42318;
   --info: #22648a;
-  --prod: #8a5300;
+  --prod: #7d4e06;
 
   --ok-dim: rgba(34,104,78,0.08);
   --warn-dim: rgba(255,170,0,0.13);
   --err-dim: rgba(180,35,24,0.07);
   --info-dim: rgba(34,100,138,0.08);
-  --signal-dim: rgba(255,94,30,0.11);
-  --nav-dim: rgba(255,94,30,0.11);
+  --signal-dim: rgba(255,94,30,0.12);
+  --nav-dim: rgba(255,94,30,0.12);
 
   --shadow-1: 0 1px 2px rgba(0,0,0,0.04), 0 4px 14px rgba(0,0,0,0.05);
   --shadow-2: 0 4px 12px rgba(0,0,0,0.06), 0 16px 44px rgba(0,0,0,0.1);
@@ -139,13 +141,13 @@
   --bg0: #000000;
   --bg1: #080706;
   --bg2: #0f0e0d;
-  --bg3: #1a1918;
+  --bg3: #242321;
   --canvas: #000000;
   --inset: #1a1918;
   --line: #2a2826;
   --line-strong: #7a7773;
   /* Controls need stronger edges than decorative dividers on true black. */
-  --control-line: #6e6b67;
+  --control-line: #74716d;
   --ink: #e8e6e3;
 
   /* The hairline keeps detached panels legible when a black shadow cannot. */
@@ -200,6 +202,7 @@
   --font-display: var(--zenith-font-display), Georgia, serif;
 
   --radius-card: var(--r-card);
+  --radius-panel: var(--r-panel);
   --radius-ctl: var(--r-ctl);
   --radius-pill: var(--r-pill);
 
@@ -226,6 +229,20 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* The demo warning is in normal flow. Let the dashboard use only the
+   remaining height so the canvas dock and Gimbal stay above the fold. */
+body:has(> [data-demo-mode-banner]):has(> [data-dashboard-viewport]) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+body:has(> [data-dashboard-viewport]) > [data-demo-mode-banner] { flex: none; }
+body:has(> [data-demo-mode-banner]) > [data-dashboard-viewport] {
+  flex: 1 1 0%;
+  min-height: 0;
+}
+
 /* metrics, costs, ids: always tabular */
 .tnum,
 td.num,
@@ -248,9 +265,11 @@ input, textarea { caret-color: var(--signal); }
 .product-chrome-tools > button { min-height: 36px; }
 .project-navigation a[aria-current="page"] { background: var(--signal-dim); color: var(--signal-text); }
 .project-navigation a[data-section="navigator"][aria-current="page"] { background: var(--nav-dim); color: var(--nav-accent); }
-/* Text controls focus the way the design draws them: an orange edge and a soft halo. */
-.ui-input:focus-within, .ui-select:focus-visible, .ui-textarea:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px var(--signal-dim); }
-.ui-input:has([aria-invalid="true"]):focus-within, .ui-select[aria-invalid="true"]:focus-visible, .ui-textarea[aria-invalid="true"]:focus-visible { border-color: var(--err); box-shadow: 0 0 0 3px var(--err-dim); }
+/* Text controls focus the way the design draws them: an orange edge and a soft halo.
+   The resting edge (control-line) is under 3:1 as drawn, so focus doubles the edge to 2px
+   (border + 1px inner ring) in the focus colour, which holds 3:1 on every surface. */
+.ui-input:focus-within, .ui-select:focus-visible, .ui-textarea:focus-visible { outline: none; border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px var(--signal-dim); }
+.ui-input:has([aria-invalid="true"]):focus-within, .ui-select[aria-invalid="true"]:focus-visible, .ui-textarea[aria-invalid="true"]:focus-visible { border-color: var(--err); box-shadow: inset 0 0 0 1px var(--err), 0 0 0 3px var(--err-dim); }
 .ui-input input:focus-visible { outline: none; }
 .ui-input:has(input:disabled) { cursor: not-allowed; }
 .ui-button:not(:disabled):active { transform: translateY(1px); }
@@ -279,8 +298,8 @@ input, textarea { caret-color: var(--signal); }
   border-radius: 4px;
 }
 
-/* A surface-level change alone is too subtle for keyboard focus on black. */
-[data-theme="amoled"] .ui-menu-item:focus-visible {
+/* A fill change alone reads as hover, not focus: menu rows carry the ring in every theme. */
+.ui-menu-item:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -3px;
 }

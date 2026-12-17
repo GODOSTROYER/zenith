@@ -417,8 +417,24 @@ before expiry, keeps serving through a 3 day grace (PROVISIONAL) and then lapses
 time as well as status, so a stopped job cannot keep a host served. A verified host gets its own listener and `Certificate`
 (ACME HTTP-01 through `ZENITH_MANAGED_HTTP_CLUSTER_ISSUER`) on the environment Gateway and a route attached to exactly that
 listener. A verified hostname belongs to one workspace at a time. Not proven: HTTP-01 through a real gateway, address sharing
-between the ACME Gateway and the environment Gateways, DNS pointing at the gateway (CNAME alignment is the customer's and is
-not checked).
+between the ACME Gateway and environment Gateways, or DNS alignment by the customer’s DNS operator.
+
+The Domains panel displays scoped Certificate and Gateway controller status separately from public HTTPS. A private address is
+derived from the deployed managed service manifest (short name and port within the same Kubernetes namespace), not observed
+reachability. The public check is off by default. In an isolated staging deployment, the operator can set
+`ZENITH_MANAGED_PUBLIC_PROBE_IPS` to no more than eight dedicated public gateway IPv4 addresses and restrict outbound access
+to those gateways. Do not put general-purpose addresses, proxies or internal endpoints in that list. The caller must be a
+signed-in workspace admin, have run a successful TXT verification within the last 15 minutes, and the scoped claim’s A
+answers must all match the allowlist. The check uses a single TLS-validated HTTPS HEAD request to the selected literal; it
+does not follow redirects, ingest responses or claim application health. Other providers, setups without dedicated approved
+addresses, and IPv6-only hosts remain unavailable. Enabling the check does not configure DNS, request a certificate, turn on
+new ingress, or probe an existing deployment automatically.
+
+A binding’s reviewed primary URL alias stays on the edge when its target is renamed. Managed Zenith workloads get SQL URLs
+from their own environment's generated vault reference, and managed HTTP peers use the same-namespace Service name and port.
+Legacy AWS Terraform export retains its SSM reference and supports routed HTTP (not private discovery). Sandbox can rehearse
+the draft without running a container. Other live runtime compilers refuse an unsupported alias rather than silently omitting
+a name the application depends on. A draft alias does not change a running service until it is deployed.
 
 **Tenant object storage.** One shared bucket; each object store is the prefix `<root>/<workspace>/<environment>/<store>/`.
 Apply creates one IAM principal per store whose only policy allows object access under that prefix and listing only with that

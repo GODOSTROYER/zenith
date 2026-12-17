@@ -46,14 +46,16 @@ import {
 import { v1View, v2OnlySections } from "@/lib/resources/upgrade";
 import { estimateForEnvironment } from "@/lib/cost/environment";
 import { env } from "@/lib/env";
+import { digest } from "@/lib/controlplane/digest";
 import { isServerless } from "@/lib/serverless";
+import { isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
 import {
   getProvider,
   registerProvider,
   type ProviderPlanStep,
   type StepRuntime,
 } from "@/lib/providers/types";
-import type { EngineApi, StartDeploymentInput } from "@/lib/engine/types";
+import type { EngineApi, ParkApprovalInput, StartDeploymentInput } from "@/lib/engine/types";
 import { sandboxProvider } from "@/lib/providers/sandbox";
 import { localstackProvider } from "@/lib/providers/localstack";
 import { awsProvider } from "@/lib/providers/aws";
@@ -801,6 +803,7 @@ async function start(input: StartDeploymentInput): Promise<Deployment> {
     projectId: input.projectId,
     environmentId: input.environmentId,
     revisionId: input.revisionId,
+    ...(input.retryOf ? { retryOf: input.retryOf } : {}),
     status: "planning",
     steps: plan.map((p, i) => ({
       id: `s${i}`,
@@ -843,6 +846,56 @@ async function start(input: StartDeploymentInput): Promise<Deployment> {
   return d;
 }
 
+/**
+ * Persist a local Sandbox approval request. This is intentionally not
+ * start({approved:false}): start may apply when the policy is open. All
+ * preparations are synchronous; validation precedes either row mutation,
+ * then the two rows are committed in the same file-store snapshot.
+ */
+function sandboxRequestRole(workspaceId: string, actorId: string): "admin" | "editor" | undefined {
+  const role = db().members.find((m) => m.workspaceId === workspaceId && m.id === actorId)?.role;
+  if (role === "admin" || role === "editor") return role;
+  if (actorId === "local" && isDemoMode() && !isSupabaseConfigured()) return "admin";
+  return undefined;
+}
+
+function parkApproval(input: ParkApprovalInput): Deployment {
+  if (isPostgres() || isServerless()) throw new Error("Standalone requests require a local Sandbox file store.");
+  const env = q.environment(input.environmentId);
+  const project = db().projects.find((p) => p.id === input.projectId && p.workspaceId === input.workspaceId);
+  const connection = env ? q.connection(env.connectionId) : undefined;
+  const requesterRole = sandboxRequestRole(input.workspaceId, input.actorId);
+  if (!requesterRole || !project || !env || env.activeDeploymentId || env.projectId !== project.id || env.policies.approvalRequired !== true
+    || connection?.workspaceId !== input.workspaceId || connection.provider !== "sandbox" || connection.status === "disconnected"
+    || connection.id !== input.connectionId || (env.deployedRevisionId ?? null) !== input.previousRevisionId
+    || input.revision.projectId !== project.id || digest(project.workingManifest) !== digest(input.revision.manifest))
+    throw new Error("The draft, approval policy or target changed. Review the current Sandbox draft and try again.");
+
+  const previous = env.deployedRevisionId ? q.revision(env.deployedRevisionId) : undefined;
+  if (env.deployedRevisionId && previous?.projectId !== project.id)
+    throw new Error("The current revision cannot be verified for this project.");
+  refuseWorkflowLease(env);
+  const plan = sandboxProvider.planSteps(env, v1View(input.revision.manifest), previous && v1View(previous.manifest));
+  const d: StoredDeployment = {
+    id: id(), projectId: project.id, environmentId: env.id, revisionId: input.revision.id,
+    previousRevisionId: env.deployedRevisionId, status: "awaiting_approval",
+    approvalOnlyConnectionId: connection.id, approvalOnlyEnvironmentDigest: digest(env), approvalOnlyRequesterRole: requesterRole,
+    steps: plan.map((p, i) => ({
+      id: `s${i}`, seq: i, phase: p.phase, title: p.title, targetId: p.targetId, status: "pending", detail: p.detail,
+    })),
+    estMs: Object.fromEntries(plan.map((p, i) => [`s${i}`, collapse(p.estMs)])),
+    outputs: [], changeSummary: input.changeSummary, estCostDeltaUsd: input.estCostDeltaUsd,
+    actor: { type: "user", id: input.actorId, name: input.actorName }, createdAt: now(),
+  };
+  db().revisions.push(input.revision);
+  db().deployments.push(d);
+  // Do not add an active ticker entry, claim a lease, call a provider, or
+  // write a pre-commit deployment event to a second file. The initial
+  // awaiting state is authoritative from the deployment row.
+  save(project.id);
+  return d;
+}
+
 async function approve(deploymentId: string): Promise<Deployment> {
   ensureEngine();
   const d = stored(deploymentId);
@@ -855,6 +908,19 @@ async function approve(deploymentId: string): Promise<Deployment> {
     throw new Error(
       `This deployment is ${d.status}, not awaiting approval. Start a new deployment from the Changes drawer instead.`
     );
+  if (d.approvalOnlyConnectionId) {
+    const env = q.environment(d.environmentId);
+    const conn = env ? q.connection(env.connectionId) : undefined;
+    const project = db().projects.find((p) => p.id === d.projectId);
+    const revision = q.revision(d.revisionId);
+    if (!env || !project || !revision || env.projectId !== project.id || revision.projectId !== project.id ||
+      conn?.id !== d.approvalOnlyConnectionId || conn.workspaceId !== project.workspaceId || conn.provider !== "sandbox" ||
+      conn.status === "disconnected" || env.policies.approvalRequired !== true ||
+      !d.approvalOnlyRequesterRole || sandboxRequestRole(project.workspaceId,d.actor.id) !== d.approvalOnlyRequesterRole ||
+      env.deployedRevisionId !== d.previousRevisionId || digest(env) !== d.approvalOnlyEnvironmentDigest ||
+      digest(project.workingManifest) !== digest(revision.manifest))
+      throw new Error("The reviewed Sandbox draft, requester access or target changed. Start a new approval request.");
+  }
   d.startedAt = d.startedAt ?? now();
   // Approval is where a gated deployment actually starts, so the lease is
   // claimed here rather than when it was parked.
@@ -1043,6 +1109,7 @@ function resumeInFlight(): void {
 }
 
 export const engine: EngineApi = {
+  parkApproval,
   start,
   approve,
   cancel,

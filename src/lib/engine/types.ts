@@ -13,12 +13,13 @@
  *  - `resumeInFlight()` is called lazily on first server touch after a
  *    restart and must move orphaned running steps to their correct state.
  */
-import type { Deployment } from "@/lib/domain/types";
+import type { Deployment, Revision } from "@/lib/domain/types";
 
 export interface StartDeploymentInput {
   projectId: string;
   environmentId: string;
   revisionId: string;
+  retryOf?: string;
   changeSummary: string;
   estCostDeltaUsd: number;
   actorName: string;
@@ -32,7 +33,15 @@ export interface StartDeploymentInput {
   approved?: boolean;
 }
 
+export interface ParkApprovalInput extends Omit<StartDeploymentInput, "approved" | "revisionId" | "actorType"> {
+  workspaceId: string;
+  revision: Revision;
+  connectionId: string;
+  previousRevisionId: string | null;
+}
+
 export interface EngineApi {
+  parkApproval(input: ParkApprovalInput): Deployment;
   start(input: StartDeploymentInput): Promise<Deployment>;
   approve(deploymentId: string): Promise<Deployment>;
   cancel(deploymentId: string): Promise<Deployment>;

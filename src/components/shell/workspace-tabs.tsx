@@ -19,7 +19,7 @@ export function WorkspaceTabs({ variant = "bar", className }: { variant?: Worksp
 
   if (variant === "icons")
     return (
-      <nav aria-label="Workspace" className={cx("flex items-center", className)}>
+      <nav aria-label="Workspace" data-tour="workspace-tabs" className={cx("flex items-center", className)}>
         {WORKSPACE_TABS.filter((tab) => tab !== current).map((tab) => (
           <Link
             key={tab.id}

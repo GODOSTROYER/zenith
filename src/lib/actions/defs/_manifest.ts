@@ -17,7 +17,7 @@ const FIELDS = new Set((
   "rdsEngineVersion multiAz instanceClassOverrides cloudSqlTier highAvailability cloudRunIngress vnetCidr postgresSku zoneRedundant " +
   "resourceGroup vcnCidr shape namespace ingressClass storageClass id name kind source type image repo ref dockerfile blueprint size " +
   "replicas port healthPath schedule env ownership key value secretRef config externalRef host pathPrefix tls managedDns from to " +
-  "capability note region dependsOn service command timeoutSec password token"
+  "capability envAlias note region dependsOn service command timeoutSec password token"
 ).split(" "));
 
 function safeField(path: string): string {

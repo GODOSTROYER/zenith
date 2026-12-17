@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { cx } from "@/lib/format";
 import { isBrandServiceMark, type GenericServiceMarkKind, type ServiceMarkKind } from "@/lib/view/mark-kinds";
-import { markA11y, MONO_INVERT_IN_DARK } from "./mark-a11y";
+import { COLOR_INVERT_IN_DARK, markA11y, MONO_INVERT_IN_DARK } from "./mark-a11y";
 
 export { SERVICE_MARK_KINDS, SERVICE_MARK_NAME, type ServiceMarkKind } from "@/lib/view/mark-kinds";
 
@@ -34,6 +34,9 @@ const GLYPH: Record<GenericServiceMarkKind, LucideIcon> = {
 
 /** Single-colour brand marks drawn dark: inverted in Dark and AMOLED (see the dark frames). */
 const MONO = new Set<ServiceMarkKind>(["nextjs", "github"]);
+
+/** Coloured marks whose dark ink vanishes on Dark surfaces (MySQL's navy dolphin): lightness inverted, hue kept. */
+const DARK_INK = new Set<ServiceMarkKind>(["mysql"]);
 
 export interface ServiceMarkProps {
   kind: ServiceMarkKind;
@@ -61,7 +64,7 @@ export function ServiceMark({ kind, size = 20, title, className }: ServiceMarkPr
         draggable={false}
         {...markA11y(title, "img")}
         alt={title ?? ""}
-        className={cx("block shrink-0 select-none object-contain", MONO.has(kind) && MONO_INVERT_IN_DARK, className)}
+        className={cx("block shrink-0 select-none object-contain", MONO.has(kind) && MONO_INVERT_IN_DARK, DARK_INK.has(kind) && COLOR_INVERT_IN_DARK, className)}
         style={{ width: size, height: size }}
       />
     );

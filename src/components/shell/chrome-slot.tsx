@@ -6,7 +6,11 @@ import { createContext, useContext } from "react";
  * `slots.tsx`) and keep their real provider ancestry — a control rendered into
  * the top bar still reads the project it was rendered under.
  */
+export interface HeaderProjectEnvironment { slug: string; envId: string }
+
 export interface ChromeSlots {
+  /** Publish the mounted project’s actual selection to links outside ProjectProvider. */
+  registerHeaderEnvironment: (scope: HeaderProjectEnvironment) => () => void;
   /** right side of the top bar, before Share / theme / avatar: `<TopBarActions>` */
   actions: HTMLElement | null;
   /** right side of the project toolbar: `<ToolbarRight>` */
@@ -19,6 +23,7 @@ export interface ChromeSlots {
 }
 
 const NO_SLOTS: ChromeSlots = {
+  registerHeaderEnvironment: () => () => {},
   actions: null,
   toolbarRight: null,
   environment: null,

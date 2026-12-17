@@ -37,6 +37,7 @@ import { ManagedSubstrateError } from "@/lib/providers/zenith/managed-port";
 import { defaultManagedSubstrate } from "@/lib/platform/zenith-managed";
 import { canonical } from "@/lib/controlplane/digest";
 import { RUNNER_VERIFICATION_SCOPE, verifyRunnerReadiness } from "./runner";
+import { awsDeployRoleName } from "./view-identity";
 import {
   applyRotationPatch, azureConfig, gcpConfig, LifecycleInputError, ociConfig, runnerOf,
   type CreateAzureInput, type CreateGcpInput, type CreateOciInput, type CreateZenithInput, type CreateRunnerInput, type RotateInput, type RotationRef,
@@ -75,7 +76,14 @@ export interface ConnectionView {
 
 function identityOf(config: ConnectionConfig): Record<string, string> {
   switch (config.provider) {
-    case "aws": return { accountId: config.accountId, region: config.region, ...(config.bootstrapNameSuffix ? { bootstrapNameSuffix: config.bootstrapNameSuffix } : {}) };
+    case "aws": {
+      const deployRole = awsDeployRoleName(config.deployRoleArn, config.accountId);
+      return {
+        accountId: config.accountId, region: config.region,
+        ...(config.bootstrapNameSuffix ? { bootstrapNameSuffix: config.bootstrapNameSuffix } : {}),
+        ...(deployRole ? { deployRole } : {}),
+      };
+    }
     case "zenith": return { operator: "Zenith (managed platform)", region: config.region };
     case "gcp": return { projectId: config.projectId, region: config.region };
     case "azure": return { tenantId: config.tenantId, subscriptionId: config.subscriptionId, region: config.region };

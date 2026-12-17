@@ -1,0 +1,4 @@
+.wash { position:fixed; inset:0; z-index:58; background:color-mix(in srgb,var(--bg0) 18%, transparent); pointer-events:none }
+.explain { position:fixed; right:30px; bottom:40px; z-index:64; width:min(352px,calc(100vw - 32px)); border:1px solid var(--coach-line); border-radius:12px; background:var(--coach); color:var(--on-coach); padding:14px 20px 16px; box-shadow:0 8px 24px #0003; outline:0 }
+.explain[data-moved="true"] { bottom:auto;top:164px }
+@media(max-width:767px){.coach,.explain{width:calc(100vw - 32px)!important;max-width:none!important;left:16px!important;right:auto!important;top:auto!important;bottom:max(16px,env(safe-area-inset-bottom))!important}.coach>span[aria-hidden]{display:none}.explain[data-moved="true"]{top:max(84px,env(safe-area-inset-top))!important;bottom:auto!important}}

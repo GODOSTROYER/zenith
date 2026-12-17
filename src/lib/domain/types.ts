@@ -11,6 +11,7 @@
  */
 import { z } from "zod";
 import type { AnyManifest } from "@/lib/resources/manifest-v2";
+import { validBindingAlias } from "./binding-alias";
 export type { AnyManifest } from "@/lib/resources/manifest-v2";
 
 /* --------------------------- ids and fingerprints ------------------------- */
@@ -145,6 +146,9 @@ export const Route = z.object({
 });
 export type Route = z.infer<typeof Route>;
 
+/** Override one logical URL output; neither a secret value nor a host. */
+export const BindingEnvAlias = z.string().max(128).refine(validBindingAlias, "Not a supported environment variable name.");
+
 export const Binding = z.object({
   id: z.string(),
   /** node ids: route or service */
@@ -152,6 +156,7 @@ export const Binding = z.object({
   /** node ids: service or resource */
   to: z.string(),
   capability: BindingCapability,
+  envAlias: BindingEnvAlias.optional(),
   /**
    * Human explanation rendered on the edge — bindings are always explained.
    * e.g. "api reads and writes orders in postgres/main"
@@ -421,6 +426,8 @@ export interface Deployment {
   error?: string;
   /** revision live before this deployment; rollback target */
   previousRevisionId?: string;
+  /** Stopped Sandbox deployment whose immutable revision was rerun. */
+  retryOf?: string;
   /**
    * Who executes this deployment. Absent means `"engine"`: the in-process state
    * machine (`engine/engine.ts`) that runs sandbox and LocalStack. `"workflow"`
@@ -433,6 +440,10 @@ export interface Deployment {
   operationId?: string;
   /** When the Temporal workflow was started for this deployment (absent while it is still waiting for an approval). */
   workflowStartedAt?: string;
+  /** This Sandbox request was stored without dispatch. Never release it after its reviewed target or draft changes. */
+  approvalOnlyConnectionId?: string;
+  approvalOnlyEnvironmentDigest?: string;
+  approvalOnlyRequesterRole?: "admin" | "editor";
 }
 
 /* --------------------------------- events --------------------------------- */

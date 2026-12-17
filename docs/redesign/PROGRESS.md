@@ -3,6 +3,13 @@
 The single place to see where the redesign stands. The plan and the rules are in [`PLAN.md`](PLAN.md).
 Updated by the orchestrator at each integration; slice sessions keep `progress/<slice>.md`, folded in here.
 
+## Takeover integration
+
+- The source of truth is Figma page **New Update of Zenith Dashboard** (`0:1`). The other page is out of scope. The numbered inventory represents 67 groups and 107 design states; the separate Project Sharing reference is included in the workspace slice.
+- The foundation, workspace and setup, project and release views, service panels, deployments and recovery, and guide/simulation/Gimbal were combined from their original save points. Missing services and actions are labeled as examples or unavailable; previews do not represent successful remote changes.
+- Existing direct routes remain reachable until the replacement preserves their behavior. In particular, the original revisions route supports arbitrary snapshot comparison and staging, which Deploys does not replace.
+- The saved-session table below is historical; it is not runtime coverage. Use targeted regression tests and `node --import tsx scripts/redesign/dashboard-smoke.ts` against a seeded local demo for responsive coverage. A captured screen is not a claim that all states pass.
+
 ## Status at a glance
 
 > **Paused 16 Dec 2026, ~12:57 UTC.** The account's weekly usage reached 98% with thirteen sessions running, so

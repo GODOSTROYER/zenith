@@ -15,6 +15,7 @@ import {
   type Resource,
   type Service,
 } from "./types";
+import { bindingAliasKind, validBindingAlias } from "./binding-alias";
 import { monthlyCostUsd, nodeMonthlyCostUsd } from "@/lib/cost/pricing";
 import { v1View, v2OnlySections } from "@/lib/resources/upgrade";
 
@@ -43,30 +44,42 @@ export function bindingEnv(m: AnyManifest, b: Binding): { key: string; from: str
   const target = findNode(m, b.to);
   if (!target) return [];
   const P = target.node.name.replace(/-/g, "_").toUpperCase();
+  const key = (field: string) => field === "URL" && b.envAlias ? b.envAlias : `${P}_${field}`;
   switch (b.capability) {
     case "sql":
       return ["URL", "HOST", "PORT", "USER", "PASSWORD", "DATABASE"].map((k) => ({
-        key: `${P}_${k}`,
+        key: key(k),
         from: target.node.name,
       }));
     case "cache":
-      return [{ key: `${P}_URL`, from: target.node.name }];
+      return [{ key: key("URL"), from: target.node.name }];
     case "blob":
       return ["BUCKET", "ENDPOINT", "ACCESS_KEY", "SECRET_KEY"].map((k) => ({
-        key: `${P}_${k}`,
+        key: key(k),
         from: target.node.name,
       }));
     case "queue_publish":
     case "queue_consume":
-      return [{ key: `${P}_URL`, from: target.node.name }];
+      return [{ key: key("URL"), from: target.node.name }];
     case "smtp":
       return ["HOST", "PORT", "USER", "PASSWORD"].map((k) => ({
-        key: `${P}_${k}`,
+        key: key(k),
         from: target.node.name,
       }));
     case "http":
-      return [{ key: `${P}_URL`, from: target.node.name }];
+      return [{ key: key("URL"), from: target.node.name }];
   }
+}
+
+/** Guard a planned alias or the canonical name restored on clear. Includes
+ * both secret/plain keys and names reserved by any sibling binding. */
+export function bindingAliasCollision(m: AnyManifest, binding: Binding, alias: string): string | undefined {
+  const service = m.services.find(s=>s.id===binding.from);
+  if (service?.env.some(e=>e.key===alias)) return "A variable or secret on this service already uses that name.";
+  const otherKeys = m.bindings.filter(b=>b.id!==binding.id && b.from===binding.from).flatMap(b=>bindingEnv(m,b).map(e=>e.key));
+  const ownNonUrl = bindingEnv(m, {...binding, envAlias:undefined}).some(e=>!e.key.endsWith("_URL") && e.key===alias);
+  if (otherKeys.includes(alias) || ownNonUrl) return "This service already receives that name from a connection.";
+  return undefined;
 }
 
 export interface ValidationIssue {
@@ -109,6 +122,12 @@ export function validateManifest(manifest: AnyManifest): ValidationIssue[] {
       issues.push({ level: "error", path: `bindings.${i}.from`, message: `Binding ${b.id} points from a node that no longer exists.`, fix: "Delete the binding." });
     if (!to)
       issues.push({ level: "error", path: `bindings.${i}.to`, message: `Binding ${b.id} points to a node that no longer exists.`, fix: "Delete the binding." });
+    if (b.envAlias !== undefined) {
+      const problem = !validBindingAlias(b.envAlias) || !bindingAliasKind(m, b)
+        ? "That connection cannot publish the requested URL alias."
+        : bindingAliasCollision(m, b, b.envAlias);
+      if (problem) issues.push({ level: "error", path: `bindings.${i}.envAlias`, nodeId: b.from, message: problem, fix: "Set a supported, unique alias or clear it." });
+    }
   }
 
   for (const r of m.routes) {

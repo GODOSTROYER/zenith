@@ -24,6 +24,8 @@ export interface StatusBadgeProps {
   variant?: StatusBadgeVariant;
   /** colour the word with the tone instead of ink (dot variant only; pills always do) */
   toneWord?: boolean;
+  /** replaces the dot with a 14px icon in the tone's colour (21 "HTTPS active" shield) */
+  icon?: ReactNode;
   /** makes the badge a link and adds a trailing chevron */
   href?: string;
   /** makes the badge a button and adds a trailing chevron */
@@ -61,6 +63,7 @@ export function StatusBadge({
   secondaryTone = "warn",
   variant = "dot",
   toneWord = false,
+  icon,
   href,
   onClick,
   className,
@@ -79,9 +82,15 @@ export function StatusBadge({
   );
   const body = (
     <>
-      <span aria-hidden="true" className="inline-flex">
-        <StatusDot status={tone} size={6} />
-      </span>
+      {icon ? (
+        <span aria-hidden="true" className={cx("inline-flex shrink-0 [&_svg]:h-3.5 [&_svg]:w-3.5", TEXT[tone])}>
+          {icon}
+        </span>
+      ) : (
+        <span aria-hidden="true" className="inline-flex">
+          <StatusDot status={tone} size={6} />
+        </span>
+      )}
       <span className={wordColour}>{children}</span>
       {secondary != null && (
         <span className={cx("min-w-0 truncate font-medium text-[12.5px]", TEXT[secondaryTone])}>

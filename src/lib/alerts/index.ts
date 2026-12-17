@@ -535,6 +535,11 @@ export function eventsOf(
     .sort(byRecency);
 }
 
+/** The caller first resolves this project and environment through its workspace. */
+export function eventForScope(projectId: string, environmentId: string, eventId: string): AlertEvent | undefined {
+  return db().alertEvents.find(event => event.projectId === projectId && event.environmentId === environmentId && event.id === eventId);
+}
+
 /**
  * Open events first, then the most recent resolved ones. This is what the
  * Observe banner and the shell bell read: the open list is the thing that

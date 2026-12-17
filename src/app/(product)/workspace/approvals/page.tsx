@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { ScreenPlaceholder } from "@/components/screens/screen-placeholder";
+import { ApprovalsScreen } from "./approvals-screen";
 
 export const metadata: Metadata = { title: "Production approvals" };
 
-/** Scaffold (Wave 0) — replaced by the real screen in S2 team-access. */
+/** 43 Production approvals, state 1 — pending requests, who can deploy, and a permission preview. */
 export default function Page() {
-  return <ScreenPlaceholder title="Production approvals" screens={["43"]} slice="S2 team-access" />;
+  return <ApprovalsScreen />;
 }

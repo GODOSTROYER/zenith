@@ -1,11 +1,11 @@
 "use client";
 /**
- * Placeholder for the `environment-create` panel (S9 environments-recovery). Params: —.
- * The owning slice replaces this file; keep the default export taking `PanelProps`.
+ * `environment-create` panel (25 Create environment, S9). Params: none.
+ * The form lives next door so tests can inject the plan/apply runner.
  */
-import { PanelPlaceholder } from "@/components/canvas/panel-placeholder";
 import type { PanelProps } from "@/components/panels/registry";
+import { CreateEnvironmentForm } from "./create-form";
 
-export default function EnvironmentCreatePanel({ params }: PanelProps) {
-  return <PanelPlaceholder title="New environment" screens={["25"]} slice="S9 environments-recovery" params={params} />;
+export default function EnvironmentCreatePanel({ close }: PanelProps) {
+  return <CreateEnvironmentForm close={close} />;
 }

@@ -3,7 +3,7 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
 import { cx } from "@/lib/format";
 
-export type ButtonVariant = "primary" | "quiet" | "ghost" | "danger" | "link";
+export type ButtonVariant = "primary" | "quiet" | "ghost" | "danger" | "link" | "soft";
 export type ButtonSize = "sm" | "md" | "lg";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -26,14 +26,17 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
  * ghost:   no frame until hovered — toolbars, icon buttons, dismiss.
  * danger:  destructive confirmation.
  * link:    accent text with an optional trailing arrow, no box.
+ * soft:    inset fill, no edge — small helper actions (03 "Suggest a name").
  */
 const VARIANTS: Record<ButtonVariant, string> = {
   primary:
     "bg-signal text-on-signal font-semibold border border-transparent enabled:hover:bg-signal-strong",
   quiet:
-    "bg-bg2 text-ink font-medium border border-control-line enabled:hover:bg-inset enabled:hover:border-line-strong",
+    "bg-bg2 text-ink font-semibold border border-control-line enabled:hover:bg-inset enabled:hover:border-line-strong",
   ghost:
     "bg-transparent text-ink-mute font-medium border border-transparent enabled:hover:bg-inset enabled:hover:text-ink",
+  soft:
+    "bg-inset text-ink font-medium border border-transparent enabled:hover:border-control-line",
   danger:
     "bg-err text-on-danger font-semibold border border-transparent enabled:hover:brightness-110",
   link:

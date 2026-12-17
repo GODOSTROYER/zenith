@@ -5,13 +5,17 @@
 import { z } from "zod";
 import {
   BindingCapability,
+  BindingEnvAlias,
   id,
   type Binding,
 } from "@/lib/domain/types";
-import { findNode, nodeName } from "@/lib/domain/graph";
+import { bindingAliasCollision, findNode, nodeName } from "@/lib/domain/graph";
+import { bindingAliasSupport, bindingUrlKey } from "@/lib/domain/binding-alias";
+import { q } from "@/lib/db/store";
 import { inferCapability } from "@/lib/importers/types";
 import {
   clone,
+  requireEnvironment,
   resolveNodeId,
 } from "../_shared";
 import { manifestAction } from "./shared";
@@ -69,6 +73,7 @@ manifestAction<Bind>({
           details: [`Nothing to change — the ${existing.capability} connection already exists.`],
           data: { bindingId: existing.id },
         };
+      if (capChanged && existing.envAlias) return {next, what:"Change the connection", blocked:"Clear this binding’s URL alias before changing its capability."};
       const before = existing.capability;
       existing.capability = capability;
       if (input.note !== undefined) existing.note = input.note;
@@ -97,6 +102,46 @@ manifestAction<Bind>({
       what: `Connects ${nodeName(next, fromId)} to ${nodeName(next, toId)}`,
       data: { bindingId: binding.id, capability },
     };
+  },
+});
+
+const SetBindingEnvAlias = z.object({
+  projectId: z.string().optional(),
+  bindingId: z.string().min(1).max(200),
+  injected: z.string().min(1).max(128),
+  alias: BindingEnvAlias.nullable(),
+}).strict();
+type SetBindingEnvAlias = z.infer<typeof SetBindingEnvAlias>;
+manifestAction<SetBindingEnvAlias>({
+  id: "system.setBindingEnvAlias",
+  title: "Edit binding URL alias",
+  risk: "low",
+  input: SetBindingEnvAlias,
+  build(project, input, ctx) {
+    const next = clone(project.workingManifest);
+    const binding = next.bindings.find(b=>b.id===input.bindingId);
+    const what = "Update the binding URL alias";
+    if (ctx.actor.type !== "user" || ctx.integration) return { next, what, blocked: "A signed-in workspace member must review this draft edit." };
+    if (!binding) return { next, what, blocked: "That binding isn't in this project." };
+    const key = bindingUrlKey(next, binding);
+    if (!key || key !== input.injected) return { next, what, blocked: "The binding changed. Reload to see its current URL key." };
+    const alias = input.alias===key ? null : input.alias;
+    if (alias) {
+      const env = requireEnvironment({ ...ctx, projectId:project.id });
+      if (env.projectId!==project.id) return { next, what, blocked: "The selected environment isn't in this project." };
+      const connection = q.connection(env.connectionId);
+      if (!connection || connection.workspaceId !== ctx.workspaceId || connection.revokedAt)
+        return { next, what, blocked: "The selected environment has no active connection in this workspace." };
+      const support = bindingAliasSupport(next, binding, connection.provider, connection.provider==="aws"&&!connection.platformConnectionId);
+      if (support) return { next, what, blocked:support };
+    }
+    const collision = bindingAliasCollision(next,binding,alias??key);
+    if (collision) return { next, what, blocked:collision };
+    if (alias) binding.envAlias = alias;
+    else delete binding.envAlias;
+    return { next, what: alias ? `Use ${alias} for this binding’s URL` : `Restore ${key} for this binding’s URL`,
+      warnings: ["The alias changes the project draft. Deploy on a supporting provider and update the consumer if it still reads the old name."],
+      data: { bindingId:binding.id, alias } };
   },
 });
 

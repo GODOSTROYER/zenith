@@ -9,8 +9,10 @@ export type KeyValueVariant = "plain" | "mono" | "action" | "select" | "editable
 export interface KeyValueListProps {
   /** `KeyValueRow`s */
   children: ReactNode;
-  /** hairlines between rows and taller rows (40, 29); plain lists are airy and line-free (11, 14) */
+  /** a hairline above every row, first included, and taller rows (11, 29, 40); plain lists are airy and line-free (11, 14) */
   divided?: boolean;
+  /** 36px rows instead of 40px, for short lists under a section title (14 "Hosting") */
+  dense?: boolean;
   /** names the list when no heading precedes it */
   "aria-label"?: string;
   "aria-labelledby"?: string;
@@ -18,14 +20,15 @@ export interface KeyValueListProps {
 }
 
 /** A description list of label → value rows (11, 14, 16, 17, 21, 23, 40). */
-export function KeyValueList({ children, divided = false, className, ...aria }: KeyValueListProps) {
+export function KeyValueList({ children, divided = false, dense = false, className, ...aria }: KeyValueListProps) {
   return (
     <dl
       {...aria}
       data-divided={divided || undefined}
+      data-dense={dense || undefined}
       className={cx(
         "flex min-w-0 flex-col",
-        divided && "[&>*+*]:border-t [&>*+*]:border-line",
+        divided && "[&>*]:border-t [&>*]:border-line",
         className
       )}
     >
@@ -88,7 +91,7 @@ export function KeyValueRow({
   );
   const labelText = typeof label === "string" ? label : undefined;
   const stretched =
-    "rounded-ctl after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-signal focus-visible:after:rounded-ctl";
+    "rounded-ctl after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-focus focus-visible:after:rounded-ctl";
 
   let valueNode: ReactNode;
   if (variant === "action" && (href || onClick)) {
@@ -169,9 +172,12 @@ export function KeyValueRow({
   return (
     <div
       className={cx(
-        "relative flex min-h-10 min-w-0 items-center justify-between gap-4 py-1.5",
-        "[[data-divided]>&]:min-h-12 [[data-divided]>&]:py-2.5",
-        variant === "action" && (href || onClick) && "-mx-2 rounded-ctl px-2 hover:bg-inset",
+        "relative flex min-h-10 min-w-0 items-center justify-between gap-4 py-1.5 [[data-dense]>&]:min-h-9",
+        "[[data-divided]>&]:min-h-[49px] [[data-divided]>&]:py-2.5",
+        // the hover fill bleeds 8px past the text so the row's hairline stays flush with the column (11)
+        variant === "action" &&
+          (href || onClick) &&
+          "isolate before:absolute before:inset-y-0 before:-inset-x-2 before:-z-10 before:rounded-ctl before:content-[''] hover:before:bg-inset [[data-divided]>&]:min-h-[52px]",
         className
       )}
     >

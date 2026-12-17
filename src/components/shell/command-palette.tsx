@@ -70,7 +70,7 @@ function screenLabel(seg: string): string {
  * existing action families first; retain the category fallback for new entries.
  */
 function actionDestination(action: ActionEntry, hasProject: boolean): ActionDestination {
-  const create = { href: NEW_PROJECT.href, label: "Onboarding — Create project" };
+  const create = { href: NEW_PROJECT.href, label: "New project" };
   if (action.id === "project.create") return create;
   if (action.id === "project.applyBlueprint" || action.id === "project.importCompose") {
     return hasProject ? { seg: "" } : create;

@@ -1,0 +1,268 @@
+"use client";
+/**
+ * 04c Deploy first service / 04d First service live / 04e First deployment
+ * stopped — one screen, chosen by `Deployment.status` as it streams in. Plus
+ * the honest states the design does not draw: waiting for approval, rolling
+ * back, not found, a load error, and the loading skeleton.
+ *
+ * Data: `useDeploymentStream` (GET /api/deployments/:id + SSE events), the
+ * revision's manifest (GET /api/revisions/:id) for the card, and the project
+ * payload (environments, revision numbers, changeset pricing) for the rest.
+ * Every word on screen comes from `setupDeployView()`.
+ */
+import type { ReactNode } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useJson } from "@/lib/client/api";
+import { useDeploymentStream } from "@/lib/client/setup-deploy";
+import type { Revision } from "@/lib/domain/types";
+import { setupDeployView, type SetupDeployView } from "@/lib/view/setup-deploy";
+import { FocusedFlow, FlowActions } from "@/components/flow/focused-flow";
+import { StatusCard } from "@/components/flow/status-card";
+import { ServiceMark } from "@/components/marks";
+import { useSelectedEnv } from "@/components/screens/project-data";
+import { useProjectHref } from "@/components/shell/use-project-href";
+import { useShell } from "@/components/shell/shell-context";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { PRIMARY_LINK, QUIET_LINK, TEXT_LINK } from "./link-styles";
+import { useRetryDeployment } from "./retry-deployment";
+
+const BACK = { href: "/overview", label: "Projects" } as const;
+
+export function SetupDeployScreen({ deploymentId }: { deploymentId: string }) {
+  const router = useRouter();
+  const href = useProjectHref();
+  const { boot } = useShell();
+  const { data, projectId } = useSelectedEnv();
+  const stream = useDeploymentStream(deploymentId);
+  const dep = stream.deployment;
+  const ours = dep && dep.projectId === projectId ? dep : undefined;
+
+  const revision = useJson<{ revision: Revision }>(ours ? `/api/revisions/${encodeURIComponent(ours.revisionId)}` : null);
+  const environment = ours ? data.environments.find((e) => e.id === ours.environmentId) : undefined;
+  const numberOf = (id: string | undefined) =>
+    id ? (data.revisions.find((r) => r.id === id)?.number ?? (revision.data?.revision.id === id ? revision.data.revision.number : undefined)) : undefined;
+  const provider = environment ? boot?.connections.find((c) => c.id === environment.connectionId)?.provider : undefined;
+
+  const view = setupDeployView({
+    deployment: dep ?? null,
+    projectId,
+    environment,
+    revisionNumber: numberOf(ours?.revisionId),
+    previousRevisionNumber: numberOf(ours?.previousRevisionId),
+    manifest: revision.data?.revision.id === ours?.revisionId ? revision.data?.revision.manifest : undefined,
+    changeset: environment ? data.changesets[environment.id] : undefined,
+    provider,
+  });
+
+  const retry = useRetryDeployment({
+    projectId,
+    environment,
+    onStarted: (id) => router.push(href(`setup/deploy/${id}`, { env: environment?.id })),
+  });
+
+  if (!dep && stream.loading) return <LoadingState />;
+
+  if (!dep && stream.error && stream.error.status !== 404) {
+    return (
+      <FocusedFlow
+        back={BACK}
+        placement="center"
+        ground="dots"
+        title="This deployment could not be loaded"
+        subtitle={`${stream.error.message}${stream.error.fix ? ` ${stream.error.fix}` : ""}`}
+        footer={
+          <FlowActions
+            secondary={
+              <Link href="/overview" className={QUIET_LINK}>
+                Back to projects
+              </Link>
+            }
+            primary={
+              <Button variant="primary" block onClick={stream.refresh}>
+                Try again
+              </Button>
+            }
+          />
+        }
+      />
+    );
+  }
+
+  if (view.state === "not_found") {
+    return (
+      <FocusedFlow
+        back={BACK}
+        placement="center"
+        ground="dots"
+        title={view.title}
+        subtitle={view.subtitle}
+        footer={
+          <FlowActions
+            secondary={
+              <Link href={href("deploys")} className={QUIET_LINK}>
+                Open deploys
+              </Link>
+            }
+            primary={
+              <Link href="/overview" className={PRIMARY_LINK}>
+                Back to projects
+              </Link>
+            }
+          />
+        }
+      />
+    );
+  }
+
+  const detailsHref = href(`deploys/${deploymentId}`, { env: environment?.id });
+  const detailsLink = (
+    <Link href={detailsHref} className={TEXT_LINK}>
+      View deployment details
+    </Link>
+  );
+
+  let footer: ReactNode = null;
+  if (view.state === "live") {
+    footer = (
+      <div className="flex flex-col items-center gap-3">
+        <Link href="/overview" className={`${PRIMARY_LINK} min-w-[192px]`}>
+          Back to projects
+        </Link>
+        <div className="flex flex-wrap items-center justify-center gap-x-5">
+          <Link href={href("", { env: environment?.id })} className={TEXT_LINK}>
+            Open canvas
+          </Link>
+          {detailsLink}
+        </div>
+      </div>
+    );
+  } else if (view.state === "stopped") {
+    footer = (
+      <div className="flex flex-col items-center gap-3">
+        <FlowActions
+          secondary={
+            <Link href={href("setup/review", { env: environment?.id })} className={QUIET_LINK}>
+              Review draft
+            </Link>
+          }
+          primary={retry.button}
+        />
+        {retry.reason && (
+          <p role="note" className="max-w-[520px] text-center text-[13px] text-ink-mute">
+            {retry.reason}
+          </p>
+        )}
+        {detailsLink}
+        {retry.dialog}
+      </div>
+    );
+  } else if (view.state === "awaiting_approval") {
+    footer = (
+      <div className="flex flex-col items-center gap-3">
+        <p className="max-w-[420px] text-center text-[13px] text-ink-mute">
+          {boot?.role === "admin"
+            ? "You can approve it from the deployment details. On production, the approval has to come from someone other than the person who started it."
+            : "A workspace admin approves it from the deployment details. On production, that has to be someone other than the person who started it."}
+        </p>
+        <Link href={detailsHref} className={`${PRIMARY_LINK} min-w-[192px]`}>
+          Open deployment details
+        </Link>
+      </div>
+    );
+  } else {
+    // deploying / rolling back: nothing to press but the way to the full log.
+    footer = <div className="flex justify-center">{detailsLink}</div>;
+  }
+
+  return (
+    <FocusedFlow back={BACK} placement="center" ground="dots" title={view.title} subtitle={view.subtitle} footer={footer}>
+      <DeployCard view={view} />
+    </FocusedFlow>
+  );
+}
+
+function DeployCard({ view }: { view: SetupDeployView }) {
+  const { card, status, simulated } = view;
+  const badge = (
+    <StatusBadge
+      tone={status.tone}
+      secondary={simulated && view.state === "live" ? "Simulated" : undefined}
+      secondaryTone="idle"
+    >
+      {status.word}
+    </StatusBadge>
+  );
+  return (
+    <div className="flex flex-col items-center text-center">
+      {card ? (
+        <StatusCard
+          mark={<ServiceMark kind={card.mark} size={26} />}
+          title={card.title}
+          source={
+            <>
+              {card.source}
+              {card.moreCount > 0 && (
+                <span className="text-ink-faint">
+                  {" "}
+                  · +{card.moreCount} more
+                </span>
+              )}
+            </>
+          }
+          status={badge}
+          price={
+            card.priceText && (
+              <span title="Estimated monthly cost of this revision at list prices — not a bill.">
+                <span className="font-normal text-ink-faint">est. </span>
+                {card.priceText}
+              </span>
+            )
+          }
+        />
+      ) : (
+        <StatusCard
+          mark={<Skeleton width={26} height={26} round />}
+          title={<Skeleton width={120} height={18} />}
+          source={<Skeleton width={140} height={14} />}
+          status={badge}
+        />
+      )}
+      {/* 04c draws the caption; 04d / 04e do not (their title already names the revision). */}
+      {view.caption && view.state !== "live" && view.state !== "stopped" && (
+        <p className="mt-6 text-[14px] text-ink-mute">{view.caption}</p>
+      )}
+      {simulated && (
+        <p className="mt-3 text-[12.5px] text-ink-faint">
+          Simulated · nothing real was started and nothing is billed
+        </p>
+      )}
+    </div>
+  );
+}
+
+function LoadingState() {
+  return (
+    <FocusedFlow
+      back={BACK}
+      placement="center"
+      ground="dots"
+      title={<Skeleton width={260} height={30} className="mx-auto" />}
+      subtitle={<Skeleton width={300} height={16} className="mx-auto" />}
+    >
+      <div aria-busy="true" aria-label="Loading the deployment" className="flex flex-col items-center">
+        <div className="w-full max-w-[316px] rounded-card border border-line bg-bg2 p-5">
+          <Skeleton width={160} height={22} />
+          <Skeleton width={130} height={14} className="mt-4" />
+          <div className="mt-4 flex justify-between border-t border-line pt-4">
+            <Skeleton width={80} height={14} />
+            <Skeleton width={70} height={14} />
+          </div>
+        </div>
+        <Skeleton width={150} height={14} className="mt-6" />
+      </div>
+    </FocusedFlow>
+  );
+}

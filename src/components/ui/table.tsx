@@ -257,7 +257,7 @@ export function Table<T>({
                     <td
                       key={col.key}
                       className={cx(
-                        "px-4 py-3.5 align-top text-[14px] text-ink",
+                        "px-4 py-3.5 align-middle text-[14px] text-ink",
                         ALIGN[col.align ?? "left"],
                         col.className
                       )}

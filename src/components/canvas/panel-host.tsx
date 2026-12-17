@@ -1,8 +1,8 @@
 "use client";
 /**
  * Renders the panel named by `?panel=` inside the kit `Panel` (PLAN §4.4).
- * Side panels float on the right of the canvas at ≥1024px; "wide" panels (12,
- * 14) cover the canvas area; on phones both are a full-screen sheet over the
+ * Side panels float on the right of the canvas at ≥1024px; "wide" panels
+ * (12) cover the canvas area; on phones both are a full-screen sheet over the
  * canvas. Each panel loads lazily, behind its own Suspense and error boundary,
  * so one broken panel never takes the canvas with it.
  */

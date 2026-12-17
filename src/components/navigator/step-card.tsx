@@ -36,8 +36,8 @@ export interface StepCardProps {
 }
 
 const RAIL: Record<NavigatorStep["status"], string> = {
-  proposed: "bg-nav-accent/45",
-  running: "bg-nav-accent status-pulse",
+  proposed: "bg-signal/45",
+  running: "bg-signal status-pulse",
   done: "bg-ok",
   failed: "bg-err",
   skipped: "bg-line-strong",
@@ -125,7 +125,7 @@ export function StepCard({
 
   return (
     <li className="relative flex gap-3">
-      {/* the Navigator rail */}
+      {/* the plan rail */}
       <div className="relative flex w-6 shrink-0 flex-col items-center">
         <span className={cx("absolute top-0 bottom-0 w-px", RAIL[step.status])} aria-hidden="true" />
         <span
@@ -136,7 +136,7 @@ export function StepCard({
               : step.status === "failed"
                 ? "border-err/40 bg-err-dim text-err"
                 : step.status === "running"
-                  ? "border-nav-accent/50 bg-nav-dim text-nav-accent"
+                  ? "border-signal/50 bg-signal-dim text-signal-text"
                   : blocked
                     ? "border-warn/35 bg-warn-dim text-warn"
                     : "border-line bg-bg1 text-ink-faint"
@@ -160,7 +160,7 @@ export function StepCard({
             <div className="flex items-center gap-2">
               {step.status === "running" && <StatusDot status="running" label="Running" />}
               {blocked && <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warn" />}
-              {readOnly && <SearchCode className="h-3.5 w-3.5 shrink-0 text-nav-accent" />}
+              {readOnly && <SearchCode className="h-3.5 w-3.5 shrink-0 text-signal-text" />}
               <h3 className="break-words text-[14px] font-semibold leading-relaxed text-ink">{step.title}</h3>
               {statusText && (
                 <span
@@ -171,7 +171,7 @@ export function StepCard({
                       : step.status === "failed"
                         ? "text-err"
                         : step.status === "running"
-                          ? "text-nav-accent"
+                          ? "text-signal-text"
                           : "text-ink-faint"
                   )}
                 >
@@ -192,7 +192,7 @@ export function StepCard({
             )}
             {executable && <RiskBadge level={step.risk} />}
             {executable ? (
-              <Chip tone="nav" className="font-mono" title="The registered action this step calls">
+              <Chip tone="signal" className="font-mono" title="The registered action this step calls">
                 {step.actionId}
               </Chip>
             ) : (
@@ -209,7 +209,7 @@ export function StepCard({
 
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
           <span className={isProd ? "text-prod" : "text-ink-mute"}>{environment ? `${environment.name}${isProd ? " · production" : ""}` : recordedEnvId ?? "Project scope"}</span>
-          {onInspect && <button type="button" onClick={onInspect} className="min-h-8 text-signal hover:underline">Inspect step</button>}
+          {onInspect && <button type="button" onClick={onInspect} className="min-h-8 text-signal-text hover:underline">Inspect step</button>}
         </div>
         {/* approval */}
         {editable && executable && step.needsApproval && (
@@ -219,7 +219,7 @@ export function StepCard({
                 "inline-flex items-start gap-2 rounded-ctl border px-2.5 py-1.5 text-[12.5px]",
                 gate
                   ? "cursor-not-allowed border-line bg-bg1 text-ink-faint"
-                  : "cursor-pointer border-nav-accent/30 bg-nav-dim text-ink hover:border-nav-accent/60"
+                  : "cursor-pointer border-signal/30 bg-signal-dim text-ink hover:border-signal/60"
               )}
               title={gate}
             >
@@ -228,7 +228,7 @@ export function StepCard({
                 checked={approved && !gate}
                 disabled={Boolean(gate)}
                 onChange={(e) => onToggleApprove(step.id, e.target.checked)}
-                className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-[var(--nav-accent)]"
+                className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-[var(--signal)]"
               />
               <span className="max-w-[70ch]">
                 {gate ?? `Approve this step — ${step.risk} risk, and it changes your system.`}
@@ -279,7 +279,7 @@ export function StepCard({
                   ) : (
                     <p className="text-[12.5px] leading-relaxed text-err">{planError}</p>
                   ))}
-                {planError && <button type="button" onClick={() => setPlanError(undefined)} className="mt-2 min-h-8 text-[12px] text-signal underline">Retry preview</button>}
+                {planError && <button type="button" onClick={() => setPlanError(undefined)} className="mt-2 min-h-8 text-[12px] text-signal-text underline">Retry preview</button>}
                 {plan && (
                   <>
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -339,7 +339,7 @@ export function StepCard({
         {isDeploy && (step.status === "done" || step.status === "failed") && (
           <Link
             href={`/p/${slug}/deploys`}
-            className="mt-2 inline-block text-[12.5px] text-signal hover:underline"
+            className="mt-2 inline-block text-[12.5px] text-signal-text hover:underline"
           >
             Open Deploys for the full step log →
           </Link>

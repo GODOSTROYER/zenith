@@ -17,7 +17,8 @@ import {
   type SecretParam,
   type TfVariable,
 } from "./naming";
-import { bindingEnv, findNode } from "@/lib/domain/graph";
+import { bindingEnv, bindingAliasCollision, findNode } from "@/lib/domain/graph";
+import { bindingAliasSupport, effectiveBindingUrlKey, validBindingAlias } from "@/lib/domain/binding-alias";
 import type { Environment, Manifest, Service } from "@/lib/domain/types";
 
 /* ------------------------- container env derivation ------------------------ */
@@ -79,6 +80,12 @@ export function containerEnv(m: Manifest, s: Service, _env: Environment): Contai
     if (!target) continue;
     const keys = bindingEnv(m, b).map((k) => k.key);
     const P = target.node.name.replace(/-/g, "_").toUpperCase();
+    if (b.envAlias) {
+      const problem = bindingAliasSupport(m,b,"aws",true) || bindingAliasCollision(m,b,b.envAlias);
+      if (!validBindingAlias(b.envAlias)||problem)
+        throw new Error(problem ?? "The binding uses a reserved or invalid URL alias.");
+    }
+    const urlKey = effectiveBindingUrlKey(m,b) ?? `${P}_URL`;
     // The *declared* label, not a fresh tf() of the name: those differ whenever
     // two node names sanitise alike, and a reference that disagrees with the
     // declaration points at a resource the bundle never declares.
@@ -127,10 +134,10 @@ export function containerEnv(m: Manifest, s: Service, _env: Environment): Contai
         const p = secretParam("password", `${why}. Password for ${s.name}'s login role.`);
         out.secrets.push({ name: `${P}_PASSWORD`, expr: `aws_ssm_parameter.${p.label}.arn` });
         const u = secretParam("url", `${why}. Full connection URL, if your app wants one.`);
-        out.secrets.push({ name: `${P}_URL`, expr: `aws_ssm_parameter.${u.label}.arn` });
+        out.secrets.push({ name: urlKey, expr: `aws_ssm_parameter.${u.label}.arn` });
       } else if (b.capability === "cache") {
         out.env.push({
-          name: `${P}_URL`,
+          name: urlKey,
           expr: v("url", `${why}. Redis URL, e.g. "redis://host:6379".`, ext),
         });
       } else if (b.capability === "blob") {
@@ -143,7 +150,7 @@ export function containerEnv(m: Manifest, s: Service, _env: Environment): Contai
           `  statement {\n    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:ListBucket"]\n    resources = ["arn:aws:s3:::\${${bucket}}", "arn:aws:s3:::\${${bucket}}/*"]\n  }`
         );
       } else if (b.capability === "queue_publish" || b.capability === "queue_consume") {
-        out.env.push({ name: `${P}_URL`, expr: v("queue_url", `${why}. Existing SQS queue URL.`, ext) });
+        out.env.push({ name: urlKey, expr: v("queue_url", `${why}. Existing SQS queue URL.`, ext) });
         const arn = v("queue_arn", `${why}. Existing SQS queue ARN, for the task role policy.`);
         const actions =
           b.capability === "queue_publish"
@@ -177,11 +184,11 @@ export function containerEnv(m: Manifest, s: Service, _env: Environment): Contai
       );
       out.secrets.push(
         { name: `${P}_PASSWORD`, expr: `aws_ssm_parameter.${t}_password.arn` },
-        { name: `${P}_URL`, expr: `aws_ssm_parameter.${t}_url.arn` }
+        { name: urlKey, expr: `aws_ssm_parameter.${t}_url.arn` }
       );
     } else if (b.capability === "cache") {
       out.env.push({
-        name: `${P}_URL`,
+        name: urlKey,
         expr: `"redis://\${aws_elasticache_cluster.${t}.cache_nodes[0].address}:6379"`,
       });
     } else if (b.capability === "blob") {
@@ -197,7 +204,7 @@ export function containerEnv(m: Manifest, s: Service, _env: Environment): Contai
           `${s.name} reaches ${target.node.name} through its task role, so ${P}_ACCESS_KEY / ${P}_SECRET_KEY are deliberately not injected — the AWS SDK picks the role up automatically.`
         );
     } else if (b.capability === "queue_publish" || b.capability === "queue_consume") {
-      out.env.push({ name: `${P}_URL`, expr: `aws_sqs_queue.${t}.url` });
+      out.env.push({ name: urlKey, expr: `aws_sqs_queue.${t}.url` });
       const actions =
         b.capability === "queue_publish"
           ? `["sqs:SendMessage", "sqs:GetQueueUrl", "sqs:GetQueueAttributes"]`
@@ -220,7 +227,7 @@ export function containerEnv(m: Manifest, s: Service, _env: Environment): Contai
       const r = peer ? routeOf(m, peer.id) : undefined;
       if (r) {
         out.env.push({
-          name: `${P}_URL`,
+          name: urlKey,
           expr: hclString(`${r.tls ? "https" : "http"}://${r.host}`),
         });
       } else if (peer) {

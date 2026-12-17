@@ -77,6 +77,7 @@ const optionalString = (value: unknown): string | undefined | null =>
  */
 const TARGETS: Record<string, "environment" | "deployment"> = {
   "deploy.apply": "environment",
+  "deploy.requestApproval": "environment",
   "deploy.rollback": "environment",
   "deploy.promote": "environment", // the target is `environmentId`; the source is only read
   "ops.restartService": "environment",

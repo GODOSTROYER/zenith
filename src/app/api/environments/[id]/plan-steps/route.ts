@@ -11,6 +11,7 @@
  * as an error, because "this provider cannot preview" is an answer.
  */
 import { z } from "zod";
+import { contentHash } from "@/lib/domain/types";
 import { db, inWorkspace, q } from "@/lib/db/store";
 import { v1View } from "@/lib/resources/upgrade";
 import { getProvider, providerRegistry, type ProviderPlanStep } from "@/lib/providers/types";
@@ -20,7 +21,8 @@ import { ApiError, notFound, requireWorkspace, route } from "@/lib/server/contex
 export const dynamic = "force-dynamic";
 
 /** Only the working copy today; the field exists so a revision source can be added without a new route. */
-const Body = z.object({ revisionSource: z.literal("working") });
+const Body = z.object({ revisionSource: z.literal("working"), expectedDraftHash: z.string().min(1).max(128).optional(),
+  expectedDeployedRevisionId: z.string().min(1).max(128).nullable().optional() });
 
 /** Same four phases, same order and wording as the deployment timeline. */
 const PHASES: { key: DeploymentStep["phase"]; name: string }[] = [
@@ -45,6 +47,11 @@ export const POST = route<{ id: string }>(async (req, { id }) => {
   const project = db().projects.find((p) => p.id === env.projectId);
   if (!project)
     throw notFound(`Project for environment "${env.name}"`, "Recreate the environment from a project.");
+  if (parsed.data.expectedDraftHash && contentHash(project.workingManifest) !== parsed.data.expectedDraftHash
+    || parsed.data.expectedDeployedRevisionId !== undefined && parsed.data.expectedDeployedRevisionId !== (env.deployedRevisionId ?? null))
+    throw new ApiError("The working draft or deployed revision changed during this simulation.", 409, {
+      fix: "Reload the draft and read the plan again before using the estimate.",
+    });
 
   const connection = q.connection(env.connectionId);
   if (!connection || !providerRegistry().has(connection.provider))

@@ -11,12 +11,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { GimbalMark } from "@/components/marks/gimbal-mark";
 import { Callout } from "@/components/ui/callout";
 import { Chip } from "@/components/ui/chip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useProjectData } from "@/components/shell/project-context";
 import { useShell } from "@/components/shell/shell-context";
-import { useJson } from "@/lib/client/api";
+import { api, useJson } from "@/lib/client/api";
 import { cx } from "@/lib/format";
 import type {
   AutonomyLevel,
@@ -32,6 +33,7 @@ import {
   executeRunAction,
 } from "@/lib/navigator/server-actions";
 import { planBlock, type WorkspaceRole } from "@/lib/navigator/shared";
+import { isRecordQuestion, type AskReply, type GimbalScope } from "@/lib/navigator/ask-types";
 import { AutonomyDial } from "./autonomy-dial";
 import { CommandBar } from "./command-bar";
 import { NavigatorGlyph, type GimbalState } from "./glyph";
@@ -85,10 +87,16 @@ export function NavigatorScreen({
   slug,
   plannerMode = "deterministic",
   plannerModel,
+  compact = false,
+  initialGoal = "",
+  askScope,
 }: {
   slug: string;
   plannerMode?: PlannerModeProp;
   plannerModel?: string;
+  compact?: boolean;
+  initialGoal?: string;
+  askScope?: GimbalScope;
 }) {
   const { project, environments, findings, deployments, refresh } = useProjectData();
   const shell = useShell();
@@ -96,14 +104,14 @@ export function NavigatorScreen({
   // null in demo mode (no auth configured), where the local actor is admin.
   const role = shell.boot?.role ?? null;
 
-  const [goal, setGoal] = useState("");
+  const [goal, setGoal] = useState(initialGoal);
   const [run, setRun] = useState<NavigatorRun>();
   const [parsing, setParsing] = useState<Parsing>();
   const [approvals, setApprovals] = useState<Set<string>>(new Set());
   const [planning, setPlanning] = useState(false);
   const [running, setRunning] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<string>(), [answer,setAnswer]=useState<string>();
   const [characterVisible, setCharacterVisible] = useState(true);
 
   const runs = useJson<{ runs: NavigatorRun[] }>(`/api/navigator/runs?projectId=${project.id}`);
@@ -184,9 +192,12 @@ export function NavigatorScreen({
   const plan = useCallback(async () => {
     if (!goal.trim()) return;
     setPlanning(true);
-    setError(undefined);
+    setError(undefined);setAnswer(undefined);
     try {
-      const res = await createRunAction(project.id, goal);
+      const asked = askScope ? await api<AskReply>("/api/navigator/ask", { method:"POST", body: JSON.stringify({ scope:askScope,prompt:goal }) }) : undefined;
+      if (asked?.kind==="answer") { setAnswer(asked.text); if(!running){setRun(undefined);setParsing(undefined);setApprovals(new Set());} return; }
+      if (asked?.kind==="unavailable") { setError(asked.reason); return; }
+      const res = asked?.kind==="run" ? { run:asked.run, parsing:asked.parsing, error:undefined, fix:undefined } : await createRunAction(project.id, goal);
       if (res.error || !res.run) {
         setError(`${res.error ?? "The Navigator could not plan that."} ${res.fix ?? ""}`.trim());
         return;
@@ -195,12 +206,12 @@ export function NavigatorScreen({
       setParsing(res.parsing);
       setApprovals(new Set());
       runs.refresh();
-    } catch {
-      setError("Navigator could not reach the planner. Check your connection, then try planning again.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gimbal could not reach the planner. Try again.");
     } finally {
       setPlanning(false);
     }
-  }, [project.id, goal, runs]);
+  }, [project.id, goal, runs, askScope, running]);
 
   const execute = useCallback(async () => {
     if (!run) return;
@@ -255,21 +266,23 @@ export function NavigatorScreen({
   }, []);
 
   return (
-    <div className={styles.workspace}>
-      <header className={styles.pageHeader}>
+    <div className={compact ? "space-y-4" : styles.workspace}>
+      {!compact && <header className={styles.pageHeader}>
         <div>
-          <h1 className="app-page-title">Navigator</h1>
+          <h1 className="app-page-title">Gimbal</h1>
           <p className="mt-2 text-[13px] text-ink-mute">Describe the change. Review its scope. Approve the next step.</p>
         </div>
         <div role="status" aria-live="polite" aria-atomic="true">
           <GimbalStatus state={presentation.state} label={presentation.label} />
         </div>
-      </header>
-      <div className={styles.layout}>
+      </header>}
+      {compact && <div className="space-y-2" aria-live="polite"><GimbalStatus state={presentation.state} label={presentation.label} /><p className="text-xs leading-5 text-ink-mute">{PLANNER_NOTES[plannerMode]}{plannerMode==="llm" && plannerModel ? " Model: "+plannerModel+"." : ""}</p></div>}
+      <div className={compact ? "space-y-4" : styles.layout}>
         <div className={styles.task}>
           <CommandBar value={goal} onChange={setGoal} onSubmit={plan} busy={planning}
-            gimbalState={gimbalState} disabledReason={planBlock(autonomy)} showExamples={!shown} repositoryHref={`/p/${encodeURIComponent(slug)}/repository`} />
+            gimbalState={gimbalState} submitLabel={askScope?"Ask":"Plan"} disabledReason={askScope && isRecordQuestion(goal,askScope) ? undefined : planBlock(autonomy)} showExamples={!shown} repositoryHref={`/p/${encodeURIComponent(slug)}/repository`} />
           {error && <Callout tone="err" compact>{error}</Callout>}
+          {answer && <div role="status"><Callout tone="info"><span className="block font-semibold">From recorded project data</span>{answer}</Callout></div>}
           {live.error && running && (
             <Callout tone="warn" compact>
               Live updates are interrupted. The last recorded state remains below; execution may continue.
@@ -284,7 +297,7 @@ export function NavigatorScreen({
           )}
           {!shown && !planning && (
             <div className={styles.emptyWorkflow}>
-              <NavigatorGlyph size={24} className="text-nav-accent" />
+              {compact ? <GimbalMark size={24}/> : <NavigatorGlyph size={24} className="text-nav-accent" />}
               <div><h2 className="app-section-title">A plan before every change</h2>
                 <p className="mt-1 max-w-[60ch] text-[13px] text-ink-mute">Your request becomes a sequence of registered actions, with scope, risk and approval visible before execution.</p>
               </div>
@@ -299,11 +312,12 @@ export function NavigatorScreen({
               <RunHistory runs={runs.data?.runs} deployments={deployments} loading={runs.loading} activeRunId={shown?.id} />}
           </section>
         </div>
-        <aside className={styles.context} aria-label="Navigator context">
+        <aside className={compact ? "space-y-4" : styles.context} aria-label="Gimbal context">
+          {compact ? <details className="rounded-card border border-line p-3"><summary className="cursor-pointer text-sm">Autonomy · {autonomy}</summary><div className="pt-3"><AutonomyDial level={autonomy} onChanged={shell.refresh} workspaceName={shell.boot?.workspace.name} role={role} /></div></details> :
           <Header autonomy={autonomy} onAutonomyChanged={shell.refresh} loading={shell.loading && !shell.boot}
             plannerMode={plannerMode} model={plannerModel} workspaceName={shell.boot?.workspace.name}
             role={role} presentation={presentation}
-            characterVisible={characterVisible} onToggleCharacter={toggleCharacter} />
+            characterVisible={characterVisible} onToggleCharacter={toggleCharacter} />}
           <Advisories findings={findings} deployments={deployments} environments={environments}
             slug={slug} onSuggest={setGoal} />
         </aside>

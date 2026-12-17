@@ -33,6 +33,7 @@ interface Built {
   what: string;
   details?: string[];
   warnings?: string[];
+  pricer?: NonNullable<Parameters<typeof planFromDiff>[3]>["pricer"];
   data?: unknown;
   /**
    * Set when this edit must not be applied at all — the reason and the fix.
@@ -85,6 +86,7 @@ export function manifestAction<I extends { projectId?: string }>(def: {
       const plan = planFromDiff(project.workingManifest, built.next, built.what, {
         details: built.details,
         warnings: built.warnings,
+        pricer: built.pricer,
       });
       return built.blocked ? { ...plan, blocked: built.blocked } : plan;
     },

@@ -2,11 +2,17 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Deployment } from "@/lib/domain/types";
+import type { Deployment, Revision } from "@/lib/domain/types";
 
 const stream = vi.hoisted(() => ({ onEvent: undefined as undefined | ((type: string, data: unknown) => void) }));
 
 vi.mock("@/lib/client/api", () => ({
+  // The impact card reads this run's revision. Keep that read offline while the event stream advances.
+  useJson: (url: string | null) => ({
+    data: url === "/api/revisions/rev" ? { revision } : undefined,
+    loading: false,
+    refresh: () => {},
+  }),
   useEventStream: (_url: string, _types: string[], onEvent: (type: string, data: unknown) => void) => {
     stream.onEvent = onEvent;
     return { connected: true };
@@ -29,11 +35,26 @@ const succeeded: Deployment = {
   outputs: [], changeSummary: "Retry", estCostDeltaUsd: 0,
   actor: { id: "u", type: "user", name: "You" }, createdAt: "2026-12-06T12:53:12Z",
 };
+const revision: Revision = {
+  id: succeeded.revisionId, projectId: succeeded.projectId, number: 3,
+  manifest: { version: 1, services: [], resources: [], routes: [], bindings: [] },
+  message: "Retry", author: succeeded.actor, createdAt: succeeded.createdAt,
+};
 
 let root: Root;
 let host: HTMLDivElement;
-beforeEach(() => { host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
-afterEach(() => { act(() => root.unmount()); host.remove(); stream.onEvent = undefined; });
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  stream.onEvent = undefined;
+  vi.unstubAllGlobals();
+});
 
 function render(snapshot: Deployment) {
   act(() => root.render(

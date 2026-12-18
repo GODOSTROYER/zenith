@@ -1,6 +1,6 @@
 # Waitlist operations
 
-Public intake and account access are separate switches. Both default to off:
+Outside the optional [guided AWS private beta](GUIDED-AWS-BETA.md), public intake and account access are separate switches. Both default to off:
 collecting waitlist entries does not restrict product access, and enabling the
 access gate does not open public intake.
 

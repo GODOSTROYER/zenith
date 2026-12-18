@@ -19,6 +19,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { cx } from "@/lib/format";
 import {
+  isUpcomingCloudOption,
   checkGate,
   connectionDetail,
   formatUtcTime,
@@ -27,7 +28,7 @@ import {
 import { AvailabilityChip, CloudError, CloudSkeleton, LinkButton } from "./parts";
 import { useCloudData, useCloudHref } from "./use-cloud-data";
 
-export function ConnectionDetailScreen({ connectionId }: { connectionId: string }) {
+export function ConnectionDetailScreen({ connectionId, awsOnly = false }: { connectionId: string; awsOnly?: boolean }) {
   const data = useCloudData();
   const { href } = useCloudHref();
   const back = { href: href("health"), label: "Connections" };
@@ -61,16 +62,18 @@ export function ConnectionDetailScreen({ connectionId }: { connectionId: string 
       </PageLayout>
     );
 
-  return <Detail key={view.connectionId} view={view} backHref={back.href} role={data.role} refresh={data.refresh} />;
+  return <Detail betaHistoryOnly={awsOnly && isUpcomingCloudOption(view.providerId, true)} key={view.connectionId} view={view} backHref={back.href} role={data.role} refresh={data.refresh} />;
 }
 
 function Detail({
   view,
+  betaHistoryOnly,
   backHref,
   role,
   refresh,
 }: {
   view: NonNullable<ReturnType<typeof connectionDetail>>;
+  betaHistoryOnly: boolean;
   backHref: string;
   role: ReturnType<typeof useCloudData>["role"];
   refresh: () => void;
@@ -79,8 +82,9 @@ function Detail({
   const [reviewReconnect, setReviewReconnect] = useState(false);
   const [open, setOpen] = useState(false);
   const checked = formatUtcTime(view.checkedAt);
-  const check = view.revoked ? "This connection has been revoked." : checkGate(role);
-  const reconnectGate = hostingGate(role);
+  const betaBlock = betaHistoryOnly ? "Previous connection: new provider checks and reconnect are not offered in this beta." : undefined;
+  const check = betaBlock ?? (view.revoked ? "This connection has been revoked." : checkGate(role));
+  const reconnectGate = betaBlock ?? hostingGate(role);
   const permissions = view.grantedPermissions.length ? view.grantedPermissions : view.declaredPermissions;
   const declaredOnly = view.declaredPermissions.filter((p) => !view.grantedPermissions.includes(p));
 

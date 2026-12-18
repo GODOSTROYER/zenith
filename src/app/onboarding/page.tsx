@@ -1,3 +1,4 @@
+import { awsPrivateBetaEnabled } from "@/lib/beta/profile";
 import { Suspense } from "react";
 import { blueprints } from "@/lib/blueprints";
 import { monthlyCostUsd } from "@/lib/cost/pricing";
@@ -10,6 +11,8 @@ import { SAMPLE_COMPOSE } from "./sample-compose";
  * an fs read — a read from process.cwd() is not traced into a standalone build
  * and used to degrade, silently, to an empty box.
  */
+export const dynamic = "force-dynamic";
+
 export default function OnboardingPage() {
   const cards: BlueprintCard[] = blueprints.map((b) => {
     const manifest = b.manifestFactory("demo");
@@ -28,7 +31,7 @@ export default function OnboardingPage() {
 
   return (
     <Suspense fallback={null}>
-      <OnboardingFlow blueprints={cards} sampleCompose={SAMPLE_COMPOSE} />
+      <OnboardingFlow awsOnly={awsPrivateBetaEnabled()} blueprints={cards} sampleCompose={SAMPLE_COMPOSE} />
     </Suspense>
   );
 }

@@ -6,7 +6,7 @@
  * `components/sources/repository-picker.tsx`, `p/[slug]/repository` and
  * `platform/source/source-panel.tsx` make, with the workspace header.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
 import type { GithubBindingRead, GithubBindingSummary } from "@/lib/view/setup-github";
 
@@ -22,8 +22,8 @@ export interface BindingList {
   nextCursor: string | null;
 }
 
-export function readBindings(workspaceId: string, signal?: AbortSignal): Promise<BindingList> {
-  return api<BindingList>(`${BASE}/binding`, init(workspaceId, { signal }));
+export function readBindings(workspaceId: string, signal?: AbortSignal, cursor?: string): Promise<BindingList> {
+  return api<BindingList>(`${BASE}/binding${cursor ? `?${new URLSearchParams({ cursor })}` : ""}`, init(workspaceId, { signal }));
 }
 
 export interface GithubBranch {
@@ -35,9 +35,10 @@ export interface GithubBranch {
 export function readBranches(
   workspaceId: string,
   bindingId: string,
-  signal?: AbortSignal
-): Promise<{ branches: GithubBranch[]; nextCursor?: string | null }> {
-  const query = new URLSearchParams({ bindingId });
+  signal?: AbortSignal,
+  cursor?: string
+): Promise<{ branches: GithubBranch[]; defaultBranch?: string; nextCursor?: string | null }> {
+  const query = new URLSearchParams({ bindingId, ...(cursor ? { cursor } : { includeDefault: "1" }) });
   return api(`${BASE}/branches?${query}`, init(workspaceId, { signal }));
 }
 
@@ -51,6 +52,7 @@ export interface GithubInspection {
   viaBinding: boolean;
   commitSha: string;
   candidates: { root: string; strategy: string; dockerfile?: string; language?: string; needsDockerfile?: boolean; confidence: string; note: string }[];
+  buildSource?: { repo: string; ref: string; dockerfile: string; contextDir: string; contextDigest: string };
   selected?: GithubInspection["candidates"][number];
   monorepo: boolean;
   truncated: boolean;
@@ -80,6 +82,7 @@ export interface ProjectSourceView {
   ref: string;
   root: string;
   contextDir: string;
+  revoked?: boolean;
   version: number;
 }
 
@@ -129,26 +132,45 @@ export function useGithubBindings(
   workspaceId: string,
   enabled: boolean,
   describeError: (error: unknown) => string
-): { read: GithubBindingRead | null; retry: () => void } {
+): { read: GithubBindingRead | null; retry: () => void; more: boolean; loadingMore: boolean; pageError?: string; loadMore: () => void } {
   const [attempt, setAttempt] = useState(0);
   const [read, setRead] = useState<GithubBindingRead>({ status: "loading" });
+  const [next, setNext] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [pageError, setPageError] = useState<string>();
+  const pending = useRef<AbortController | null>(null);
+  const busy = useRef(false);
   const describe = useCallback((error: unknown) => describeError(error), [describeError]);
 
   useEffect(() => {
-    if (!enabled) return;
     const controller = new AbortController();
+    pending.current = controller;
+    setNext(null); setPageError(undefined); busy.current = false; setLoadingMore(false);
     setRead({ status: "loading" });
-    readBindings(workspaceId, controller.signal)
+    if (enabled) readBindings(workspaceId, controller.signal)
       .then((out) => {
-        if (!controller.signal.aborted)
-          setRead({ status: "ready", appConfigured: out.appConfigured, bindings: out.bindings ?? [], hasMore: Boolean(out.nextCursor) });
+        if (controller.signal.aborted) return;
+        setNext(out.nextCursor);
+        setRead({ status: "ready", appConfigured: out.appConfigured, bindings: out.bindings, hasMore: Boolean(out.nextCursor) });
       })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) setRead({ status: "error", message: describe(error) });
-      });
+      .catch((error: unknown) => { if (!controller.signal.aborted) setRead({ status: "error", message: describe(error) }); });
     return () => controller.abort();
   }, [workspaceId, enabled, attempt, describe]);
 
+  const loadMore = async () => {
+    const signal = pending.current?.signal;
+    if (!enabled || !signal || signal.aborted || !next || busy.current) return;
+    busy.current = true; setLoadingMore(true); setPageError(undefined);
+    try {
+      const out = await readBindings(workspaceId, signal, next);
+      if (signal.aborted) return;
+      if (out.nextCursor === next) throw new Error("Repository list did not advance. Refresh and retry.");
+      setNext(out.nextCursor);
+      setRead(prior => prior.status !== "ready" ? prior : ({ ...prior, appConfigured: out.appConfigured,
+        bindings: [...new Map([...prior.bindings, ...out.bindings].map(b => [b.bindingId, b])).values()], hasMore: Boolean(out.nextCursor) }));
+    } catch (err) { if (!signal.aborted) setPageError(describe(err)); }
+    finally { if (!signal.aborted) { busy.current = false; setLoadingMore(false); } }
+  };
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  return { read: enabled ? read : null, retry };
+  return { read: enabled ? read : null, retry, more: !!next, loadingMore, pageError, loadMore };
 }

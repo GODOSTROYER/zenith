@@ -96,6 +96,24 @@ beforeEach(() => {
 });
 afterEach(() => { setBridgeDepsForTests(null); vi.unstubAllEnvs(); });
 
+describe("legacy account during an AWS-only beta (local store and synthetic transports)", () => {
+  it("keeps identity/history and revocation without accepting new non-AWS verification or rotation", async () => {
+    const connectionId = await createGcp(); // existing fixture imported with the stock profile
+    vi.stubEnv("ZENITH_BETA_PROFILE", "aws-private");
+    const { describeConnection, verifyAnyConnection, previewRotation, rotateConnection, promoteRotation, revokeConnection } = await import("@/lib/connections/service");
+    expect(await describeConnection(ctx, connectionId)).toMatchObject({ provider: "gcp", status: "pending_verification" });
+    const rotation = { connectionId, patch: { observeServiceAccount: NEW_OBSERVE }, promote: false, retirePreviousRunner: false };
+    await expect(verifyAnyConnection(ctx, connectionId)).rejects.toThrow(/only aws/i);
+    await expect(previewRotation(ctx, rotation)).rejects.toThrow(/only aws/i);
+    await expect(rotateConnection(ctx, rotation)).rejects.toThrow(/only aws/i);
+    await expect(promoteRotation(ctx, { connectionId, rotationId: "previous-stage" })).rejects.toThrow(/only aws/i);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect((await describeConnection(ctx, connectionId)).status).toBe("pending_verification");
+    await revokeConnection(ctx, { connectionId, reason: "Retire beta fixture" });
+    expect((await describeConnection(ctx, connectionId)).status).toBe("revoked");
+  });
+});
+
 describe("create", () => {
   it("saves GCP, Azure and OCI as pending, with the exact workload subject and a creation event", async () => {
     const runnerId = await registerRunner();

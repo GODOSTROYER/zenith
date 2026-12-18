@@ -41,6 +41,8 @@ export interface ProjectPayload {
    * raced another writer is refused instead of overwriting them.
    */
   manifestHash: string;
+  /** Server receipt for the card snapshot, keyed by its environment. Older payloads cannot confirm an apply. */
+  deployReviewTokens?: Record<string, string>;
   environments: Environment[];
   revisions: RevisionMeta[];
   findings: SecurityFinding[];

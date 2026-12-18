@@ -55,11 +55,11 @@ afterEach(() => {
   host = null;
 });
 
-function render(): HTMLElement {
+function render(githubImport = false): HTMLElement {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root!.render(<NewProjectForm />));
+  act(() => root!.render(<NewProjectForm githubImport={githubImport} />));
   return host;
 }
 
@@ -164,6 +164,28 @@ describe("NewProjectForm", () => {
     expect(refresh).toHaveBeenCalled();
     // still busy while the page leaves, so a second press cannot create twice
     expect(button(el, "Create project").getAttribute("aria-busy")).toBe("true");
+  });
+
+  it("carries explicit GitHub import intent through project creation and uses the actual created slug", async () => {
+    role = "admin";
+    executeAction.mockResolvedValue({ ok: true, summary: "Created", data: { projectId: "p2", slug: "portfolio-2" } } as ActionResult);
+    const el = render(true);
+    expect(el.querySelector("h1")?.textContent).toBe("Import from GitHub");
+    type(el, "Portfolio");
+    act(() => button(el, "Create project and choose repository").click());
+    await settle();
+    expect(executeAction).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/p/portfolio-2/setup/github");
+  });
+
+  it("does not let a workspace editor start a repository grant from the direct link", async () => {
+    role = "editor";
+    const el = render(true);
+    expect(text(el)).toContain("Ask a workspace admin to connect GitHub.");
+    expect(button(el, "Create project and choose repository").disabled).toBe(true);
+    act(() => el.querySelector("form")!.requestSubmit());
+    await settle();
+    expect(executeAction).not.toHaveBeenCalled();
   });
 
   it("navigates to the slug the server returned, not the preview", async () => {

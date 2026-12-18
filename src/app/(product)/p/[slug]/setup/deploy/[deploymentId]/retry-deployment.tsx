@@ -1,11 +1,5 @@
 "use client";
-/**
- * 04e "Retry deployment": the real `deploy.apply {environmentId}`. The draft is
- * unchanged after a stopped deployment, so applying it again snapshots the same
- * working copy as revision N+1 (map §04e). The button is gated by `deploy.plan`
- * — the server's own `blocked` reason and `requiredRole` — before it is pressed.
- * Production keeps its typed confirmation (PLAN D9) through `ActionConfirm`.
- */
+/** A deliberate second attempt of a stopped immutable Sandbox revision, not a replay of a first-service Apply. */
 import { useEffect, useState, type ReactNode } from "react";
 import type { ActionPlan, ActionResult } from "@/lib/actions/core";
 import { planAction } from "@/lib/client/api";
@@ -13,87 +7,55 @@ import type { Environment } from "@/lib/domain/types";
 import { retryBlockedReason } from "@/lib/view/setup-deploy";
 import { Button } from "@/components/ui/button";
 import { ActionConfirm } from "@/components/screens/action-confirm";
-import { useRunAction } from "@/components/screens/use-run-action";
 import { useRequiredRole } from "@/components/deploy/caller-role";
 import { useShell } from "@/components/shell/shell-context";
 
 export interface RetryDeployment {
-  /** the primary button */
   button: ReactNode;
-  /** why it is disabled, as visible text (the tooltip alone is not enough on touch) */
   reason?: string;
-  /** the production confirm dialog, rendered once anywhere on the page */
   dialog: ReactNode;
 }
 
-export function useRetryDeployment({
-  projectId,
-  environment,
-  onStarted,
-}: {
+export function useRetryDeployment({ projectId, deploymentId, environment, onStarted }: {
   projectId: string;
+  deploymentId?: string;
   environment: Pick<Environment, "id" | "name" | "class"> | undefined;
   onStarted: (deploymentId: string) => void;
 }): RetryDeployment {
   const { boot } = useShell();
-  const fallbackRole = useRequiredRole("deploy.apply", "editor");
-  const [plan, setPlan] = useState<ActionPlan>();
-  const [confirming, setConfirming] = useState(false);
-  const { run, busy } = useRunAction();
+  const fallbackRole = useRequiredRole("deploy.retry", "editor");
+  const [checked, setChecked] = useState<{ key: string; plan?: ActionPlan; error?: string }>();
+  const [confirming, setConfirming] = useState<string>();
   const environmentId = environment?.id;
-  const scope = { projectId, environmentId };
+  const key = JSON.stringify([projectId, environmentId, deploymentId]);
 
   useEffect(() => {
-    if (!environmentId) return;
-    let alive = true;
-    planAction("deploy.plan", { input: { environmentId }, scope: { projectId, environmentId } })
-      .then((p) => alive && setPlan(p))
-      .catch(() => alive && setPlan(undefined));
-    return () => {
-      alive = false;
-    };
-  }, [projectId, environmentId]);
+    if (!environmentId || !deploymentId) return;
+    let current = true;
+    planAction("deploy.retry", { input: { deploymentId }, scope: { projectId, environmentId } })
+      .then(plan => current && setChecked({ key, plan }))
+      .catch(() => current && setChecked({ key, error: "Could not check this recorded revision. Refresh before retrying." }));
+    return () => { current = false; };
+  }, [key, projectId, environmentId, deploymentId]);
 
-  const reason = environment
-    ? retryBlockedReason(plan, boot?.role, fallbackRole)
-    : "The environment of this deployment is not in this project any more.";
-
-  const started = (result: ActionResult | undefined) => {
-    const id = (result?.data as { deploymentId?: string } | undefined)?.deploymentId;
-    if (id) onStarted(id);
+  const status = checked?.key === key ? checked : undefined;
+  const reason = !environment || !deploymentId ? "Select a stopped deployment in this project."
+    : !status?.plan ? status?.error ?? "Checking whether this revision can be retried…"
+    : retryBlockedReason(status.plan, boot?.role, fallbackRole);
+  const started = (outcome: ActionResult) => {
+    const id = (outcome.data as { deploymentId?: string } | undefined)?.deploymentId;
+    if (outcome.ok && id) onStarted(id);
   };
-
-  const isProd = environment?.class === "production";
-  const onClick = async () => {
-    if (!environment) return;
-    if (isProd) {
-      setConfirming(true);
-      return;
-    }
-    started(await run("deploy.apply", { input: { environmentId: environment.id }, scope }));
-  };
-
   return {
-    button: (
-      <Button variant="primary" block onClick={onClick} busy={busy} disabled={Boolean(reason)} disabledReason={reason}>
-        Retry deployment
-      </Button>
-    ),
+    button: <Button variant="primary" block onClick={() => setConfirming(key)} disabled={!!reason} disabledReason={reason}>Review retry</Button>,
     reason,
-    dialog:
-      isProd && environment ? (
-        <ActionConfirm
-          open={confirming}
-          onClose={() => setConfirming(false)}
-          actionId="deploy.apply"
-          input={{ environmentId: environment.id }}
-          scope={scope}
-          title={`Retry the deployment to ${environment.name}`}
-          description="Deploys your saved draft as a new revision. The stopped revision stays in the history."
-          confirmLabel="Retry deployment"
-          typeToConfirm={environment.name}
-          onDone={started}
-        />
-      ) : null,
+    dialog: environment && deploymentId && !reason ? (
+      <ActionConfirm open={confirming === key} onClose={() => setConfirming(undefined)}
+        actionId="deploy.retry" input={{ deploymentId }} scope={{ projectId, environmentId }}
+        title={`Retry the recorded revision in ${environment.name}`}
+        description="Re-runs all steps of this saved Sandbox revision. Changes to your draft are not included."
+        confirmLabel="Retry revision" typeToConfirm={environment.class === "production" ? environment.name : undefined}
+        onDone={started} />
+    ) : null,
   };
 }

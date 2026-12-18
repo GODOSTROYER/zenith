@@ -253,7 +253,7 @@ export function createGithubApp(config: GithubAppConfig, deps: { fetchImpl?: typ
         finally { bytes.fill(0); token = undefined; }
       }
     },
-    async branches(binding: GithubSourceBinding, page = 1, signal?: AbortSignal): Promise<{ branches: { name: string; commitSha: string; protected: boolean }[]; nextCursor: string | null }> {
+    async branches(binding: GithubSourceBinding, page = 1, signal?: AbortSignal, includeDefault = false): Promise<{ defaultBranch?: string; branches: { name: string; commitSha: string; protected: boolean }[]; nextCursor: string | null }> {
       if (!Number.isSafeInteger(page) || page < 1 || page > 1000) throw new GithubSourceError("invalid");
       return app.withRepositoryAccess(binding, async token => {
         const result = await request(`/repos/${binding.owner}/${binding.repo}/branches?per_page=100&page=${page}`, token, undefined, signal, false, true);
@@ -263,7 +263,14 @@ export function createGithubApp(config: GithubAppConfig, deps: { fetchImpl?: typ
           if (typeof branch.name !== "string" || branch.name.length > 250 || typeof commit.sha !== "string" || !/^[a-f0-9]{40}$/.test(commit.sha) || typeof branch.protected !== "boolean") throw new GithubSourceError("unavailable");
           return { name: branch.name, commitSha: commit.sha, protected: branch.protected };
         });
-        return { branches, nextCursor: branches.length === 100 && page < 1000 ? String(page + 1) : null };
+        // The default is repository metadata, not the alphabetically first branch or a guessed name.
+        let defaultBranch: string | undefined;
+        if (includeDefault && page === 1 && branches.length) {
+          const info = await request(`/repos/${binding.owner}/${binding.repo}`, token, undefined, signal);
+          if (info.id !== binding.repositoryId || typeof info.full_name !== "string" || info.full_name.toLowerCase() !== `${binding.owner}/${binding.repo}`.toLowerCase()) throw new GithubSourceError("refused");
+          if (typeof info.default_branch === "string" && info.default_branch.length > 0 && info.default_branch.length <= 250) defaultBranch = info.default_branch;
+        }
+        return { branches, ...(defaultBranch ? { defaultBranch } : {}), nextCursor: branches.length === 100 && page < 1000 ? String(page + 1) : null };
       }, signal);
     },
     async withRepositoryAccess<T>(binding: GithubSourceBinding, fn: (token?: string) => Promise<T>, signal?: AbortSignal): Promise<T> {

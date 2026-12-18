@@ -130,8 +130,8 @@ export interface ReleaseCardProps {
   /** one line under it ("2 created, 1 updated") */
   subtitle?: ReactNode;
   address?: ReleaseAddress | null;
-  /** link the address (only once it serves this revision) */
-  addressLink?: boolean;
+  /** Offer the same-origin simulated preview; public-site verification is a separate capability. */
+  showPreview?: boolean;
   /** provider display name ("Zenith", "Sandbox") */
   provider?: ReactNode;
   region?: ReactNode;
@@ -152,7 +152,7 @@ export function ReleaseCard({
   title,
   subtitle,
   address,
-  addressLink = false,
+  showPreview = false,
   provider,
   region,
   monthlyUsd,
@@ -164,16 +164,16 @@ export function ReleaseCard({
 }: ReleaseCardProps) {
   const addressValue = address ? (
     <span className="inline-flex min-w-0 items-center justify-end gap-2">
-      {addressLink ? (
+      {showPreview && address.previewHref ? (
         <a
-          href={address.href}
+          href={address.previewHref}
           target="_blank"
           rel="noreferrer"
           className="inline-flex min-w-0 items-center gap-2 font-mono text-[13px] text-signal-text hover:underline underline-offset-4"
         >
-          <span className="min-w-0 truncate">{address.host}</span>
+          <span className="min-w-0 truncate">Open simulated preview</span>
           <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" />
-          <span className="sr-only">(opens in a new tab{address.simulated ? ", simulated preview" : ""})</span>
+          <span className="sr-only">(opens in a new tab)</span>
         </a>
       ) : (
         <span className="min-w-0 truncate font-mono text-[13px] text-ink">{address.host}</span>
@@ -196,7 +196,7 @@ export function ReleaseCard({
         </div>
       </div>
       <KeyValueList className="py-3" aria-label="Release">
-        {addressValue && <KeyValueRow label="Address" value={addressValue} className="min-h-[43px]" />}
+        {addressValue && <KeyValueRow label={showPreview && address?.previewHref ? "Preview" : "Reported address"} value={addressValue} className="min-h-[43px]" />}
         {provider && <KeyValueRow className="hidden min-h-[43px] sm:flex" label="Provider" value={provider} />}
         {region && <KeyValueRow className="hidden min-h-[43px] sm:flex" label="Region" value={region} mono />}
         {monthlyUsd !== undefined && (

@@ -5,6 +5,9 @@
  * verified real providers. Product approval and deletion policies still apply.
  */
 import { z } from "zod";
+import { awsPrivateBetaEnabled } from "@/lib/beta/profile";
+import { privateDeployBlock } from "@/lib/bridge/guided-beta-admission";
+import { existingReviewedOutcome, reviewedRevisionId, reviewToken, staleReview } from "./reviewed-deploy";
 import { defineAction, type ActionContext, type ActionPlan } from "@/lib/actions/core";
 import { db, flushPendingAsync, isPostgres, q, revisionManifestAsync, save } from "@/lib/db/store";
 import { isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
@@ -57,6 +60,8 @@ function manualModeBlock(env: Environment): string | undefined {
 }
 
 async function deployBlock(env: Environment, project: Project, cs: Changeset): Promise<string | undefined> {
+  const betaBlock = privateDeployBlock(env);
+  if (betaBlock) return betaBlock;
   const reasons = [
     manualModeBlock(env),
     await providerBlock(env),
@@ -114,6 +119,7 @@ function blockingIssues(m: AnyManifest): string[] {
 }
 
 async function deployPlan(ctx: ActionContext, env: Environment, project: Project): Promise<ActionPlan> {
+  const before = reviewToken(project, env);
   const cs = await changesetForAsync(env, project);
   const blocked = await deployBlock(env, project, cs);
   const warnings = validateManifest(project.workingManifest)
@@ -147,7 +153,12 @@ async function deployPlan(ctx: ActionContext, env: Environment, project: Project
      */
     requiredRole: "editor",
   };
-  if ((await executionRoute(env)).kind === "workflow") await addWorkflowCheck(ctx, env, plan);
+  if (!blocked && (await executionRoute(env)).kind === "workflow") await addWorkflowCheck(ctx, env, plan);
+  const currentProject = requireProject(ctx, project.id);
+  const currentEnv = requireEnvironment(ctx, env.id);
+  if (currentEnv.projectId !== currentProject.id || reviewToken(currentProject, currentEnv) !== before)
+    plan.blocked = staleReview;
+  if (!plan.blocked) plan.reviewedDeployment = { token: before };
   return plan;
 }
 
@@ -158,6 +169,9 @@ const PlanInput = z.object({
   environmentId: z.string().optional(),
   expectedDraftHash: z.string().min(1).max(128).optional(),
   expectedDeployedRevisionId: z.string().min(1).max(128).nullable().optional(),
+  expectedConnectionId: z.string().min(1).max(128).optional(),
+  expectedEnvironmentHash: z.string().regex(/^[a-f0-9]{8}$/).optional(),
+  expectedReviewToken: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
 type PlanInput = z.infer<typeof PlanInput>;
 
@@ -173,6 +187,9 @@ defineAction<PlanInput>({
     const env = requireEnvironment(ctx, input.environmentId);
     const project = requireProject(ctx, input.projectId ?? env.projectId);
     if (env.projectId !== project.id
+      || input.expectedConnectionId !== undefined && input.expectedConnectionId !== env.connectionId
+      || input.expectedEnvironmentHash !== undefined && input.expectedEnvironmentHash !== contentHash(env)
+      || input.expectedReviewToken !== undefined && input.expectedReviewToken !== reviewToken(project, env)
       || input.expectedDraftHash !== undefined && input.expectedDraftHash !== contentHash(project.workingManifest)
       || input.expectedDeployedRevisionId !== undefined && input.expectedDeployedRevisionId !== (env.deployedRevisionId ?? null))
       return {
@@ -186,6 +203,9 @@ defineAction<PlanInput>({
     const env = requireEnvironment(ctx, input.environmentId);
     const project = requireProject(ctx, input.projectId ?? env.projectId);
     if (env.projectId !== project.id
+      || input.expectedConnectionId !== undefined && input.expectedConnectionId !== env.connectionId
+      || input.expectedEnvironmentHash !== undefined && input.expectedEnvironmentHash !== contentHash(env)
+      || input.expectedReviewToken !== undefined && input.expectedReviewToken !== reviewToken(project, env)
       || input.expectedDraftHash !== undefined && input.expectedDraftHash !== contentHash(project.workingManifest)
       || input.expectedDeployedRevisionId !== undefined && input.expectedDeployedRevisionId !== (env.deployedRevisionId ?? null))
       return { ok: false, summary: "The plan no longer matches this draft and environment. Reload before reviewing." };
@@ -204,6 +224,7 @@ const ApplyInput = z.object({
   projectId: z.string().optional(),
   environmentId: z.string().optional(),
   message: z.string().optional(),
+  reviewedToken: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
 type ApplyInput = z.infer<typeof ApplyInput>;
 
@@ -217,12 +238,38 @@ defineAction<ApplyInput>({
   input: ApplyInput,
   async plan(ctx, input) {
     const env = requireEnvironment(ctx, input.environmentId);
-    return await deployPlan(ctx, env, requireProject(ctx, input.projectId ?? env.projectId));
+    const project = requireProject(ctx, input.projectId ?? env.projectId);
+    const hold = privateDeployBlock(env) ?? (awsPrivateBetaEnabled() && !input.reviewedToken
+      ? "Open Review changes and confirm the reviewed plan; an unreviewed apply is disabled in the private beta." : undefined);
+    if (hold) return { summary: "Apply is unavailable.", blocked: hold, details: [], warnings: [], costDeltaUsd: 0, risk: "high", requiresApproval: false };
+    if (project.id !== env.projectId || (input.reviewedToken && input.reviewedToken !== reviewToken(project, env)))
+      return { summary: "Review this target again.", blocked: staleReview, details: [], warnings: [], costDeltaUsd: 0, risk: "high", requiresApproval: false };
+    return await deployPlan(ctx, env, project);
   },
   async execute(ctx, input) {
     const env = requireEnvironment(ctx, input.environmentId);
     const project = requireProject(ctx, input.projectId ?? env.projectId);
-    const working = project.workingManifest;
+    const refuse = (error: string) => ({ ok: false as const, summary: "Deployment not started.", error });
+    if (env.projectId !== project.id) return refuse(staleReview);
+    const betaBlock = privateDeployBlock(env);
+    if (betaBlock) return refuse(betaBlock);
+    if (awsPrivateBetaEnabled() && !input.reviewedToken)
+      return refuse("Open Review changes and confirm the reviewed plan; an unreviewed apply is disabled in the private beta.");
+    const localReviewed = !!input.reviewedToken && !isPostgres() && !isServerless() && ["sandbox", "localstack"].includes(q.connection(env.connectionId)?.provider ?? "");
+    const reservedId = input.reviewedToken && localReviewed ? reviewedRevisionId(ctx.workspaceId, project.id, env.id, input.reviewedToken) : undefined;
+    if (reservedId) {
+      const existing = existingReviewedOutcome(ctx, project, env, reservedId);
+      if (existing) return existing;
+    }
+    const currentBlock = () => {
+      const p = requireProject(ctx, project.id), e = requireEnvironment(ctx, env.id);
+      if (e.projectId !== p.id || (input.reviewedToken && input.reviewedToken !== reviewToken(p, e))) return staleReview;
+      if (e.activeDeploymentId && input.reviewedToken) return "Another deployment is active. Review its result before deploying this draft.";
+      return manualModeBlock(e) ?? privateDeployBlock(e);
+    };
+    const invalidReview = currentBlock();
+    if (invalidReview) return refuse(invalidReview);
+    const working = input.reviewedToken ? clone(project.workingManifest) : project.workingManifest;
 
     // Refuse before a revision is snapshotted or a deployment record exists.
     const route = await executionRoute(env);
@@ -271,10 +318,15 @@ defineAction<ApplyInput>({
 
     if (route.kind === "workflow" && findSecret(input.message))
       return { ok: false, summary: "Deployment message refused.", error: "Remove secret material from the message; use references only." };
+    // Acquire the engine before the final check: initialization can await, and a
+    // background completion may advance the serving revision while it does.
+    const engine = route.kind === "workflow" ? undefined : await getEngine();
+    const beforeWrite = currentBlock();
+    if (beforeWrite) return refuse(beforeWrite);
     const number = q.revisionsOf(project.id).reduce((max, r) => Math.max(max, r.number), 0) + 1;
     const changeSummary = tally(changeset);
     const revision: Revision = {
-      id: id(),
+      id: reservedId ?? id(),
       projectId: project.id,
       number,
       manifest: clone(working),
@@ -288,8 +340,16 @@ defineAction<ApplyInput>({
     save(project.id);
 
     if (route.kind === "workflow") return startWorkflowDeployment({ ctx, env, revision, changeset, changeSummary });
-    const engine = await getEngine();
-    const deployment = await engine.start({
+    if (reservedId) {
+      // On the local single-writer file store the flush completes synchronously;
+      // persist the reservation before calling the engine. An interrupted start
+      // leaves a trace for reconciliation, never an invitation to dispatch again.
+      try { await flushPendingAsync(); }
+      catch { return refuse("Could not confirm the deployment reservation. No dispatch was attempted; inspect history before retrying."); }
+      const afterReservation = currentBlock();
+      if (afterReservation) return refuse(afterReservation);
+    }
+    const deployment = await engine!.start({
       projectId: project.id,
       environmentId: env.id,
       revisionId: revision.id,
@@ -470,6 +530,8 @@ defineAction<DeploymentApproval>({
     const d = requireDeployment(ctx, input.deploymentId);
     const env = q.environment(d.environmentId);
     const separation = approvalSeparation(ctx, d, env);
+    const profileBlock = env && privateDeployBlock(env);
+    if (profileBlock) return { summary: "Approval cannot start a deployment.", blocked: profileBlock, details: [], warnings: [], costDeltaUsd: 0, risk: "high", requiresApproval: true };
     const retryBlock = await retryApprovalBlock(ctx, d, env);
     if (d.executor === "workflow") {
       const plan = await workflowApprovalPlan(ctx, d);
@@ -505,7 +567,10 @@ defineAction<DeploymentApproval>({
     const deployment = requireDeployment(ctx, input.deploymentId);
     // The same rule the plan renders as `blocked`, enforced again here: execute
     // can be called without a plan, and this is the wall.
-    const separation = approvalSeparation(ctx, deployment, q.environment(deployment.environmentId));
+    const currentEnv = q.environment(deployment.environmentId);
+    const profileBlock = currentEnv && privateDeployBlock(currentEnv);
+    if (profileBlock) return { ok: false, summary: "Approval cannot start a deployment.", error: profileBlock };
+    const separation = approvalSeparation(ctx, deployment, currentEnv);
     if (separation.blocked && deployment.status === "awaiting_approval")
       return {
         ok: false,
@@ -668,7 +733,7 @@ defineAction<RollbackInput>({
     const target = resolved.revision;
     const cs = diffManifests(current?.manifest ?? emptyManifest(), target.manifest, environmentPricer(env));
     const blocked =
-      [(await providerBlock(env)) ?? connectionBlock(env), await statefulDeletionBlock(env, cs, "rollback")]
+      [privateDeployBlock(env) ?? (await providerBlock(env)) ?? connectionBlock(env), await statefulDeletionBlock(env, cs, "rollback")]
         .filter((r): r is string => Boolean(r))
         .join(" ") || undefined;
     const plan: ActionPlan = {
@@ -693,7 +758,7 @@ defineAction<RollbackInput>({
       requiresApproval: env.policies.approvalRequired,
       blocked,
     };
-    if ((await executionRoute(env)).kind === "workflow") await addWorkflowCheck(ctx, env, plan, "deployment.rollback");
+    if (!blocked && (await executionRoute(env)).kind === "workflow") await addWorkflowCheck(ctx, env, plan, "deployment.rollback");
     return plan;
   },
   async execute(ctx, input) {
@@ -715,6 +780,8 @@ defineAction<RollbackInput>({
     // an environment that cannot be deployed to should say so before it starts
     // discussing what it might roll back to.
     if (input.toRevisionId && "refusal" in resolved) return refuse(resolved.refusal);
+    const profileBlock = privateDeployBlock(env);
+    if (profileBlock) return refuse(profileBlock);
     const route = await executionRoute(env);
     const blocked = (await providerBlock(env, route)) ?? connectionBlock(env);
     if (blocked) return refuse(blocked);

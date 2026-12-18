@@ -17,10 +17,11 @@ interface ProviderHealth {
   probe?: { reachable: boolean; detail?: string; fix?: string };
 }
 export interface StepProviderProps {
+  awsOnly?: boolean;
   providers: ProviderInfo[]; connections: CloudConnection[]; loading: boolean;
   initialChoice?: ProviderChoice; onBack: () => void; onNext: (choice: ProviderChoice) => void;
 }
-export function StepProvider({ providers, connections, loading, initialChoice, onBack, onNext }: StepProviderProps) {
+export function StepProvider({ providers, connections, loading, initialChoice, onBack, onNext, awsOnly = false }: StepProviderProps) {
   const [picked, setPicked] = useState(initialChoice?.providerId ?? "");
   const health = useJson<ProviderHealth>(providers.some((p) => p.id === "localstack") ? "/api/providers/localstack/health" : null);
   const [rechecking, setRechecking] = useState(false);
@@ -33,10 +34,10 @@ export function StepProvider({ providers, connections, loading, initialChoice, o
   // needs a signed-in workspace admin and the operator's managed cluster, and is
   // enabled later from the project (audit B3). It is explained, never offered as
   // a choice that would fail on "Create".
-  const managedOffered = providers.some((p) => p.id === "zenith");
+  const managedOffered = !awsOnly && providers.some((p) => p.id === "zenith");
   const selectable = providers.filter((p) => p.id !== "zenith" && !isUpcomingCloudOption(p.id) && (p.availability === "available" || p.id === "aws" && p.availability === "preview"));
   const future = [
-    ...providers.filter((p) => p.id !== "zenith" && !selectable.some((s) => s.id === p.id)),
+    ...providers.filter((p) => (p.id !== "zenith" || awsOnly) && !selectable.some((s) => s.id === p.id)),
     ...[{ id: "azure", displayName: "Azure" }, { id: "oracle", displayName: "Oracle Cloud" }].filter((p) => !providers.some((s) => s.id === p.id)).map((p) => ({ ...p, availability: "planned" as const, tagline: "Provider support is not implemented.", regions: [] })),
   ];
   const chosen = selectable.find((p) => p.id === picked);

@@ -6,7 +6,7 @@
  * `?step=authorize|choose` is the step; `?returnTo=` (same project only)
  * overrides where Back and Cancel go.
  */
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
@@ -33,10 +33,12 @@ import {
 import { ChooseStep } from "./choose-step";
 import { AccountIcon, AccountTrailing, LinkedMarks, PermissionRows, ShieldNote } from "./parts";
 
+import { rememberGithubProject, forgetGithubProject } from "@/lib/view/github-import";
+
 const SETUP_DOC = "docs/platform/operations/GITHUB-APP-SETUP.md";
 
 export function ConnectGithub() {
-  const { project } = useProjectData();
+  const { project, selectedEnvId } = useProjectData();
   const { boot } = useShell();
   const search = useSearchParams();
   const router = useRouter();
@@ -47,7 +49,7 @@ export function ConnectGithub() {
   const shellReady = Boolean(boot);
   const isAdmin = shellReady && isWorkspaceAdmin(role, authConfigured);
 
-  const { read, retry } = useGithubBindings(workspaceId, isAdmin, sourceError);
+  const { read, retry, more, loadMore, loadingMore, pageError } = useGithubBindings(workspaceId, isAdmin, sourceError);
   const requestedStep = parseSetupGithubStep(search.get("step"));
   const model = setupGithubModel({
     role,
@@ -63,12 +65,22 @@ export function ConnectGithub() {
   );
   const leave = useCallback(() => router.push(back), [router, back]);
 
+  // The workspace Source page is the mandatory consent handoff. Clear its
+  // same-tab breadcrumb only after we've returned to this project.
+  useEffect(() => {
+    if (requestedStep === "choose") try { forgetGithubProject(window.sessionStorage, workspaceId); } catch { /* storage blocked */ }
+  }, [requestedStep, workspaceId]);
+  const pagination = more ? <div className="space-y-2">
+    <Button size="sm" variant="quiet" busy={loadingMore} onClick={() => void loadMore()}>Load more repositories</Button>
+    {pageError && <Callout tone="warn">{pageError}</Callout>}
+  </div> : undefined;
   const ready = shellReady && model.state !== "loading";
 
   if (model.step === "choose" && model.account) {
     return (
       <ChooseStep
         model={model}
+        pagination={pagination}
         back={back}
         onCancel={leave}
         addRepositoryHref={stepHref("authorize")}
@@ -79,6 +91,9 @@ export function ConnectGithub() {
   return (
     <ConsentStep
       model={model}
+      projectId={project.id}
+      environmentId={selectedEnvId}
+      pagination={pagination}
       ready={ready}
       back={back}
       onCancel={leave}
@@ -97,6 +112,9 @@ function ConsentStep({
   onRetry,
   chooseHref,
   workspaceId,
+  projectId,
+  environmentId,
+  pagination,
 }: {
   model: SetupGithubModel;
   ready: boolean;
@@ -105,6 +123,9 @@ function ConsentStep({
   onRetry: () => void;
   chooseHref?: string;
   workspaceId: string;
+  projectId: string;
+  environmentId?: string;
+  pagination?: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
@@ -116,6 +137,7 @@ function ConsentStep({
     try {
       const out = await beginGithubInstall(workspaceId);
       if (!isGithubUrl(out.installUrl)) throw new Error("unexpected install URL");
+      try { rememberGithubProject(window.sessionStorage, workspaceId, projectId, Date.now(), environmentId); } catch { /* manual return still works */ }
       window.location.assign(out.installUrl);
     } catch (error) {
       setFailure(sourceError(error));
@@ -165,8 +187,7 @@ function ConsentStep({
             )}
             {model.authorize.enabled && ready && (
               <p className="text-[13px] text-ink-mute">
-                GitHub opens in this tab. After you pick repositories there, confirm them on Source settings, then come back
-                here to choose a branch.
+                GitHub opens in this tab. Confirm repository access on Source settings, then return to this project to choose a branch.
               </p>
             )}
             {chooseHref && (
@@ -199,6 +220,7 @@ function ConsentStep({
             {model.errorMessage}
           </Callout>
         )}
+        {pagination}
         {model.revokedNote && <Callout tone="warn">{model.revokedNote}</Callout>}
         {!ready ? (
           <ConsentSkeleton />

@@ -8,8 +8,8 @@
  * - `isRollbackDeployment` — `rollbackOf` when the payload carries it, else the
  *   engine's "Roll back to rN" change summary.
  * - `releaseAddress` — the address the run and result pages show: a `url`
- *   output's pretty host (and openable href), else the working manifest's
- *   first route host. Labelled simulated when the provider says so.
+ *   output's reported host, else a declared route. Those are not verified public links.
+ *   The only actionable address is an explicitly local, deployment-scoped rehearsal preview.
  * - `stopReason` — the one-line wording of a stop, derived from status, the
  *   failed phase and the error text; the raw text stays available.
  * - `gateControl` — role gating with the sentence a disabled control shows.
@@ -76,8 +76,8 @@ export function chooseDeploymentView(
 export interface ReleaseAddress {
   /** bare host for display: "web--staging.atlas.zenith.app" */
   host: string;
-  /** what a link opens: the provider's URL (the sandbox's `/preview/…` path), else https://host */
-  href: string;
+  /** Optional same-origin rehearsal preview; never inferred from a hostname or external URL. */
+  previewHref?: string;
   /** true when the provider said nothing real answers there */
   simulated: boolean;
   source: "output" | "route";
@@ -101,15 +101,21 @@ function prettyOf(output: Output): string {
 export function releaseAddress(
   outputs: readonly Output[],
   manifest?: Pick<ManifestGraph, "routes"> | null,
-  envSimulated?: boolean
+  envSimulated?: boolean,
+  deploymentId?: string
 ): ReleaseAddress | null {
   const url = outputs.find((o) => o.kind === "url") ?? outputs.find((o) => o.kind === "hostname");
   if (url) {
     const host = prettyOf(url);
+    const simulated = url.simulated ?? envSimulated ?? false;
+    // Same-origin preview owned by this run and service only. Never treat application output as a link.
+    const segment = /^[a-zA-Z0-9_-]+$/;
+    const preview = deploymentId && segment.test(deploymentId) && url.targetId && segment.test(url.targetId)
+      ? `/preview/${deploymentId}/${url.targetId}` : undefined;
     return {
       host,
-      href: url.kind === "url" ? url.value : `https://${host}`,
-      simulated: url.simulated ?? envSimulated ?? false,
+      ...(simulated && url.kind === "url" && preview && url.value === preview ? { previewHref: preview } : {}),
+      simulated,
       source: "output",
     };
   }
@@ -117,7 +123,6 @@ export function releaseAddress(
   if (!route) return null;
   return {
     host: route.host,
-    href: `${route.tls === false ? "http" : "https"}://${route.host}`,
     simulated: envSimulated ?? false,
     source: "route",
   };

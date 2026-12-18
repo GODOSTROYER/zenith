@@ -6,7 +6,7 @@
  * as `p/[slug]/repository` does) and adds the service to the draft with
  * `system.addService` (source git: repo / ref / dockerfile). Nothing deploys.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowRight, CheckCircle2, Info } from "lucide-react";
@@ -37,14 +37,10 @@ import {
   type BuildCheck,
   type SetupGithubModel,
 } from "@/lib/view/setup-github";
+import { ensureImportSource, ImportReviewError, targetAttached } from "@/lib/view/github-import";
 import { AccountIcon, AccountTrailing, LinkedMarks } from "./parts";
 
 type Loaded<T> = { status: "idle" } | { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: T };
-
-/** "main", else "master", else the first branch GitHub lists. */
-function defaultBranch(branches: GithubBranch[]): string | undefined {
-  return (branches.find((b) => b.name === "main") ?? branches.find((b) => b.name === "master") ?? branches[0])?.name;
-}
 
 const CHECK_ICON = { ok: CheckCircle2, warn: AlertTriangle, info: Info } as const;
 const CHECK_INK = { ok: "text-ok", warn: "text-warn", info: "text-info" } as const;
@@ -55,12 +51,14 @@ export function ChooseStep({
   onCancel,
   addRepositoryHref,
   reviewHref,
+  pagination,
 }: {
   model: SetupGithubModel;
   back: string;
   onCancel: () => void;
   addRepositoryHref: string;
   reviewHref: string;
+  pagination?: ReactNode;
 }) {
   const { project } = useProjectData();
   const router = useRouter();
@@ -71,6 +69,13 @@ export function ChooseStep({
   const [bindingId, setBindingId] = useState(firstConnected);
   const [branch, setBranch] = useState<string>();
   const [branches, setBranches] = useState<Loaded<GithubBranch[]>>({ status: "idle" });
+  const [providerDefault, setProviderDefault] = useState<string>();
+  const [nextBranches, setNextBranches] = useState<string | null>(null);
+  const [loadingBranches, setLoadingBranches] = useState(false);
+  const [branchPageError, setBranchPageError] = useState<string>();
+  const branchLifetime = useRef<AbortSignal | null>(null);
+  const paging = useRef(false);
+  const selectionTouched = useRef(false);
   const [inspection, setInspection] = useState<Loaded<GithubInspection>>({ status: "idle" });
   const [root, setRoot] = useState<string>();
   const [attempt, setAttempt] = useState(0);
@@ -91,26 +96,53 @@ export function ChooseStep({
     return () => controller.abort();
   }, [workspaceId, project.id, attempt]);
 
-  // Branches of the chosen repository.
+  const current = source.status === "ready" ? source.data.source : null;
+  const preferredRef = !selectionTouched.current && current && !current.revoked && current.bindingId === bindingId ? current.ref : undefined;
+  const preferredRoot = preferredRef && current?.root ? current.root : undefined;
+  useEffect(() => {
+    if (!selectionTouched.current && current && !current.revoked && model.repositories.some(r => r.bindingId === current.bindingId && !r.disabled)) setBindingId(current.bindingId);
+  }, [current, model.repositories]);
+
+  // Branches of the chosen repository. Trust the provider or the attached
+  // source, never a name heuristic; show a default even when it is on page 2.
   useEffect(() => {
     setBranch(undefined);
     setInspection({ status: "idle" });
-    setRoot(undefined);
+    setRoot(preferredRoot);
+    setProviderDefault(undefined); setNextBranches(null); setBranchPageError(undefined);
+    setLoadingBranches(false); paging.current = false;
     if (!bindingId) {
       setBranches({ status: "idle" });
       return;
     }
     const controller = new AbortController();
+    branchLifetime.current = controller.signal;
     setBranches({ status: "loading" });
     readBranches(workspaceId, bindingId, controller.signal)
       .then((out) => {
         if (controller.signal.aborted) return;
         setBranches({ status: "ready", data: out.branches });
-        setBranch(defaultBranch(out.branches));
+        setProviderDefault(out.defaultBranch);
+        setNextBranches(out.nextCursor ?? null);
+        setBranch(out.branches.length ? preferredRef || out.defaultBranch : undefined);
       })
       .catch((error: unknown) => !controller.signal.aborted && setBranches({ status: "error", message: sourceError(error) }));
     return () => controller.abort();
-  }, [workspaceId, bindingId, attempt]);
+  }, [workspaceId, bindingId, attempt, preferredRef, preferredRoot]);
+
+  const loadBranchPage = async () => {
+    const signal = branchLifetime.current;
+    if (!signal || signal.aborted || paging.current || !nextBranches) return;
+    paging.current = true; setLoadingBranches(true); setBranchPageError(undefined);
+    try {
+      const out = await readBranches(workspaceId, bindingId, signal, nextBranches);
+      if (signal.aborted) return;
+      if (out.nextCursor === nextBranches) throw new Error("Branch list did not advance. Refresh and retry.");
+      setBranches(prior => prior.status !== "ready" ? prior : ({ status: "ready", data: [...new Map([...prior.data, ...out.branches].map(b => [b.name, b])).values()] }));
+      setNextBranches(out.nextCursor ?? null);
+    } catch (err) { if (!signal.aborted) setBranchPageError(sourceError(err)); }
+    finally { if (!signal.aborted) { paging.current = false; setLoadingBranches(false); } }
+  };
 
   // The build check: inspect the branch (and, once chosen, one app folder at the same commit).
   const pinnedCommit = inspection.status === "ready" ? inspection.data.commitSha : undefined;
@@ -137,55 +169,48 @@ export function ChooseStep({
     continueBlockedReason({ bindingId: repository && !repository.disabled ? bindingId : undefined, branch, check, checking: inspection.status === "loading" }) ??
     (source.status === "loading" ? "Reading this project's source…" : source.status === "error" ? "Retry reading this project's source first." : undefined);
 
-  const branchOptions = useMemo(
-    () => (branches.status === "ready" ? branches.data.map((b) => ({ value: b.name, label: b.protected ? `${b.name} · protected` : b.name })) : []),
-    [branches]
-  );
+  const branchOptions = useMemo(() => {
+    if (branches.status !== "ready") return [];
+    const options = new Map(branches.data.map(b => [b.name, b.protected ? `${b.name} · protected` : b.name]));
+    if (providerDefault) options.set(providerDefault, `${options.get(providerDefault) ?? providerDefault} · default`);
+    if (branch && !options.has(branch)) options.set(branch, `${branch} · attached`);
+    return [...options].map(([value,label]) => ({ value, label }));
+  }, [branches, providerDefault, branch]);
 
   const proceed = async () => {
-    if (blocked || inFlight.current || source.status !== "ready" || !check?.candidate || !branch || !repository) return;
-    inFlight.current = true;
-    setBusy(true);
-    setFailure(undefined);
-    const [owner, repo] = repository.fullName.split("/");
+    if (blocked || inFlight.current || source.status !== "ready" || inspection.status !== "ready" || !check?.candidate || !branch || !repository) return;
+    inFlight.current = true; setBusy(true); setFailure(undefined);
     const candidate = check.candidate;
+    let attached = false;
     try {
-      await attachProjectSource(workspaceId, {
-        projectId: project.id,
-        bindingId,
-        expectedVersion: source.data.version,
-        ref: branch,
-        root: candidate.root,
-        contextDir: "",
-      });
-    } catch (error) {
-      setFailure(sourceError(error));
-      inFlight.current = false;
-      setBusy(false);
-      return;
-    }
-    const result = await run(
-      "system.addService",
-      {
+      let checked = inspection.data;
+      if (candidate.dockerfile && !checked.buildSource && candidate.root)
+        checked = await inspectRepository(workspaceId, { repository: repository.fullName, ref: branch, commit: checked.commitSha, root: candidate.root });
+      if (!checked.viaBinding || checked.bindingId !== bindingId || `${checked.owner}/${checked.repo}`.toLowerCase() !== repository.fullName.toLowerCase())
+        throw new ImportReviewError("The repository connection changed during inspection. Refresh and review the source again.");
+      const proof = checked.buildSource;
+      if (candidate.dockerfile && (!proof || proof.repo.toLowerCase() !== repository.fullName.toLowerCase() || proof.ref !== checked.commitSha || proof.dockerfile !== candidate.dockerfile))
+        throw new ImportReviewError("The selected Dockerfile has no matching inspected commit. Refresh the build check before continuing.");
+      const target = { projectId: project.id, bindingId, ref: branch, root: candidate.root, contextDir: proof?.contextDir ?? "" };
+      const saved = await ensureImportSource(target, source.data.version,
+        () => readProjectSource(workspaceId, project.id), expectedVersion => attachProjectSource(workspaceId, { ...target, expectedVersion }));
+      attached = true; setSource({ status: "ready", data: saved });
+      const result = await run("system.addService", {
         input: {
-          projectId: project.id,
-          name: serviceNameFor(repo, candidate.root),
-          kind: "web",
-          repo: `https://github.com/${owner}/${repo}`,
-          ref: branch,
+          projectId: project.id, name: serviceNameFor(checked.repo, candidate.root), kind: "web",
+          repo: `https://github.com/${repository.fullName}`, ref: proof?.ref ?? branch,
           ...(candidate.dockerfile ? { dockerfile: candidate.dockerfile } : {}),
+          githubImport: { bindingId, branch, root: candidate.root, ...(proof ? { proof: { contextDir: proof.contextDir, contextDigest: proof.contextDigest } } : {}) },
         },
         scope: { projectId: project.id },
-      },
-      { silent: true }
-    );
-    inFlight.current = false;
-    setBusy(false);
-    if (result) router.push(reviewHref);
-    else setFailure("The repository is attached, but the service wasn't added to the draft. Try Continue again.");
+      }, { silent: true });
+      if (result) router.push(reviewHref);
+      else setFailure("The source is attached. Review the service error, then continue again. A retry will not create another copy.");
+    } catch (error) {
+      setFailure(`${attached ? "The source is attached. " : ""}${error instanceof ImportReviewError ? error.message : sourceError(error)}`);
+    } finally { inFlight.current = false; setBusy(false); }
   };
 
-  const current = source.status === "ready" ? source.data.source : null;
   const retry = () => setAttempt((n) => n + 1);
 
   return (
@@ -194,7 +219,7 @@ export function ChooseStep({
       back={{ href: back, label: "Back" }}
       illustration={<LinkedMarks />}
       title="Choose a repository"
-      subtitle="Choose a repository and branch, then check how Zenith will build it."
+      subtitle="Check build files on a branch and add a web service to your draft. Nothing deploys here."
       footer={
         <div className="space-y-4">
           <FlowActions
@@ -211,9 +236,9 @@ export function ChooseStep({
             }
           />
           <div aria-live="polite" className="space-y-3">
-            {failure && <Callout tone="err">{failure}</Callout>}
+            {failure && <Callout tone="err" actions={<Button size="sm" variant="quiet" onClick={retry}>Refresh source</Button>}>{failure}</Callout>}
             <p className="text-center text-[13px] text-ink-mute">
-              Continue adds the service to your draft. Nothing is deployed until you review it.
+              This is a static build check. Optional Gimbal analysis is a separate review; it does not deploy or configure credentials.
             </p>
           </div>
         </div>
@@ -245,10 +270,11 @@ export function ChooseStep({
                 placeholder="Choose a repository"
                 disabled={busy}
                 options={model.repositories.map((r) => ({ value: r.bindingId, label: r.note ? `${r.fullName} · ${r.note}` : r.fullName, disabled: r.disabled }))}
-                onChange={(event) => setBindingId(event.target.value)}
+                onChange={(event) => { selectionTouched.current = true; setBranch(undefined); setInspection({ status: "idle" }); setRoot(undefined); setFailure(undefined); setBindingId(event.target.value); }}
               />
             </Field>
-            <Field label="Branch" help="Zenith deploys this branch and is notified when you push to it.">
+            {pagination}
+            <Field label="Branch" help="Select the branch to inspect. Importing does not enable deployment on push.">
               {branches.status === "loading" ? (
                 <Skeleton height={40} />
               ) : (
@@ -258,12 +284,14 @@ export function ChooseStep({
                   disabled={busy || branches.status !== "ready" || branchOptions.length === 0}
                   options={branchOptions}
                   onChange={(event) => {
-                    setRoot(undefined);
+                    setRoot(undefined); setInspection({ status: "idle" }); setFailure(undefined);
                     setBranch(event.target.value);
                   }}
                 />
               )}
             </Field>
+            {nextBranches && <Button size="sm" variant="quiet" busy={loadingBranches} disabled={busy} onClick={() => void loadBranchPage()}>Load more branches</Button>}
+            {branchPageError && <Callout tone="warn">{branchPageError}</Callout>}
             {branches.status === "error" && (
               <Callout tone="err" actions={<Button size="sm" variant="quiet" onClick={retry}>Retry</Button>}>
                 {branches.message}
@@ -274,12 +302,14 @@ export function ChooseStep({
               check={check}
               root={root}
               disabled={busy}
-              onRoot={setRoot}
+              onRoot={(value) => { setRoot(value); setFailure(undefined); }}
               onRetry={retry}
             />
             {current && (
               <p className="text-[13px] text-ink-mute [overflow-wrap:anywhere]">
-                This project uses {current.repository} ({current.ref}) now. Continue replaces it.
+                Attached now: {current.repository} ({current.ref}).{" "}
+                {repository && branch && check?.candidate && targetAttached(current, { projectId: project.id, bindingId, ref: branch, root: check.candidate.root, contextDir: "" })
+                  ? "Continue resumes this import." : "Continuing with a different selection replaces the attached source."}
               </p>
             )}
           </div>

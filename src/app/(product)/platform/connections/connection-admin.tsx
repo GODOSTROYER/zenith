@@ -12,6 +12,7 @@ import Link from "next/link";
 import type { ConnectionView } from "@/lib/connections/service";
 import type { RoleName } from "@/components/platform/labels";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { Callout, type CalloutTone } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { StatusDot, type DotStatus } from "@/components/ui/status-dot";
@@ -86,7 +87,7 @@ const ROTATE_FIELDS: Record<string, Field[]> = {
 
 const ENDPOINT = "/api/platform/v1/connections";
 
-export function ConnectionAdmin({ workspaceId, viewerRole, initial }: { workspaceId: string; viewerRole: RoleName; initial: ConnectionView[] }) {
+export function ConnectionAdmin({ workspaceId, viewerRole, initial, awsOnly = false }: { workspaceId: string; viewerRole: RoleName; initial: ConnectionView[]; awsOnly?: boolean }) {
   const router = useRouter();
   const [notice, setNotice] = useState<Notice>();
   const [busy, setBusy] = useState<string>();
@@ -112,8 +113,14 @@ export function ConnectionAdmin({ workspaceId, viewerRole, initial }: { workspac
     {notice && <div role={notice.tone === "err" ? "alert" : "status"}><Callout tone={notice.tone} title={notice.title}>{notice.lines.map((line, i) => <p key={i} className="break-words">{line}</p>)}</Callout></div>}
     {initial.length === 0
       ? <Callout tone="info" title="No cloud connections yet">Connect a cloud below. Environments without a connection use the built-in sandbox.</Callout>
-      : <ul className="space-y-3">{initial.map((c) => <li key={c.id}><ConnectionCard c={c} admin={admin} editor={editor} busy={busy} call={call} /></li>)}</ul>}
-    <CreatePanel admin={admin} busy={busy} call={call} />
+      : <ul className="space-y-3">{initial.map((c) => <li key={c.id}><ConnectionCard activationBlocked={awsOnly && c.provider !== "aws"} c={c} admin={admin} editor={editor} busy={busy} call={call} /></li>)}</ul>}
+    {awsOnly ? <section aria-labelledby="beta-connect-title" className="space-y-3 rounded-ctl border border-line bg-bg1 p-4">
+      <h2 id="beta-connect-title" className="text-[14px] font-medium">Connect AWS</h2>
+      <p className="text-[12.5px] text-ink-mute">A workspace admin connects an AWS account, then verifies the connection. This does not deploy anything.</p>
+      {admin ? <Link href="/platform/connections/aws" className="text-signal underline">Set up an AWS connection</Link> : <p className="text-[12.5px] text-ink-mute">Ask your workspace admin to set up AWS.</p>}
+      <div className="mt-3 flex items-center gap-2"><span className="text-[13px] text-ink-mute">Other hosting options</span><Chip tone="neutral">Coming soon</Chip></div>
+      <div className="flex flex-wrap gap-2" aria-label="Unavailable in the AWS private beta">{LIFECYCLE_PROVIDERS.filter(p => p !== "aws").map(p => <Button key={p} size="sm" variant="quiet" disabled>{PROVIDER_LABEL[p]}</Button>)}</div>
+    </section> : <CreatePanel admin={admin} busy={busy} call={call} />}
   </div>;
 }
 
@@ -121,8 +128,9 @@ type Call = (key: string, path: string, body: unknown, describe: (answer: Answer
 const lines = (...values: unknown[]): string[] => values.filter((v): v is string => typeof v === "string" && v !== "");
 const asStrings = (value: unknown): string[] => Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 
-function ConnectionCard({ c, admin, editor, busy, call }: { c: ConnectionView; admin: boolean; editor: boolean; busy: string | undefined; call: Call }) {
+function ConnectionCard({ c, admin, editor, busy, call, activationBlocked }: { activationBlocked: boolean; c: ConnectionView; admin: boolean; editor: boolean; busy: string | undefined; call: Call }) {
   const [panel, setPanel] = useState<"none" | "rotate" | "revoke">("none");
+  const phaseReason = activationBlocked ? "Only AWS connections can be activated in this beta." : undefined;
   const revoked = c.status === "revoked";
   const disabledAdmin = admin ? undefined : "Only a workspace admin can do this.";
   const disabledEditor = editor ? undefined : "An editor or admin can run this check.";
@@ -140,8 +148,8 @@ function ConnectionCard({ c, admin, editor, busy, call }: { c: ConnectionView; a
       <p className="mt-1 text-ink-mute">Changes: {c.rotation.changes.join(", ") || "none"}. The current access keeps serving until you promote.</p>
       {c.rotation.verificationDetail && <p className="mt-1 break-words text-ink-mute">{c.rotation.verificationDetail}</p>}
       <div className="mt-2 flex flex-wrap gap-2">
-        <Button size="sm" variant="primary" busy={busy === `promote:${c.id}`} disabled={!admin || c.rotation.status !== "verified" || !!busy}
-          disabledReason={disabledAdmin ?? (c.rotation.status !== "verified" ? "The new access has not passed verification." : "Another action is running.")}
+        <Button size="sm" variant="primary" busy={busy === `promote:${c.id}`} disabled={activationBlocked || !admin || c.rotation.status !== "verified" || !!busy}
+          disabledReason={phaseReason ?? disabledAdmin ?? (c.rotation.status !== "verified" ? "The new access has not passed verification." : "Another action is running.")}
           onClick={() => void call(`promote:${c.id}`, `${base}/rotation/promote`, { rotationId: c.rotation!.id }, (a) => ({ tone: a.ok ? "ok" : "err", title: a.ok ? "New access is live" : "Not promoted", lines: lines(a.summary, a.error, ...asStrings(a.data?.nextSteps)) }))}>
           Promote new access
         </Button>
@@ -152,15 +160,15 @@ function ConnectionCard({ c, admin, editor, busy, call }: { c: ConnectionView; a
       </div>
     </div>}
     <div className="mt-3 flex flex-wrap gap-2">
-      <Button size="sm" busy={busy === `verify:${c.id}`} disabled={revoked || !editor || !!busy}
-        disabledReason={revoked ? "A revoked connection cannot be verified." : disabledEditor ?? "Another action is running."}
+      <Button size="sm" busy={busy === `verify:${c.id}`} disabled={activationBlocked || revoked || !editor || !!busy}
+        disabledReason={phaseReason ?? (revoked ? "A revoked connection cannot be verified." : disabledEditor ?? "Another action is running.")}
         onClick={() => void call(`verify:${c.id}`, `${base}/verify`, {}, (a) => ({ tone: a.ok ? "ok" : "err", title: a.ok ? (c.mode === "runner" ? "Runner readiness verified" : "Connection check passed") : "Verification failed", lines: lines(a.summary, a.error, typeof a.data?.scope === "string" ? a.data.scope : undefined) }))}>
         Verify
       </Button>
-      <Button size="sm" disabled={revoked || !admin || !!busy} disabledReason={revoked ? "A revoked connection cannot be rotated." : disabledAdmin ?? "Another action is running."} onClick={() => setPanel(panel === "rotate" ? "none" : "rotate")}>Rotate access</Button>
+      <Button size="sm" disabled={activationBlocked || revoked || !admin || !!busy} disabledReason={phaseReason ?? (revoked ? "A revoked connection cannot be rotated." : disabledAdmin ?? "Another action is running.")} onClick={() => setPanel(panel === "rotate" ? "none" : "rotate")}>Rotate access</Button>
       <Button size="sm" variant="ghost" disabled={revoked || !admin || !!busy} disabledReason={revoked ? "Already revoked." : disabledAdmin ?? "Another action is running."} onClick={() => setPanel(panel === "revoke" ? "none" : "revoke")}>Revoke</Button>
     </div>
-    {panel === "rotate" && <RotatePanel c={c} base={base} busy={busy} call={call} onDone={() => setPanel("none")} />}
+    {!activationBlocked && panel === "rotate" && <RotatePanel c={c} base={base} busy={busy} call={call} onDone={() => setPanel("none")} />}
     {panel === "revoke" && <RevokePanel c={c} base={base} busy={busy} call={call} onDone={() => setPanel("none")} />}
   </div>;
 }

@@ -39,6 +39,23 @@ beforeAll(async () => {
 });
 
 describe("system.updateService", () => {
+  it("keeps exactly one reviewed import across retries, protects edits and leaves deployment untouched", async () => {
+    const options = { name: "portfolio", kind: "web", repo: "https://github.com/acme/portfolio", ref: "a".repeat(40),
+      dockerfile: "Dockerfile", githubImport: { bindingId: "git-a", root: "", branch: "production", proof: { contextDir: "", contextDigest: "1".repeat(64) } } };
+    const revision = q.environmentsOf(projectId)[0]?.deployedRevisionId;
+    const one = await exec("system.addService", options);
+    const two = await exec("system.addService", options);
+    expect(one.ok).toBe(true); expect(two.ok).toBe(true);
+    expect(two.data).toMatchObject({ ...(one.data as object), alreadyImported: true });
+    expect(manifest().services.filter(s => s.name.startsWith("portfolio"))).toHaveLength(1);
+    expect(service("portfolio").source).toMatchObject({ ref: options.ref, contextDigest: "1".repeat(64) });
+    const conflict = await exec("system.addService", { ...options, ref: "b".repeat(40) });
+    expect(conflict.ok).toBe(false); expect(conflict.error).toContain("different source or build settings");
+    expect(service("portfolio").source).toMatchObject({ ref: options.ref });
+    const nameConflict = await exec("system.addService", { ...options, githubImport: { ...options.githubImport, bindingId: "git-b" } });
+    expect(nameConflict.ok).toBe(false); expect(nameConflict.error).toContain("different draft item");
+    expect(q.environmentsOf(projectId)[0]?.deployedRevisionId).toBe(revision);
+  });
   it("clears a port with an explicit null, and leaves it alone when the field is absent", async () => {
     expect(service("jobs").port).toBe(9000);
 

@@ -17,9 +17,9 @@ import { StepSystem } from "./onboarding/step-system";
 import { StepWorkspace } from "./onboarding/step-workspace";
 import { STEPS, type BlueprintCard, type Bootstrap, type ProviderChoice } from "./onboarding/types";
 export type { BlueprintCard };
-export interface OnboardingFlowProps { blueprints: BlueprintCard[]; sampleCompose: string }
+export interface OnboardingFlowProps { awsOnly?: boolean; blueprints: BlueprintCard[]; sampleCompose: string }
 
-export function OnboardingFlow({ blueprints, sampleCompose }: OnboardingFlowProps) {
+export function OnboardingFlow({ blueprints, sampleCompose, awsOnly }: OnboardingFlowProps) {
   const router = useRouter();
   const params = useSearchParams();
   const boot = useJson<Bootstrap>("/api/bootstrap");
@@ -102,7 +102,7 @@ export function OnboardingFlow({ blueprints, sampleCompose }: OnboardingFlowProp
       {message && <Callout tone="info" live="status" className="mb-6">{message}</Callout>}
       {bootFailed ? <div className="space-y-4"><ErrorNote error={boot.error} /><Button onClick={() => { boot.refresh(); me.refresh(); }}>Try again</Button></div> : !ready ? <p role="status">Reading your workspace…</p> : <>
         {step === 1 && <StepWorkspace boot={boot.data} loading={boot.loading} onDone={() => { window.location.assign("/onboarding?step=2"); }} />}
-        {step === 2 && hasWorkspace && <StepProvider key={scope} providers={boot.data?.providers ?? []} connections={boot.data?.connections ?? []} loading={boot.loading} initialChoice={choice} onBack={() => go(1)} onNext={(next) => { setChoice(next); go(3); }} />}
+        {step === 2 && hasWorkspace && <StepProvider key={scope} awsOnly={awsOnly} providers={boot.data?.providers ?? []} connections={boot.data?.connections ?? []} loading={boot.loading} initialChoice={choice} onBack={() => go(1)} onNext={(next) => { setChoice(next); go(3); }} />}
         {step === 3 && boot.data && choice && <div className="space-y-6">
           {boot.data.projects.length > 0 && <div className="space-y-3 rounded-card border border-line bg-bg1 p-5"><h2 className="font-medium text-ink">Continue with an existing project</h2><p className="text-sm text-ink-mute">The starter never replaces an existing manifest. Select a project to get oriented, or create a separate one below.</p><div className="flex flex-wrap gap-2">{boot.data.projects.map((p) => <Button key={p.id} onClick={() => { setProjectId(p.id); go(4); }}>{p.name}</Button>)}</div></div>}
           {editingAllowed ? <StepSystem key={`${scope}:${choice.providerId}:${choice.connectionId ?? "new"}`} blueprints={blueprints} sampleCompose={sampleCompose} choice={choice} boot={boot.data} onBack={() => go(2)} onCreated={(slug, summary, id) => { setProjectId(id); setCreatedSlug(slug); go(4); setMessage(summary); boot.refresh(); }} /> : <Callout tone="info">Your {boot.data.role ?? "unavailable"} role can explore projects. An editor or admin can create a project; an admin creates connections, and editors can recheck existing ones. You can skip to the guide.</Callout>}

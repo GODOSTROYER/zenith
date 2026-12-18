@@ -8,6 +8,8 @@
  * Supports both the current publishable-key variable and the legacy anon-key
  * name so a cloud project or `supabase start` output can be pasted as-is.
  */
+import { awsPrivateBetaEnabled } from "@/lib/beta/profile";
+
 export const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || "";
 // `||`, not `??`: an empty NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY= line (as in
 // .env.local.example) must fall through to the legacy anon key, not win as "".
@@ -54,6 +56,7 @@ export function demoModeFlag(env: EnvLike = process.env): "on" | "off" | "unset"
  * wins over the test default (see tests/auth/demo-mode.test.ts).
  */
 export function isDemoMode(env: EnvLike = process.env): boolean {
+  if (awsPrivateBetaEnabled(env)) return false;
   const flag = demoModeFlag(env);
   if (flag === "on") return true;
   if (flag === "off") return false;

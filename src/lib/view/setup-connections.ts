@@ -16,6 +16,7 @@
  *
  * Pure: no React, no fetch. `lib` never imports `components`.
  */
+import { isAwsBetaTarget } from "@/lib/beta/profile";
 import { roleReaches, type WorkspaceRole } from "@/lib/domain/roles";
 import type { CloudConnection } from "@/lib/domain/types";
 import { providerMarkFor, type ProviderMarkKind } from "./mark-kinds";
@@ -56,7 +57,8 @@ export const DESIGN_PROVIDERS = ["zenith", "aws", "gcp", "azure"] as const;
 /** AWS is the only customer-cloud selection offered in the redesigned setup.
  * Zenith-managed is a distinct, configuration-gated platform, and the two
  * local modes do not deploy to a customer cloud. */
-export function isUpcomingCloudOption(id: string): boolean {
+export function isUpcomingCloudOption(id: string, awsOnly = false): boolean {
+  if (awsOnly) return !isAwsBetaTarget(id);
   return !["aws", "zenith", "sandbox", "localstack"].includes(id);
 }
 
@@ -256,6 +258,8 @@ export interface CloudAccountRow {
 }
 
 export interface CloudAccountsInput {
+  /** Server-derived display restriction. Actions independently enforce the profile. */
+  awsOnly?: boolean;
   providers: readonly ProviderLike[];
   connections: readonly ConnectionLike[];
   /** the selected environment (project route); omit on the workspace list */
@@ -275,7 +279,7 @@ export function cloudAccountProviderIds(
 }
 
 /** The rows of 34, one per provider, each saying what choosing it does. */
-export function cloudAccountRows({ providers, connections, env, role }: CloudAccountsInput): CloudAccountRow[] {
+export function cloudAccountRows({ providers, connections, env, role, awsOnly = false }: CloudAccountsInput): CloudAccountRow[] {
   const gate = hostingGate(role);
   return cloudAccountProviderIds(providers, connections).map((id): CloudAccountRow => {
     const provider = providers.find((p) => p.id === id);
@@ -284,7 +288,7 @@ export function cloudAccountRows({ providers, connections, env, role }: CloudAcc
     const planned = !provider || provider.availability === "planned";
     const currentConn = env ? connections.find((c) => c.id === env.connectionId && c.provider === id) : undefined;
     const conn = currentConn ?? connectionFor(connections, id);
-    if (isUpcomingCloudOption(id)) {
+    if (isUpcomingCloudOption(id, awsOnly)) {
       // Keep current account information available in Connection health, but
       // don't offer to select or reconnect an external cloud from this picker.
       return {
@@ -481,8 +485,8 @@ export function healthRows({ providers, connections: product, views }: HealthRow
 }
 
 /** Connections "Check again" re-runs `connection.check` on: every one that is not revoked. */
-export function checkableConnections<C extends ConnectionLike>(connections: readonly C[]): C[] {
-  return connections.filter((c) => !c.revokedAt);
+export function checkableConnections<C extends ConnectionLike>(connections: readonly C[], awsOnly = false): C[] {
+  return connections.filter((c) => !c.revokedAt && (!awsOnly || !isUpcomingCloudOption(c.provider, true)));
 }
 
 /* ------------------------- 46 state 2: one connection ----------------------- */

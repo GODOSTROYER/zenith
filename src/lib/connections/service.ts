@@ -34,6 +34,7 @@ import type { ConnectionRotation } from "@/lib/controlplane/db/repos/connection-
 import { findSecret } from "@/lib/capabilities/secret-guard";
 import { azureCloud } from "@/lib/providers/azure/cloud";
 import { ManagedSubstrateError } from "@/lib/providers/zenith/managed-port";
+import { providerOperationBlock } from "@/lib/beta/profile";
 import { defaultManagedSubstrate } from "@/lib/platform/zenith-managed";
 import { canonical } from "@/lib/controlplane/digest";
 import { RUNNER_VERIFICATION_SCOPE, verifyRunnerReadiness } from "./runner";
@@ -130,6 +131,11 @@ async function stores() {
 export class LifecycleRefusal extends Error {
   constructor(message: string, readonly code: "not_found" | "invalid_state" | "invalid_input" | "unavailable" = "invalid_state") { super(message); }
 }
+/** Policy is checked after the workspace-scoped lookup and before any new provider operation. */
+function requireProviderOperation(provider: string): void {
+  const blocked = providerOperationBlock(provider);
+  if (blocked) throw new LifecycleRefusal(blocked, "unavailable");
+}
 export const NOT_FOUND_MESSAGE = "That connection does not exist in this workspace.";
 export const HUMAN_REQUIRED_MESSAGE = "A current human workspace member with the required role must do this; agents and the Navigator cannot.";
 const NOT_FOUND = NOT_FOUND_MESSAGE;
@@ -222,6 +228,7 @@ export function trustFor(ctx: ActionContext, provider: "gcp" | "azure" | "oci" |
 }
 
 export async function createProviderConnection(ctx: ActionContext, request: CreateProviderInput): Promise<{ connection: ConnectionView; trust: TrustValues }> {
+  requireProviderOperation(request.provider);
   const labelOf = (input: { label?: string }, fallback: string) => input.label?.trim() || fallback;
   let config: ConnectionConfig;
   let label: string;
@@ -245,6 +252,7 @@ export async function createProviderConnection(ctx: ActionContext, request: Crea
 }
 
 export async function createRunnerConnection(ctx: ActionContext, input: CreateRunnerInput): Promise<{ connection: ConnectionView; trust: TrustValues }> {
+  requireProviderOperation(input.provider);
   const { label, ...config } = input;
   await activeRunner(ctx, input.runnerId);
   const connection = await saveProviderConnection(ctx, config, label || `${input.provider} runner`, "region" in input ? input.region : "local");
@@ -315,6 +323,7 @@ const SCOPE: Record<ConnectionConfig["provider"], string> = {
  */
 export async function verifyAnyConnection(ctx: ActionContext, connectionId: string): Promise<VerifyOutcome> {
   const { repos, sql, row } = await load(ctx, connectionId);
+  requireProviderOperation(row.config.provider);
   if (row.status === "revoked") throw new LifecycleRefusal("This connection is revoked. Revocation is terminal; create a new connection.");
   const provider = row.config.provider;
   let ok: boolean;
@@ -488,6 +497,7 @@ const rotationGuidance = (config: ConnectionConfig, externalId: string | undefin
 /** Validate a patch against the current connection without staging anything. Throws `LifecycleRefusal`. */
 export async function previewRotation(ctx: ActionContext, input: { connectionId: string; patch: Record<string, unknown> }): Promise<string[]> {
   const { row } = await load(ctx, input.connectionId);
+  requireProviderOperation(row.config.provider);
   if (row.status === "revoked") throw new LifecycleRefusal("This connection is revoked. Revocation is terminal; create a new connection.");
   try {
     const candidate = applyRotationPatch(row.config, input.patch, { newExternalId: () => "zenith-preview" });
@@ -501,6 +511,7 @@ export async function previewRotation(ctx: ActionContext, input: { connectionId:
 /** Stage a candidate, verify it beside the live access, and optionally promote it. */
 export async function rotateConnection(ctx: ActionContext, input: RotateInput): Promise<RotationOutcome> {
   const { repos, sql, row } = await load(ctx, input.connectionId);
+  requireProviderOperation(row.config.provider);
   if (row.status === "revoked") throw new LifecycleRefusal("This connection is revoked. Revocation is terminal; create a new connection.");
   let candidate: ConnectionConfig;
   let externalId: string | undefined;
@@ -541,6 +552,7 @@ export async function rotateConnection(ctx: ActionContext, input: RotateInput): 
 
 export async function promoteRotation(ctx: ActionContext, input: RotationRef): Promise<RotationOutcome> {
   const { repos, sql, row } = await load(ctx, input.connectionId);
+  requireProviderOperation(row.config.provider);
   const rotation = await repos.connectionRotations.get(sql, ctx.workspaceId, input.rotationId);
   if (!rotation || rotation.connectionId !== row.id) throw new LifecycleRefusal("That rotation does not exist for this connection.", "not_found");
   const promote = (handle: Sql) => repos.connectionRotations.promote(handle, { workspaceId: ctx.workspaceId, id: rotation.id, actorId: ctx.actor.id });

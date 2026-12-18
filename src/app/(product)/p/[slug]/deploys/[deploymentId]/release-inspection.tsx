@@ -16,6 +16,7 @@ import { inspectReleaseNodes, recordedChangeCount } from "@/lib/view/deploys-ins
 import type { RunLogLine } from "@/lib/view/deploys-narrate";
 import { LinkButton } from "../link-button";
 import { deploymentBadge } from "../status";
+import { completedDeploymentResult, recordedPublicRoute } from "@/lib/view/deployment-result";
 import { ReleaseDetailsCard, useReleaseDetails } from "./release-details";
 import { ReleaseTrace } from "./release-trace";
 import { SANDBOX_RUN } from "./run-view";
@@ -42,15 +43,19 @@ export function ReleaseInspection({ deployment: d, facts, logs, onRecovery, focu
   useEffect(() => { if (focusReview) review.current?.focus(); }, [focusReview]);
   const number = facts.revisionNumber ?? targetSnapshot?.number;
   const title = number === undefined ? "Deployment details" : `Revision ${number}`;
-  const badge = deploymentBadge(d, d.status === "succeeded" && facts.isLiveNow);
+  const completion = d.status === "succeeded" ? completedDeploymentResult(d, {
+    rehearsal: facts.envSimulated === true, revisionNumber: number, environment: facts.environment,
+    route: recordedPublicRoute(targetSnapshot?.manifest),
+  }) : null;
+  const badge = deploymentBadge(d, false);
   const failed = d.status === "failed" || d.status === "cancelled";
   const eligible = failed || (d.status === "succeeded" && facts.isLiveNow && !!d.previousRevisionId);
   const stop = recordedStop(d, { id: d.id, projectId: facts.projectId, environmentId: facts.environment?.id ?? d.environmentId });
   const failure = facts.outcome.failedStep;
   const failedTarget = nodes.find(node => node.id === failure?.targetId);
-  const live = facts.liveNumber !== null ? `Revision ${facts.liveNumber} is ${facts.outcome.previousStillLive ? "still " : ""}live in ${facts.envName}.`
-    : facts.environment?.deployedRevisionId ? `A revision is live in ${facts.envName}; its number is unavailable.`
-    : `Zenith has no live revision recorded in ${facts.envName}.`;
+  const live = facts.liveNumber !== null ? `${facts.envName} ${facts.outcome.previousStillLive ? "still " : ""}points to revision ${facts.liveNumber}.`
+    : facts.environment?.deployedRevisionId ? `${facts.envName} has a current revision; its number is unavailable.`
+    : `Zenith has no current revision recorded in ${facts.envName}.`;
   const links = releaseLinks(facts.slug, d.environmentId, d.id, number);
   const href = (view: string, params: Record<string, string> = {}) =>
     buildProjectHref(facts.slug, view, { ...params, env: d.environmentId });
@@ -86,7 +91,7 @@ export function ReleaseInspection({ deployment: d, facts, logs, onRecovery, focu
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-3">
             <h1 className="text-[26px] font-semibold leading-tight text-ink sm:text-[32px]">{title}</h1>
-            <StatusBadge tone={badge.tone} variant="pill">{badge.label}</StatusBadge>
+            <StatusBadge tone={badge.tone} variant="pill">{completion?.status ?? badge.label}</StatusBadge>
             {facts.envSimulated && <SimulatedChip title={SANDBOX_RUN} />}
           </div>
           {eligible && <Button ref={review} variant="primary" size="lg" icon={<RotateCcw aria-hidden="true" size={16} />} onClick={onRecovery}>
@@ -96,7 +101,7 @@ export function ReleaseInspection({ deployment: d, facts, logs, onRecovery, focu
         <p className="mt-2 whitespace-pre-wrap break-words text-[13.5px] leading-6 text-ink-mute">
           {failedTarget ? `${failedTarget.name}: ` : ""}
           {stop ? [stop.summary, stop.stepTitle && `Recorded step: ${stop.stepTitle}.`, stop.reason].filter(Boolean).join(" ") : facts.title}
-          {" "}{live}
+          {" "}{live} {completion?.website.note}
         </p>
       </header>
 

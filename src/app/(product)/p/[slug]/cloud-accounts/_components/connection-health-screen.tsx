@@ -29,14 +29,14 @@ import {
 import { CloudError, CloudSkeleton, Mark } from "./parts";
 import { useCloudData, useCloudHref } from "./use-cloud-data";
 
-export function ConnectionHealthScreen() {
+export function ConnectionHealthScreen({ awsOnly = false }: { awsOnly?: boolean } = {}) {
   const data = useCloudData();
   const { href } = useCloudHref();
   const toasts = useToasts();
   const { run } = useRunAction();
   const [checking, setChecking] = useState(false);
 
-  const targets = checkableConnections(data.connections).filter(c => !data.views?.some(v => v.id === (c.platformConnectionId ?? c.id) && v.provider === c.provider && v.status === "revoked"));
+  const targets = checkableConnections(data.connections, awsOnly).filter(c => !data.views?.some(v => v.id === (c.platformConnectionId ?? c.id) && v.provider === c.provider && v.status === "revoked"));
   const gate = checkGate(data.role);
   const health = connectionHealth({ providers: data.providers, connections: data.connections, views: data.views });
   const checked = formatUtcTime(health.checkedAt);

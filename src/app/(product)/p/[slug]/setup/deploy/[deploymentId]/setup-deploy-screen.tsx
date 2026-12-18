@@ -1,6 +1,6 @@
 "use client";
 /**
- * 04c Deploy first service / 04d First service live / 04e First deployment
+ * 04c Deploy first service / 04d First deployment outcome / 04e First deployment
  * stopped — one screen, chosen by `Deployment.status` as it streams in. Plus
  * the honest states the design does not draw: waiting for approval, rolling
  * back, not found, a load error, and the loading skeleton.
@@ -42,8 +42,10 @@ export function SetupDeployScreen({ deploymentId }: { deploymentId: string }) {
 
   const revision = useJson<{ revision: Revision }>(ours ? `/api/revisions/${encodeURIComponent(ours.revisionId)}` : null);
   const environment = ours ? data.environments.find((e) => e.id === ours.environmentId) : undefined;
+  const snapshot = ours && revision.data?.revision.id === ours.revisionId && revision.data.revision.projectId === projectId
+    ? revision.data.revision : undefined;
   const numberOf = (id: string | undefined) =>
-    id ? (data.revisions.find((r) => r.id === id)?.number ?? (revision.data?.revision.id === id ? revision.data.revision.number : undefined)) : undefined;
+    id ? (data.revisions.find((r) => r.id === id)?.number ?? (snapshot?.id === id ? snapshot.number : undefined)) : undefined;
   const provider = environment ? boot?.connections.find((c) => c.id === environment.connectionId)?.provider : undefined;
 
   const view = setupDeployView({
@@ -52,13 +54,14 @@ export function SetupDeployScreen({ deploymentId }: { deploymentId: string }) {
     environment,
     revisionNumber: numberOf(ours?.revisionId),
     previousRevisionNumber: numberOf(ours?.previousRevisionId),
-    manifest: revision.data?.revision.id === ours?.revisionId ? revision.data?.revision.manifest : undefined,
+    manifest: snapshot?.manifest,
     changeset: environment ? data.changesets[environment.id] : undefined,
     provider,
   });
 
   const retry = useRetryDeployment({
     projectId,
+    deploymentId: view.state === "stopped" ? ours?.id : undefined,
     environment,
     onStarted: (id) => router.push(href(`setup/deploy/${id}`, { env: environment?.id })),
   });
@@ -117,7 +120,7 @@ export function SetupDeployScreen({ deploymentId }: { deploymentId: string }) {
     );
   }
 
-  const detailsHref = href(`deploys/${deploymentId}`, { env: environment?.id });
+  const detailsHref = href(`deploys/${encodeURIComponent(deploymentId)}`, { env: environment?.id, view: view.state === "completed" || view.state === "stopped" ? "details" : undefined });
   const detailsLink = (
     <Link href={detailsHref} className={TEXT_LINK}>
       View deployment details
@@ -125,7 +128,7 @@ export function SetupDeployScreen({ deploymentId }: { deploymentId: string }) {
   );
 
   let footer: ReactNode = null;
-  if (view.state === "live") {
+  if (view.state === "completed") {
     footer = (
       <div className="flex flex-col items-center gap-3">
         <Link href="/overview" className={`${PRIMARY_LINK} min-w-[192px]`}>
@@ -189,7 +192,7 @@ function DeployCard({ view }: { view: SetupDeployView }) {
   const badge = (
     <StatusBadge
       tone={status.tone}
-      secondary={simulated && view.state === "live" ? "Simulated" : undefined}
+      secondary={simulated && view.state !== "completed" ? "Local" : undefined}
       secondaryTone="idle"
     >
       {status.word}
@@ -231,14 +234,16 @@ function DeployCard({ view }: { view: SetupDeployView }) {
         />
       )}
       {/* 04c draws the caption; 04d / 04e do not (their title already names the revision). */}
-      {view.caption && view.state !== "live" && view.state !== "stopped" && (
+      {view.caption && view.state !== "completed" && view.state !== "stopped" && (
         <p className="mt-6 text-[14px] text-ink-mute">{view.caption}</p>
       )}
-      {simulated && (
-        <p className="mt-3 text-[12.5px] text-ink-faint">
-          Simulated · nothing real was started and nothing is billed
+      {view.website ? (
+        <p role="note" className="mt-4 max-w-[460px] text-[14px] leading-6 text-ink-mute">
+          {view.website.note}
         </p>
-      )}
+      ) : simulated && view.state !== "deploying" ? (
+        <p className="mt-3 text-[13px] text-ink-mute">Local rehearsal · no public website is published.</p>
+      ) : null}
     </div>
   );
 }

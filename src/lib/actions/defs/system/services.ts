@@ -3,6 +3,7 @@
  * single-file module.
  */
 import { z } from "zod";
+import { createHash } from "node:crypto";
 import {
   id,
   ServiceKind,
@@ -40,6 +41,13 @@ const AddService = z.object({
   port: z.number().int().min(1).max(65535).optional(),
   healthPath: HealthPath.optional(),
   schedule: z.string().optional(),
+  /** Browser import intent only. The digest is a draft identity, never a provider credential or grant. */
+  githubImport: z.object({
+    bindingId: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
+    branch: z.string().min(1).max(250),
+    root: z.string().max(200),
+    proof: z.object({ contextDir: z.string().max(200), contextDigest: z.string().regex(/^[a-f0-9]{64}$/) }).strict().optional(),
+  }).strict().optional(),
 });
 type AddService = z.infer<typeof AddService>;
 
@@ -67,6 +75,29 @@ manifestAction<AddService>({
       warnings.push(`No image or repository given, so ${name} points at the Zenith sample image (${PLACEHOLDER_IMAGE}). Set a real source with system.updateService before deploying anything you care about.`);
     }
 
+    let importId: string | undefined;
+    if (input.githubImport) {
+      const { bindingId, root, branch, proof } = input.githubImport;
+      const refuse = (why: string) => ({ next, what: "GitHub import needs review", blocked: why });
+      if (kind !== "web" || source.type !== "git" || !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(source.repo))
+        return refuse("A GitHub import must name a GitHub repository and a web service.");
+      if (proof) {
+        if (!source.dockerfile || !/^[a-f0-9]{40}$/.test(source.ref)) return refuse("Inspect the exact commit and Dockerfile again before importing.");
+        source = { ...source, ...proof };
+      } else if (source.ref !== branch) return refuse("Without an inspected build proof, the draft must use the selected branch.");
+      importId = "git-" + createHash("sha256").update(JSON.stringify([project.id, bindingId, branch, root])).digest("hex").slice(0,32);
+      const existing = next.services.find(s => s.id === importId);
+      if (existing) {
+        const previous = existing.source;
+        if (existing.kind !== kind || previous.type !== "git" || previous.repo !== source.repo || previous.ref !== source.ref ||
+          previous.dockerfile !== source.dockerfile || previous.contextDir !== source.contextDir || previous.contextDigest !== source.contextDigest)
+          return refuse("A service for this GitHub import already exists with different source or build settings. Review the existing draft; nothing was overwritten.");
+        return { next, what: `Keeps existing draft service "${existing.name}"`, data: { serviceId: existing.id, name: existing.name, alreadyImported: true } };
+      }
+      if (takenNames(next).includes(slugify(input.name, "service")))
+        return refuse("A different draft item already uses this service name. Rename it or review the existing service before importing.");
+    }
+
     let port = input.port;
     if (kind === "web" && port === undefined) {
       port = 3000;
@@ -79,7 +110,7 @@ manifestAction<AddService>({
     }
 
     const service: Service = {
-      id: id(),
+      id: importId ?? id(),
       name,
       kind,
       source,

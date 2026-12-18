@@ -20,6 +20,21 @@ const labels: Record<string, string> = { accountId: "AWS account id", region: "R
 const names = { aws: "AWS", gcp: "Google Cloud", azure: "Azure", oci: "Oracle Cloud", kubernetes: "Kubernetes" };
 
 describe("runner connection administration", () => {
+  it("leads private-beta admins to guided AWS and keeps other choices disabled under a single label", async () => {
+    const legacy = runnerView("gcp", { label: "Previously registered" });
+    const host = await mount(<ConnectionAdmin workspaceId="ws" viewerRole="admin" awsOnly initial={[legacy]} />);
+    expect(host.querySelector('a[href="/platform/connections/aws"]')?.textContent).toBe("Set up an AWS connection");
+    expect(text(host)).toContain("Previously registered");
+    expect(button(host, "Verify").disabled).toBe(true);
+    expect(button(host, "Rotate access").disabled).toBe(true);
+    expect(button(host, "Revoke").disabled).toBe(false);
+    expect(text(host).match(/Coming soon/g)).toHaveLength(1);
+    const choices = Array.from(host.querySelectorAll<HTMLButtonElement>('[aria-label="Unavailable in the AWS private beta"] button'));
+    expect(choices.length).toBe(5);
+    expect(choices.every(choice => choice.disabled)).toBe(true);
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
   it.each(RUNNER_CONNECTION_PROVIDERS)("creates %s with the shared schema only after human Save", async provider => {
     const host = mount(<ConnectionAdmin workspaceId="ws-a" viewerRole="admin" initial={[]} />);
     click(button(host, names[provider]));

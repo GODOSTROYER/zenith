@@ -12,6 +12,7 @@ import { bridgeDeps } from "@/lib/bridge/deps";
 import { isRealProvider, type ExecutionReadiness, type RealProvider } from "@/lib/bridge/readiness";
 import { plannedWorkflowSteps } from "@/lib/bridge/steps";
 import { failDeployment, setProjectedStatus } from "@/lib/bridge/projection";
+import { privateWorkflowBlock } from "@/lib/bridge/guided-beta-admission";
 import { beginWorkflow, bridgeFailure, deploymentData } from "@/lib/bridge/lifecycle";
 
 export type ExecutionRoute =
@@ -75,6 +76,8 @@ interface StartInput {
 
 async function proposeDeployment(input: StartInput, capability: "deployment.deploy" | "deployment.rollback"): Promise<ActionResult> {
   const { ctx, env, revision, changeset, changeSummary } = input;
+  const hold = privateWorkflowBlock();
+  if (hold) return { ok: false, summary: "Deployment was not proposed.", error: hold };
   const deploymentId = id();
   try {
     const broker = await bridgeDeps().broker();

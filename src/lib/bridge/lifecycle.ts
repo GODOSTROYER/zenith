@@ -14,6 +14,7 @@ import { db, q, revisionManifestAsync, save } from "@/lib/db/store";
 import type { Deployment } from "@/lib/domain/types";
 import { isBackpressureError } from "@/lib/ops/errors";
 import { InvalidWorkflowInputError } from "@/lib/workflows/client";
+import { privateWorkflowBlock } from "@/lib/bridge/guided-beta-admission";
 import { bridgeDeps } from "@/lib/bridge/deps";
 import { failDeployment, finishUnstartedDeployment, noteUnconfirmedDeployment, setProjectedStatus } from "@/lib/bridge/projection";
 
@@ -78,6 +79,8 @@ async function start(ctx: ActionContext, d: Deployment): Promise<ActionResult> {
     if (d.workflowStartedAt) return { ok: true, summary: "Deployment workflow was already started.", data: deploymentData(d, op) };
     if (!["approved", "queued"].includes(op.status)) return { ok: false, summary: "Workflow startup refused.", error: `The platform operation is ${op.status}; no new workflow start was attempted. Inspect the platform operation.`, data: deploymentData(d, op) };
     const env = q.environment(d.environmentId);
+    const hold = privateWorkflowBlock();
+    if (hold) return { ok: false, summary: "Workflow was not started.", error: hold, data: deploymentData(d, op) };
     const manifest = await revisionManifestAsync(d.revisionId);
     if (!env || !manifest || !d.operationId) throw new Error("Missing deployment context.");
     const input = {
@@ -193,6 +196,7 @@ async function startParkedDeployment(op: OperationView, approver: Principal): Pr
   if (!d) return { delivered: false, reason: "not_found" };
   // Same guards as the product approval: an already-started workflow is not started again.
   if (d.workflowStartedAt) return { delivered: true };
+  if (privateWorkflowBlock()) return { delivered: false, reason: "unavailable" };
   setProjectedStatus(d, "planning");
   const started = await beginWorkflow({ workspaceId: op.workspaceId, actor: { type: "user", id: approver.id, name: approver.name } }, d);
   return started.ok ? { delivered: true } : { delivered: false, reason: "unavailable" };

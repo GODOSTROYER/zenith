@@ -31,6 +31,7 @@ import {
   previewReviewDeadline,
   storedPreviewReviewAt,
 } from "@/lib/domain/preview-review";
+import { providerOperationBlock } from "@/lib/beta/profile";
 import { requireConnection, requireEnvironment, requireProject } from "./_shared";
 
 /* ------------------------------- connections ------------------------------ */
@@ -195,6 +196,8 @@ export function buildEnvironment(
   const conn = input.connectionId
     ? requireConnection(ctx, input.connectionId)
     : ensureSandboxConnection(ctx.workspaceId, persist);
+  const blocked = providerOperationBlock(conn.provider);
+  if (blocked) throw new Error(blocked);
 
   return {
     connection: conn,
@@ -665,11 +668,13 @@ async function envSetConnection(ctx: ActionContext, input: SetConnection) {
   const env = requireEnvironment(ctx, input.environmentId);
   const current = q.connection(env.connectionId);
   const next = q.connection(input.connectionId);
-  const busy = await environmentBusy(ctx, env.id);
+  const profileBlock = next && next.workspaceId === ctx.workspaceId ? providerOperationBlock(next.provider) : undefined;
+  const busy = profileBlock ? undefined : await environmentBusy(ctx, env.id);
 
   let blocked: string | undefined;
   if (!next || next.workspaceId !== ctx.workspaceId)
     blocked = `Connection "${input.connectionId}" is not in this workspace. Pick one from Settings → Connections, or connect a cloud first.`;
+  else if (profileBlock) blocked = profileBlock;
   else if (next.id === env.connectionId) blocked = `${env.name} already deploys through ${next.label}.`;
   else if (busy)
     blocked = busy.status === "authority_unavailable"

@@ -1,4 +1,5 @@
 /** Human onboarding only. Creation stores identifiers; verification reads the saved bound target. */
+import { providerOperationBlock } from "@/lib/beta/profile";
 import { z } from "zod";
 import { defineAction, actionPersistenceUnconfirmed, type ActionContext, type Role } from "@/lib/actions/core";
 import { db, q, save, flushPendingAsync } from "@/lib/db/store";
@@ -75,6 +76,7 @@ const permissions = ["Verification reads the default ServiceAccount in each save
 defineAction<z.input<typeof Input>>({
   id: "connection.createKubernetes", title: "Connect Kubernetes", category: "connection", risk: "medium", requiredRole: "admin", mutates: true, input: Input,
   async plan(ctx, input) {
+    const blocked = providerOperationBlock("kubernetes") ?? (!await human(ctx, "admin") ? "A current human workspace admin is required." : undefined);
     return { summary: "Save a pending Kubernetes connection.", details: [
       input.scopedGuest === false
         ? "Legacy mode chosen explicitly: the saved credential is used as-is for deploy and observe, and guest (machine) sessions are refused until you convert it to a scoped guest connection."
@@ -83,9 +85,11 @@ defineAction<z.input<typeof Input>>({
       "Run connection.verifyKubernetes after saving the full target-bound kubeconfig in the owning vault.", ...permissions],
       costDeltaUsd: 0, risk: "medium", requiresApproval: false,
       warnings: input.scopedGuest === false ? ["Legacy kubeconfig connections hold a broad, tenant-supplied credential and cannot serve guest sessions. Prefer scoped guest."] : [],
-      ...(!await human(ctx, "admin") ? { blocked: "A current human workspace admin is required." } : {}) };
+      ...(blocked ? { blocked } : {}) };
   },
   async execute(ctx, input) {
+    const blocked = providerOperationBlock("kubernetes");
+    if (blocked) return { ok: false, summary: "Kubernetes connection not available.", error: blocked };
     if (!await human(ctx, "admin")) return roleRefusal();
     const connectionId = id(), { label, scopedGuest, guestAudiences, deployerCredentialRef, deployerScope, ...identifiers } = input;
     const config: KubernetesConnectionConfig = { provider: "kubernetes", mode: modeOf(input), ...identifiers, server: validateServerUrl(input.server),
@@ -114,6 +118,8 @@ defineAction<z.input<typeof Input>>({
 defineAction<z.infer<typeof Ref>>({
   id: "connection.verifyKubernetes", title: "Verify Kubernetes connection", category: "connection", risk: "low", requiredRole: "editor", mutates: true, input: Ref,
   async plan(ctx, input) {
+    const blocked = providerOperationBlock("kubernetes");
+    if (blocked) return { summary: "Kubernetes verification not available.", details: [blocked], costDeltaUsd: 0, risk: "low", warnings: [], requiresApproval: false, blocked };
     let available = false;
     try {
       const connection = requireConnection(ctx, input.connectionId);
@@ -137,6 +143,8 @@ defineAction<z.infer<typeof Ref>>({
       ...(!available ? { blocked: "Kubernetes verification is unavailable for the current workspace connection." } : {}) };
   },
   async execute(ctx, input) {
+    const blocked = providerOperationBlock("kubernetes");
+    if (blocked) return { ok: false, summary: "Kubernetes verification not available.", error: blocked };
     if (!await human(ctx, "editor")) return roleRefusal();
     const connection = requireConnection(ctx, input.connectionId);
     if (connection.provider !== "kubernetes" || connection.platformConnectionId !== connection.id) return { ok: false, summary: "Kubernetes verification refused.", error: "Create a matching platform-linked Kubernetes connection first." };

@@ -31,7 +31,7 @@ import { useCloudData, useCloudHref } from "./use-cloud-data";
 
 type Pending = { kind: "select"; row: CloudAccountRow; connectionId: string; label: string } | { kind: "create-zenith" };
 
-export function CloudAccountsScreen() {
+export function CloudAccountsScreen({ awsOnly = false }: { awsOnly?: boolean } = {}) {
   const data = useCloudData();
   const { scope, href } = useCloudHref();
   const [pending, setPending] = useState<Pending | null>(null);
@@ -46,9 +46,9 @@ export function CloudAccountsScreen() {
   if (data.loading) body = <CloudSkeleton rows={5} />;
   else if (!data.ready) body = <CloudError error={data.error} onRetry={data.refresh} />;
   else {
-    const rows = cloudAccountRows({ providers: data.providers, connections: data.connections, env, role: data.role });
-    const active = rows.filter((row) => !isUpcomingCloudOption(row.providerId));
-    const future = rows.filter((row) => isUpcomingCloudOption(row.providerId));
+    const rows = cloudAccountRows({ providers: data.providers, connections: data.connections, env, role: data.role, awsOnly });
+    const active = rows.filter((row) => !isUpcomingCloudOption(row.providerId, awsOnly));
+    const future = rows.filter((row) => isUpcomingCloudOption(row.providerId, awsOnly));
     const current = scope === "project" ? currentHosting(data.providers, data.connections, env) : null;
     const gate = hostingGate(data.role);
     body = (
@@ -119,7 +119,7 @@ export function CloudAccountsScreen() {
     <FocusedFlow title="Cloud accounts" subtitle={subtitle} ground="canvas" width="wide">
       {body}
       <GimbalNote className="mt-6 px-0.5">
-        Gimbal recommends Zenith for a quick start. Use your own cloud to spend existing credits.
+        {awsOnly ? "Use your own AWS account for the private beta. Sandbox and LocalStack are local rehearsals." : "Gimbal recommends Zenith for a quick start. Use your own cloud to spend existing credits."}
       </GimbalNote>
       <LinkButton
         href={href("health")}

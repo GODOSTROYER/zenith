@@ -1,5 +1,5 @@
 /**
- * The first-deploy screen (04c deploying, 04d live, 04e stopped) as one model.
+ * The first-deploy screen (04c deploying, 04d completed, 04e stopped) as one model.
  *
  * One route renders all three from `Deployment.status`, plus the states the
  * design does not draw: waiting for approval, rolling back, and "not found"
@@ -9,20 +9,20 @@
  *   - `Deployment.{status, steps, error, previousRevisionId, revisionId, outputs}`
  *     through `deployPhases()` / `deploymentOutcome()`
  *   - the deployed revision's manifest (`GET /api/revisions/:id`) for the card
- *   - `Environment.{name, deployedRevisionId}`, the connection's provider and
- *     `Changeset.cost` (per-node prices, `simulated`) for the price and the
- *     Sandbox honesty label (PLAN D2, map open question 11)
+ *   - the matched environment, executor and output provenance for rehearsal context;
+ *     changeset prices are estimates, not deployment or reachability evidence.
  * Pure — no React, no store.
  */
 import { roleShortfall, type WorkspaceRole } from "@/lib/domain/roles";
 import type { Changeset, Deployment, DeploymentStatus, Environment, Resource, Service } from "@/lib/domain/types";
 import { serviceMonthlyUsd, money } from "./cost";
 import { deployPhases, deploymentOutcome } from "./deploy-phases";
+import { completedDeploymentResult, isDeploymentRehearsal, recordedPublicRoute, type DeploymentResult } from "./deployment-result";
 import type { ManifestGraph } from "./manifest-shape";
 import type { ServiceMarkKind } from "./mark-kinds";
 import { serviceKind, technologyFromImage } from "./service-kind";
 
-export type SetupDeployState = "deploying" | "awaiting_approval" | "live" | "stopped" | "rolling_back" | "not_found";
+export type SetupDeployState = "deploying" | "awaiting_approval" | "completed" | "stopped" | "rolling_back" | "not_found";
 
 export type SetupDeployTone = "ok" | "warn" | "err" | "idle" | "running";
 
@@ -48,8 +48,10 @@ export interface SetupDeployView {
   subtitle: string;
   /** the word on the card, its dot tone, and whether the dot pulses */
   status: { word: string; tone: SetupDeployTone; moving: boolean };
-  /** Sandbox / LocalStack (or simulated outputs / pricing): health and cost are simulated */
+  /** The run is a local rehearsal, not a public cloud deployment. */
   simulated: boolean;
+  /** Public reachability is distinct from the workflow status. Only shown for terminal success. */
+  website?: DeploymentResult["website"];
   /** null while the revision's manifest is loading */
   card: SetupDeployCard | null;
   /** "Revision 1 · Production"; empty when neither is known */
@@ -64,7 +66,7 @@ export interface SetupDeployInput {
   deployment:
     | Pick<
         Deployment,
-        "id" | "projectId" | "environmentId" | "revisionId" | "status" | "steps" | "error" | "previousRevisionId" | "outputs"
+        "id" | "projectId" | "environmentId" | "revisionId" | "status" | "steps" | "error" | "previousRevisionId" | "outputs" | "executor"
       >
     | null
     | undefined;
@@ -83,15 +85,12 @@ export interface SetupDeployInput {
   provider?: string;
 }
 
-/** Providers that start nothing real and bill nothing. Mirrors `components/cost/cost-provenance.tsx`. */
-const SIMULATED_PROVIDERS: ReadonlySet<string> = new Set(["sandbox", "localstack"]);
-
 const STATE_OF: Record<DeploymentStatus, Exclude<SetupDeployState, "not_found">> = {
   planning: "deploying",
   applying: "deploying",
   verifying: "deploying",
   awaiting_approval: "awaiting_approval",
-  succeeded: "live",
+  succeeded: "completed",
   failed: "stopped",
   rolled_back: "stopped",
   cancelled: "stopped",
@@ -162,7 +161,8 @@ const sentence = (s: string) => {
 
 /** The whole screen model. `deployment` null/undefined after loading = not found. */
 export function setupDeployView(input: SetupDeployInput): SetupDeployView {
-  const { deployment, projectId, environment, revisionNumber, previousRevisionNumber, manifest, changeset, provider } = input;
+  const { deployment, projectId, revisionNumber, previousRevisionNumber, manifest, changeset, provider } = input;
+  const environment = deployment && input.environment?.id === deployment.environmentId ? input.environment : undefined;
   const envName = envDisplayName(environment?.name);
 
   if (!deployment || deployment.projectId !== projectId) {
@@ -182,10 +182,7 @@ export function setupDeployView(input: SetupDeployInput): SetupDeployView {
   const state = STATE_OF[deployment.status];
   const outcome = deploymentOutcome(deployment, environment);
   const phases = deployPhases(deployment);
-  const simulated =
-    (provider !== undefined && SIMULATED_PROVIDERS.has(provider)) ||
-    changeset?.cost?.simulated === true ||
-    deployment.outputs.some((o) => o.simulated === true);
+  const simulated = isDeploymentRehearsal(deployment, !input.environment || environment ? provider : undefined);
   const card = manifest ? setupDeployCard(manifest, changeset) : null;
   const plural = card && card.moreCount > 0;
   const rev = revisionNumber !== undefined ? `Revision ${revisionNumber}` : "";
@@ -198,17 +195,15 @@ export function setupDeployView(input: SetupDeployInput): SetupDeployView {
       const active = phases.find((p) => p.state === "active");
       const subtitle =
         deployment.status === "verifying" || active?.key === "verify"
-          ? plural
-            ? "Checking your services before they go live."
-            : "Checking your service before it goes live."
+          ? "Running the verification steps."
           : active?.key === "deploy"
             ? `Starting ${rev ? rev.toLowerCase() : "the new revision"}.`
             : "Preparing the release.";
       return {
         ...base,
-        title: plural ? "Deploying services" : "Deploying service",
-        subtitle,
-        status: { word: "Deploying", tone: "running", moving: true },
+        title: simulated ? "Rehearsing deployment" : plural ? "Deploying services" : "Deploying service",
+        subtitle: simulated ? "Testing the deployment steps locally. This does not publish a website." : subtitle,
+        status: { word: simulated ? "Rehearsing" : "Deploying", tone: "running", moving: true },
       };
     }
     case "awaiting_approval":
@@ -218,19 +213,16 @@ export function setupDeployView(input: SetupDeployInput): SetupDeployView {
         subtitle: `${where} needs an approval before anything is applied. Nothing has changed yet.`,
         status: { word: "Waiting for approval", tone: "warn", moving: false },
       };
-    case "live": {
-      const verify = phases.find((p) => p.key === "verify");
-      const checked = verify && verify.steps.length > 0 && verify.state === "done";
-      const health = checked
-        ? simulated
-          ? "Simulated health checks passed"
-          : "All health checks passed"
-        : "No health checks ran";
+    case "completed": {
+      const result = completedDeploymentResult(deployment, {
+        rehearsal: simulated, revisionNumber, environment, route: recordedPublicRoute(manifest),
+      });
       return {
         ...base,
-        title: rev ? `${rev} is live` : "Deployment is live",
-        subtitle: [envName, health].filter(Boolean).join(" · "),
-        status: { word: "Online", tone: "ok", moving: false },
+        title: result.title,
+        subtitle: [envName, result.summary].filter(Boolean).join(" · "),
+        website: result.website,
+        status: { word: result.status, tone: "ok", moving: false },
       };
     }
     case "rolling_back":
@@ -252,12 +244,12 @@ export function setupDeployView(input: SetupDeployInput): SetupDeployView {
             : "The deployment failed.";
       const parts = [sentence(outcome.error ?? fallback)];
       if (outcome.previousStillLive && previousRevisionNumber !== undefined)
-        parts.push(`Revision ${previousRevisionNumber} is still live.`);
+        parts.push(`${where} still points to revision ${previousRevisionNumber}.`);
       // True by construction: a deployment never edits the working copy.
       parts.push("Your draft is saved.");
       return {
         ...base,
-        title: "Deployment stopped",
+        title: simulated ? "Rehearsal stopped" : "Deployment stopped",
         subtitle: parts.join(" "),
         status: { word: "Stopped", tone: "warn", moving: false },
         canRetry: true,

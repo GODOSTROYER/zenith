@@ -18,6 +18,7 @@
  * difference between the modes is now one object, which is also the only place
  * to look when a third mode arrives.
  */
+import { awsPrivateBetaEnabled } from "@/lib/beta/profile";
 import type { Workspace } from "@/lib/domain/types";
 import { hostedMode } from "@/lib/hosted/config";
 import type { SessionUser } from "@/lib/auth/session";
@@ -52,4 +53,4 @@ const HOSTED: MembershipPolicy = {
  * The policy in force for this process, read fresh: `ZENITH_HOSTED_MODE` is an
  * environment fact, and a test that sets it expects the next call to obey it.
  */
-export const membershipPolicy = (): MembershipPolicy => (hostedMode() ? HOSTED : SELF_HOSTED);
+export const membershipPolicy = (): MembershipPolicy => (awsPrivateBetaEnabled() || hostedMode() ? HOSTED : SELF_HOSTED);

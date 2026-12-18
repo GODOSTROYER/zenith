@@ -10,6 +10,7 @@
  * bridge), and the member role is re-read live. The audit row comes from
  * `runAction`; the platform event comes from the store transaction itself.
  */
+import { providerOperationBlock } from "@/lib/beta/profile";
 import { z } from "zod";
 import { defineAction, type ActionContext, type ActionPlan, type ActionResult, type Role } from "@/lib/actions/core";
 import { db } from "@/lib/db/store";
@@ -84,6 +85,8 @@ export function managedPlatformSettingsGap(): string | undefined {
 
 /** Everything that stops `connection.createZenith` for this caller right now, or [] when nothing does. */
 export async function managedPlatformBlockers(ctx: ActionContext): Promise<string[]> {
+  const blocked = providerOperationBlock("zenith");
+  if (blocked) return [blocked];
   return [await humanRequirementGap(ctx, "admin"), managedPlatformSettingsGap()].filter((m): m is string => !!m);
 }
 
@@ -128,6 +131,8 @@ function createAction<S extends z.ZodTypeAny>(provider: "gcp" | "azure" | "oci" 
 
 /** The plan's refusal, naming what is missing (the person, and for the managed platform the operator settings). */
 async function createBlocked(ctx: ActionContext, provider: "gcp" | "azure" | "oci" | "zenith"): Promise<Partial<ActionPlan>> {
+  const profileBlock = providerOperationBlock(provider);
+  if (profileBlock) return { blocked: profileBlock };
   const reasons = provider === "zenith" ? await managedPlatformBlockers(ctx) : [await humanRequirementGap(ctx, "admin")].filter((m): m is string => !!m);
   return reasons.length ? { blocked: reasons.join(" ") } : {};
 }
@@ -152,10 +157,11 @@ defineAction<ConnectionRef>({
   id: "connection.verify", title: "Verify connection", category: "connection", risk: "low", requiredRole: "editor", mutates: true, input: ConnectionRef,
   async plan(ctx, input) {
     const view = await describeConnection(ctx, input.connectionId);
+    const blocked = providerOperationBlock(view.provider) ?? (view.status === "revoked" ? "This connection is revoked. Revocation is terminal; create a new connection." : undefined);
     return basePlan(`Verify ${view.label} (${view.provider}).`, [
       ...(view.mode === "runner" ? ["Checks runner registration, heartbeat, protocol, advertised job kind and credential custody.", "A readiness pass does not prove cloud identity, connectivity or permissions."] : ["Read-only identity check with short-lived credentials; nothing in your cloud changes.", "A pass proves the observe identity only. Deploy permissions are never claimed."]),
       `Currently ${view.status}${view.verifiedAt ? `, last verified ${view.verifiedAt}` : ""}.`,
-    ], { risk: "low", ...(view.status === "revoked" ? { blocked: "This connection is revoked. Revocation is terminal; create a new connection." } : {}) });
+    ], { risk: "low", ...(blocked ? { blocked } : {}) });
   },
   async execute(ctx, input) {
     return guarded(ctx, "editor", async () => {
@@ -223,7 +229,7 @@ defineAction<RotationRef>({
   async plan(ctx, input) {
     const view = await describeConnection(ctx, input.connectionId);
     const open = view.rotation;
-    const blocked = view.status === "revoked" ? "This connection is revoked." : !open || open.id !== input.rotationId ? "That rotation is not the open one for this connection." : open.status !== "verified" ? "The candidate has not passed verification; rotate again first." : undefined;
+    const blocked = providerOperationBlock(view.provider) ?? (view.status === "revoked" ? "This connection is revoked." : !open || open.id !== input.rotationId ? "That rotation is not the open one for this connection." : open.status !== "verified" ? "The candidate has not passed verification; rotate again first." : undefined);
     return basePlan(`Switch ${view.label} to its verified new access.`, [
       `Swaps in the candidate (changes: ${open?.changes.join(", ") ?? "none"}) in one guarded transaction; refused if the connection changed or the verification is older than an hour.`,
       "The previous access stops being used at the swap. Remove it on the customer side afterwards.",

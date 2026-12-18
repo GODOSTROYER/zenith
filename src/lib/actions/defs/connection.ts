@@ -3,6 +3,7 @@
  * provider cannot be connected at all, and a "preview" one says what it can
  * and cannot do before you pick it.
  */
+import { providerOperationBlock } from "@/lib/beta/profile";
 import { z } from "zod";
 import { defineAction } from "@/lib/actions/core";
 import { db, q, save } from "@/lib/db/store";
@@ -59,6 +60,8 @@ defineAction<CreateConn>({
   mutates: true,
   input: CreateConn,
   async plan(_ctx, input) {
+    const blocked = providerOperationBlock(input.provider);
+    if (blocked) return { summary: "Cloud connection not available.", details: [blocked], costDeltaUsd: 0, risk: "low", warnings: [], requiresApproval: false, blocked };
     const adapter = await adapterFor(input.provider);
     const access = adapter.accessExplanation();
     const region = resolveRegion(adapter, input.region);
@@ -96,6 +99,8 @@ defineAction<CreateConn>({
     };
   },
   async execute(ctx, input) {
+    const blocked = providerOperationBlock(input.provider);
+    if (blocked) return { ok: false, summary: "Cloud connection not available.", error: blocked };
     if (input.provider === "zenith") return { ok: false, summary: "Use the Zenith-managed platform from Platform, Connections.", error: ZENITH_ELSEWHERE };
     const adapter = await adapterFor(input.provider);
     if (adapter.availability === "planned")
@@ -173,7 +178,9 @@ defineAction<ConnRef>({
   input: ConnRef,
   plan(ctx, input) {
     const conn = requireConnection(ctx, input.connectionId);
+    const blocked = providerOperationBlock(conn.provider);
     return {
+      ...(blocked ? { blocked } : {}),
       summary: `Re-run preflight for ${conn.label}.`,
       details: [
         `Currently ${conn.status}${conn.lastCheckedAt ? `, last checked ${conn.lastCheckedAt}` : ", never checked"}.`,
@@ -187,6 +194,8 @@ defineAction<ConnRef>({
   },
   async execute(ctx, input) {
     const conn = requireConnection(ctx, input.connectionId);
+    const blocked = providerOperationBlock(conn.provider);
+    if (blocked) return { ok: false, summary: "Connection check not available.", error: blocked };
     if (conn.provider === "zenith") {
       // A managed connection is platform-linked: the check must record on the platform row (what the deploy route reads),
       // not only on the product mirror, so it is the same verification the platform surfaces run.

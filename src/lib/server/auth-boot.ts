@@ -12,9 +12,11 @@
  * forever is easy to miss. Refusing to boot puts the reason in the first line
  * of the container log and makes the orchestrator report a crash loop.
  *
- * Deliberately imports nothing but the edge-safe env module, so the
+ * Imports only lightweight configuration modules (no stores), so the
  * instrumentation file stays cheap and cannot pull the store in at boot.
  */
+import { awsPrivateBetaEnabled } from "@/lib/beta/profile";
+import { waitlistConfig } from "@/lib/waitlist/config";
 import { demoModeFlag, isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
 
 export interface AuthBootInput {
@@ -123,7 +125,24 @@ export function enforceAuthBoot(
   },
   effects: AuthBootEffects = defaultEffects
 ): AuthBootVerdict {
-  const verdict = authBootVerdict(input);
+  let verdict: AuthBootVerdict;
+  try {
+    // The profile is opt-in. Refuse incoherent runtime settings before the
+    // first request; names, not provider values, belong in startup errors.
+    if (awsPrivateBetaEnabled()) {
+      if (process.env.ZENITH_HOSTED_MODE?.trim() !== "1")
+        throw new Error("Set ZENITH_HOSTED_MODE=1 for hosted, membership-only access.");
+      if (!input.supabaseConfigured || !process.env.SUPABASE_SERVICE_ROLE_KEY?.trim())
+        throw new Error("Configure Supabase sign-in and the server-only SUPABASE_SERVICE_ROLE_KEY for canonical admission checks.");
+      if (demoModeFlag({ ZENITH_DEMO_MODE: input.demoFlag }) === "on")
+        throw new Error("Disable ZENITH_DEMO_MODE for the private beta.");
+      if (!waitlistConfig().adminIds.size)
+        throw new Error("Configure a waitlist operator UUID in ZENITH_WAITLIST_ADMIN_IDS before enabling the private beta.");
+    }
+    verdict = authBootVerdict(input);
+  } catch (error) {
+    verdict = { kind: "fatal", error: `[auth] Private beta configuration refused: ${error instanceof Error ? error.message : "invalid settings"}` };
+  }
   if (verdict.kind === "fatal") {
     effects.error(verdict.error);
     effects.exit(1);

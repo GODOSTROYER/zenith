@@ -168,6 +168,17 @@ describe("GitHub App credentials", () => {
     expect((fetchImpl.mock.calls[2][1]?.headers as Record<string, string>).Authorization).toBe(`Bearer ${INSTALL_TOKEN}`);
     expect(JSON.stringify(result)).not.toContain(INSTALL_TOKEN);
   });
+  it("returns the actual default branch even when the first branch page doesn't contain it", async () => {
+    const fetchImpl = api(), delegate = fetchImpl.getMockImplementation()!;
+    fetchImpl.mockImplementation(async (url, init) => String(url).includes("/branches?")
+      ? json([{ name: "main", commit: { sha: "a".repeat(40) }, protected: false }])
+      : String(url) === "https://api.github.com/repos/acme/app"
+        ? json({ id: 99, full_name: "acme/app", default_branch: "production" }) : delegate(url, init));
+    const page = await createGithubApp(material.config, { fetchImpl }).branches(binding, 1, undefined, true);
+    expect(page.defaultBranch).toBe("production");
+    expect(page.branches.map(b => b.name)).toEqual(["main"]);
+  });
+
   it("refuses malformed branch metadata and invalid pagination before it can reach a picker", async () => {
     const fetchImpl = api(), delegate = fetchImpl.getMockImplementation()!;
     fetchImpl.mockImplementation(async (url, init) => String(url).includes("/branches?")

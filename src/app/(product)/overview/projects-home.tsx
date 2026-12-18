@@ -18,7 +18,7 @@ import { ProjectCardRow } from "@/components/workspace/project-card-row";
 import { RecentDeployments } from "@/components/workspace/recent-deployments";
 import { useProjectsView, type ProjectsView } from "@/lib/client/workspace-home-view";
 import type { HomeProject, RecentDeployment } from "@/lib/view/workspace-home-model";
-import { NewProjectButton } from "./new-project-button";
+import { ImportGithubButton, NewProjectButton } from "./new-project-button";
 import { filterProjects } from "./rows";
 
 export interface ProjectsHomeProps {
@@ -77,7 +77,7 @@ export function ProjectsHome({ projects, recent, fallbackLabels }: ProjectsHomeP
             className="h-10 shrink-0"
           />
         </div>
-        <NewProjectButton className="order-2 shrink-0 sm:order-3" />
+        <div className="order-2 flex flex-wrap items-center gap-2 sm:order-3"><ImportGithubButton /><NewProjectButton /></div>
       </header>
 
       {fallbackLabels.length > 0 && (

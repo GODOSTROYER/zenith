@@ -13,6 +13,7 @@
  * environment keeps deploying through its current connection (Sandbox is a
  * rehearsal) and the plan says exactly what is missing.
  */
+import { providerOperationBlock } from "@/lib/beta/profile";
 import { z } from "zod";
 import { defineAction, roleOf, WORKSPACE_ROLE_RANK, type ActionContext } from "@/lib/actions/core";
 import { db, q, save } from "@/lib/db/store";
@@ -135,6 +136,8 @@ defineAction<SetTarget>({
   mutates: true,
   input: SetTarget,
   async plan(ctx, input) {
+    const blockedByProfile = providerOperationBlock(input.provider);
+    if (blockedByProfile) return { summary: "Target not offered.", details: [blockedByProfile], costDeltaUsd: 0, risk: "low", warnings: [], requiresApproval: false, blocked: blockedByProfile };
     const { env, after, before, details, blocked } = await targetPlan(ctx, input);
     return {
       summary: `Target ${providerName(input.provider)} ${input.region} for ${env.name}.`,
@@ -143,6 +146,8 @@ defineAction<SetTarget>({
     };
   },
   async execute(ctx, input) {
+    const blockedByProfile = providerOperationBlock(input.provider);
+    if (blockedByProfile) return { ok: false, summary: "Target not changed.", error: blockedByProfile };
     const { env, switchTo, after, blocked } = await targetPlan(ctx, input);
     if (blocked) return { ok: false, summary: `${env.name} was not changed.`, error: blocked };
     env.target = {

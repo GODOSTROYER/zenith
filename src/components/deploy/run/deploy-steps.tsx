@@ -54,7 +54,11 @@ export function DeploySteps({
   headingLevel: Heading = "h2",
   className,
 }: DeployStepsProps) {
-  const phases = deployPhases(deployment, { rollback });
+  // A successful workflow can contain no steps in a phase (e.g. a database-only
+  // revision has no HTTPS checks). Empty history is not a completed action.
+  const phases = deployPhases(deployment, { rollback }).filter((phase) =>
+    variant !== "summary" || deployment.status !== "succeeded" || phase.steps.length > 0
+  );
 
   if (variant === "compact") {
     return (
@@ -98,6 +102,7 @@ export function DeploySteps({
         <Heading className="text-[18px] font-semibold leading-6 text-ink">Deployment steps</Heading>
         {total && <span className="text-[13px] tabular-nums text-ink-mute">{total}</span>}
       </div>
+      {phases.length === 0 && <p className="text-[14px] text-ink-mute">No deployment steps were recorded.</p>}
       <StepList variant={summary ? "check" : "numbered"} progress={!summary} label="Deployment steps">
         {phases.map((p) => {
           const duration = p.state === "done" || p.state === "failed" ? shortDuration(p.durationMs) : undefined;

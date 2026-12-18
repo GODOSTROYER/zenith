@@ -13,6 +13,7 @@ import { useProjectData } from "@/components/shell/project-context";
 import { useShell } from "@/components/shell/shell-context";
 import { isSimulatedProvider } from "@/components/cost/cost-provenance";
 import { deploymentOutcome, type DeploymentOutcome } from "@/lib/view/deploy-phases";
+import { isDeploymentRehearsal } from "@/lib/view/deployment-result";
 import { isRollbackDeployment, releaseAddress, type ReleaseAddress } from "@/lib/view/deploys-run";
 import type { ManifestGraph } from "@/lib/view/manifest-shape";
 
@@ -58,7 +59,7 @@ export function useReleaseFacts(deployment: Deployment | null): ReleaseFacts | n
     const liveId = environment?.deployedRevisionId;
     const connection = boot?.connections.find((c) => c.id === environment?.connectionId);
     const provider = connection ? boot?.providers.find((p) => p.id === connection.provider) : undefined;
-    const envSimulated = connection ? connection.provider === "sandbox" : undefined;
+    const envSimulated = isDeploymentRehearsal(deployment, connection?.provider);
     const cost = environment ? changesets[environment.id]?.cost : undefined;
     const manifest: ManifestGraph = project.workingManifest;
     const message = revision?.message?.trim();
@@ -81,7 +82,7 @@ export function useReleaseFacts(deployment: Deployment | null): ReleaseFacts | n
       region: environment?.region ?? connection?.region,
       monthlyUsd: cost?.currentMonthlyUsd,
       costSimulated: Boolean(cost?.simulated ?? isSimulatedProvider(connection?.provider)),
-      address: releaseAddress(deployment.outputs, manifest, envSimulated),
+      address: releaseAddress(deployment.outputs, undefined, envSimulated, deployment.id),
       manifest,
       slug: project.slug,
       projectId: project.id,

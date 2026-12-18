@@ -38,7 +38,7 @@ export async function getWaitlistAccess(user: { id: string; email: string } | nu
     throw new ApiError("Access could not be verified. Please try again shortly.", 503);
   }
   const createdAt = Date.parse(canonical.created_at);
-  if (Number.isFinite(createdAt) && createdAt < Date.parse(config.existingUsersBefore!))
+  if (!config.inviteOnly && config.existingUsersBefore && Number.isFinite(createdAt) && createdAt < Date.parse(config.existingUsersBefore))
     return { allowed: true, reason: "existing-account" };
   if (!canonical.email || !canonical.email_confirmed_at)
     return { allowed: false, reason: "waiting" };

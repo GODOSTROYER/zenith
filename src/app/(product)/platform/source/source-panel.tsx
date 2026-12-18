@@ -7,6 +7,7 @@
  */
 
 import Link from "next/link";
+import { resumeGithubProject } from "@/lib/view/github-import";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { RoleName } from "@/components/platform/labels";
@@ -185,10 +186,21 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession, project
   const connectDisabledReason = appState === "loading" ? "Checking whether this server's GitHub App is configured."
     : appState === "unconfigured" ? "A Zenith operator must configure the GitHub App before repositories can be connected."
       : "GitHub App configuration could not be checked. Refresh connections to retry.";
+  const [resume, setResume] = useState<{ scope: string; name: string; href: string }>();
+  useEffect(() => {
+    let target: { name: string; href: string } | undefined;
+    try { target = resumeGithubProject(window.sessionStorage, workspaceId, projects); } catch { /* storage blocked */ }
+    setResume(previous => previous?.scope === scope && previous?.href === target?.href && previous?.name === target?.name
+      ? previous : target ? { ...target, scope } : undefined);
+  }, [workspaceId, scope, projects]);
   const continueHref = selection ? `/platform/coding-agent?${new URLSearchParams({ ...(selection.bindingId ? { bindingId: selection.bindingId } : { repository: selection.repository }), ref: selection.ref, root: selection.root, contextDir: selection.contextDir ?? "" })}` : undefined;
 
   if (blocked) return <Callout tone="info" title="Repository access requires an admin">Only workspace admins can connect, inspect, or stop repository access. Ask an admin to attach the source your project needs.</Callout>;
   return <div className="space-y-5">
+    {resume?.scope === scope && <Callout tone="info" title="Continue your project import">
+      {discoverySession ? "First authorize a repository below. Then return to your draft to choose a branch." : "Once the repository is connected, choose its branch in your project."}{" "}
+      <Link className="font-semibold text-signal-text hover:underline" href={resume.href}>Return to {resume.name} import</Link>
+    </Callout>}
     <Card title="Connect repository access" subtitle="GitHub access is separate from your Google or GitHub sign-in.">
       <div className="space-y-4">
         <p className="text-[13px] text-ink-mute">On GitHub, choose <strong>Only select repositories</strong> and grant access to the repositories you want Zenith to read. Each connection is managed independently; adding one keeps your other connections. A GitHub repository administrator must authorize shared code access for this workspace.</p>

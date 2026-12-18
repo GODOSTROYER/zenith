@@ -1,4 +1,5 @@
 /** Loaded by the connection route alongside the ordinary lifecycle actions. */
+import { providerOperationBlock } from "@/lib/beta/profile";
 import { defineAction, getAction } from "@/lib/actions/core";
 import { db } from "@/lib/db/store";
 import { currentProductRoleResolver } from "@/lib/capabilities/current-product-roles";
@@ -18,8 +19,8 @@ defineAction<ConnectionRequest>({
 
 defineAction<CreateRunnerInput>({
   id: "connection.createRunner", title: "Connect a customer runner", category: "connection", risk: "medium", requiredRole: "admin", mutates: true, input: CreateRunnerInput,
-  async plan() {
-    return { summary: "Save a pending customer-runner connection.", details: ["Identifiers only; no cloud call or credential exchange.", "Verify checks runner readiness, not cloud identity or permissions.", "A current admin must confirm in the signed-in browser; an agent may only propose."], costDeltaUsd: 0, risk: "medium", warnings: [], requiresApproval: true };
+  async plan(_ctx, input) {
+    return { blocked: providerOperationBlock(input.provider), summary: "Save a pending customer-runner connection.", details: ["Identifiers only; no cloud call or credential exchange.", "Verify checks runner readiness, not cloud identity or permissions.", "A current admin must confirm in the signed-in browser; an agent may only propose."], costDeltaUsd: 0, risk: "medium", warnings: [], requiresApproval: true };
   },
   async execute(ctx, input) {
     if (ctx.actor.type !== "user" || ctx.integration || db().members.filter((m) => m.workspaceId === ctx.workspaceId && m.id === ctx.actor.id && m.role === "admin").length !== 1) return { ok: false, summary: "Connection action refused.", error: HUMAN_REQUIRED_MESSAGE };

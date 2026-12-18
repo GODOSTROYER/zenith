@@ -7,11 +7,13 @@
  * `data-tour="new-project"` is the anchor the workspace tour (54) points at.
  */
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { GitBranch, Plus } from "lucide-react";
 import { cx } from "@/lib/format";
 import { roleShortfall } from "@/lib/domain/roles";
 import { Button } from "@/components/ui/button";
 import { useShellOptional } from "@/components/shell/shell-context";
+
+import { isWorkspaceAdmin, NON_ADMIN_REASON } from "@/lib/view/setup-github";
 
 export const NEW_PROJECT_HREF = "/projects/new";
 
@@ -51,4 +53,13 @@ export function NewProjectButton({ size = "md", className }: { size?: "md" | "lg
       New project
     </Link>
   );
+}
+
+/** Start from a repository without making new users find the first-service submenu. */
+export function ImportGithubButton({ size = "md" }: { size?: "md" | "lg" }) {
+  const boot = useShellOptional()?.boot;
+  const allowed = Boolean(boot && isWorkspaceAdmin(boot.role, boot.auth?.configured ?? true));
+  const icon = <GitBranch aria-hidden="true" className="h-4 w-4" />;
+  if (!allowed) return <Button size={size} icon={icon} disabled disabledReason={boot ? NON_ADMIN_REASON : "Loading your workspace…"}>Import from GitHub</Button>;
+  return <Link href="/projects/new?source=github" className={cx("ui-button inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-ctl border border-line bg-bg2 font-semibold text-ink hover:bg-inset", SIZES[size])}>{icon}Import from GitHub</Link>;
 }

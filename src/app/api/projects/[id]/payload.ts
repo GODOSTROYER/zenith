@@ -11,6 +11,8 @@
  * Not a route file — colocated with the routes that use it.
  */
 import { costTargetKey, environmentPricer } from "@/lib/cost/environment";
+import { digest } from "@/lib/controlplane/digest";
+import { reviewToken } from "@/lib/actions/defs/reviewed-deploy";
 import { db, q, revisionManifestAsync } from "@/lib/db/store";
 import {
   emptyManifest,
@@ -30,6 +32,7 @@ type ValidationIssues = ReturnType<typeof validateManifest>;
 interface ProjectCache {
   /** hash of the working manifest these entries were computed from */
   hash: string;
+  reviewDigest: string;
   issues: ValidationIssues;
   /** per environment: the deployed revision it was diffed against, and the result */
   changesets: Map<string, { against: string; changeset: Changeset }>;
@@ -40,11 +43,12 @@ type G = typeof globalThis & { __zenithProjectCache?: Map<string, ProjectCache> 
 function cacheFor(project: Project): ProjectCache {
   const all = ((globalThis as G).__zenithProjectCache ??= new Map());
   const hash = manifestHash(project.workingManifest);
+  const reviewDigest = digest(project.workingManifest);
   const hit = all.get(project.id);
-  if (hit && hit.hash === hash) return hit;
+  if (hit && hit.reviewDigest === reviewDigest) return hit;
   // The working copy moved: every derived value from the old one is stale.
   const fresh: ProjectCache = {
-    hash,
+    hash, reviewDigest,
     issues: validateManifest(project.workingManifest),
     changesets: new Map(),
   };
@@ -93,6 +97,9 @@ export async function projectPayload(
   const cache = cacheFor(project);
 
   const wanted = only ? environments.filter((e) => e.id === only) : environments;
+  // Pin each card before asynchronous reads. If either side moves while the
+  // payload is assembled, the plan endpoint declines this old receipt.
+  const deployReviewTokens = Object.fromEntries(wanted.map(env => [env.id, reviewToken(project, env, cache.reviewDigest)]));
   const changesets: Record<string, Changeset> = {};
   for (const env of wanted) changesets[env.id] = await changesetFor(cache, env, project);
 
@@ -112,6 +119,7 @@ export async function projectPayload(
      * instead of silently overwriting someone else's edit.
      */
     manifestHash: cache.hash,
+    deployReviewTokens,
     environments,
     /** meta only — full manifests come from /api/revisions/:id */
     revisions: q.revisionsOf(project.id).map((r) => ({

@@ -22,6 +22,8 @@ import { Input } from "@/components/ui/input";
 import { ApiError, executeAction } from "@/lib/client/api";
 import { checkProjectName, PROJECT_NAME_MAX, suggestProjectName } from "@/lib/view/workspace-home-new-project";
 
+import { isWorkspaceAdmin, NON_ADMIN_REASON } from "@/lib/view/setup-github";
+
 const TITLE_ID = "new-project-title";
 const ACTION_ID = "project.create";
 
@@ -30,7 +32,7 @@ interface CreatedProject {
   slug?: string;
 }
 
-export function NewProjectForm() {
+export function NewProjectForm({ githubImport = false }: { githubImport?: boolean } = {}) {
   const router = useRouter();
   const { boot, catalog } = useShell();
   const refresh = useRefreshAfterAction();
@@ -39,6 +41,7 @@ export function NewProjectForm() {
   const [touched, setTouched] = useState(false);
   const attempt = useRef(0);
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [error, setError] = useState<unknown>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -48,7 +51,8 @@ export function NewProjectForm() {
   );
   const check = checkProjectName(name, existing);
   const required = requiredRoleOf(catalog, ACTION_ID, "editor");
-  const shortfall = roleShortfall(required, boot?.role, "Creating a project");
+  const shortfall = githubImport && !boot ? "Loading your workspace…" : githubImport && boot && !isWorkspaceAdmin(boot.role, boot.auth?.configured ?? true)
+    ? NON_ADMIN_REASON : roleShortfall(required, boot?.role, "Creating a project");
   const locked = Boolean(shortfall);
 
   // "Enter a project name" only once something was typed and cleared — an
@@ -78,7 +82,8 @@ export function NewProjectForm() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || locked || !check.ok) return;
+    if (submitting.current || busy || locked || !check.ok) return;
+    submitting.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -90,24 +95,24 @@ export function NewProjectForm() {
       const data = (result.data ?? {}) as CreatedProject;
       if (!result.ok || !data.slug) {
         setError(new ApiError(result.summary, 400, result.error ?? "Nothing was created. Try again."));
-        setBusy(false);
+        submitting.current = false; setBusy(false);
         return;
       }
       refresh();
       // Stay busy: the page is leaving, a second press must not create twice.
-      router.push(`/p/${encodeURIComponent(data.slug)}/setup`);
+      router.push(`/p/${encodeURIComponent(data.slug)}/setup${githubImport ? "/github" : ""}`);
     } catch (e) {
       setError(e);
-      setBusy(false);
+      submitting.current = false; setBusy(false);
     }
   }
 
   return (
     <form onSubmit={submit} aria-labelledby={TITLE_ID} noValidate className="contents">
       <FocusedFlow
-        title="New project"
+        title={githubImport ? "Import from GitHub" : "New project"}
         titleId={TITLE_ID}
-        subtitle="You can add services after you create the project."
+        subtitle={githubImport ? "Name your project first. Next, choose the repository and branch to import into its draft." : "You can add services after you create the project."}
         illustration={
           <IconTile tone="signal" size={46}>
             <FolderPlus />
@@ -137,7 +142,7 @@ export function NewProjectForm() {
                   disabled={Boolean(createReason)}
                   disabledReason={createReason}
                 >
-                  Create project
+                  {githubImport ? "Create project and choose repository" : "Create project"}
                 </Button>
               }
             />

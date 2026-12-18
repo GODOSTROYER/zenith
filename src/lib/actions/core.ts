@@ -55,6 +55,8 @@ export interface ActionPlan {
    * from being a dead control. Absent means execute is expected to run.
    */
   blocked?: string;
+  /** Opaque snapshot the guided deployment reviewed; not a grant or proof of application. */
+  reviewedDeployment?: { token: string };
   /** the role execute demands, so a refusal can be explained before it happens */
   requiredRole?: Role;
 }

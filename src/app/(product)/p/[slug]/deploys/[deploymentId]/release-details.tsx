@@ -124,7 +124,7 @@ export function ReleaseDetailsCard({ deployment, facts, snapshot, before, planne
         <KeyValueRow label="Started by" value={deployment.actor.name || "Not recorded"} />
         <KeyValueRow label="Approved by" value={<span className="whitespace-normal text-right">{approval.label}{approval.at && <> · <TimeAgo iso={approval.at} /></>}</span>} />
         <KeyValueRow label="Duration" value={shortDuration(runDurationMs(deployment)) || "Not recorded"} mono />
-        <KeyValueRow label="Live revision" value={<span className="whitespace-normal text-right">{live}</span>} />
+        <KeyValueRow label="Current revision" value={<span className="whitespace-normal text-right">{live}</span>} />
       </KeyValueList>
       <KeyValueList aria-label="Cost estimates" className="mt-3 border-t border-line pt-2">
         <KeyValueRow label="Current estimate" value={price(facts.monthlyUsd, "Not available")} mono />

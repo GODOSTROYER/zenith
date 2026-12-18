@@ -9,7 +9,7 @@
  * server's `deploy.plan` (blocked / requiresApproval / requiredRole).
  * Production keeps its typed confirmation and approval path (D9), inline.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Play } from "lucide-react";
 import { DetailCard } from "@/components/flow/detail-card";
@@ -30,7 +30,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToasts } from "@/components/ui/toast";
 import type { ActionPlan } from "@/lib/actions/core";
 import { planAction } from "@/lib/client/api";
-import { runInline, shortHash } from "@/lib/client/setup-first-service";
+import { runInline } from "@/lib/client/setup-first-service";
+import { contentHash } from "@/lib/domain/hash";
 import { v1View } from "@/lib/resources/upgrade";
 import { money } from "@/lib/view/cost";
 import { serviceKindOf } from "@/lib/view/service-kind";
@@ -77,30 +78,42 @@ export function ReviewFirstService() {
   const waitingForAdded =
     Boolean(added) && !graceOver && !changeset?.items.some((i) => i.nodeId === added);
 
-  // The server's verdict for this exact changeset.
-  const changesetKey = JSON.stringify(changeset ?? null);
-  const [plan, setPlan] = useState<ActionPlan>();
-  const [planError, setPlanError] = useState<string>();
+  // Bind the card to the exact plan response. An earlier render's response never
+  // authorizes a different environment or a replaced draft, even before effects run.
+  const envId = env?.id;
+  const deployedRevisionId = env?.deployedRevisionId ?? null;
+  const connectionId = env?.connectionId;
+  const environmentHash = env ? contentHash(env) : undefined;
+  const manifestHash = data.manifestHash;
+  const cardToken = envId ? data.deployReviewTokens?.[envId] : undefined;
+  const cardKey = JSON.stringify([projectId, envId, cardToken, manifestHash, environmentHash, changeset]);
+  const [checked, setChecked] = useState<{ key: string; plan?: ActionPlan; error?: string }>();
+  const plan = checked?.key === cardKey ? checked.plan : undefined;
+  const planError = !cardToken ? "The project has not supplied a current review. Refresh to load the latest draft." : checked?.key === cardKey ? checked.error : undefined;
   useEffect(() => {
-    if (!env) return;
+    if (!envId || !connectionId || !environmentHash || !manifestHash || !cardToken) return;
     let alive = true;
-    setPlan(undefined);
-    setPlanError(undefined);
-    planAction("deploy.plan", { scope: { projectId, environmentId: env.id } })
-      .then((p) => alive && setPlan(p))
+    planAction("deploy.plan", {
+      scope: { projectId, environmentId: envId },
+      input: { expectedDraftHash: manifestHash, expectedDeployedRevisionId: deployedRevisionId, expectedConnectionId: connectionId, expectedEnvironmentHash: environmentHash, expectedReviewToken: cardToken },
+    })
+      .then((next) => {
+        if (!alive) return;
+        setChecked(next.blocked || next.reviewedDeployment?.token === cardToken
+          ? { key: cardKey, plan: next }
+          : { key: cardKey, error: "No reviewed plan was returned. Refresh before confirming a deployment." });
+      })
       .catch((e: unknown) => {
         if (!alive) return;
         const { message, fix } = errorText(e);
-        setPlanError(`${message}${fix ? ` ${fix}` : ""}`);
+        setChecked({ key: cardKey, error: `${message}${fix ? ` ${fix}` : ""}` });
       });
-    return () => {
-      alive = false;
-    };
-  }, [projectId, env, changesetKey]);
+    return () => { alive = false; };
+  }, [cardKey, cardToken, projectId, envId, manifestHash, deployedRevisionId, connectionId, environmentHash]);
 
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
-  const [attempt, setAttempt] = useState(0);
+  const sending = useRef(false);
   const [failure, setFailure] = useState<{ message: string; fix?: string }>();
 
   const topActions = (
@@ -148,6 +161,8 @@ export function ReviewFirstService() {
       </FocusedFlow>
     );
 
+  const currentRun = boot?.deployments?.find((d) => d.environmentId === env.id &&
+    (d.id === env.activeDeploymentId || (!!env.deployedRevisionId && d.revisionId === env.deployedRevisionId)));
   if (model.empty || !model.lead)
     return (
       <FocusedFlow ground="dots" back={back} topActions={topActions} title="Review changes" subtitle={model.subtitle}>
@@ -160,11 +175,11 @@ export function ReviewFirstService() {
                 : `The draft matches what ${env.name} runs. Change something on the canvas, or add a service.`
             }
             action={<LinkButton href={href("setup")}>Add a service</LinkButton>}
-            secondaryAction={
-              <LinkButton href={href("")} variant="link">
-                Open the canvas
-              </LinkButton>
-            }
+            secondaryAction={currentRun ? (
+              <LinkButton href={href(`setup/deploy/${currentRun.id}`)} variant="link">View deployment</LinkButton>
+            ) : (
+              <LinkButton href={href("")} variant="link">Open the canvas</LinkButton>
+            )}
           />
         </div>
       </FocusedFlow>
@@ -181,25 +196,31 @@ export function ReviewFirstService() {
   });
 
   const deploy = async () => {
-    if (busy || control.disabled) return;
+    const token = plan?.reviewedDeployment?.token;
+    if (sending.current || control.disabled || !token) return;
+    sending.current = true;
     setBusy(true);
     setFailure(undefined);
-    const outcome = await runInline<{ deploymentId?: string }>("deploy.apply", {
-      scope: { projectId, environmentId: env.id },
-      // Two clicks on the same changeset are the same deployment; `attempt`
-      // only moves after a visible failure, so a retry is a real retry.
-      idempotencyKey: `setup-deploy-${env.id}-${shortHash(changesetKey)}-${attempt}`,
-    });
-    if (!outcome.ok) {
-      setFailure(outcome);
-      setAttempt((n) => n + 1);
+    try {
+      const outcome = await runInline<{ deploymentId?: string }>("deploy.apply", {
+        scope: { projectId, environmentId: env.id },
+        input: { reviewedToken: token },
+        // A lost HTTP response, double-click or reload is the SAME intent.
+        idempotencyKey: `reviewed-deploy-${token}`,
+      });
+      if (!outcome.ok) {
+        setFailure(outcome);
+        refresh();
+        return;
+      }
+      toasts.push({ kind: "ok", title: outcome.summary });
+      refresh();
+      if (outcome.data.deploymentId) router.push(href(`setup/deploy/${outcome.data.deploymentId}`));
+      else router.push(href("deploys"));
+    } finally {
+      sending.current = false;
       setBusy(false);
-      return;
     }
-    toasts.push({ kind: "ok", title: outcome.summary });
-    refresh();
-    if (outcome.data.deploymentId) router.push(href(`setup/deploy/${outcome.data.deploymentId}`));
-    else router.push(href("deploys"));
   };
 
   const est = <span className="ml-1 text-[12px] font-normal text-ink-faint">est.</span>;
@@ -334,6 +355,7 @@ export function ReviewFirstService() {
             <Callout tone="err" compact>
               <p className="text-ink">{failure.message}</p>
               {failure.fix && <p className="mt-1 text-ink-mute">{failure.fix}</p>}
+              <LinkButton href={href("deploys")} variant="link">Check deployment history</LinkButton>
             </Callout>
           )}
         </div>

@@ -20,6 +20,14 @@ async function click(label: string) { await act(async () => button(label).click(
 async function input(element: HTMLTextAreaElement, value: string) { await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(element, value); element.dispatchEvent(new Event("input", { bubbles: true })); }); }
 
 describe("provider choices remain truthful and explicit", () => {
+  it("does not recommend managed Kubernetes as an AWS beta path", async () => {
+    const { providers, connections } = starterBoot();
+    const catalog = [...providers.filter(p => p.id !== "zenith"), { ...providers[0], id: "zenith" as const, displayName: "Zenith managed" }];
+    await render(<StepProvider awsOnly providers={catalog} connections={connections} loading={false} onBack={vi.fn()} onNext={vi.fn()} />);
+    expect(button("Zenith managed").disabled).toBe(true);
+    expect(host.textContent?.match(/Coming soon/g)).toHaveLength(1);
+    expect(host.querySelector('button[role="radio"][id="guide-provider-aws"]')).not.toBeNull();
+  });
   it("requires a selection, allows AWS Preview, and disables future providers", async () => {
     const boot = starterBoot(); const next = vi.fn();
     await render(<StepProvider {...boot} loading={false} onBack={vi.fn()} onNext={next} />);

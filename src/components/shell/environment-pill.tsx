@@ -19,6 +19,8 @@ import { Popover } from "@/components/ui/popover";
 import { money } from "@/lib/view/cost";
 import { cx } from "@/lib/format";
 import type { Environment } from "@/lib/domain/types";
+import { storedPreviewReviewAt } from "@/lib/domain/preview-review";
+import { PreviewLifetime } from "./preview-lifetime";
 import { useProjectData } from "./project-context";
 import { useShell } from "./shell-context";
 import { useProjectHref } from "./use-project-href";
@@ -176,6 +178,11 @@ export function EnvironmentSwitcher({ onClose }: { onClose: () => void }) {
                     <span className="font-sans text-ink-faint">—</span>
                   )}
                 </span>
+                {storedPreviewReviewAt(env) && (
+                  <span className="col-span-2 pl-4 text-[12.5px]">
+                    <PreviewLifetime environment={env} connection={boot?.connections.find((c) => c.id === env.connectionId)} compact />
+                  </span>
+                )}
               </button>
             </li>
           );

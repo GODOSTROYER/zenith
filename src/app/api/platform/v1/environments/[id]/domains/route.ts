@@ -12,6 +12,7 @@ import { z } from "zod";
 import { platformBroker } from "@/lib/capabilities/platform";
 import { assertManagedProvider, requireManagedEnvironment } from "@/lib/managed-serving/access";
 import { claimCustomDomain, listCustomDomains } from "@/lib/managed-serving/domain-service";
+import { stagingCnameRecord } from "@/lib/managed-serving/staging-cname";
 import { GRACE_MS, MAX_DOMAINS_PER_ENVIRONMENT, PENDING_TTL_MS, PROOF_TTL_MS, RENEWAL_WINDOW_MS } from "@/lib/managed-serving/domains";
 import { assertBrowserSession } from "../../../_lib/browser";
 import { parseWith, platformRoute, readJson } from "../../../_lib/http";
@@ -26,12 +27,17 @@ const DAY = 86_400_000;
 
 export const GET = platformRoute<{ id: string }>(async (req, { id }) => {
   const caller = await callerOf(req);
-  await requireManagedEnvironment((await platformBroker()).deps, caller.principal, { workspaceId: caller.workspaceId, environmentId: id }, "member");
-  const domains = await managedRefusals(async () => listCustomDomains(await readDomainDeps(), { workspaceId: caller.workspaceId, environmentId: id }));
+  const scope = { workspaceId: caller.workspaceId, environmentId: id };
+  const access = await requireManagedEnvironment((await platformBroker()).deps, caller.principal, scope, "member");
+  const domains = await managedRefusals(async () => listCustomDomains(await readDomainDeps(), scope));
+  const stagingRouting = stagingCnameRecord({
+    ...scope, environmentClass: access.environmentClass, provider: access.provider,
+  }, domains, process.env.ZENITH_STAGING_DOMAIN_CNAME);
   return {
     body: {
       environmentId: id,
       domains,
+      ...(stagingRouting ? { stagingRouting } : {}),
       policy: { maxPerEnvironment: MAX_DOMAINS_PER_ENVIRONMENT, proofValidDays: PROOF_TTL_MS / DAY, renewalWindowDays: RENEWAL_WINDOW_MS / DAY, graceDays: GRACE_MS / DAY, pendingChallengeDays: PENDING_TTL_MS / DAY, provisional: true },
     },
   };

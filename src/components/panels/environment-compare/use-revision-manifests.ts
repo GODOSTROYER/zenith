@@ -16,30 +16,34 @@ export interface RevisionManifests {
   retry(): void;
 }
 
-export function useRevisionManifests(sourceId: string | undefined, targetId: string | undefined, enabled: boolean): RevisionManifests {
+export function useRevisionManifests(projectId: string, sourceId: string | undefined, targetId: string | undefined, enabled: boolean): RevisionManifests {
   const [cache, setCache] = useState<Record<string, Revision>>({});
   const [failed, setFailed] = useState<{ key: string; error: unknown }>();
   const [attempt, setAttempt] = useState(0);
-  const key = `${sourceId ?? ""}|${targetId ?? ""}|${attempt}`;
+  const key = JSON.stringify([projectId, sourceId, targetId, attempt]);
 
   useEffect(() => {
     if (!enabled) return;
-    const missing = [sourceId, targetId].filter((id): id is string => Boolean(id) && !cache[id!]);
+    const missing = [sourceId, targetId].filter((id): id is string => Boolean(id) && cache[id!]?.projectId !== projectId);
     if (missing.length === 0) return;
     let live = true;
-    Promise.all(missing.map((id) => api<{ revision: Revision }>(`/api/revisions/${encodeURIComponent(id)}`)))
+    Promise.all(missing.map(async (id) => {
+      const got = await api<{ revision: Revision }>(`/api/revisions/${encodeURIComponent(id)}`);
+      if (got.revision?.id !== id || got.revision?.projectId !== projectId) throw new Error("The revision no longer matches this project and environment.");
+      return got.revision;
+    }))
       .then((got) => {
         if (!live) return;
-        setCache((c) => ({ ...c, ...Object.fromEntries(got.map((g) => [g.revision.id, g.revision])) }));
+        setCache((c) => ({ ...c, ...Object.fromEntries(got.map((g) => [g.id, g])) }));
       })
       .catch((error: unknown) => live && setFailed({ key, error }));
     return () => {
       live = false;
     };
-  }, [enabled, sourceId, targetId, cache, key]);
+  }, [enabled, projectId, sourceId, targetId, cache, key]);
 
-  const source = sourceId ? cache[sourceId] : undefined;
-  const target = targetId ? cache[targetId] : undefined;
+  const source = sourceId && cache[sourceId]?.projectId === projectId ? cache[sourceId] : undefined;
+  const target = targetId && cache[targetId]?.projectId === projectId ? cache[targetId] : undefined;
   const error = failed?.key === key ? failed.error : undefined;
   const loading = enabled && !error && ((Boolean(sourceId) && !source) || (Boolean(targetId) && !target));
   return { source, target, loading, error, retry: () => setAttempt((n) => n + 1) };

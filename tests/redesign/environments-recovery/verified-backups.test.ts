@@ -37,11 +37,24 @@ describe("verified backup evidence",()=>{
     expect(verifiedDatabaseExports(response(),inventory.rows[1],scope)).toEqual([]);
   });
 
+  it("refuses duplicate identities even across unmatched rows and sorts scoped exports by timestamp", () => {
+    expect(matchingDatabase({ ...inventory, rows: [...inventory.rows, { ...inventory.rows[1], id: "rs" }] }, scope.environmentId, source)).toBeUndefined();
+    const duplicate = { ...point, workspaceId: "other" };
+    const later = { ...point, id: "later", verifiedAt: "2026-12-17T00:05:00+00:00" };
+    const earlier = { ...point, id: "earlier", verifiedAt: "2026-12-17T02:00:00+03:00" };
+    const missingOperation = { ...point, id: "not-linkable", operationId: "" };
+    expect(verifiedDatabaseExports(response({ exports: [point, later, earlier, duplicate, missingOperation] }), inventory.rows[0], scope)
+      .map(p => p.id)).toEqual(["later", "earlier"]);
+  });
+
   it("links copy status to the exact export and recorded digest; mismatch cannot become pass",()=>{
     const mismatch = {...restore,id:"mismatch",status:"mismatch" as const,observedContentDigest:"b".repeat(64)};
     const evidence = response({restores:[restore,mismatch,{...mismatch,id:"lying",status:"verified"},{...restore,id:"origin",targetResourceId:"rs"},{...restore,id:"foreign",environmentId:"other"}]});
     expect(matchingCopyReceipts(evidence,scope,[point]).map(r=>[r.record.id,r.verdict])).toEqual([["prs","verified"],["mismatch","mismatch"]]);
     expect(matchingCopyReceipts(evidence,scope,[])).toEqual([]);
+    expect(matchingCopyReceipts(evidence, scope, [{ ...point, projectId: "unrelated" }])).toEqual([]);
+    expect(matchingCopyReceipts(response({ restores: [{ ...restore, verifiedAt: "2026-12-16T23:59:59Z" }] }), scope, [point])).toEqual([]);
+    expect(matchingCopyReceipts(response({ restores: [restore, { ...restore, targetAddress: "postgres/conflicting" }] }), scope, [point])).toEqual([]);
   });
 
   it("retains both database names, detects generated key changes and never creates a connection switch",()=>{
@@ -53,6 +66,19 @@ describe("verified backup evidence",()=>{
     expect(review?.proposedKeys).toContain("LEDGER_RESTORE_URL");
     expect(review?.blocked).toContain("No approved cutover");
     expect(restoreCutoverReview({manifest,source,target:copy,serviceId:"ghost",environment:{name:"Production",class:"production"}})).toBeUndefined();
+  });
+
+  it("shows collisions and additional consumers even when a URL alias is stable", () => {
+    const app = svc("api", { env: [{ key: "LEDGER_RESTORE_HOST", value: "pretend" }] });
+    const manifest = { ...emptyManifest(), resources: [source, copy], services: [app, svc("worker")], bindings: [
+      { id: "sql", from: app.id, to: source.id, capability: "sql" as const, envAlias: "DATABASE_URL" },
+      { id: "also-sql", from: "worker", to: source.id, capability: "sql" as const },
+    ] };
+    const review = restoreCutoverReview({ manifest, source, target: copy, serviceId: app.id, environment: { name: "Preview", class: "sandbox" } });
+    expect(review?.fromKeys[0]).toBe("DATABASE_URL");
+    expect(review?.proposedKeys[0]).toBe("DATABASE_URL");
+    expect(review).toMatchObject({ keysChange: true, keyConflicts: ["LEDGER_RESTORE_HOST"], otherConsumers: 1 });
+    expect(JSON.stringify(review)).not.toContain("pretend");
   });
 
   it("uses actual scoped previous live history, including a higher number after a rollback",()=>{

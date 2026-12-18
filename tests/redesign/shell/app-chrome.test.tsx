@@ -132,13 +132,14 @@ describe("the top bar for the route", () => {
     expect(host.textContent).toContain("Working surface");
   });
 
-  it("shows the project breadcrumb, Gimbal and Share at project level", async () => {
+  it("shows the project breadcrumb, Gimbal and the restricted project link at project level", async () => {
     await render();
     const crumb = header().querySelector('[data-tour="project-breadcrumb"]')!;
     expect(crumb.querySelector('a[href="/overview"]')).not.toBeNull();
     expect(crumb.textContent).toContain("Atlas");
     expect(header().querySelector('[data-tour="ask-gimbal"]')?.getAttribute("href")).toBe("/p/atlas?panel=gimbal");
-    expect(header().querySelector('[data-tour="share"]')?.textContent).toBe("Share");
+    const projectLink = header().querySelector('button[data-tour="share"][aria-haspopup="dialog"]');
+    expect(projectLink?.textContent).toBe("Project link");
     expect(header().querySelector('[title^="Workspace ·"]')).toBeNull();
     expect(host.querySelector('nav[data-tour="workspace-tabs"]')).toBeNull();
   });

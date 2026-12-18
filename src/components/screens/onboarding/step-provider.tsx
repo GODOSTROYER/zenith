@@ -5,6 +5,7 @@ import { ArrowRight, Lock, RefreshCw } from "lucide-react";
 import { api, useJson } from "@/lib/client/api";
 import type { CloudConnection } from "@/lib/domain/types";
 import { cx } from "@/lib/format";
+import { isUpcomingCloudOption } from "@/lib/view/setup-connections";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -33,7 +34,7 @@ export function StepProvider({ providers, connections, loading, initialChoice, o
   // enabled later from the project (audit B3). It is explained, never offered as
   // a choice that would fail on "Create".
   const managedOffered = providers.some((p) => p.id === "zenith");
-  const selectable = providers.filter((p) => p.id !== "zenith" && (p.availability === "available" || p.id === "aws" && p.availability === "preview"));
+  const selectable = providers.filter((p) => p.id !== "zenith" && !isUpcomingCloudOption(p.id) && (p.availability === "available" || p.id === "aws" && p.availability === "preview"));
   const future = [
     ...providers.filter((p) => p.id !== "zenith" && !selectable.some((s) => s.id === p.id)),
     ...[{ id: "azure", displayName: "Azure" }, { id: "oracle", displayName: "Oracle Cloud" }].filter((p) => !providers.some((s) => s.id === p.id)).map((p) => ({ ...p, availability: "planned" as const, tagline: "Provider support is not implemented.", regions: [] })),
@@ -86,7 +87,23 @@ export function StepProvider({ providers, connections, loading, initialChoice, o
     <div className="border-y border-line py-5"><h3 className="text-sm font-medium text-ink">Access and limits</h3><ul className="mt-3 space-y-2 text-sm text-ink-mute">{permissions.map((permission) => <li key={permission} className="flex gap-2"><Lock className="mt-1 h-3.5 w-3.5 shrink-0 text-signal" /><span>{permission}</span></li>)}</ul>
       {existing && <p className="mt-3 text-xs text-ink-faint">Existing connection: {existing.label} · {existing.status}. These are declared permissions; this screen does not grant access or recheck the saved connection.</p>}
     </div>
-    <details className="border-b border-line pb-4"><summary className="cursor-pointer text-sm text-ink-mute">Providers coming later</summary><ul className="mt-3 divide-y divide-line">{future.map((p) => <li key={p.id}><button type="button" disabled title="This provider is not implemented." className="flex w-full flex-wrap justify-between gap-2 py-3 text-left"><span className="text-sm text-ink">{p.displayName}</span><span className="text-xs text-ink-faint">Not implemented</span></button></li>)}</ul></details>
+    {future.length > 0 && (
+      <section aria-labelledby="guide-future-providers" className="rounded-card border border-line bg-bg2 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="guide-future-providers" className="text-sm font-medium text-ink-mute">More cloud providers</h3>
+          <Chip tone="neutral">Coming soon</Chip>
+        </div>
+        <ul className="mt-3 flex flex-wrap gap-2" aria-label="Not available in this picker">
+          {future.map((p) => (
+            <li key={p.id}>
+              <button type="button" disabled className="cursor-not-allowed rounded-md border border-line px-3 py-1.5 text-left text-sm text-ink-faint">
+                {p.displayName}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
     <div className="flex flex-wrap gap-2"><Button variant="quiet" onClick={onBack}>Back</Button><Button variant="primary" disabled={blocked} disabledReason={!chosen ? "Choose a provider explicitly." : "Start LocalStack and use Recheck LocalStack before continuing."} onClick={() => chosen && !blocked && onNext({ providerId: chosen.id, connectionId: existing?.id, displayName: chosen.displayName })} icon={<ArrowRight className="h-3.5 w-3.5" />}>{chosen ? `Continue with ${chosen.displayName}` : "Choose a provider"}</Button></div>
   </div>;
 }

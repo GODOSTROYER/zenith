@@ -342,6 +342,8 @@ export interface Environment {
   managementMode?: ManagementMode;
   /** the cloud/region chosen for this environment, when one was chosen */
   target?: EnvironmentTarget;
+  /** Explicit Sandbox preview review deadline. Absent means persistent; due never means delete. */
+  previewReviewAt?: string;
   createdAt: string;
 }
 

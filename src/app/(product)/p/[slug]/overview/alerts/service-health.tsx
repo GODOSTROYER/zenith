@@ -1,25 +1,17 @@
 "use client";
-/**
- * "Service health" (27): every service and resource of the running revision
- * with its REAL status (simulated health, PLAN D6 words) and example CPU and
- * memory figures from the metrics stub — one example-data chip for those two
- * columns, one "simulated" chip for the status words.
- */
+/** Simulated status and independent, scoped CPU and memory reads. */
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { ServiceMark, type ServiceMarkKind } from "@/components/marks";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ExampleDataChip } from "@/components/screens/example-data-chip";
-import { PHONE_TOOLTIP_END } from "./phone-tooltip";
 import { SimulatedChip } from "@/components/screens/badges";
-import { useStubRead } from "@/components/screens/use-stub";
-import { metrics } from "@/lib/stubs/metrics";
-import type { NodeRef } from "@/lib/stubs/shared";
 import type { ServiceStatusView } from "@/lib/view/service-status";
 import { formatMetric, healthySummary } from "@/lib/view/project-views-model";
 import { cpuBarWidth, cpuHot } from "@/lib/view/project-views-alerts";
 import { cx } from "@/lib/format";
+import { useDashboardMetrics } from "@/lib/client/dashboard-observability";
+import { observationNote, observationValue } from "@/lib/view/dashboard-observability";
 
 export interface HealthRow {
   id: string;
@@ -32,7 +24,7 @@ export interface HealthRow {
 export interface ServiceHealthProps {
   rows: HealthRow[];
   envId: string;
-  now: string;
+  revisionId?: string;
   loading: boolean;
   /** health status words come from the log simulator */
   simulated: boolean;
@@ -40,9 +32,8 @@ export interface ServiceHealthProps {
   empty?: React.ReactNode;
 }
 
-export function ServiceHealth({ rows, envId, now, loading, simulated, empty }: ServiceHealthProps) {
-  const nodes: NodeRef[] = rows.map((r) => ({ id: r.id, name: r.name }));
-  const usage = useStubRead(metrics.currentAll, envId, { nodes, now });
+export function ServiceHealth({ rows, envId, revisionId, loading, simulated, empty }: ServiceHealthProps) {
+  const usage = useDashboardMetrics(rows.length ? envId : undefined, undefined, "15m", revisionId);
   const { healthy, total } = healthySummary(rows.map((r) => r.status));
 
   return (
@@ -57,7 +48,7 @@ export function ServiceHealth({ rows, envId, now, loading, simulated, empty }: S
               {total ? `${healthy} of ${total} checked healthy` : "Health unavailable"}
             </span>
             {simulated && total > 0 && <SimulatedChip title="Status words come from Zenith's log simulator, not from the running services." />}
-            <ExampleDataChip stubId="metrics.currentAll" className={PHONE_TOOLTIP_END} />
+            <span>{usage.note}</span>
           </div>
         )}
       </div>
@@ -73,7 +64,7 @@ export function ServiceHealth({ rows, envId, now, loading, simulated, empty }: S
       ) : (
         <table className="mt-3 w-full table-fixed border-collapse text-left text-[14px]">
           <caption className="sr-only">
-            Status, CPU and memory of every service. CPU and memory are example figures.
+            Status, and available CPU and memory for each service.
           </caption>
           <thead>
             <tr className="border-b border-line text-[13px] text-ink-mute">
@@ -96,7 +87,9 @@ export function ServiceHealth({ rows, envId, now, loading, simulated, empty }: S
           </thead>
           <tbody>
             {rows.map((row) => {
-              const m = usage.data?.[row.id];
+              const signals = usage.data?.rows.find((entry) => entry.serviceId === row.id)?.signals;
+              const cpu = observationValue(signals?.cpu);
+              const memory = observationValue(signals?.memory);
               return (
                 <tr key={row.id} className="border-b border-line hover:bg-inset">
                   <td className="py-3.5 pr-3">
@@ -112,22 +105,23 @@ export function ServiceHealth({ rows, envId, now, loading, simulated, empty }: S
                     <StatusBadge tone={row.status.tone}>{row.status.label}</StatusBadge>
                   </td>
                   <td className="py-3.5 pr-3">
-                    {m ? (
+                    {cpu !== undefined ? (
                       <span className="flex items-center gap-3">
                         <span aria-hidden="true" className="hidden h-1.5 w-[72px] shrink-0 overflow-hidden rounded-full bg-inset sm:block">
                           <span
-                            className={cx("block h-full rounded-full", cpuHot(m.cpuPct) ? "bg-warn" : "bg-ink-faint")}
-                            style={{ width: `${cpuBarWidth(m.cpuPct)}%` }}
+                            className={cx("block h-full rounded-full", cpuHot(cpu) ? "bg-warn" : "bg-ink-faint")}
+                            style={{ width: `${cpuBarWidth(cpu)}%` }}
                           />
                         </span>
-                        <span className="font-medium tabular-nums text-ink">{formatMetric("cpu", m.cpuPct)}</span>
+                        <span className="font-medium tabular-nums text-ink">{formatMetric("cpu", cpu)}</span>
                       </span>
                     ) : (
-                      <Skeleton width="4rem" />
+                      <span title={observationNote(signals?.cpu?.state ?? usage.state)}>—</span>
                     )}
                   </td>
                   <td className="hidden py-3.5 pr-3 tabular-nums text-ink-mute sm:table-cell">
-                    {m ? formatMetric("memory", m.memoryMiB) : <Skeleton width="3rem" />}
+                    {memory !== undefined ? formatMetric("memory", memory)
+                      : <span title={observationNote(signals?.memory?.state ?? usage.state)}>—</span>}
                   </td>
                   <td className="py-3.5 text-right align-middle">
                     <Link href={row.href} tabIndex={-1} aria-hidden="true" className="inline-flex align-middle text-ink-mute">

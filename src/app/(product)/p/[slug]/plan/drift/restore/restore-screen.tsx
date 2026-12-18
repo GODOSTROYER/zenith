@@ -9,6 +9,7 @@ import { useSelectedEnv } from "@/components/screens/project-data";
 import { useProjectHref } from "@/components/shell/use-project-href";
 import { Callout } from "@/components/ui/callout";
 import { useEnvironmentDrift } from "@/lib/client/plan-release-drift";
+import type { Environment } from "@/lib/domain/types";
 import { driftFieldLabel, driftState, findRestoreTarget, restoreSentence, type RestoreTarget } from "@/lib/view/plan-release-drift";
 import { envDisplayName } from "@/lib/view/plan-release-manifest";
 import { LinkButton } from "../../../draft/readiness/_shared/link-button";
@@ -41,6 +42,10 @@ function Comparison({target, revision, simulated}: { target: RestoreTarget; revi
 /** Review a real observation only; this provider has no priced, field-level restore plan. */
 export function RestoreScreen() {
   const {env} = useSelectedEnv();
+  return <ScopedRestoreScreen key={env?.id ?? "none"} env={env} />;
+}
+
+function ScopedRestoreScreen({ env }: { env: Environment | undefined }) {
   const href = useProjectHref();
   const query = useSearchParams();
   const router = useRouter();
@@ -48,7 +53,8 @@ export function RestoreScreen() {
   const fetch = useEnvironmentDrift(env?.id, Boolean(env?.deployedRevisionId));
   const state = driftState({deployed:Boolean(env?.deployedRevisionId), data:fetch.data, error:fetch.error});
   const name = env ? envDisplayName(env.name) : "This environment";
-  const target = state.kind === "drift" ? findRestoreTarget(state.drift, query.get("node"), query.get("field")) : null;
+  const stale = (state.kind === "drift" || state.kind === "clear") && state.drift.revision.id !== env?.deployedRevisionId;
+  const target = state.kind === "drift" && !stale ? findRestoreTarget(state.drift, query.get("node"), query.get("field")) : null;
   useEffect(() => {
     const close = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) router.push(back); };
     document.addEventListener("keydown", close);
@@ -58,9 +64,10 @@ export function RestoreScreen() {
     <PageHeader title="Compare running and saved values" back={{href:back,label:"Drift"}} meta={target ? restoreSentence(target) : "Review the running setting against the saved revision."}
       secondaryActions={<span className="text-[13px] text-ink-mute">{name}</span>} className="mb-6 sm:mb-6" />
     {state.kind !== "clear" && state.kind !== "drift" ? <DriftStateNotice state={state} envName={name} draftHref={href("draft")} onRetry={fetch.refresh} retrying={fetch.loading} /> :
+      stale ? <Callout tone="info" title="The deployed revision changed"><p>Check the selected environment again. Values from the previous revision are not used in this review.</p><button type="button" className="mt-2 font-semibold text-signal-text hover:underline" onClick={fetch.refresh}>Check again</button></Callout> :
       !target || !env ? <Callout tone="info" title="No matching difference"><p>This setting isn’t currently listed as drifted. <Link className="font-semibold text-signal-text hover:underline" href={back}>View current differences</Link>.</p></Callout> : <>
         <Comparison target={target} revision={state.drift.revision.number} simulated={state.drift.simulated} />
-        <p className="mt-4 text-[14px] text-ink-mute">No field-level restoration plan is available. This comparison does not change your draft or running resources.</p>
+        <p className="mt-4 text-[14px] text-ink-mute">Field-level restoration is not enabled. Review the affected resources and existing deployment approval before any future repair. This comparison does not change your draft or running resources.</p>
         <div className="mt-5 flex justify-end"><LinkButton href={back} className="min-w-28">Back to drift</LinkButton></div>
       </>}
   </PageLayout>;

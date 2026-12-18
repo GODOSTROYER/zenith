@@ -93,7 +93,7 @@ export function AlertsScreen() {
         envName={envName}
         deployed={sys.deployed}
         service={service}
-        now={sys.now}
+        revisionId={sys.running?.id}
         logsHref={href("logs", { service: service?.id, since: logsSince(view, sys.now) })}
         incidentHref={alertId ? href("", { panel: "incident", alert: alertId }) : undefined}
         deploysHref={href("deploys")}
@@ -114,7 +114,7 @@ export function AlertsScreen() {
         <ServiceHealth
           rows={rows}
           envId={envId}
-          now={sys.now}
+          revisionId={sys.running?.id}
           loading={sys.runningLoading}
           simulated={sys.health?.simulated ?? true}
           empty={
@@ -139,7 +139,7 @@ export function AlertsScreen() {
         <MetricsSummary
           envId={envId}
           service={service}
-          now={sys.now}
+          revisionId={sys.running?.id}
           hrefFor={(metric) => href("metrics", { service: service.id, metric })}
         />
       )}
@@ -154,9 +154,9 @@ export function AlertsScreen() {
         incidentHref={(id) => href("", { panel: "incident", alert: id })}
       />
       <Thresholds
-        projectId={sys.projectId}
         envId={envId}
         serviceId={service?.id}
+        revisionId={sys.running?.id}
         rules={feed.rules}
         kinds={feed.data?.kinds}
         ruleShortfall={ruleShortfall}

@@ -8,12 +8,13 @@
  *   - `serviceStatus()` (this folder) over `GET /api/health/[envId]` — the log
  *     simulator: always `simulated`, no HTTP status code, optional `latencyMs`
  *   - the environment's changeset item for the service (a path saved but not deployed)
- *   - the `healthChecks.*` stubs (`src/lib/stubs/health-checks.ts`) for every
- *     other setting, and for the example check run
+ *   - provider defaults are rendered by health-probe-settings (no live query).
  *
  * What providers do without a path: AWS and the sandbox probe "/", GCP falls
  * back to a TCP startup probe (emitters.ts:977, cloud-run-service.ts:127).
  */
+import { checkHealthPath, type HealthPathCheck } from "@/lib/domain/health-path";
+export { checkHealthPath } from "@/lib/domain/health-path";
 import type { ChangeItem, Resource, Service } from "@/lib/domain/types";
 import { roleReaches, type WorkspaceRole } from "@/lib/domain/roles";
 import type { ServiceHealthLike, ServiceStatusView } from "./service-status";
@@ -77,30 +78,21 @@ export function healthTargetNotice(target: Exclude<HealthTarget, { kind: "servic
 /** Shown when `healthPath` is unset: what the providers fall back to. */
 export const DEFAULT_PROBE_NOTE = "Not set — providers request / (Google Cloud checks the port instead)";
 
-export type HealthPathCheck = { ok: true; value: string } | { ok: false; error: string };
-
-/** Validate a typed path. The action accepts any string, so the panel holds the line. */
-export function checkHealthPath(raw: string): HealthPathCheck {
-  const value = raw.trim();
-  if (!value) return { ok: false, error: "Enter a path, such as /health. Health checks can't be switched off yet." };
-  if (!value.startsWith("/")) return { ok: false, error: "Start the path with /, such as /health." };
-  if (/\s/.test(value)) return { ok: false, error: "A path can't contain spaces." };
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) || value.startsWith("//"))
-    return { ok: false, error: "Enter only the path, not a full address." };
-  if (value.length > 200) return { ok: false, error: "Keep the path under 200 characters." };
-  return { ok: true, value };
+/** A blank draft is an explicit removal of the custom path. */
+export function checkHealthPathDraft(draft: string): HealthPathCheck | { ok: true; value: null } {
+  return draft.trim() ? checkHealthPath(draft) : { ok: true, value: null };
 }
 
-/** True when `draft` is a valid path that differs from what the service stores. */
+/** True when the draft differs from the stored custom path. */
 export function healthPathChanged(stored: string | undefined, draft: string): boolean {
-  const check = checkHealthPath(draft);
-  return check.ok && check.value !== (stored ?? "");
+  const check = checkHealthPathDraft(draft);
+  return check.ok && check.value !== (stored || null);
 }
 
-/** The input for `system.updateService` — only the path; nothing else on this screen is stored. */
-export function healthPathUpdateInput(serviceId: string, draft: string): { serviceId: string; healthPath: string } {
-  const check = checkHealthPath(draft);
-  return { serviceId, healthPath: check.ok ? check.value : draft };
+/** An invalid draft has no action input at all. */
+export function healthPathUpdateInput(serviceId: string, draft: string) {
+  const check = checkHealthPathDraft(draft);
+  return check.ok ? { serviceId, healthPath: check.value } : null;
 }
 
 /**

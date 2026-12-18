@@ -8,8 +8,8 @@
  * Region, Secrets (per environment by construction), Database (each
  * environment provisions its own, nothing copies data), the plan and apply.
  * Per-node prices use the same server-side pricing model as a deploy plan.
- * Not available: a per-environment service subset, reduced capacity and expiry
- * (`environments.overlay`, `environments.lifetime`) — shown read-only and said so.
+ * New staging environments stay persistent. Service/capacity overlays are
+ * unavailable; only existing isolated Sandbox previews may opt into a review.
  */
 import { useEffect, useMemo, useState } from "react";
 import { GitBranch, Plus } from "lucide-react";
@@ -27,7 +27,6 @@ import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Skeleton } from "@/components/ui/skeleton";
-import { environments as envStubs } from "@/lib/stubs/environments";
 import type { NodeRef } from "@/lib/stubs/shared";
 import { roleShortfall } from "@/lib/domain/roles";
 import { serviceKind } from "@/lib/view/service-kind";
@@ -252,7 +251,7 @@ function Loaded({
                   const usd = estimate.data?.perNodeMonthlyUsd[n.id];
                   return (
                     <li key={n.id} className="flex min-h-10 items-center justify-between gap-3">
-                      <span className="flex min-w-0 items-center gap-2.5" title={envStubs.overlay.info.label}>
+                      <span className="flex min-w-0 items-center gap-2.5" title="Service selection is shared across this project">
                         <input
                           type="checkbox"
                           checked
@@ -280,7 +279,7 @@ function Loaded({
           <KeyValueList divided aria-label="Environment settings" className="border-t border-line">
             <KeyValueRow
               label="Capacity"
-              value={!source || source.class === "production" ? "Same as Production" : `Same as ${source.name}`}
+              value="Shared project settings"
             />
             <KeyValueRow
               label="Hosting"
@@ -334,7 +333,7 @@ function Loaded({
           </KeyValueList>
           <p className="-mt-2 text-[12.5px] leading-5 text-ink-mute">
             Nothing copies data: each environment provisions its own databases. Variables come from the project&apos;s
-            shared configuration; secrets are set per environment. {envStubs.lifetime.info.label}.
+            shared configuration; secrets are set per environment. New staging environments stay persistent.
           </p>
         </div>
       </PanelBody>

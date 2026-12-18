@@ -7,22 +7,19 @@ import { Button } from "@/components/ui/button";
 import { MemberIdentity } from "@/components/screens/member-identity";
 import { GimbalNote } from "@/components/screens/gimbal-note";
 import { ErrorNote } from "@/components/screens/action-confirm";
-import { useStubAction } from "@/components/screens/use-stub";
 import { TeamRolePicker } from "@/components/workspace/team-role-picker";
 import { TeamDeployAccess } from "@/components/workspace/team-deploy-access";
 import { changeRole, copyText, inviteLink, removeMember, renewInvite, revokeInvite, type SharingPayload } from "@/lib/client/team-access-sharing";
 import type { Environment } from "@/lib/domain/types";
 import type { WorkspaceRole } from "@/lib/domain/roles";
-import { access } from "@/lib/stubs/access";
 import type { MemberRow, InviteRow } from "@/lib/view/team-access-members";
 import { LinkButton } from "../approvals/parts";
 
-export function ManageAccessSheet({row, data, environments, projectId, close, refresh}:{row:MemberRow;data:SharingPayload;environments:Environment[];projectId:string;close:()=>void;refresh:()=>void}) {
+export function ManageAccessSheet({row, data, environments, close, refresh}:{row:MemberRow;data:SharingPayload;environments:Environment[];close:()=>void;refresh:()=>void}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [notice, setNotice] = useState("");
-  const [confirm, setConfirm] = useState<"project" | "workspace" | null>(null);
-  const revoke = useStubAction(access.revokeProject);
+  const [confirmRemoval, setConfirmRemoval] = useState(false);
   const lock = row.isOwner ? "Transfer ownership in General before changing the owner’s role." : !row.canManage ? "You do not have permission to change this role." : undefined;
   const write = async (role:WorkspaceRole) => {
     if (busy || lock || role === row.role) return;
@@ -31,7 +28,7 @@ export function ManageAccessSheet({row, data, environments, projectId, close, re
     catch(cause){ setError(cause); } finally { setBusy(false); }
   };
   const removeFromWorkspace = async () => {
-    if (busy || lock || row.you || confirm !== "workspace") return;
+    if (busy || lock || row.you || !confirmRemoval) return;
     setBusy(true); setError(undefined);
     try { await removeMember(data.workspace.id, row.member.id); refresh(); close(); }
     catch (cause) { setError(cause); } finally { setBusy(false); }
@@ -45,30 +42,19 @@ export function ManageAccessSheet({row, data, environments, projectId, close, re
       <TeamRolePicker value={row.role} environments={environments} onChange={write} canGrantAdmin={data.canManageAdmins} readOnlyReason={busy ? "Saving the workspace role…" : lock}/>
       {lock && <p className="text-sm text-ink-mute">{lock}</p>}
       {error ? <ErrorNote error={error}/> : null}{notice && <p role="status" className="text-sm text-ink-mute">{notice}</p>}
-      <TeamDeployAccess role={row.role} memberId={row.member.id} projectId={projectId} workspaceId={data.workspace.id} environments={environments} readOnlyReason={lock}/>
+      <TeamDeployAccess role={row.role} environments={environments}/>
       <LinkButton href={"/workspace/approvals?member="+encodeURIComponent(row.member.id)} icon={<Eye className="size-4"/>}>Preview as {row.member.name.split(" ")[0]}</LinkButton>
       <GimbalNote>Gimbal follows the same permissions.</GimbalNote>
-      {!lock && (confirm === "project" ? (
-        <div className="rounded-card border border-line p-4 text-sm">
-          <p>Project-level access is not available yet. Workspace membership will not change.</p>
-          <div className="mt-3 flex gap-2">
-            <Button onClick={() => setConfirm(null)}>Cancel</Button>
-            <Button onClick={async () => { await revoke.run({workspaceId:data.workspace.id, memberId:row.member.id, projectId}); setConfirm(null); }}>Check project access</Button>
-          </div>
-        </div>
-      ) : confirm === "workspace" ? (
+      {!lock && !row.you && (confirmRemoval ? (
         <div className="rounded-card border border-line p-4 text-sm">
           <p>Remove <strong>{row.member.name}</strong> from <strong>{data.workspace.name}</strong>? They will lose access to every project, and their pending invitation links will stop working.</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button disabled={busy} disabledReason="Removing member…" onClick={() => setConfirm(null)}>Keep member</Button>
+            <Button disabled={busy} disabledReason="Removing member…" onClick={() => setConfirmRemoval(false)}>Keep member</Button>
             <Button variant="danger" busy={busy} onClick={removeFromWorkspace}>Confirm workspace removal</Button>
           </div>
         </div>
       ) : (
-        <div className="flex flex-wrap gap-2">
-          {projectId && <Button variant="ghost" onClick={() => setConfirm("project")}>Remove project access</Button>}
-          {!row.you && <Button variant="ghost" icon={<Trash2 className="size-4"/>} onClick={() => setConfirm("workspace")}>Remove from workspace</Button>}
-        </div>
+        <Button variant="ghost" icon={<Trash2 className="size-4"/>} onClick={() => setConfirmRemoval(true)}>Remove from workspace</Button>
       ))}
     </div>
   </Drawer>;

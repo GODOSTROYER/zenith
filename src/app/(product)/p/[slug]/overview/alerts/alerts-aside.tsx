@@ -1,9 +1,5 @@
 "use client";
-/**
- * The right column of 27: the subject's metrics (example data), the REAL
- * recent alerts with their acknowledge action, the alert thresholds (example
- * metric thresholds + the real rules) and the Gimbal link.
- */
+/** Selected-service metrics, preview thresholds, and the existing alert rules. */
 import Link from "next/link";
 import { useId, useState } from "react";
 import { Activity, Bell, CheckCircle2, ChevronDown, ChevronRight, Check, Pencil, Plus } from "lucide-react";
@@ -13,40 +9,37 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { GimbalMark } from "@/components/marks";
-import { ExampleDataChip } from "@/components/screens/example-data-chip";
-import { PHONE_TOOLTIP_END } from "./phone-tooltip";
 import { ErrorNote } from "@/components/screens/action-confirm";
 import { SimulatedChip } from "@/components/screens/badges";
-import { useStubAction, useStubRead } from "@/components/screens/use-stub";
-import { metrics } from "@/lib/stubs/metrics";
-import { alerts as alertStubs } from "@/lib/stubs/alerts";
 import { formatMetric, utcClock, type MetricKeyLike } from "@/lib/view/project-views-model";
-import { thresholdValue, type AlertRowView } from "@/lib/view/project-views-alerts";
+import { type AlertRowView } from "@/lib/view/project-views-alerts";
 import { cx } from "@/lib/format";
+import { useDashboardMetric } from "@/lib/client/dashboard-observability";
+import { observationNote, previewThreshold, THRESHOLD_LIMITS, THRESHOLD_METRICS, type ThresholdMetric } from "@/lib/view/dashboard-observability";
 import { ruleLabel } from "../../observe/alert-labels";
 
 const SECTION = "border-b border-line pb-6 mb-6";
 
 /* --------------------------------- metrics -------------------------------- */
 
-const TILES: { metric: MetricKeyLike; label: string; pick: "p95Ms" | "cpuPct" | "errorRatePct" }[] = [
-  { metric: "latency_p95", label: "Response", pick: "p95Ms" },
-  { metric: "cpu", label: "CPU", pick: "cpuPct" },
-  { metric: "errors", label: "Errors", pick: "errorRatePct" },
+const TILES: { metric: ThresholdMetric; label: string }[] = [
+  { metric: "latency_p95", label: "Response" },
+  { metric: "cpu", label: "CPU" },
+  { metric: "errors", label: "Errors" },
 ];
 
 export function MetricsSummary({
   envId,
   service,
-  now,
+  revisionId,
   hrefFor,
 }: {
   envId: string;
   service: { id: string; name: string; subject: string };
-  now: string;
+  revisionId?: string;
   hrefFor: (metric: MetricKeyLike) => string;
 }) {
-  const current = useStubRead(metrics.current, envId, service.id, { name: service.name, now });
+  const current = useDashboardMetric(envId, service.id, "15m", revisionId);
   return (
     <section aria-labelledby="metrics-title" className={SECTION} data-region="metrics">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -54,25 +47,24 @@ export function MetricsSummary({
           {service.subject} metrics
         </h2>
         <span className="flex items-center gap-2 text-[13px] text-ink-mute max-sm:ml-auto">
-          Last 15 minutes
-          <ExampleDataChip stubId="metrics.current" className={PHONE_TOOLTIP_END} />
+          {current.note}
         </span>
       </div>
       <ul className="mt-4 grid grid-cols-3 gap-3">
-        {TILES.map((t) => (
-          <li key={t.metric}>
-            <Link
-              href={hrefFor(t.metric)}
-              className="group block rounded-ctl py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
-            >
-              <span className="block text-[13px] text-ink-mute">{t.label}</span>
-              <span className="mt-1 flex items-center gap-1 text-[20px] font-semibold tabular-nums text-ink group-hover:underline underline-offset-4">
-                {current.data ? formatMetric(t.metric, current.data[t.pick]) : <Skeleton width="3rem" height={24} />}
-                <ChevronRight aria-hidden="true" className="h-4 w-4 text-ink-mute" />
-              </span>
-            </Link>
-          </li>
-        ))}
+        {TILES.map((t) => {
+          const n = current.values[t.metric];
+          const value = <>
+            <span className="block text-[13px] text-ink-mute">{t.label}</span>
+            <span className="mt-1 block text-[20px] font-semibold tabular-nums text-ink">
+              {current.loading ? <Skeleton width="3rem" height={24} /> : n === undefined ? "—" : formatMetric(t.metric, n)}
+            </span>
+          </>;
+          return <li key={t.metric} title={observationNote(current.signals?.[t.metric]?.state ?? current.state)}>
+            {t.metric === "errors" ? <div className="py-1">{value}</div> :
+              <Link href={hrefFor(t.metric)} className="block rounded-ctl py-1 hover:underline">{value}</Link>}
+          </li>;
+        })}
+
       </ul>
     </section>
   );
@@ -219,18 +211,18 @@ function AlertRow({
 /* -------------------------------- thresholds ------------------------------- */
 
 export function Thresholds({
-  projectId,
   envId,
   serviceId,
+  revisionId,
   rules,
   kinds,
   ruleShortfall,
   onAddRule,
   onEditRule,
 }: {
-  projectId: string;
   envId: string;
   serviceId?: string;
+  revisionId?: string;
   rules: AlertRule[];
   kinds: Record<AlertKind, AlertKindSpec> | undefined;
   ruleShortfall?: string;
@@ -239,8 +231,7 @@ export function Thresholds({
 }) {
   const [open, setOpen] = useState(true);
   const panelId = useId();
-  const examples = useStubRead(alertStubs.thresholds, projectId, envId, serviceId ? { serviceId } : {});
-  const setThreshold = useStubAction(alertStubs.setThreshold);
+  const current = useDashboardMetric(envId, serviceId, "15m", revisionId);
 
   return (
     <section aria-labelledby="thresholds-title" className={SECTION}>
@@ -258,42 +249,16 @@ export function Thresholds({
         </button>
       </h2>
       <div id={panelId} hidden={!open}>
-        <div className="mt-4 flex items-center justify-between gap-2">
+        <div className="mt-4">
           <p className="text-[13px] text-ink-mute">Response, CPU and error limits</p>
-          <ExampleDataChip stubId="alerts.thresholds" className={PHONE_TOOLTIP_END} />
+          {current.data?.source === "local_fixture" && serviceId ? (
+            <ThresholdPreview key={JSON.stringify([envId, revisionId, serviceId])} signals={current.signals} />
+          ) : (
+            <p className="mt-2 text-[13px] text-ink-mute">
+              {serviceId ? current.note : "Select a deployed service first."} Metric rules can’t be saved here.
+            </p>
+          )}
         </div>
-        <ul className="mt-1">
-          {examples.data
-            ? examples.data.map((t) => (
-                <li key={t.kind} className="flex items-center gap-3 py-2.5">
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[14px] text-ink-mute">{t.label}</span>
-                    <span className="block text-[12px] text-ink-faint">Not evaluated yet — no metrics source</span>
-                  </span>
-                  <span className="text-[14px] font-medium tabular-nums text-ink">{thresholdValue(t.threshold, t.unit)}</span>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`Edit ${t.label} threshold`}
-                    icon={<Pencil aria-hidden="true" className="h-3.5 w-3.5" />}
-                    busy={setThreshold.pending}
-                    disabled={Boolean(ruleShortfall)}
-                    disabledReason={ruleShortfall}
-                    onClick={() =>
-                      void setThreshold.run(projectId, envId, {
-                        kind: t.kind,
-                        threshold: t.threshold,
-                        serviceId: t.serviceId,
-                        enabled: t.enabled,
-                      })
-                    }
-                  >
-                    Edit
-                  </Button>
-                </li>
-              ))
-            : [0, 1, 2].map((i) => <Skeleton key={i} height={36} className="my-2 block" />)}
-        </ul>
 
         <div className="mt-4 border-t border-line pt-4">
           <div className="flex items-center justify-between gap-2">
@@ -341,6 +306,38 @@ export function Thresholds({
         </div>
       </div>
     </section>
+  );
+}
+
+/** Only a local calculation; this preview creates no alert rules or deliveries. */
+function ThresholdPreview({ signals }: { signals: ReturnType<typeof useDashboardMetric>["signals"] }) {
+  const [metric, setMetric] = useState<ThresholdMetric>("latency_p95");
+  const [value, setValue] = useState("");
+  const [threshold, setThreshold] = useState<number>();
+  const input = Number(value);
+  const reading = signals?.[metric];
+  const canPreview = value.trim() !== "" && Number.isFinite(input) && input > 0 &&
+    input <= THRESHOLD_LIMITS[metric] && reading?.state === "fresh";
+  const result = threshold === undefined ? undefined : previewThreshold(metric, threshold, reading);
+  return (
+    <form className="mt-2 space-y-2" onSubmit={(e) => { e.preventDefault(); if (canPreview) setThreshold(input); }}>
+      <p className="text-[13px] text-ink-mute">Local fixture preview. Nothing is saved or sent.</p>
+      <label className="block text-[13px] text-ink-mute">Signal
+        <select className="ml-2 rounded-ctl border border-control-line bg-bg2 p-1 text-ink" value={metric}
+          onChange={(e) => { setMetric(e.target.value as ThresholdMetric); setValue(""); setThreshold(undefined); }}>
+          {THRESHOLD_METRICS.map((kind) => <option key={kind} value={kind}>{TILES.find((t) => t.metric === kind)?.label}</option>)}
+        </select>
+      </label>
+      <label className="block text-[13px] text-ink-mute">Above ({metric === "latency_p95" ? "ms" : "%"})
+        <input className="ml-2 w-24 rounded-ctl border border-control-line bg-bg2 p-1 text-ink"
+          type="number" step="any" min="0" max={THRESHOLD_LIMITS[metric]} value={value}
+          onChange={(e) => { setValue(e.target.value); setThreshold(undefined); }} />
+      </label>
+      <Button type="submit" size="sm" variant="ghost" disabled={!canPreview}>Try threshold</Button>
+      <p aria-live="polite" className="text-[13px] text-ink-mute">{result === "would_fire" ? "This sample exceeds the threshold."
+        : result === "would_not_fire" ? "This sample is within the threshold."
+        : reading?.state !== "fresh" ? observationNote(reading?.state ?? "missing") : ""}</p>
+    </form>
   );
 }
 

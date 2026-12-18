@@ -9,6 +9,8 @@ import { Copy, Pencil, Trash2 } from "lucide-react";
 import { useJson } from "@/lib/client/api";
 import type { Role } from "@/lib/actions/core";
 import type { CloudConnection, Deployment, Environment } from "@/lib/domain/types";
+import { canReviewSandboxPreview, MAX_PREVIEW_REVIEW_HOURS, storedPreviewReviewAt } from "@/lib/domain/preview-review";
+import { PreviewLifetime } from "@/components/shell/preview-lifetime";
 import { fmtUsd } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -90,6 +92,12 @@ export function EnvironmentCard({
 
   const budgetGate = gate(role, "env.setBudget");
   const policyGate = gate(role, "env.updatePolicies");
+  const lifetimeGate = gate(role, "env.setLifetime");
+  const [reviewHours, setReviewHours] = useState("24");
+  const eligibleForReview = canReviewSandboxPreview(env, connection);
+  const savedReviewAt = storedPreviewReviewAt(env);
+  const hours = Number(reviewHours);
+  const invalidHours = !Number.isInteger(hours) || hours < 1 || hours > MAX_PREVIEW_REVIEW_HOURS;
 
   return (
     <Card
@@ -194,6 +202,56 @@ export function EnvironmentCard({
             Change connection
           </Button>
         </div>
+      </div>
+
+      <div className="mt-6 border-t border-line pt-4">
+        <h3 className="text-[13px] font-medium text-ink-mute">Lifetime</h3>
+        <p className="mt-1 text-[13px] text-ink">
+          <PreviewLifetime environment={env} connection={connection} />
+        </p>
+        {eligibleForReview && (
+          <div className="mt-3">
+            <Field
+              label="Review preview after (hours)"
+              help="Optional. Expiry only flags the Sandbox preview for manual review. Nothing stops or deletes."
+              error={invalidHours ? `Enter a whole number between 1 and ${MAX_PREVIEW_REVIEW_HOURS}.` : undefined}
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  aria-label="Review preview after (hours)"
+                  type="number"
+                  min={1}
+                  max={MAX_PREVIEW_REVIEW_HOURS}
+                  step={1}
+                  className="w-24"
+                  disabled={!!lifetimeGate}
+                  value={reviewHours}
+                  onChange={(e) => setReviewHours(e.target.value)}
+                />
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  disabled={invalidHours || !!lifetimeGate}
+                  disabledReason={lifetimeGate ?? (invalidHours ? "Enter a valid number of hours." : undefined)}
+                  onClick={() => onPending({ kind: "lifetime", env, reviewInHours: hours, expectedReviewAt: savedReviewAt })}
+                >
+                  {savedReviewAt ? "Reschedule review" : "Schedule review"}
+                </Button>
+                {savedReviewAt && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!!lifetimeGate}
+                    disabledReason={lifetimeGate}
+                    onClick={() => onPending({ kind: "lifetime", env, reviewInHours: null, expectedReviewAt: savedReviewAt })}
+                  >
+                    Keep persistent
+                  </Button>
+                )}
+              </div>
+            </Field>
+          </div>
+        )}
       </div>
 
       {form === "move" && (

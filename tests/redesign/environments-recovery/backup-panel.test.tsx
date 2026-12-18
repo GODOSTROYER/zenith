@@ -1,58 +1,130 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ToastProvider } from "@/components/ui/toast";
-import { backups } from "@/lib/stubs/backups";
+import { emptyManifest } from "@/lib/domain/types";
 import { BACKUP_VIEWS, backupUtc, backupView, priorBackupView, restorePreviewDestination } from "@/lib/view/backup-surface";
+import { startBackupRehearsal } from "@/lib/view/backup-rehearsal";
 import BackupsPanel from "@/components/panels/backups";
+import { bind, res, svc } from "../view/fixtures";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const state=vi.hoisted(()=>({set:vi.fn(),open:vi.fn(),role:"admin"}));
-vi.mock("@/components/shell/project-context",()=>({
-  useProjectData:()=>({project:{name:"Atlas",workspaceId:"workspace",workingManifest:{version:1,services:[{id:"api",name:"API"}],resources:[{id:"db",kind:"postgres",name:"ledger"}],routes:[],bindings:[{from:"api",to:"db"}]}},selectedEnvId:"production",selectedEnv:{id:"production",name:"Production",region:"test-region",connectionId:"sim"},changesets:{}}),
+const state = vi.hoisted(() => ({ set: vi.fn(), open: vi.fn(), role: "admin", env: "preview" }));
+const scope = { workspaceId: "workspace", projectId: "project", environmentId: "preview", resourceId: "db", sourceName: "ledger" };
+const fixtures = startBackupRehearsal(scope).examplePoints;
+vi.mock("@/components/shell/project-context", () => ({
+  useProjectData: () => ({
+    project: { id: scope.projectId, name: "Atlas", workspaceId: scope.workspaceId, workingManifest: {
+      ...emptyManifest(), services: [svc("api", { name: "API" })], resources: [res("db", "postgres", { name: "ledger" })],
+      bindings: [bind("b", "api", "db", "sql")],
+    } },
+    selectedEnvId: state.env, selectedEnv: { id: state.env, projectId: scope.projectId, name: "Preview", connectionId: "sim", region: "test-region" },
+    changesets: {},
+  }),
 }));
-vi.mock("@/components/canvas/use-panel-route",()=>({usePanelRoute:()=>({set:state.set,open:state.open})}));
-vi.mock("@/components/shell/shell-context",()=>({useShell:()=>({boot:{role:state.role,connections:[{id:"sim",workspaceId:"workspace",provider:"sandbox"}]},catalog:[]}),requiredRoleOf:(_:unknown,__:unknown,fallback:string)=>fallback}));
-let root:Root, host:HTMLElement;
-beforeEach(()=>{state.role="admin";state.set.mockClear();state.open.mockClear();host=document.createElement("div");document.body.appendChild(host);root=createRoot(host);});
-afterEach(()=>{act(()=>root.unmount());host.remove();});
-async function mount(params:Record<string,string>) {
-  await act(async()=>root.render(<ToastProvider renderToaster={false}><BackupsPanel close={()=>{}} params={{resource:"db",...params}}/></ToastProvider>));
-  await act(async()=>{});
+vi.mock("@/components/canvas/use-panel-route", () => ({ usePanelRoute: () => ({ set: state.set, open: state.open }) }));
+vi.mock("@/components/shell/shell-context", () => ({
+  useShell: () => ({ boot: { role: state.role, connections: [{ id: "sim", workspaceId: scope.workspaceId, provider: "sandbox" }] }, catalog: [] }),
+  requiredRoleOf: (_: unknown, __: unknown, fallback: string) => fallback,
+}));
+
+let root: Root, host: HTMLElement;
+beforeEach(() => {
+  state.role = "admin"; state.env = "preview";
+  vi.clearAllMocks();
+  host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+});
+afterEach(() => { act(() => root.unmount()); host.remove(); });
+async function mount(params: Record<string, string | undefined>) {
+  await act(async () => root.render(<BackupsPanel close={() => {}} params={Object.fromEntries(
+    Object.entries({ resource: "db", ...params }).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+  )} />));
 }
-const b=(label:string)=>Array.from(host.querySelectorAll("button")).find(el=>el.textContent?.trim()===label);
-describe("backups recovery preview",()=>{
-  it("all ten frames are routable against the real panel, marked as examples and never assert live protection",async()=>{
-    for(const view of BACKUP_VIEWS){
-      await mount({view});
-      expect(host.querySelector("[data-provenance=example]")).not.toBeNull();
-      expect(host.textContent).toContain("No data, schedule, or connection will change");
-      expect(host.textContent).not.toContain("Protected");
-    }
-  });
-  it("offers a separate stopped example for archived recovery points and refuses a foreign backup ID",async()=>{
-    const p=(await backups.list("production","db")).data.backups.find(x=>x.tier==="archived")!;
-    await mount({view:"restore",backup:p.id});
-    await act(async()=>b("Preview create copy")!.click());
-    expect(state.set).toHaveBeenCalledWith({view:"stopped",backup:p.id});
-    expect(await backups.restoreToCopy("production","db",{backupId:p.id,newName:"copy"})).toMatchObject({ok:false,reason:"not_available"});
-    await mount({view:"restore",backup:"not-this-database"});
-    expect(host.textContent).toContain("Recovery point not found");
-  });
-  it("gates the connection switch on acknowledgment and never calls a live API",async()=>{
-    const fetchSpy=vi.spyOn(globalThis,"fetch");
+const b = (label: string) => Array.from(host.querySelectorAll("button")).find(el => el.textContent?.trim() === label);
+async function click(label: string) { await act(async () => b(label)!.click()); }
+async function follow() { await mount(state.set.mock.lastCall![0]); }
+
+describe("backups recovery preview", () => {
+  it("renders every design frame as a preview and never asserts live protection or a switch", async () => {
+    const api = vi.spyOn(globalThis, "fetch");
     try {
-      await mount({view:"switch"});expect(b("Preview approval")?.disabled).toBe(true);
-      await act(async()=>host.querySelector<HTMLInputElement>("input[type=checkbox]")!.click());
-      expect(b("Preview approval")?.disabled).toBe(false);
-      await act(async()=>b("Preview approval")!.click());
-      expect(state.set).toHaveBeenCalledWith(expect.objectContaining({view:"approval"}));
-      expect(fetchSpy).not.toHaveBeenCalled();
-    } finally {fetchSpy.mockRestore();}
+      for (const view of BACKUP_VIEWS) {
+        await mount({ view });
+        expect(host.querySelector("[data-provenance=example]")).not.toBeNull();
+        expect(host.textContent).toContain("No data, schedule, or connection will change");
+        expect(host.textContent).not.toContain("Protected");
+        expect(host.textContent).not.toContain("Connection verified");
+      }
+      expect(api).not.toHaveBeenCalled();
+    } finally { api.mockRestore(); }
   });
-  it("does not offer an editor owner approval, or a viewer write action",async()=>{
-    state.role="editor";await mount({view:"approval"});expect(b("Review as owner")!.disabled).toBe(true);
-    state.role="viewer";await mount({view:"list"});expect(b("Preview backup")!.disabled).toBe(true);
+
+  it("publishes only a completed synthetic snapshot and leaves no result on cancellation", async () => {
+    await mount({});
+    await click("Preview backup"); await follow();
+    expect(host.textContent).toContain("Snapshot");
+    await click("Next rehearsal step");
+    await click("Cancel rehearsal");
+    expect(host.textContent).toContain("No partial recovery point was kept");
+    await click("Backups"); await follow();
+    expect(host.textContent).not.toContain("Manual example");
+    await click("Preview backup"); await follow();
+    for (let i = 0; i < 3; i++) await click("Next rehearsal step");
+    expect(host.textContent).toContain("Completed example");
+    await click("Backups"); await follow();
+    expect(host.textContent).toContain("Manual example");
+    expect(host.textContent).toContain("No verified backup reported");
   });
-  it("keeps unknown views at the list and recovery times explicitly UTC",()=>{expect(backupView("bogus")).toBe("list");expect(priorBackupView("switch")).toBe("verify");expect(restorePreviewDestination(true)).toBe("stopped");expect(backupUtc("bad")).toBe("Not available");expect(backupUtc("2026-12-14T02:00:00Z")).toContain("02:00 UTC");});
+
+  it("stops an archived rehearsal and never accepts a recovery point from another environment", async () => {
+    const point = fixtures[2];
+    await mount({ view: "restore", backup: point.id });
+    await click("Review copy rehearsal"); await follow();
+    expect(host.textContent).toContain("Archived recovery point timed out");
+    expect(b("Review readback")).toBeUndefined();
+    await click("Cancel copy rehearsal"); await follow();
+    expect(host.textContent).toContain("No verified backup reported");
+    state.env = "another";
+    await mount({ view: "restore", backup: point.id });
+    expect(host.textContent).toContain("Recovery point not found");
+    expect(b("Review copy rehearsal")).toBeUndefined();
+  });
+
+  it("offers a checklist without running a database check or submitting an approval", async () => {
+    const api = vi.spyOn(globalThis, "fetch");
+    try {
+      await mount({ view: "restore", backup: fixtures[0].id });
+      await click("Review copy rehearsal"); await follow();
+      await click("Review readback"); await follow();
+      await click("Review copy checks");
+      expect(host.textContent).toContain("Actual readback");
+      expect(host.textContent).toContain("Not run");
+      expect(host.textContent).toContain("Compare selected counts and invariants");
+      await click("Review connection change"); await follow();
+      expect(host.textContent).toContain("Switching is disabled");
+      expect(host.textContent).toContain("None submitted");
+      await click("Review approval requirements"); await follow();
+      expect(host.textContent).toContain("No recorded connection switch");
+      expect(b("Approve")).toBeUndefined();
+      expect(api).not.toHaveBeenCalled();
+    } finally { api.mockRestore(); }
+  });
+
+  it("keeps the proposed policy local and does not offer a viewer an action", async () => {
+    await mount({ view: "schedule" });
+    await click("Preview schedule");
+    expect(host.textContent).toContain("No schedule was set");
+    expect(host.textContent).toContain("Sandbox budget cap");
+    expect(host.textContent).toContain("Not set");
+    state.role = "viewer";
+    await mount({});
+    expect(b("Preview backup")!.disabled).toBe(true);
+  });
+
+  it("keeps unknown views at the list and recovery times explicitly UTC", () => {
+    expect(backupView("bogus")).toBe("list");
+    expect(priorBackupView("switch")).toBe("verify");
+    expect(restorePreviewDestination(true)).toBe("stopped");
+    expect(backupUtc("bad")).toBe("Not available");
+    expect(backupUtc("2026-12-14T02:00:00Z")).toContain("02:00 UTC");
+  });
 });

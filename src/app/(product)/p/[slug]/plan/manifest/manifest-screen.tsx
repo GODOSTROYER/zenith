@@ -5,26 +5,24 @@
  *
  * Real: the working manifest (`project.workingManifest`), the environment and
  * its cloud connection (Hosting), and that environment's pending changeset
- * (Planned change). The YAML is a read-only rendering made in the browser
- * (`manifestToYaml`); the manifest is stored as JSON and edited on Source
- * (PLAN D12). The `zenith.yaml` file name is the `manifest.sourceFile` stub:
- * no such file exists in the repository, and the page says so.
+ * (Planned change). The stored Zenith draft is authoritative. The YAML is a
+ * read-only, redacted browser export of that same draft, not a repo file or a
+ * second editing surface. Change the draft in Source (PLAN D12).
  */
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Braces, Cloud, FileText, LayoutGrid, Minus, Pencil, Plus, ShieldCheck } from "lucide-react";
+import { Braces, Cloud, Download, FileText, LayoutGrid, Minus, Pencil, Plus, ShieldCheck } from "lucide-react";
 import { DetailCard } from "@/components/flow/detail-card";
 import { PageLayout, TwoColumn } from "@/components/flow/page-layout";
 import { GimbalMark } from "@/components/marks/gimbal-mark";
 import { ServiceMark } from "@/components/marks/service-mark";
 import { SimulatedChip } from "@/components/screens/badges";
-import { ExampleDataChip } from "@/components/screens/example-data-chip";
 import { PageHeader } from "@/components/screens/page-header";
 import { useSelectedEnv } from "@/components/screens/project-data";
-import { useStubRead } from "@/components/screens/use-stub";
 import { useShell } from "@/components/shell/shell-context";
 import { useProjectHref } from "@/components/shell/use-project-href";
+import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { CodeBlock } from "@/components/ui/code-block";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -33,7 +31,6 @@ import { KeyValueList, KeyValueRow } from "@/components/ui/key-value";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 import { cx } from "@/lib/format";
-import { manifest as manifestStubs } from "@/lib/stubs/manifest";
 import type { ManifestGraph } from "@/lib/view/manifest-shape";
 import {
   describeNode,
@@ -63,6 +60,19 @@ function Rows({ rows, label }: { rows: ManifestRow[]; label: string }) {
   );
 }
 
+function downloadDraftYaml(yaml: string, fullDraft: boolean) {
+  const url = URL.createObjectURL(new Blob([yaml], { type: "text/yaml;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fullDraft ? "zenith-draft.yaml" : "zenith-node.yaml";
+  document.body.appendChild(link);
+  try { link.click(); }
+  finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
 export function ManifestScreen() {
   const { data, env } = useSelectedEnv();
   const { boot } = useShell();
@@ -86,7 +96,6 @@ export function ManifestScreen() {
   const connection = boot?.connections.find((c) => c.id === env?.connectionId);
   const hosting = hostingFacts(env, connection, boot?.providers);
   const simulated = changeset?.cost?.simulated === true;
-  const sourceFile = useStubRead(manifestStubs.sourceFile, data.project.id);
   const envName = env ? envDisplayName(env.name) : "";
   const canEdit = boot?.role !== "viewer";
 
@@ -126,7 +135,7 @@ export function ManifestScreen() {
     />
   );
 
-  if (nodes.length === 0)
+  if (nodes.length === 0 && view !== "yaml")
     return (
       <PageLayout width="document">
         {header}
@@ -142,9 +151,14 @@ export function ManifestScreen() {
             ) : undefined
           }
           secondaryAction={
-            <Link href={href("source")} className="text-[14px] font-semibold text-signal-text hover:underline">
-              Open Source
-            </Link>
+            <div className="flex flex-wrap items-center justify-center gap-4">
+              <Link href={href("source")} className="text-[14px] font-semibold text-signal-text hover:underline">
+                Open Source
+              </Link>
+              <button type="button" onClick={() => setQuery({ view: "yaml" })} className="text-[14px] font-semibold text-signal-text hover:underline">
+                View draft YAML
+              </button>
+            </div>
           }
         />
       </PageLayout>
@@ -164,10 +178,9 @@ export function ManifestScreen() {
           { value: "yaml", label: <span className="inline-flex items-center gap-2"><Braces aria-hidden="true" className="h-4 w-4" />Manifest (YAML)</span> },
         ]}
       />
-      <div className="flex items-center gap-2 text-ink-mute max-sm:hidden">
+      <div className="flex items-center gap-2 text-ink-mute">
         <FileText aria-hidden="true" className="h-4 w-4" />
-        <span className="font-mono text-[13px]">{sourceFile.data?.path ?? "zenith.yaml"}</span>
-        <ExampleDataChip stubId={manifestStubs.sourceFile.info.id} label={manifestStubs.sourceFile.info.label} />
+        <span className="text-[13px]">Source of truth: Zenith working draft</span>
       </div>
     </div>
   );
@@ -201,7 +214,7 @@ export function ManifestScreen() {
         {missingNote}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-[13px] text-ink-mute">
-            Generated view — not stored as a file in your repository. Edit the manifest in Source.
+            Read-only YAML export of the Zenith draft. Recognizable credential values are redacted. Nothing is linked to or written to Git.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             {node && (
@@ -216,6 +229,9 @@ export function ManifestScreen() {
                 ]}
               />
             )}
+            <Button size="sm" icon={<Download aria-hidden="true" className="h-3.5 w-3.5" />} onClick={() => downloadDraftYaml(yaml, scopeAll || !nodeId)}>
+              Download YAML
+            </Button>
             <Link href={href("source")} className={cx(QUIET_LINK, "h-8 px-2.5 text-[13px]")}>
               <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
               {canEdit ? "Edit in Source" : "Open Source"}
@@ -224,7 +240,7 @@ export function ManifestScreen() {
         </div>
         <CodeBlock
           code={yaml}
-          title={`${sourceFile.data?.path ?? "zenith.yaml"} · generated, read-only`}
+          title={`${scopeAll || !nodeId ? "Working draft" : "Selected node"} · redacted YAML export`}
           lineNumbers
           maxHeight={640}
         />

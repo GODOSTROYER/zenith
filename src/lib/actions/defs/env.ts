@@ -25,6 +25,12 @@ import { providerRegistry } from "@/lib/providers/types";
 import { slugify, uniqueName } from "@/lib/importers/types";
 import { fmtUsd } from "@/lib/format";
 import { MANAGEMENT_MODES } from "@/lib/domain/management-modes";
+import {
+  canReviewSandboxPreview,
+  MAX_PREVIEW_REVIEW_HOURS,
+  previewReviewDeadline,
+  storedPreviewReviewAt,
+} from "@/lib/domain/preview-review";
 import { requireConnection, requireEnvironment, requireProject } from "./_shared";
 
 /* ------------------------------- connections ------------------------------ */
@@ -264,6 +270,74 @@ defineAction<CreateEnv>({
       ok: true,
       summary: `Created environment "${env.name}" (${env.class}). Nothing is deployed to it yet.`,
       data: { environmentId: env.id, name: env.name, baseDomain: env.baseDomain, ...(env.managementMode ? { managementMode: env.managementMode } : {}) },
+    };
+  },
+});
+
+/* -------------------------- preview review only -------------------------- */
+
+const SetLifetime = z.object({
+  environmentId: z.string().min(1).max(200),
+  expectedReviewAt: z.iso.datetime().nullable(),
+  /** Null cancels the review deadline, restoring the persistent default. */
+  reviewInHours: z.number().int().min(1).max(MAX_PREVIEW_REVIEW_HOURS).nullable(),
+}).strict();
+type SetLifetime = z.infer<typeof SetLifetime>;
+
+function previewReviewScope(ctx: ActionContext, input: SetLifetime) {
+  if (ctx.actor.type !== "user" || ctx.integration) {
+    throw new Error("A workspace admin must configure preview review directly in Zenith.");
+  }
+  const env = requireEnvironment(ctx, input.environmentId);
+  if ((ctx.environmentId && ctx.environmentId !== env.id) || (ctx.projectId && ctx.projectId !== env.projectId)) {
+    throw new Error("Choose a preview in the selected project and environment.");
+  }
+  const connection = q.connection(env.connectionId);
+  if (connection?.workspaceId !== ctx.workspaceId || !canReviewSandboxPreview(env, connection)) {
+    throw new Error("Review deadlines are available only on an isolated Sandbox preview, never on staging or production.");
+  }
+  if (storedPreviewReviewAt(env) !== input.expectedReviewAt) {
+    throw new Error("This preview review deadline changed. Reload before updating it.");
+  }
+  return env;
+}
+
+// Human-only and metadata-only. Intentionally no agent capability mapping,
+// no scheduler, and no references to a deploy, provider or teardown function.
+defineAction<SetLifetime>({
+  id: "env.setLifetime",
+  title: "Set Sandbox preview review",
+  category: "environment",
+  risk: "low",
+  requiredRole: "admin",
+  mutates: true,
+  input: SetLifetime,
+  plan(ctx, input) {
+    const env = previewReviewScope(ctx, input);
+    return {
+      summary: input.reviewInHours === null
+        ? `Keep "${env.name}" persistent.`
+        : `Flag "${env.name}" for review in ${input.reviewInHours}h after confirmation.`,
+      details: [
+        "When the deadline passes, Zenith only shows “Expired · review needed.” Resources and access stay unchanged.",
+        "Teardown is separate and requires its own inventory, reviewed plan and approval.",
+      ],
+      costDeltaUsd: 0,
+      risk: "low",
+      warnings: [],
+      requiresApproval: false,
+    };
+  },
+  execute(ctx, input) {
+    const env = previewReviewScope(ctx, input);
+    const at = input.reviewInHours === null ? null : previewReviewDeadline(input.reviewInHours, Date.now());
+    if (at) env.previewReviewAt = at;
+    else delete env.previewReviewAt;
+    save(env.projectId);
+    return {
+      ok: true,
+      summary: at ? "Sandbox preview review scheduled. Nothing will be deleted." : "Preview review cleared. This environment stays persistent.",
+      data: { environmentId: env.id, previewReviewAt: at },
     };
   },
 });

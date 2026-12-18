@@ -2,11 +2,10 @@
  * Pieces only 33 Connect GitHub draws: the GitHub ↔ Zenith illustration, the
  * account header of the card, the permission rows and the shield note.
  */
-import { Code, Link2, ShieldCheck, Zap } from "lucide-react";
+import { Code, Link2, ShieldCheck, Bell } from "lucide-react";
 import { ServiceMark, ZenithMark } from "@/components/marks";
 import { Chip } from "@/components/ui/chip";
 import { IconTile } from "@/components/ui/icon-tile";
-import { ExampleDataChip } from "@/components/screens/example-data-chip";
 import type { SetupGithubAccount, SetupGithubPermission } from "@/lib/view/setup-github";
 
 /** GitHub ↔ Zenith: two outlined tiles joined by a link glyph. */
@@ -32,19 +31,12 @@ export function AccountIcon() {
   );
 }
 
-/** Right end of the account row: the repository count, plus the example label when it is stub data. */
-export function AccountTrailing({ account, stubId }: { account: SetupGithubAccount; stubId: string }) {
-  return (
-    <div className="flex flex-col items-end gap-1.5 sm:flex-row sm:items-center sm:gap-2">
-      {account.provenance === "example" && <ExampleDataChip stubId={stubId} />}
-      <Chip tone="neutral" className="font-semibold">
-        {account.countLabel}
-      </Chip>
-    </div>
-  );
+/** Right end of the account row: the real workspace binding count. */
+export function AccountTrailing({ account }: { account: SetupGithubAccount }) {
+  return <Chip tone="neutral" className="font-semibold">{account.countLabel}</Chip>;
 }
 
-const PERMISSION_ICON = { read: Code, push: Zap } as const;
+const PERMISSION_ICON = { read: Code, installation: Bell } as const;
 
 export function PermissionRows({ permissions }: { permissions: SetupGithubPermission[] }) {
   return (

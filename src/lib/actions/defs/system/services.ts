@@ -1,6 +1,6 @@
 /**
  * system.addService / updateService / removeService. Split out of the
- * single-file module; the code is unchanged.
+ * single-file module.
  */
 import { z } from "zod";
 import {
@@ -10,6 +10,7 @@ import {
   type Service,
   type ServiceSource,
 } from "@/lib/domain/types";
+import { checkHealthPath } from "@/lib/domain/health-path";
 import { slugify, uniqueName } from "@/lib/importers/types";
 import {
   clone,
@@ -17,6 +18,14 @@ import {
 } from "../_shared";
 import { dropBindings, manifestAction, takenNames } from "./shared";
 /* ------------------------------- services --------------------------------- */
+
+// Blank is the legacy way to express an unset path. New callers send null
+// when clearing a path. A parsed path never supplies a host or query string.
+const HealthPath = z.string().superRefine((value, ctx) => {
+  if (!value.trim()) return;
+  const check = checkHealthPath(value);
+  if (!check.ok) ctx.addIssue({ code: "custom", message: check.error });
+});
 
 const AddService = z.object({
   projectId: z.string().optional(),
@@ -29,7 +38,7 @@ const AddService = z.object({
   size: ServiceSize.optional(),
   replicas: z.number().int().min(0).max(10).optional(),
   port: z.number().int().min(1).max(65535).optional(),
-  healthPath: z.string().optional(),
+  healthPath: HealthPath.optional(),
   schedule: z.string().optional(),
 });
 type AddService = z.infer<typeof AddService>;
@@ -77,7 +86,7 @@ manifestAction<AddService>({
       size: input.size ?? "small",
       replicas: input.replicas ?? 1,
       port: kind === "static" ? undefined : port,
-      healthPath: input.healthPath,
+      healthPath: input.healthPath?.trim() || undefined,
       schedule,
       env: [],
       ownership: "managed",
@@ -87,7 +96,9 @@ manifestAction<AddService>({
   },
 });
 
-const UpdateService = z.object({
+// Do not accept a no-op "success" for unsupported build/autoscale/visibility
+// fields. Those features have no provider contract yet.
+const UpdateService = z.strictObject({
   projectId: z.string().optional(),
   serviceId: z.string().min(1),
   /** min(1): "" used to pass, then build() skipped it — an edit that did nothing */
@@ -97,7 +108,8 @@ const UpdateService = z.object({
   replicas: z.number().int().min(0).max(10).optional(),
   /** absent = leave it alone; null = clear it (a worker does not need a port) */
   port: z.number().int().min(1).max(65535).nullable().optional(),
-  healthPath: z.string().optional(),
+  /** Absent leaves it alone; null removes the custom path, not provider defaults. */
+  healthPath: HealthPath.nullable().optional(),
   schedule: z.string().optional(),
   image: z.string().optional(),
   repo: z.string().optional(),
@@ -130,7 +142,17 @@ manifestAction<UpdateService>({
         warnings.push(`Clearing the port on web service ${service.name} makes the system invalid — a web service must say what it listens on. Set a port, or change the kind to worker.`);
       service.port = input.port ?? undefined;
     }
-    if (input.healthPath !== undefined) service.healthPath = input.healthPath;
+    if (input.healthPath !== undefined) {
+      const nextPath = input.healthPath?.trim() || undefined;
+      if (service.ownership !== "managed" || (nextPath && service.kind !== "web" && service.kind !== "worker"))
+        return { next: project.workingManifest, what: "Custom health path is unavailable", blocked: "Only Zenith-managed web services and workers can set a custom health path." };
+      if (nextPath && service.kind === "worker" && !service.port)
+        return { next: project.workingManifest, what: "Custom health path is unavailable", blocked: "Set a port before configuring a custom health path on a worker." };
+      if (!nextPath && service.healthPath) {
+        warnings.push("Clearing a custom health path uses the provider's default probe after deployment; it does not turn off health checks.");
+      }
+      service.healthPath = nextPath;
+    }
     if (input.schedule !== undefined) service.schedule = input.schedule;
     if (input.image) service.source = { type: "image", image: input.image };
     else if (input.repo) service.source = { type: "git", repo: input.repo, ref: input.ref ?? "main" };

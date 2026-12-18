@@ -6,6 +6,7 @@
  * environment, a missing one and a workspace the caller is not in are the SAME not-found.
  */
 import type { Principal } from "@/lib/controlplane/types";
+import type { EnvironmentClass } from "@/lib/policy/types";
 import { BrokerError, notFound } from "@/lib/capabilities/errors";
 import { ROLE_RANK, type BrokerDeps } from "@/lib/capabilities/ports";
 
@@ -13,6 +14,7 @@ const ID = /^[A-Za-z0-9_-]{1,200}$/;
 
 export interface ManagedEnvironmentAccess {
   environmentId: string;
+  environmentClass: EnvironmentClass;
   provider: string;
   role: "viewer" | "editor" | "admin";
 }
@@ -34,7 +36,7 @@ export async function requireManagedEnvironment(
     throw new BrokerError("role_insufficient", "This credential cannot read custom domains.", "Use a credential with the read scope.");
   }
   if (need === "admin" && ROLE_RANK[access.role] < ROLE_RANK.admin) throw new BrokerError("role_insufficient", "Only a workspace admin can change custom domains.", "Ask a workspace admin.");
-  return { environmentId: resolved.environment.id, provider: resolved.environment.provider, role: access.role };
+  return { environmentId: resolved.environment.id, environmentClass: resolved.environment.class, provider: resolved.environment.provider, role: access.role };
 }
 
 /** Custom domains are a managed-platform feature: any other provider's environment is refused by name. */

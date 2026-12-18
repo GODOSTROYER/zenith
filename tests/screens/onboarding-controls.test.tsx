@@ -29,8 +29,12 @@ describe("provider choices remain truthful and explicit", () => {
     expect(host.textContent).toContain("No credentials or IAM setup required");
     await click("Continue with AWS");
     expect(next).toHaveBeenCalledWith({ providerId: "aws", displayName: "AWS", connectionId: undefined });
+    const future = host.querySelector('[aria-labelledby="guide-future-providers"]')!;
+    expect(future.textContent?.match(/Coming soon/g)).toHaveLength(1);
     expect(button("Azure").disabled).toBe(true);
     expect(button("Oracle Cloud").disabled).toBe(true);
+    await click("Azure");
+    expect(host.querySelector("#guide-provider-aws")?.getAttribute("aria-checked")).toBe("true");
   });
   it("keeps unreachable LocalStack selected and requires an explicit successful recheck", async () => {
     const boot = starterBoot();

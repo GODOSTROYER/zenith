@@ -6,23 +6,20 @@ import { currentWorkspace } from "@/lib/server/context";
 import { PageLayout } from "@/components/flow/page-layout";
 import { PageHeader } from "@/components/screens/page-header";
 import { ListRow } from "@/components/ui/list-row";
-import { Callout } from "@/components/ui/callout";
 import { Chip } from "@/components/ui/chip";
 import { FLAT_FALLBACK_LABEL, SimulatedChip } from "@/components/cost/cost-provenance";
 import { money } from "@/lib/view/cost";
 import { deriveWorkspaceHome } from "@/lib/server/workspace-home-estimate";
 import { projectSubline, simulatedNote, usageFootnotes } from "@/lib/view/workspace-home-usage";
-import { planCrumb, standingBanner } from "@/lib/view/workspace-home-billing";
 import { HostingMarker } from "../_parts/hosting";
 import { TEXT_LINK } from "../_parts/link-styles";
 import { NoWorkspace } from "../_parts/no-workspace";
-import { readBilling } from "../_parts/read-billing";
 import { BillingSummaryCard, Receipts, SpendingAlerts } from "./billing-client";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Usage & billing" };
 
-/** 42 state 1: plan and payments (billing read + stubs) beside the real per-project estimates. */
+/** Per-project estimates with a deliberately disabled dashboard billing surface. */
 export default async function UsageBillingPage() {
   return runInStoreScope(renderBilling);
 }
@@ -31,8 +28,6 @@ async function renderBilling() {
   const workspace = await currentWorkspace();
   if (!workspace) return <NoWorkspace />;
   const home = deriveWorkspaceHome(db(), workspace.id);
-  const state = await readBilling(workspace.id);
-  const banner = standingBanner(state);
   const simulated = simulatedNote(home.simulatedUsd);
 
   return (
@@ -49,17 +44,11 @@ async function renderBilling() {
           </Link>
         }
         title="Usage & billing"
-        meta={[workspace.name, planCrumb(state)]}
+        meta={[workspace.name, "Cost estimates"]}
         metaSeparator="/"
       />
 
-      {banner && (
-        <Callout tone={banner.tone} title={banner.title} className="mb-6">
-          <p>{banner.body}</p>
-        </Callout>
-      )}
-
-      <BillingSummaryCard workspaceId={workspace.id} billing={state} />
+      <BillingSummaryCard />
 
       <div className="mt-10 grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1.36fr)_minmax(0,1fr)] lg:gap-12">
         <section aria-labelledby="monthly-estimates" className="min-w-0">
@@ -128,8 +117,8 @@ async function renderBilling() {
         </section>
 
         <div className="min-w-0 space-y-10">
-          <SpendingAlerts workspaceId={workspace.id} />
-          <Receipts workspaceId={workspace.id} billing={state} />
+          <SpendingAlerts />
+          <Receipts />
         </div>
       </div>
     </PageLayout>

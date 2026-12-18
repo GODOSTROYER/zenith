@@ -14,18 +14,15 @@ import { DetailCard } from "@/components/flow/detail-card";
 import { PageLayout } from "@/components/flow/page-layout";
 import { PageHeader } from "@/components/screens/page-header";
 import { useRunAction } from "@/components/screens/use-run-action";
-import { useStubAction } from "@/components/screens/use-stub";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { connections as connectionStubs } from "@/lib/stubs/connections";
 import { cx } from "@/lib/format";
 import {
   checkGate,
   connectionDetail,
   formatUtcTime,
   hostingGate,
-  providerShortName,
 } from "@/lib/view/setup-connections";
 import { AvailabilityChip, CloudError, CloudSkeleton, LinkButton } from "./parts";
 import { useCloudData, useCloudHref } from "./use-cloud-data";
@@ -64,7 +61,7 @@ export function ConnectionDetailScreen({ connectionId }: { connectionId: string 
       </PageLayout>
     );
 
-  return <Detail view={view} backHref={back.href} role={data.role} refresh={data.refresh} />;
+  return <Detail key={view.connectionId} view={view} backHref={back.href} role={data.role} refresh={data.refresh} />;
 }
 
 function Detail({
@@ -79,12 +76,11 @@ function Detail({
   refresh: () => void;
 }) {
   const { run, busy } = useRunAction(refresh);
-  const reconnect = useStubAction(connectionStubs.reconnect);
+  const [reviewReconnect, setReviewReconnect] = useState(false);
   const [open, setOpen] = useState(false);
   const checked = formatUtcTime(view.checkedAt);
   const check = view.revoked ? "This connection has been revoked." : checkGate(role);
   const reconnectGate = hostingGate(role);
-  const short = providerShortName(view.providerId);
   const permissions = view.grantedPermissions.length ? view.grantedPermissions : view.declaredPermissions;
   const declaredOnly = view.declaredPermissions.filter((p) => !view.grantedPermissions.includes(p));
 
@@ -183,6 +179,15 @@ function Detail({
         </div>
       </DetailCard>
 
+      {reviewReconnect && view.offersReconnect && !reconnectGate && (
+        <section id="reconnect-review" aria-label="Reconnect review" className="mt-4 rounded-card border border-line bg-inset p-4">
+          <h2 className="text-sm font-semibold">Reconnect review</h2>
+          <p className="mt-1 text-sm text-ink-mute">
+            No verification or rotation was started. If the trust policy changed, use the connection administration screen to review a rotation separately.
+          </p>
+          <LinkButton href="/platform/connections" className="mt-3">Open connection administration</LinkButton>
+        </section>
+      )}
       <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <LinkButton href={backHref} className="w-full sm:w-auto sm:min-w-[102px]">
           Cancel
@@ -202,13 +207,13 @@ function Detail({
           <Button
             variant="primary"
             className="w-full sm:w-auto sm:min-w-[206px]"
-            busy={reconnect.pending}
             disabled={Boolean(reconnectGate)}
             disabledReason={reconnectGate}
+            aria-expanded={reviewReconnect}
             icon={<Link2 aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />}
-            onClick={() => void reconnect.run(view.connectionId)}
+            onClick={() => setReviewReconnect(value => !value)}
           >
-            Reconnect {short}
+            {reviewReconnect ? "Close reconnect review" : "Review reconnect"}
           </Button>
         )}
       </div>

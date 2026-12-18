@@ -1,7 +1,7 @@
 "use client";
 /**
  * 07 Overview — what runs in the selected environment: the primary service's
- * runtime figures (example data until a metrics source exists), every service
+ * runtime figures (when scoped telemetry is available), every service
  * and resource with its status, instances and estimated monthly cost, the
  * latest deployment and the latest cleared notice.
  *
@@ -16,7 +16,7 @@ import { PageLayout, TwoColumn } from "@/components/flow/page-layout";
 import { PageHeader } from "@/components/screens/page-header";
 import { ErrorNote } from "@/components/screens/shared";
 import { SimulatedChip } from "@/components/screens/badges";
-import { useStubRead } from "@/components/screens/use-stub";
+import { useDashboardMetric } from "@/lib/client/dashboard-observability";
 import { useProjectHref } from "@/components/shell/use-project-href";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -34,7 +34,6 @@ import {
   sparkPoints,
   tileLabels,
 } from "@/lib/view/project-views-overview";
-import { metrics, type MetricKey } from "@/lib/stubs/metrics";
 import { latestAlertNotice } from "@/lib/view/observed-operations";
 import {
   LatestDeploymentCard,
@@ -47,7 +46,7 @@ import {
   type OverviewTile,
 } from "./overview-parts";
 
-const TILE_KEYS: MetricKey[] = ["rps", "latency_p95", "cpu"];
+const TILE_KEYS = ["rps", "latency_p95", "cpu"] as const;
 
 export function OverviewScreen() {
   const sys = useRunningSystem();
@@ -158,45 +157,24 @@ function OverviewBody({
   notice: ReturnType<typeof latestAlertNotice>;
 }) {
   const href = useProjectHref();
-  const { env, running, data, latestDeployment, now } = sys;
+  const { env, running, data, latestDeployment } = sys;
 
-  /* ------------------------------ stubs ------------------------------- */
   const subject = sys.nodes.find((n) => n.id === sys.primaryServiceId);
-  const envId = env?.id ?? "";
-  const serviceId = subject?.id ?? "";
-  const hints = { name: subject?.name, now };
-  const current = useStubRead(metrics.current, envId, serviceId, hints);
-  const rps = useStubRead(metrics.series, envId, serviceId, "rps", "1h", hints);
-  const p95 = useStubRead(metrics.series, envId, serviceId, "latency_p95", "1h", hints);
-  const cpu = useStubRead(metrics.series, envId, serviceId, "cpu", "1h", hints);
+  const current = useDashboardMetric(env?.id, subject?.id, "1h", running?.id);
 
-  const tiles = useMemo((): OverviewTile[] => {
-    if (!subject) return [];
+  const tiles: OverviewTile[] = subject ? TILE_KEYS.map((key) => {
     const labels = tileLabels(subject.name);
-    const snap = current.data;
-    const values: Record<string, number | undefined> = {
-      rps: snap?.rps,
-      latency_p95: snap?.p95Ms,
-      cpu: snap?.cpuPct,
+    const reading = current.signals?.[key];
+    const raw = reading?.state === "fresh" ? reading.points.map((p) => p.v) : [];
+    return {
+      key,
+      label: labels[key].desktop,
+      phoneLabel: labels[key].phone,
+      value: reading?.state === "fresh" ? formatMetric(key, reading.value) : "—",
+      points: sparkPoints(raw),
+      trend: raw.length > 1 ? `last hour, ${formatMetric(key, raw[0])} to ${formatMetric(key, raw[raw.length - 1])}` : undefined,
     };
-    const series = { rps: rps.data, latency_p95: p95.data, cpu: cpu.data } as const;
-    return TILE_KEYS.map((key) => {
-      const k = key as "rps" | "latency_p95" | "cpu";
-      const raw = series[k]?.points.map((p) => p.v) ?? [];
-      const pts = sparkPoints(raw);
-      const v = values[k];
-      const trend =
-        raw.length > 1 ? `last hour, ${formatMetric(k, raw[0])} to ${formatMetric(k, raw[raw.length - 1])}` : undefined;
-      return {
-        key: k,
-        label: labels[k].desktop,
-        phoneLabel: labels[k].phone,
-        value: v === undefined ? "—" : formatMetric(k, v),
-        points: pts,
-        trend,
-      };
-    });
-  }, [subject, current.data, rps.data, p95.data, cpu.data]);
+  }) : [];
 
   if (!env) return <OverviewSkeleton />;
 
@@ -267,7 +245,7 @@ function OverviewBody({
   return (
     <div className="space-y-10 sm:space-y-12">
       {tiles.length > 0 && (
-        <OverviewStatStrip tiles={tiles} stubId={current.stubId} loading={current.loading && !current.data} />
+        <OverviewStatStrip tiles={tiles} sourceNote={current.note} loading={current.loading} />
       )}
       <TwoColumn main={main} aside={aside} asideWidth="md" asideLabel="Latest activity" />
     </div>

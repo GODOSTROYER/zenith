@@ -4,10 +4,8 @@
  * Inputs are what the page can actually read: the caller's workspace role
  * (`boot.role`), whether sign-in is configured (`boot.auth.configured`), the
  * real `GET /api/platform/v1/github/binding` answer (admin-only, so `null`
- * for everyone else) and, where nothing real exists yet, the example
- * installation from the `github.installation` read stub. The model says which
- * step to draw, what the account row and permission rows say (and whether
- * they are the workspace's own or example data), and why Authorize is off.
+ * for everyone else). Render a generic card when workspace bindings are not
+ * available, rather than inventing an installation or repositories.
  *
  * Sign-in GitHub is not this: this screen is the repository GitHub App
  * (docs/github-auth.md).
@@ -24,13 +22,6 @@ export interface GithubBindingSummary {
   version: number;
   state: "connected" | "revoked";
   revokedReason?: "user_unbind" | "installation_deleted" | "installation_suspended" | "repositories_removed";
-}
-
-/** Structural subset of `GithubInstallation` (`@/lib/stubs/github`). */
-export interface GithubInstallationLike {
-  account: string | null;
-  accountType: "organization" | "user" | null;
-  repositories: { fullName: string }[];
 }
 
 export type GithubBindingRead =
@@ -56,12 +47,10 @@ export interface SetupGithubAccount {
   repositoryCount: number;
   /** "2 repositories"; "50+ repositories" when the binding list has more pages */
   countLabel: string;
-  /** `workspace` — this workspace's real bindings; `example` — the github.installation stub */
-  provenance: "workspace" | "example";
 }
 
 export interface SetupGithubPermission {
-  id: "read" | "push";
+  id: "read" | "installation";
   title: string;
   detail: string;
 }
@@ -95,10 +84,10 @@ export const NON_ADMIN_REASON = "Ask a workspace admin to connect GitHub.";
 export const NOT_CONFIGURED_TITLE = "GitHub App isn't configured on this Zenith installation";
 export const NOT_CONFIGURED_REASON = "The GitHub App isn't configured on this Zenith installation.";
 export const SHIELD_NOTE = "Zenith can't make changes to your code.";
-export const PUSH_PERMISSION: SetupGithubPermission = {
-  id: "push",
-  title: "Receive push events",
-  detail: "Notify Zenith when you push to the branch you choose.",
+const INSTALLATION_PERMISSION: SetupGithubPermission = {
+  id: "installation",
+  title: "Receive installation changes",
+  detail: "Keep repository access in sync. Automatic deployment on pushes is not connected.",
 };
 
 /** Same rule as `p/[slug]/repository`: an admin, or anyone on an install without sign-in where no role is resolved. */
@@ -155,18 +144,6 @@ function fullName(binding: GithubBindingSummary): string {
   return `${binding.owner}/${binding.repo}`;
 }
 
-function exampleAccount(example: GithubInstallationLike | undefined): SetupGithubAccount | null {
-  if (!example?.account) return null;
-  const count = example.repositories.length;
-  return {
-    name: example.account,
-    typeLabel: example.accountType === "user" ? "GitHub user" : example.accountType === "organization" ? "GitHub organization" : "GitHub account",
-    repositoryCount: count,
-    countLabel: repositoryCountLabel(count),
-    provenance: "example",
-  };
-}
-
 /** The owner most of the connected repositories belong to (ties: alphabetical). */
 function primaryOwner(connected: readonly GithubBindingSummary[]): string {
   const counts = new Map<string, number>();
@@ -179,18 +156,14 @@ export interface SetupGithubInput {
   authConfigured: boolean;
   /** `null` when the page did not read bindings (non-admins: the route is admin-only) */
   binding: GithubBindingRead | null;
-  /** the github.installation stub's example, for the drawn card when nothing real exists */
-  example?: GithubInstallationLike;
   requestedStep?: SetupGithubStep;
 }
 
 export function setupGithubModel(input: SetupGithubInput): SetupGithubModel {
   const isAdmin = isWorkspaceAdmin(input.role, input.authConfigured);
-  const example = exampleAccount(input.example);
-  const exampleNames = input.example?.repositories.map((r) => r.fullName) ?? [];
-  const examplePermissions: SetupGithubPermission[] = [
-    { id: "read", title: "Read code and branches", detail: repositoryScopeSentence(exampleNames) },
-    PUSH_PERMISSION,
+  const permissionPreview: SetupGithubPermission[] = [
+    { id: "read", title: "Read code and branches", detail: repositoryScopeSentence([]) },
+    INSTALLATION_PERMISSION,
   ];
   const base = {
     isAdmin,
@@ -203,22 +176,22 @@ export function setupGithubModel(input: SetupGithubInput): SetupGithubModel {
     return {
       ...base,
       state: "restricted",
-      account: example,
-      permissions: examplePermissions,
+      account: null,
+      permissions: permissionPreview,
       authorize: { enabled: false, reason: NON_ADMIN_REASON },
     };
   }
 
   const read = input.binding;
   if (!read || read.status === "loading") {
-    return { ...base, state: "loading", account: null, permissions: examplePermissions, authorize: { enabled: false, reason: "Checking GitHub access…" } };
+    return { ...base, state: "loading", account: null, permissions: permissionPreview, authorize: { enabled: false, reason: "Checking GitHub access…" } };
   }
   if (read.status === "error") {
     return {
       ...base,
       state: "error",
       account: null,
-      permissions: examplePermissions,
+      permissions: permissionPreview,
       authorize: { enabled: false, reason: "GitHub access could not be read. Retry first." },
       errorMessage: read.message,
     };
@@ -227,8 +200,8 @@ export function setupGithubModel(input: SetupGithubInput): SetupGithubModel {
     return {
       ...base,
       state: "not-configured",
-      account: example,
-      permissions: examplePermissions,
+      account: null,
+      permissions: permissionPreview,
       authorize: { enabled: false, reason: NOT_CONFIGURED_REASON },
     };
   }
@@ -251,8 +224,8 @@ export function setupGithubModel(input: SetupGithubInput): SetupGithubModel {
     return {
       ...base,
       state: "no-repositories",
-      account: example,
-      permissions: examplePermissions,
+      account: null,
+      permissions: permissionPreview,
       authorize: { enabled: true },
       repositories,
       ...(revokedNote ? { revokedNote } : {}),
@@ -272,9 +245,8 @@ export function setupGithubModel(input: SetupGithubInput): SetupGithubModel {
       typeLabel: "GitHub account",
       repositoryCount: connected.length,
       countLabel: repositoryCountLabel(connected.length, more),
-      provenance: "workspace",
     },
-    permissions: [{ id: "read", title: "Read code and branches", detail: repositoryScopeSentence(names, more) }, PUSH_PERMISSION],
+    permissions: [{ id: "read", title: "Read code and branches", detail: repositoryScopeSentence(names, more) }, INSTALLATION_PERMISSION],
     authorize: { enabled: true },
     repositories,
     ...(revokedNote ? { revokedNote } : {}),

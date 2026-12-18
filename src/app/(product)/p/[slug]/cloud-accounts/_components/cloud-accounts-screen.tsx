@@ -16,12 +16,14 @@ import { Activity } from "lucide-react";
 import { FocusedFlow } from "@/components/flow/focused-flow";
 import { ActionConfirm } from "@/components/screens/action-confirm";
 import { GimbalNote } from "@/components/screens/gimbal-note";
+import { Chip } from "@/components/ui/chip";
 import { Callout } from "@/components/ui/callout";
 import { ChoiceList, ChoiceListItem } from "@/components/ui/choice-list";
 import {
   cloudAccountRows,
   currentHosting,
   hostingGate,
+  isUpcomingCloudOption,
   type CloudAccountRow,
 } from "@/lib/view/setup-connections";
 import { AvailabilityChip, CloudError, CloudSkeleton, LinkButton, Mark } from "./parts";
@@ -45,6 +47,8 @@ export function CloudAccountsScreen() {
   else if (!data.ready) body = <CloudError error={data.error} onRetry={data.refresh} />;
   else {
     const rows = cloudAccountRows({ providers: data.providers, connections: data.connections, env, role: data.role });
+    const active = rows.filter((row) => !isUpcomingCloudOption(row.providerId));
+    const future = rows.filter((row) => isUpcomingCloudOption(row.providerId));
     const current = scope === "project" ? currentHosting(data.providers, data.connections, env) : null;
     const gate = hostingGate(data.role);
     body = (
@@ -82,7 +86,7 @@ export function CloudAccountsScreen() {
               <span aria-hidden="true" className="mt-4 block h-px w-full bg-line" />
             </li>
           )}
-          {rows.map((row) => (
+          {active.map((row) => (
             <Row
               key={row.providerId}
               row={row}
@@ -95,6 +99,17 @@ export function CloudAccountsScreen() {
               onCreateZenith={() => setPending({ kind: "create-zenith" })}
             />
           ))}
+          {future.length > 0 && <li className="flex items-center justify-between gap-2 border-t border-line px-[22px] py-3">
+            <span className="text-[13px] font-medium text-ink-mute">More cloud providers</span>
+            <Chip tone="neutral">Coming soon</Chip>
+          </li>}
+          {future.map((row) => <ChoiceListItem
+            key={row.providerId}
+            title={row.title}
+            mark={<Mark kind={row.mark} />}
+            trailing={row.current ? "In use" : undefined}
+            disabled
+          />)}
         </ChoiceList>
       </>
     );

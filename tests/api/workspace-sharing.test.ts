@@ -217,6 +217,22 @@ describe("stale sharing tabs", () => {
 
 describe("sharing request validation", () => {
   it.each([
+    ["scoped invitation", invite, "POST", "invites", { body: { email: "next@example.com", role: "viewer", workspaceId: "w-atlas", projectIds: ["atlas"] } }],
+    ["invite with per-person overrides", invite, "POST", "invites", { body: { email: "next@example.com", role: "viewer", envAccess: { staging: "deploy" } } }],
+    ["scoped role change", changeRole, "PATCH", "members/editor", { id: "editor", body: { role: "viewer", projectId: "atlas" } }],
+    ["scoped role change query", changeRole, "PATCH", "members/editor?environmentId=staging", { id: "editor", body: { role: "viewer" } }],
+    ["scoped removal query", remove, "DELETE", "members/editor?workspaceId=w-atlas&projectId=atlas", { id: "editor" }],
+    ["scoped removal body", remove, "DELETE", "members/editor?workspaceId=w-atlas", { id: "editor", body: { projectId: "atlas" } }],
+  ] satisfies [string, Handler, string, string, RequestOptions][])("does not broaden a %s to workspace access", async (_name, handler, method, path, opts) => {
+    const before = accessSnapshot();
+    const response = await call(handler, method, path, opts);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { message: expect.stringContaining("No changes were made.") } });
+    expect(accessSnapshot()).toEqual(before);
+    expect(readAudit({ workspaceId: "w-atlas" })).toHaveLength(0);
+  });
+
+  it.each([
     { email: "not-an-email", role: "viewer" },
     { email: "new@example.com", role: "owner" },
     { email: "new@example.com", role: "EDITOR" },

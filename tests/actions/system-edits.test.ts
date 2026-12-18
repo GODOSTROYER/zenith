@@ -51,6 +51,45 @@ describe("system.updateService", () => {
     expect(service("jobs").port).toBeUndefined();
   });
 
+  it("reviews, saves and clears a custom health path without deploying", async () => {
+    const serviceId = service("api").id;
+    const revision = q.environmentsOf(projectId)[0]?.deployedRevisionId;
+    const set = { serviceId, healthPath: " /healthz " };
+    expect((await plan("system.updateService", set)).blocked).toBeUndefined();
+    expect(service("api").healthPath).toBeUndefined();
+    expect((await exec("system.updateService", set)).ok).toBe(true);
+    expect(service("api").healthPath).toBe("/healthz");
+    expect((await exec("system.updateService", { serviceId })).ok).toBe(true);
+    expect(service("api").healthPath).toBe("/healthz");
+    const clear = { serviceId, healthPath: null };
+    expect((await plan("system.updateService", clear)).warnings.join(" ")).toContain("does not turn off health checks");
+    expect(service("api").healthPath).toBe("/healthz");
+    expect((await exec("system.updateService", clear)).ok).toBe(true);
+    expect(service("api").healthPath).toBeUndefined();
+    expect(q.environmentsOf(projectId)[0]?.deployedRevisionId).toBe(revision);
+  });
+
+  it.each(["//incorrect.test/health", "/%2fhidden.test/", "/health?token=fake", "/probe#part", "/%255c", "/bad\\name"])(
+    "rejects unsafe custom health path %s in both plan and execute", async healthPath => {
+      const input = { serviceId: service("api").id, healthPath, size: "nano" };
+      const previous = structuredClone(service("api"));
+      expect((await plan("system.updateService", input)).blocked).toBeTruthy();
+      expect((await exec("system.updateService", input)).ok).toBe(false);
+      expect(service("api")).toEqual(previous);
+    }
+  );
+
+  it.each([
+    { buildCommand: "not executed" }, { startCommand: ["not executed"] },
+    { autoscale: { min: 1, max: 5, targetCpuPct: 70 } }, { visibility: "private" },
+  ])("fails closed on unsupported runtime fields %j", async unsupported => {
+    const input = { serviceId: service("api").id, replicas: 2, ...unsupported };
+    const previous = structuredClone(service("api"));
+    expect((await plan("system.updateService", input)).blocked).toBeTruthy();
+    expect((await exec("system.updateService", input)).ok).toBe(false);
+    expect(service("api")).toEqual(previous);
+  });
+
   it("warns rather than silently breaking the system when a web port is cleared", async () => {
     const preview = await plan("system.updateService", { serviceId: service("api").id, port: null });
     expect(preview.warnings.join(" ")).toMatch(/must say what it listens on/i);

@@ -15,6 +15,7 @@
  * them; `sourceResetWarning` says so before Done.
  */
 import type { Resource, Service } from "@/lib/domain/types";
+import { checkHealthPathDraft } from "./service-flows-health";
 
 /* ------------------------------- service ---------------------------------- */
 
@@ -69,7 +70,8 @@ export function serviceConfigInput(s: Service, d: ServiceConfigDraft): Record<st
   // The action takes an explicit null to clear a port (a worker need not listen).
   if (port === "" && s.port !== undefined && d.kind !== "web") input.port = null;
 
-  if (d.healthPath.trim() !== (s.healthPath ?? "")) input.healthPath = d.healthPath.trim();
+  const health = checkHealthPathDraft(d.healthPath);
+  if (health.ok && health.value !== (s.healthPath || null)) input.healthPath = health.value;
   if (d.schedule.trim() !== (s.schedule ?? "")) input.schedule = d.schedule.trim();
 
   if (s.source.type === "image") {
@@ -114,8 +116,12 @@ export function serviceConfigIssues(s: Service, d: ServiceConfigDraft): ConfigIs
     issues.push({ field: "port", reason: "A web service needs the port it listens on." });
   }
 
-  const health = d.healthPath.trim();
-  if (health && !health.startsWith("/")) issues.push({ field: "healthPath", reason: "A health path starts with a slash, like /healthz." });
+  if (d.healthPath.trim() !== (s.healthPath ?? "")) {
+    const health = checkHealthPathDraft(d.healthPath);
+    if (!health.ok) issues.push({ field: "healthPath", reason: health.error });
+    else if (health.value && d.kind === "worker" && !port)
+      issues.push({ field: "healthPath", reason: "Set a port first, or leave the custom path blank." });
+  }
 
   if (d.kind === "cron") {
     const fields = d.schedule.trim().split(/\s+/).filter(Boolean);

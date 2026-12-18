@@ -53,6 +53,14 @@ type ConnectionLike = Omit<Pick<
 /** The providers the design draws, in its order. Others appear only when the workspace has a connection to them. */
 export const DESIGN_PROVIDERS = ["zenith", "aws", "gcp", "azure"] as const;
 
+/** AWS is the only customer-cloud selection offered in the redesigned setup.
+ * Zenith-managed is a distinct, configuration-gated platform, and the two
+ * local modes do not deploy to a customer cloud. */
+export function isUpcomingCloudOption(id: string): boolean {
+  return !["aws", "zenith", "sandbox", "localstack"].includes(id);
+}
+
+
 /** Where an AWS account is connected today (the guided keyless flow). */
 export const AWS_CONNECT_HREF = "/platform/connections/aws";
 
@@ -276,6 +284,19 @@ export function cloudAccountRows({ providers, connections, env, role }: CloudAcc
     const planned = !provider || provider.availability === "planned";
     const currentConn = env ? connections.find((c) => c.id === env.connectionId && c.provider === id) : undefined;
     const conn = currentConn ?? connectionFor(connections, id);
+    if (isUpcomingCloudOption(id)) {
+      // Keep current account information available in Connection health, but
+      // don't offer to select or reconnect an external cloud from this picker.
+      return {
+        ...base,
+        description: "",
+        availability: null,
+        connectionId: conn?.id,
+        current: Boolean(currentConn),
+        action: { kind: "none" },
+      };
+    }
+
 
     if (planned && !conn) {
       return {

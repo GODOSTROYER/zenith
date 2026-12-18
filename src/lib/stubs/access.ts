@@ -11,7 +11,6 @@
 import type { EnvironmentClass } from "@/lib/domain/types";
 import type { WorkspaceRole } from "@/lib/domain/roles";
 import { readStub, writeStub } from "./define";
-import { nameKey, seeded } from "./example";
 import type { MemberRef } from "./shared";
 
 /** What one person may do in one environment: "Can deploy" / "Needs approval" / "View only". */
@@ -60,14 +59,6 @@ export interface InviteInput {
   envAccess: Partial<Record<EnvironmentClass, EnvAccessMode>>;
 }
 
-/** The design's Kepler Labs roster: who sees which project (30). */
-const DESIGN_GRANTS: Record<string, "all" | string[]> = {
-  arnavb: "all",
-  leahchen: "all",
-  mayarao: ["atlas"],
-  samlee: ["orbit"],
-};
-
 const projectGrants = readStub(
   {
     id: "access.projectGrants",
@@ -78,15 +69,8 @@ const projectGrants = readStub(
     replaceWith: "none — membership is workspace-wide (GET /api/workspace/sharing, src/lib/server/workspace-sharing.ts)",
     label: "Access is workspace-wide today",
   },
-  (workspaceId: string, opts: { members: MemberRef[]; projects: { id: string; name: string }[] }): ProjectGrant[] =>
-    opts.members.map((m, i) => {
-      const design = DESIGN_GRANTS[nameKey(m.name)];
-      if (design === "all" || (design === undefined && i === 0)) return { memberId: m.id, projectIds: "all" };
-      const named = (design ?? []).flatMap((key) => opts.projects.filter((p) => nameKey(p.name) === key).map((p) => p.id));
-      if (named.length > 0) return { memberId: m.id, projectIds: named };
-      const r = seeded("access.projectGrants", workspaceId, m.id);
-      return { memberId: m.id, projectIds: opts.projects.length > 0 ? [r.pick(opts.projects).id] : "all" };
-    })
+  (_workspaceId: string, opts: { members: MemberRef[]; projects: { id: string; name: string }[] }): ProjectGrant[] =>
+    opts.members.map((member) => ({ memberId: member.id, projectIds: "all" }))
 );
 
 const envAccess = readStub(
@@ -103,14 +87,8 @@ const envAccess = readStub(
     _workspaceId: string,
     _memberId: string,
     _projectId: string,
-    opts: { role: WorkspaceRole; environments: { id: string; name: string; class: EnvironmentClass }[] }
-  ): EnvAccessRow[] =>
-    opts.environments.map((e) => ({
-      environmentId: e.id,
-      environmentName: e.name,
-      envClass: e.class,
-      mode: opts.role === "viewer" ? "view" : opts.role === "admin" || e.class !== "production" ? "deploy" : "approval",
-    }))
+    _opts: { role: WorkspaceRole; environments: { id: string; name: string; class: EnvironmentClass }[] }
+  ): EnvAccessRow[] => []
 );
 
 const suggestions = readStub(
@@ -121,12 +99,9 @@ const suggestions = readStub(
       "People to suggest when inviting or sharing: workspace members who do not yet have access to the given project, then recent invitees. Never a contact directory. Needs project grants to mean anything.",
     screens: ["31", "Share"],
     replaceWith: "members of the workspace not on the project (needs access.projectGrants)",
-    label: "Example people — suggestions need project access to exist",
+    label: "Project invitation suggestions are deferred",
   },
-  (_workspaceId: string, _opts: { projectId?: string } = {}): InviteSuggestion[] => [
-    { name: "Jules Park", email: "jules@kepler.example" },
-    { name: "Imani Ali", email: "imani@kepler.example" },
-  ]
+  (_workspaceId: string, _opts: { projectId?: string } = {}): InviteSuggestion[] => []
 );
 
 const simulate = readStub(

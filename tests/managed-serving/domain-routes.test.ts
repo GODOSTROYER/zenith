@@ -233,6 +233,36 @@ describe("custom-domain route authorization", () => {
   });
 });
 
+it("adds a read-only CNAME for only the configured verified staging claim; never looks up DNS on GET", async () => {
+  const host = "preview.branch.example.co.uk";
+  const target = "gateway.staging.example.net";
+  const fixture = db().environments.find(e => e.id === "env-a")!;
+  fixture.class = "staging";
+  vi.stubEnv("ZENITH_STAGING_DOMAIN_CNAME", JSON.stringify({
+    workspaceId: "ws-a", environmentId: "env-a", hostname: host, zone: "example.co.uk", target,
+  }));
+  const created = await call("claim", { body: { hostname: host } });
+  expect(created.status).toBe(201);
+  expect((await call("list")).body).not.toHaveProperty("stagingRouting");
+  expect(state.dns).not.toHaveBeenCalled();
+
+  state.dns.mockResolvedValue({ status: "records", records: [created.body.challenge.recordValue] });
+  expect((await call("verify", { body: { domainId: created.body.domain.id } })).body.verification.outcome).toBe("verified");
+  state.dns.mockClear();
+  signIn("viewer");
+  const scoped = await call("list");
+  expect(scoped.body.stagingRouting).toEqual({
+    environmentId: "env-a", domainId: created.body.domain.id, hostname: host,
+    zone: "example.co.uk", name: "preview.branch", type: "CNAME", target,
+  });
+  expect(scoped.text).not.toContain(created.body.challenge.recordValue);
+  expect((await call("list", { id: "env-a2" })).body).not.toHaveProperty("stagingRouting");
+
+  fixture.class = "production";
+  expect((await call("list")).body).not.toHaveProperty("stagingRouting");
+  expect(state.dns).not.toHaveBeenCalled();
+});
+
 describe("custom-domain route lifecycle", () => {
   it("claims, reissues, verifies DNS, lists serving state and terminally revokes through HTTP", async () => {
     const first = await claim();

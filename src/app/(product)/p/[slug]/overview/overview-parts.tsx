@@ -40,10 +40,12 @@ export interface OverviewTile {
 export function OverviewStatStrip({
   tiles,
   stubId,
+  sourceNote,
   loading = false,
 }: {
   tiles: OverviewTile[];
-  stubId: string;
+  stubId?: string;
+  sourceNote?: string;
   loading?: boolean;
 }) {
   const value = (t: OverviewTile) => (loading ? <Skeleton width="4.5rem" height={28} /> : t.value);
@@ -54,7 +56,8 @@ export function OverviewStatStrip({
           Primary service metrics
         </h2>
         <span aria-hidden="true" />
-        <ExampleDataChip stubId={stubId} />
+        {stubId && <ExampleDataChip stubId={stubId} />}
+        {sourceNote && <span className="text-[13px] text-ink-mute">{sourceNote}</span>}
       </div>
       {/* desktop and tablet: tiles with sparklines */}
       <StatTileGroup columns={3} className="max-sm:hidden pb-1">

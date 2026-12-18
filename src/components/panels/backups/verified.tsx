@@ -14,6 +14,7 @@ import type { CloudConnection, Revision } from "@/lib/domain/types";
 import { money } from "@/lib/view/cost";
 import { matchingRevision } from "@/lib/view/deploys-inspect";
 import { backupUtc, backupView, type BackupView } from "@/lib/view/backup-surface";
+import { REHEARSAL_COPY_CHECKS } from "@/lib/view/backup-rehearsal";
 import {
   backupPolicyView, draftCopyName, exportStatus, matchingCopyReceipts, matchingDatabase,
   restoreCutoverReview, verifiedDatabaseExports, type BackupResourcePage, type PortabilityEvidence,
@@ -29,26 +30,29 @@ const operationHref = (id: string) => `/platform/operations/${encodeURIComponent
 
 /** The live panel reads existing, verified receipts. It does not initiate provider operations. */
 export function VerifiedBackupsPanel({ params, close, connection }: PanelProps & { connection?: CloudConnection }) {
-  const { project, selectedEnv, manifestHash } = useProjectData();
+  const { project, selectedEnv, selectedEnvId, manifestHash } = useProjectData();
   const { set, open } = usePanelRoute();
-  const env = selectedEnv?.projectId === project.id ? selectedEnv : undefined;
+  const env = selectedEnv?.id === selectedEnvId && selectedEnv?.projectId === project.id ? selectedEnv : undefined;
   const scope = { workspaceId: project.workspaceId, projectId: project.id, environmentId: env?.id ?? "" };
   const revisionId = env?.deployedRevisionId;
   const liveRead = useJson<{ revision: Revision }>(revisionId ? `/api/revisions/${encodeURIComponent(revisionId)}` : null);
-  const live = matchingRevision(liveRead.data?.revision, project.id, revisionId)?.manifest;
+  const live = matchingRevision(liveRead.error ? undefined : liveRead.data?.revision, project.id, revisionId)?.manifest;
   const query = new URLSearchParams({ workspace: project.workspaceId });
   const platform = env && connection?.workspaceId === project.workspaceId && connection?.id === env.connectionId && connection.platformConnectionId
     ? `/api/platform/v1/environments/${encodeURIComponent(env.id)}` : undefined;
   const inventory = useJson<BackupResourcePage>(platform ? platform + "/resources?" + query : null);
   const portability = useJson<PortabilityEvidence>(platform ? platform + "/portability?" + query : null);
+  const loadError = Boolean(portability.error || inventory.error || liveRead.error);
+  const currentInventory = loadError || !platform ? undefined : inventory.data;
+  const currentPortability = loadError || !platform ? undefined : portability.data;
   const dbs = [...new Map([...(live?.resources ?? []), ...project.workingManifest.resources].filter(r => r.kind === "postgres" || r.kind === "redis").map(r => [r.id, r])).values()];
   const database = dbs.find(r => r.id === params.resource);
   const liveDatabase = live?.resources.find(r => r.id === database?.id && r.kind === database?.kind);
-  const sourceRow = matchingDatabase(inventory.data, scope.environmentId, liveDatabase);
+  const sourceRow = matchingDatabase(currentInventory, scope.environmentId, liveDatabase);
   const policies = backupPolicyView(project.workingManifest, liveDatabase ? live : undefined, sourceRow);
-  const exports = verifiedDatabaseExports(portability.data, sourceRow, scope);
-  const copies = matchingCopyReceipts(portability.data, scope, exports);
-  const receipt = copies.find(c => c.record.id === params.restore && (!params.backup || c.point.id === params.backup));
+  const exports = verifiedDatabaseExports(currentPortability, sourceRow, scope);
+  const copies = matchingCopyReceipts(currentPortability, scope, exports);
+  const receipt = copies.find(c => c.record.id === params.restore && (params.backup === undefined || c.point.id === params.backup));
   const backedUp = exportStatus(exports, params.backup);
   const view = backupView(params.view);
   const proposalName = liveDatabase && draftCopyName(liveDatabase.name, project.workingManifest, live);
@@ -62,14 +66,13 @@ export function VerifiedBackupsPanel({ params, close, connection }: PanelProps &
     set({ view: v === "list" ? undefined : v, backup, restore, service });
   const back = () => view === "list" ? close() : next("list");
   const header = (title: string) => <PanelHeader variant="task" title={title} onBack={back} breadcrumb={[project.name, env?.name ?? "Environment", database?.name ?? "Backups"]} />;
-  const loadError = Boolean(portability.error || inventory.error || liveRead.error);
   const loading = Boolean(platform && (portability.loading || inventory.loading || liveRead.loading));
   const readNote = !platform ? "This connection does not have a linked portability history."
     : loadError ? "Authorized backup records could not be read. No backup or restore is inferred."
-      : inventory.data?.nextCursor ? "The resource inventory is incomplete. No record is treated as belonging to this database."
+      : currentInventory?.nextCursor ? "The resource inventory is incomplete. No record is treated as belonging to this database."
         : loading ? "Checking stored portability evidence…"
           : !sourceRow ? "This deployed database could not be matched to a unique platform resource."
-            : portability.data?.truncated ? "Showing the latest returned records. Older exports and restores may not be listed."
+            : currentPortability?.truncated ? "Showing the latest returned records. Older exports and restores may not be listed."
               : undefined;
   const done = <Button onClick={back}>{view === "list" ? "Done" : "Back to backups"}</Button>;
   if (!database || !env) return <>{header("Backups")}
@@ -79,8 +82,10 @@ export function VerifiedBackupsPanel({ params, close, connection }: PanelProps &
     </PanelSection></PanelBody><PanelFooter secondary={done} />
   </>;
 
-  const bindingTargetRow = receipt && inventory.data?.environmentId === env.id && inventory.data.rows.find(r => r.id === receipt.record.targetResourceId && r.node.address === receipt.record.targetAddress);
-  const target = live?.resources.find(r => bindingTargetRow && matchingDatabase(inventory.data, env.id, r)?.id === bindingTargetRow.id);
+  const target = receipt && live?.resources.find(r => {
+    const match = matchingDatabase(currentInventory, env.id, r);
+    return match?.id === receipt.record.targetResourceId && match?.node.address === receipt.record.targetAddress;
+  });
   const consumers = live?.services.filter(s => live?.bindings.some(b => b.from === s.id && b.to === liveDatabase?.id && b.capability === "sql")) ?? [];
   const app = consumers.find(s => s.id === params.service);
   const cutover = live && liveDatabase && target && app && receipt?.verdict === "verified" ?
@@ -123,7 +128,7 @@ export function VerifiedBackupsPanel({ params, close, connection }: PanelProps &
         <Rows rows={[["Source", database.name], ["Export verified at", backupUtc(backedUp.point.verifiedAt)], ["Proposed name", proposalName ?? "Unavailable"],
           ["Location", env.region || "Not set"], ["Draft copy cost change", plan.plan && !plan.plan.blocked && Number.isFinite(plan.plan.costDeltaUsd) ? money(plan.plan.costDeltaUsd, { sign: true, perMonth: true }) + " rough est." : "Not estimated"]]} />
         <p className="mt-3 text-sm text-ink-mute">{plan.plan?.blocked ?? (plan.failed ? "The draft plan could not be read." : plan.loading ? "Checking the draft plan…" : "A separate exact approved import into a new empty database is required.")}</p>
-        <p className="mt-2 text-sm text-ink-mute">The plan does not estimate artifact storage, traffic, or delivery. Changes made after the database export are not in it.</p>
+        <p className="mt-2 text-sm text-ink-mute">No cost cap is configured for this review. The draft estimate excludes artifact storage, traffic and delivery. Changes made after the database export are not in it.</p>
       </PanelSection>;
     }
   } else if (view === "copy" || view === "stopped" || view === "verify" || view === "switch") {
@@ -131,7 +136,9 @@ export function VerifiedBackupsPanel({ params, close, connection }: PanelProps &
     else if (view === "switch") body = <PanelSection title="Read-only cutover review" description="No switch will be submitted. The original database remains in place.">
       {cutover ? <>
         <Rows rows={[["Service", cutover.service], ["Current", cutover.current], ["Proposed", cutover.proposed], ["Current connection keys", cutover.fromKeys.join(", ")], ["Proposed connection keys", cutover.proposedKeys.join(", ")]]} />
-        {cutover.keysChange && <p className="mt-3 text-sm text-err">The generated connection names change with the database name. A stable alias and app compatibility review are required.</p>}
+        {cutover.keysChange && <p className="mt-3 text-sm text-err">One or more connection keys would change. A URL alias alone does not keep every generated key stable.</p>}
+        {!!cutover.keyConflicts.length && <p className="mt-3 text-sm text-err">Proposed keys already in use: {cutover.keyConflicts.join(", ")}.</p>}
+        {cutover.otherConsumers > 0 && <p className="mt-3 text-sm text-ink-mute">{cutover.otherConsumers} other node(s) still use the original database. Review their writers separately.</p>}
         <p className="mt-3 text-sm text-ink-mute">{cutover.blocked}</p>
       </> : <>
         <p className="mb-3 text-sm text-ink-mute">{!target ? "The copy is not confirmed as part of the current deployed definition." : "Choose a service that currently binds to the original database."}</p>
@@ -142,6 +149,10 @@ export function VerifiedBackupsPanel({ params, close, connection }: PanelProps &
       body = <PanelSection title={receipt.verdict === "verified" ? "Recorded content matched" : "Recorded content did not match"} description="Verification was an independent readback against the recorded export. It did not test the application’s connection or writers.">
         <Rows rows={[["Copy", receipt.record.targetAddress], ["Export verified", backupUtc(receipt.point.verifiedAt)], ["Copy readback at", backupUtc(receipt.record.verifiedAt)],
           ["Digest comparison", receipt.verdict === "verified" ? <span className="inline-flex items-center gap-1"><CheckCircle aria-hidden="true" size={14} />Matched</span> : "Mismatch"], ["Live app checks", "Not run"]]} />
+        {receipt.verdict === "verified" && <details className="mt-4 text-sm">
+          <summary className="cursor-pointer font-semibold">Read-only checks still needed</summary>
+          <ol className="mt-2 list-decimal space-y-1 pl-5">{REHEARSAL_COPY_CHECKS.map(check => <li key={check}>{check}</li>)}</ol>
+        </details>}
         <Link href={operationHref(receipt.record.operationId)} className="mt-4 inline-flex text-sm text-signal-text underline">View restore operation</Link>
       </PanelSection>;
       if (receipt.verdict === "verified") primary = <Button onClick={() => next("switch", receipt.point.id, receipt.record.id)}>Review connection change</Button>;

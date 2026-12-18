@@ -17,7 +17,8 @@ import { ArrowRight, ChevronRight, GitCommitHorizontal } from "lucide-react";
 import { PageLayout } from "@/components/flow/page-layout";
 import { PageHeader } from "@/components/screens/page-header";
 import { ErrorNote } from "@/components/screens/action-confirm";
-import { useStubRead } from "@/components/screens/use-stub";
+import { useDashboardMetric } from "@/lib/client/dashboard-observability";
+import { observationNote } from "@/lib/view/dashboard-observability";
 import { useProjectHref } from "@/components/shell/use-project-href";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -28,13 +29,11 @@ import { useJson } from "@/lib/client/api";
 import { useRunningSystem } from "@/lib/client/project-views-running";
 import type { Deployment } from "@/lib/domain/types";
 import { cx } from "@/lib/format";
-import { metrics } from "@/lib/stubs/metrics";
-import { subjectName, utcClock } from "@/lib/view/project-views-model";
+import { formatMetric, METRIC_LABEL, subjectName, utcClock } from "@/lib/view/project-views-model";
 import {
   chartLabel,
   envTitle,
-  metricCaption,
-  metricTiles,
+  METRICS_METRICS,
   parseMetricsState,
   RANGE_LABEL,
   revisionMarkers,
@@ -75,9 +74,7 @@ export function MetricsView() {
 
   const envId = sys.env?.id ?? "";
   const serviceId = service?.id ?? "";
-  const hints = { name: service?.name, now: sys.now };
-  const current = useStubRead(metrics.current, envId, serviceId, hints);
-  const series = useStubRead(metrics.series, envId, serviceId, state.metric, state.range, hints);
+  const read = useDashboardMetric(envId, serviceId, state.range, sys.running?.id);
 
   const deploymentsUrl = sys.env?.id && sys.deployed ? `/api/environments/${sys.env.id}/deployments?status=succeeded&limit=200` : null;
   const deployments = useJson<{ deployments: Deployment[] }>(deploymentsUrl);
@@ -89,9 +86,15 @@ export function MetricsView() {
   const newest = markers.at(-1);
 
   const envName = envTitle(sys.env?.name);
-  const snapshot = current.data && current.data.serviceId === serviceId ? current.data : undefined;
-  const seriesData = series.data && series.data.serviceId === serviceId && series.data.metric === state.metric && series.data.range === state.range ? series.data : undefined;
-  const points = useMemo(() => seriesData?.points.map((p) => ({ x: Date.parse(p.t), y: p.v })), [seriesData]);
+  const reading = read.signals?.[state.metric];
+  const points = useMemo(() => reading?.state === "fresh"
+    ? reading.points.map((p) => ({ x: Date.parse(p.t), y: p.v }))
+    : undefined, [reading]);
+  const sourceNote = observationNote(reading?.state ?? read.state);
+  const tiles = read.loading ? undefined : METRICS_METRICS.map((metric) => {
+    const value = read.values[metric];
+    return { metric, label: METRIC_LABEL[metric], value: value === undefined ? "—" : formatMetric(metric, value) };
+  });
 
   /* ------------------------------ not deployed ----------------------------- */
   if (sys.env && !sys.deployed) {
@@ -156,7 +159,7 @@ export function MetricsView() {
     <PageLayout width="view">
       <PageHeader
         title="Metrics"
-        meta={[envName, snapshot ? `${utcClock(snapshot.measuredAt)} UTC` : undefined]}
+        meta={[envName, reading?.state === "fresh" ? `${utcClock(reading.at)} UTC` : undefined]}
         actions={controls}
       />
 
@@ -179,7 +182,7 @@ export function MetricsView() {
         <>
           <MetricTiles
             label={`${subject} metrics`}
-            tiles={snapshot ? metricTiles(snapshot) : undefined}
+            tiles={tiles}
             selected={state.metric}
             onSelect={(metric: MetricsMetric) => setState({ metric })}
           />
@@ -188,18 +191,14 @@ export function MetricsView() {
             metric={state.metric}
             range={state.range}
             points={points}
-            limit={seriesData?.limit}
             label={chartLabel(service.name, state.metric, state.range)}
             markers={markers}
             markerLoad={markerLoad}
             onRetryMarkers={deployments.refresh}
-            caption={snapshot ? metricCaption(state.metric, snapshot) : undefined}
-            stubId={metrics.series.info.id}
-            sourceNote={
-              sys.provider.sandbox || sys.provider.simulated
-                ? undefined
-                : `No metrics source connected for ${sys.provider.name} yet.`
-            }
+            caption={reading?.state === "fresh" ? `Latest sample: ${formatMetric(state.metric, reading.value)}.` : undefined}
+            sourceNote={sourceNote}
+            unavailable={!read.loading && !points}
+
           />
 
           <div

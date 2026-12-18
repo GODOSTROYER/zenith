@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { catalogItems, filterCatalog, githubRepository, validExternalReference } from "@/lib/view/service-flows-catalog";
 import { scopedDomain,validDomainName } from "@/lib/view/service-flows-domains";
-import { checkHealthPath, healthPathChanged } from "@/lib/view/service-flows-health";
+import { checkHealthPath, healthPathChanged, healthPathUpdateInput } from "@/lib/view/service-flows-health";
 import { serviceConfigDraft, serviceConfigInput, sourceResetWarning } from "@/lib/view/service-inspector-config";
 import { previewEnvKeys } from "@/lib/view/service-env-preview";
 import type { Service } from "@/lib/domain/types";
@@ -34,8 +34,12 @@ describe("service catalog and typed boundaries", () => {
  });
  it.each(["example.org","app.example.org","EXAMPLE.ORG","pr-34.dev.example.com"])("accepts hostname %s",s=>expect(validDomainName(s)).toBe(true));
  it.each(["","*.example.org","https://example.org","localhost","http://127.0.0.1","127.0.0.1","foo..test","-bad.example","example.org:5432","example.org/path"])("does not submit invalid hostname %s",s=>expect(validDomainName(s)).toBe(false));
- it("separates a provider health path from a URL, and disallows clearing when not supported",()=>{
+ it("separates a custom health path from a URL and sends an explicit draft clear",()=>{
    expect(checkHealthPath(" /health ")).toEqual({ok:true,value:"/health"});expect(checkHealthPath("//host/check").ok).toBe(false);expect(checkHealthPath("").ok).toBe(false);expect(healthPathChanged("/health"," /health ")).toBe(false);
+   expect(healthPathChanged("/health","")).toBe(true);
+   expect(healthPathChanged(undefined,"")).toBe(false);
+   expect(healthPathUpdateInput("svc"," ")).toEqual({serviceId:"svc",healthPath:null});
+   expect(healthPathUpdateInput("svc","//not-a-path")).toBeNull();
  });
  it("only returns .env keys and inventory counts; never values",()=>{
    const out=previewEnvKeys("# a comment\r\n KEY = placeholder-one\r\nexport EXTRA=placeholder-two\nKEY=placeholder-three\n???\n");

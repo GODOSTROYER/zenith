@@ -7,13 +7,13 @@
  *
  * Real: members, role word, Production word, You, invitations.
  * Projects is the honest "All projects" — membership is workspace-wide
- * (`access.projectGrants` label). Last recorded activity is an audit time,
+ * (workspace access policy). Last recorded activity is an audit time,
  * not online presence or a sign-in timestamp.
  */
 import type { ReactNode } from "react";
 import { ChevronRight, Info } from "lucide-react";
 import type { InviteRow, MemberRow, WorkspaceMemberActivity } from "@/lib/view/team-access-members";
-import { access } from "@/lib/stubs/access";
+import { WORKSPACE_ACCESS_SCOPE } from "@/lib/domain/workspace-access-scope";
 import { MemberIdentity } from "@/components/screens/member-identity";
 import { Chip } from "@/components/ui/chip";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,7 +24,7 @@ import { agoWord, expiryWord } from "./team-time";
 
 /** What the Projects column says for everyone while membership is workspace-wide. */
 export const ALL_PROJECTS = "All projects";
-export const WORKSPACE_WIDE = access.projectGrants.info.label;
+export const WORKSPACE_WIDE = WORKSPACE_ACCESS_SCOPE;
 
 const COLS = (
   <colgroup>

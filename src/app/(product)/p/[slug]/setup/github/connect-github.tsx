@@ -12,7 +12,6 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { DetailCard } from "@/components/flow/detail-card";
 import { FlowActions, FocusedFlow } from "@/components/flow/focused-flow";
-import { useStubRead } from "@/components/screens/use-stub";
 import { useProjectData } from "@/components/shell/project-context";
 import { useShell } from "@/components/shell/shell-context";
 import { useProjectHref } from "@/components/shell/use-project-href";
@@ -21,7 +20,6 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { beginGithubInstall, isGithubUrl, useGithubBindings } from "@/lib/client/setup-github";
-import { github } from "@/lib/stubs/github";
 import {
   NOT_CONFIGURED_TITLE,
   SHIELD_NOTE,
@@ -50,13 +48,11 @@ export function ConnectGithub() {
   const isAdmin = shellReady && isWorkspaceAdmin(role, authConfigured);
 
   const { read, retry } = useGithubBindings(workspaceId, isAdmin, sourceError);
-  const example = useStubRead(github.installation, workspaceId);
   const requestedStep = parseSetupGithubStep(search.get("step"));
   const model = setupGithubModel({
     role,
     authConfigured,
     binding: shellReady ? read : { status: "loading" },
-    example: example.data,
     requestedStep,
   });
   const returnTo = safeReturnTo(search.get("returnTo"), project.slug);
@@ -67,8 +63,7 @@ export function ConnectGithub() {
   );
   const leave = useCallback(() => router.push(back), [router, back]);
 
-  // The drawn card waits for the binding read and, where it shows example data, for the stub.
-  const ready = shellReady && model.state !== "loading" && (model.state === "error" || model.account !== null);
+  const ready = shellReady && model.state !== "loading";
 
   if (model.step === "choose" && model.account) {
     return (
@@ -212,7 +207,7 @@ function ConsentStep({
             icon={<AccountIcon />}
             title={model.account?.name ?? "GitHub"}
             subtitle={model.account?.typeLabel}
-            trailing={model.account ? <AccountTrailing account={model.account} stubId={github.installation.info.id} /> : undefined}
+            trailing={model.account ? <AccountTrailing account={model.account} /> : undefined}
           >
             <PermissionRows permissions={model.permissions} />
             <div className="mt-5 border-t border-line pt-4">

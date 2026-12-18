@@ -1,10 +1,5 @@
 "use client";
-/**
- * The chart region of 10 Metrics: one example-data chip for the region (the
- * series is a stub), the revision-marker status (real deployments), the chart
- * with its text alternative, and the caption under it. Props only — no data
- * fetching — so it renders the same in tests.
- */
+/** Chart for scoped telemetry; actual revision markers and explicit data states. */
 import { useEffect, useState } from "react";
 import { GitCommitHorizontal, RotateCw } from "lucide-react";
 import { ExampleDataChip } from "@/components/screens/example-data-chip";
@@ -37,7 +32,8 @@ export interface MetricsChartProps {
   /** the sentence under the chart; undefined while loading */
   caption: string | undefined;
   /** the stub's id, for the chip */
-  stubId: string;
+  stubId?: string;
+  unavailable?: boolean;
   /** a provider with no metrics source: say so beside the chip */
   sourceNote?: string;
 }
@@ -70,6 +66,7 @@ export function MetricsChart({
   caption,
   stubId,
   sourceNote,
+  unavailable = false,
 }: MetricsChartProps) {
   const maxY = Math.max(0, ...(points ?? []).map((p) => p.y), limit ?? 0);
   const formatY = axisFormatter(metric, maxY);
@@ -79,7 +76,7 @@ export function MetricsChart({
     <section aria-label="Chart" data-region="metrics-chart" className="mt-8">
       <div className="mb-4 flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <ExampleDataChip stubId={stubId} />
+          {stubId && <ExampleDataChip stubId={stubId} />}
           {sourceNote && <span className="text-[13px] text-ink-mute">{sourceNote}</span>}
         </div>
         <div className="flex min-w-0 items-center gap-2 text-[13px] text-ink-mute" aria-live="polite">
@@ -107,11 +104,15 @@ export function MetricsChart({
           markers={markers.map((m) => ({ x: m.x, label: m.label, icon: MARKER_ICON }))}
           threshold={limit !== undefined ? { y: limit, label: `${formatMetric(metric, limit)} limit` } : undefined}
         />
+      ) : unavailable ? (
+        <div className="rounded-card border border-line py-12 text-center text-[14px] text-ink-mute">
+          No chart available for this signal.
+        </div>
       ) : (
         <Skeleton height={300} className="block w-full" />
       )}
 
-      <p className="mt-6 min-h-6 text-[14px] text-ink-mute">{caption ?? <Skeleton width="16rem" />}</p>
+      {!unavailable && <p className="mt-6 min-h-6 text-[14px] text-ink-mute">{caption ?? <Skeleton width="16rem" />}</p>}
     </section>
   );
 }

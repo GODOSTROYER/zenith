@@ -35,6 +35,7 @@ import { NewEnvironmentForm } from "./new-environment-form";
  */
 export type Pending =
   | { kind: "budget"; env: Environment; value: number | null }
+  | { kind: "lifetime"; env: Environment; reviewInHours: number | null; expectedReviewAt: string | null }
   | { kind: "approval"; env: Environment; value: boolean }
   | { kind: "stateful"; env: Environment; value: boolean }
   | { kind: "create"; input: { name: string; class: EnvironmentClass; connectionId?: string; managementMode?: ManagementMode } }
@@ -114,6 +115,23 @@ export function EnvironmentsSection({
               : `Set a ${fmtUsd(pending.value)}/month budget on ${pending.env.name}`
           }
           confirmLabel="Apply"
+          onDone={done}
+        />
+      )}
+
+      {pending?.kind === "lifetime" && (
+        <ActionConfirm
+          open
+          onClose={() => setPending(null)}
+          actionId="env.setLifetime"
+          input={{
+            environmentId: pending.env.id,
+            expectedReviewAt: pending.expectedReviewAt,
+            reviewInHours: pending.reviewInHours,
+          }}
+          scope={{ projectId, environmentId: pending.env.id }}
+          title={pending.reviewInHours === null ? "Keep this Sandbox persistent" : "Schedule Sandbox preview review"}
+          confirmLabel={pending.reviewInHours === null ? "Clear deadline" : "Save review deadline"}
           onDone={done}
         />
       )}

@@ -1,13 +1,5 @@
 "use client";
-/**
- * 09 Logs — every running service's simulated log, merged by time, filtered by
- * revision, service and severity; a row opens the entry beside the table.
- *
- * Rows are real simulator output (`/api/logs/:envId/:serviceId`, one feed per
- * running service, see `useLogFeeds`). The `logs.entry` stub only supplies the
- * example explanation in the entry detail, and the detail of an example entry
- * id that is not in this environment's feed (Overview links to `?entry=log-3`).
- */
+/** Scoped redacted log replay; no fabricated lines or explanations. */
 import Link from "next/link";
 import { useCallback, useMemo } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -24,24 +16,19 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tooltip } from "@/components/ui/tooltip";
 import { cx } from "@/lib/format";
-import { useLogFeeds, type FeedState } from "@/lib/client/project-views-logs";
 import { useRunningSystem } from "@/lib/client/project-views-running";
+import { useDashboardLogs } from "@/lib/client/dashboard-observability";
+import { FIXTURE_LABEL, type DashboardLog } from "@/lib/view/dashboard-observability";
 import { serviceKindOf } from "@/lib/view/service-kind";
 import {
   ALL_SERVICES,
-  LOG_BUFFER_CAP,
   deploymentForRevision,
-  emptyFilterMessage,
-  filterLines,
   levelLabel,
   parseLogsUrl,
-  resolveEntry,
   serialiseLogsUrl,
   utcTime,
   type LevelFilter,
-  type LiveLogLine,
   type LogsUrlState,
 } from "@/lib/view/project-views-logs";
 import { LogEntryDrawer } from "./log-entry-drawer";
@@ -59,10 +46,19 @@ export function LogsView() {
   const setUrl = useCallback(
     (patch: Partial<LogsUrlState>) => {
       const next = { ...parseLogsUrl(params), ...patch };
-      router.replace(`${pathname}${serialiseLogsUrl(next, params.toString())}`, { scroll: false });
+      const query = new URLSearchParams(params.toString());
+      if (Object.keys(patch).some((k) => k !== "entry")) query.delete("cursor");
+      router.replace(pathname + serialiseLogsUrl(next, query.toString()), { scroll: false });
     },
     [params, pathname, router]
   );
+  const cursor = params.get("cursor") ?? undefined;
+  const movePage = (next: string | null) => {
+    const query = new URLSearchParams(params.toString());
+    if (next) query.set("cursor", next); else query.delete("cursor");
+    query.delete("entry");
+    router.replace(pathname + "?" + query.toString(), { scroll: false });
+  };
 
   const env = sys.env;
   const envName = env?.name ?? "this environment";
@@ -84,21 +80,19 @@ export function LogsView() {
       }));
   }, [sys.nodes, sys.running]);
   const byId = useMemo(() => new Map(services.map((s) => [s.id, s])), [services]);
-  const serviceIds = useMemo(() => services.filter((s) => !s.isStatic).map((s) => s.id), [services]);
-
-  const feed = useLogFeeds(sys.deployed && sys.running ? env?.id : undefined, serviceIds);
-
   const service = url.service && byId.has(url.service) ? url.service : ALL_SERVICES;
   const chosen = service ? byId.get(service) : undefined;
-  const visible = useMemo(() => filterLines(feed.lines, { service, level: url.level, since: url.since }), [feed.lines, service, url.level, url.since]);
+  const activeEnvId = sys.running && onLive && !chosen?.isStatic ? env?.id : undefined;
+  const filter = { service: service || undefined, level: url.level, since: url.since, revisionId: sys.running?.id };
+  const feed = useDashboardLogs(activeEnvId, { ...filter, cursor });
+  const detail = useDashboardLogs(url.entry ? activeEnvId : undefined, { ...filter, entry: url.entry });
+  const visible = feed.data?.lines ?? [];
+  const entry = detail.data?.entry ?? null;
 
   const liveDeployment =
     deploymentForRevision(deployments, env?.id, env?.deployedRevisionId) ?? sys.latestDeployment;
   const selectedDeployment = deploymentForRevision(deployments, env?.id, selectedRevision?.id);
   const viewDeployment = onLive ? liveDeployment : selectedDeployment;
-
-  const entry = resolveEntry(url.entry, feed.lines, feed.settled || serviceIds.length === 0);
-  const failed = Object.entries(feed.feeds).filter((e): e is [string, Extract<FeedState, { state: "error" }>] => e[1].state === "error");
 
   const header = (
     <PageHeader
@@ -106,9 +100,8 @@ export function LogsView() {
       meta={[
         url.since ? `From ${utcTime(url.since)} UTC` : "Recent activity",
         envName,
-        sys.deployed ? (
-          <SimulatedLogsChip key="sim" provider={feed.provider?.displayName ?? sys.provider.name} />
-        ) : null,
+        feed.data?.source === "local_fixture" ? <Chip key="log-source" tone="info">{FIXTURE_LABEL}</Chip> : null,
+
       ]}
       actions={
         sys.deployed && revisions.length > 0 ? (
@@ -237,52 +230,31 @@ export function LogsView() {
         ) : (
           <>
             {url.since && <div className="mb-3 flex flex-wrap items-center gap-2 text-[13px] text-ink-mute"><span>Showing events since <time dateTime={url.since}>{url.since.slice(0, 10)} {utcTime(url.since)} UTC</time>.</span><Button variant="link" size="sm" onClick={() => setUrl({ since: undefined })}>Clear time filter</Button></div>}
-            {failed.length > 0 && (
-              <div className="mb-4 space-y-2">
-                {failed.map(([id, f]) => (
-                  <Callout key={id} tone="err">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <p className="text-ink">
-                        <span className="font-semibold">{byId.get(id)?.name ?? id}:</span> {f.message}
-                      </p>
-                      <Button size="sm" icon={<RotateCw className="h-3.5 w-3.5" aria-hidden="true" />} onClick={() => feed.retry(id)}>
-                        Retry
-                      </Button>
-                    </div>
-                  </Callout>
-                ))}
-              </div>
-            )}
             {chosen?.isStatic ? (
               <EmptyState
                 title={`${chosen.name} writes no logs`}
                 body="Static sites serve files directly, so there is nothing to log. Pick another service."
                 action={<Button onClick={() => setUrl({ service: undefined })}>Show all services</Button>}
               />
-            ) : visible.length === 0 && !feed.settled ? (
-              <TableSkeleton label="Connecting to the log streams" />
+            ) : feed.loading ? (
+              <TableSkeleton label="Reading scoped logs" />
             ) : visible.length === 0 ? (
               <EmptyState
-                {...(url.since ? { title: "No matching events in this time window", body: "The loaded log buffer contains no matching events since the selected time." } : emptyFilterMessage({ level: url.level, serviceName: chosen?.name }))}
-                action={
-                  url.level === "warn" ? (
-                    <Button onClick={() => setUrl({ level: "all" })}>Show all events</Button>
-                  ) : undefined
-                }
+                title={feed.state === "missing" ? "No matching log lines" : "Logs unavailable"}
+                body={feed.note}
+                action={cursor ? <Button onClick={() => movePage(null)}>Newest lines</Button>
+                  : feed.state === "failed" ? <Button onClick={feed.refresh}>Try again</Button>
+                  : url.level === "warn" ? <Button onClick={() => setUrl({ level: "all" })}>Show all events</Button> : undefined}
               />
             ) : (
-              <LogTable
-                lines={visible}
-                services={byId}
-                selected={entry.kind === "live" ? entry.line.id : undefined}
-                onOpen={(id) => setUrl({ entry: id })}
-              />
-            )}
-            {feed.dropped > 0 && (
-              <p className="mt-3 text-[13px] text-ink-mute">
-                Showing the newest {LOG_BUFFER_CAP} lines. {feed.dropped.toLocaleString("en-US")} older{" "}
-                {feed.dropped === 1 ? "line was" : "lines were"} dropped from this page.
-              </p>
+              <>
+                {feed.state === "stale" && <Callout tone="info" className="mb-3">These fixture lines are historical. No recent logs are shown.</Callout>}
+                <LogTable lines={visible} services={byId} selected={entry?.id} onOpen={(id) => setUrl({ entry: id })} />
+                {(cursor || feed.data?.nextCursor) && <div className="mt-3 flex gap-2">
+                  {cursor && <Button variant="quiet" onClick={() => movePage(null)}>Newest lines</Button>}
+                  {feed.data?.nextCursor && <Button variant="quiet" onClick={() => movePage(feed.data?.nextCursor ?? null)}>Older lines</Button>}
+                </div>}
+              </>
             )}
             {viewDeployment && (
               <Link
@@ -303,30 +275,20 @@ export function LogsView() {
       {header}
       {body}
       <LogEntryDrawer
+        open={Boolean(url.entry)}
         entry={entry}
-        lines={feed.lines}
+        loading={detail.loading}
+        note={!activeEnvId ? "Only the deployed revision has runtime logs on this dashboard."
+          : detail.data && !entry && detail.data.state === "fresh" ? "No matching entry in this environment and revision." : detail.note}
+        lines={visible}
         services={byId}
-        envId={env?.id ?? ""}
-        nodeRefs={sys.nodeRefs}
         revisionNumber={liveRevision?.number}
-        deploymentId={liveDeployment?.id}
-        deploymentHref={liveDeployment ? href(`deploys/${liveDeployment.id}`) : undefined}
-        now={sys.now}
+        deploymentHref={entry && liveDeployment ? href("deploys/" + liveDeployment.id) : undefined}
         onOpen={(id) => setUrl({ entry: id })}
         onClose={() => setUrl({ entry: undefined })}
       />
-    </PageLayout>
-  );
-}
 
-function SimulatedLogsChip({ provider }: { provider: string }) {
-  const label = `Generated by Zenith's log simulator. ${provider} does not send logs to Zenith; these lines were not written by a running process.`;
-  return (
-    <Tooltip label={label}>
-      <span tabIndex={0} data-provenance="simulated" className="inline-flex rounded-full">
-        <Chip tone="info">Simulated logs</Chip>
-      </span>
-    </Tooltip>
+    </PageLayout>
   );
 }
 
@@ -347,7 +309,7 @@ function LogTable({
   selected,
   onOpen,
 }: {
-  lines: LiveLogLine[];
+  lines: DashboardLog[];
   services: Map<string, LogService>;
   selected: string | undefined;
   onOpen: (id: string) => void;

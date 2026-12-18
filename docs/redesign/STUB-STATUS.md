@@ -1,5 +1,7 @@
 # Stub implementation status
 
+
+For the subsequent implementation against the 11 selected decisions, see [Decision results](DECISION-RESULTS.md). That pass preserves the 66-entry planning inventory below.
 This file tracks runtime behavior of the redesign. [STUBS.md](STUBS.md) is the generated definition and fixture ledger. A definition retained for a fixture or fallback does not prove that its production UI uses example data. Removing a definition also does not prove the real feature.
 
 ## This pass

@@ -21,7 +21,6 @@ import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cx } from "@/lib/format";
-import { github } from "@/lib/stubs/github";
 import {
   attachProjectSource,
   inspectRepository,
@@ -231,7 +230,7 @@ export function ChooseStep({
           icon={<AccountIcon />}
           title={model.account!.name}
           subtitle={model.account!.typeLabel}
-          trailing={<AccountTrailing account={model.account!} stubId={github.installation.info.id} />}
+          trailing={<AccountTrailing account={model.account!} />}
           footer={
             <Link href={addRepositoryHref} className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-signal-text hover:underline">
               Connect another repository

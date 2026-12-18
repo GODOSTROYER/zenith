@@ -8,22 +8,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
 import { PanelBody,PanelHeader,PanelFooter } from "@/components/ui/panel";
-import { useStubRead } from "@/components/screens/use-stub";
-import { ExampleDataChip } from "@/components/screens/example-data-chip";
-import { healthChecks } from "@/lib/stubs/health-checks";
-import { healthStatusCard, healthTarget, healthTargetNotice, checkHealthPath, healthPathChanged, formatSeconds, formatThreshold, pendingHealthPath } from "@/lib/view/service-flows-health";
+import { healthStatusCard, healthTarget, healthTargetNotice, checkHealthPathDraft, healthPathChanged, healthPathUpdateInput, formatSeconds, formatThreshold, pendingHealthPath } from "@/lib/view/service-flows-health";
 import { healthProbeSettings } from "@/lib/view/health-probe-settings";
 import type { PanelProps } from "@/components/panels/registry";
 import type { Service } from "@/lib/domain/types";
 import { useServiceNode,type ServiceNodeContext } from "../service/use-service-node";
 import { Group,Row,Stage } from "../service/panel-parts";
 import { StatusCard } from "./status-card";
+import { sandboxRehearsalBlock } from "@/lib/view/runtime-policy";
+import { RuntimeRehearsal } from "../service/runtime-rehearsal";
 
 function Form({s,ctx,params,close}:PanelProps&{s:Service;ctx:ServiceNodeContext}) {
   const route=usePanelRoute();
   const run=params.view==="test"||params.view==="run";
   const [path,setPath]=useState(s.healthPath??"");
-  const view=useStubRead(healthChecks.run,ctx.env?.id??"","example",{serviceId:s.id,path:s.healthPath});
   const connection=useShellOptional()?.boot?.connections.find(conn=>conn.id===ctx.env?.connectionId);
   const manifest=ctx.project.project.workingManifest;
   const placement=manifest.version===2 ? manifest.nodePlacement?.[s.id] ?? manifest.nodePlacement?.[s.name] : undefined;
@@ -34,22 +32,21 @@ function Form({s,ctx,params,close}:PanelProps&{s:Service;ctx:ServiceNodeContext}
   const pending=pendingHealthPath(ctx.changeset?.items,s.id);
   const health=ctx.health?.services[s.id];
   const card=healthStatusCard({status:ctx.status,health,environmentName:ctx.env?.name??"this environment",serviceName:s.name});
-  const valid=checkHealthPath(path), changed=healthPathChanged(s.healthPath,path);
+  const valid=checkHealthPathDraft(path), changed=healthPathChanged(s.healthPath,path);
+  const input=healthPathUpdateInput(s.id,path);
+  const blocked=sandboxRehearsalBlock(ctx.project.project.id,ctx.env,connection,[placement?.provider]);
   const back=()=>route.set({view:undefined});
   return <>
-    <PanelHeader variant="icon" title={run?"Checking service health":"Health checks"} mark={<Activity size={21}/>} subtitle={ctx.address?.text??s.name}/>
+    <PanelHeader variant="icon" title={run?"Health-check rehearsal":"Health checks"} mark={<Activity size={21}/>} subtitle={ctx.address?.text??s.name}/>
     <PanelBody className="space-y-5">
-      {run ? <Group title="Example test run" action={<ExampleDataChip stubId={view.stubId}/>}>
-        <p className="text-sm text-ink-mute">This is a simulated startup check. No request is sent to the service.</p>
-        {view.data?.steps.map(x=><Row key={x.key} name={x.label}>{x.status}</Row>)}
-      </Group> : <>
+      {run ? <RuntimeRehearsal kind="health" key={ctx.env?.id??"no-env"} blocked={blocked}/> : <>
         <StatusCard card={card} path={pending ? pending.before ?? null : s.healthPath??null}/>
         <Group title="Request">
-          <Field label="Path" help="Only this path is editable. A draft edit takes effect on a subsequent deployment.">
+          <Field label="Custom path" help="Leave blank to use provider defaults, not to disable health checks. A draft edit takes effect on a subsequent deployment."
+            error={!valid.ok ? valid.error : undefined}>
             <Input mono value={path} placeholder="/" disabled={!ctx.canEdit} onChange={e=>setPath(e.target.value)}/>
           </Field>
           {pending&&<p className="text-xs text-ink-mute">Deployed path: {pending.before??"not set"} · draft: {pending.after??"not set"}</p>}
-          {!valid.ok&&path&&<p role="status" className="text-xs text-warn">{valid.error}</p>}
         </Group>
         <Group title={settings.label}>
           <p className="text-sm text-ink-mute">{settings.description}</p>
@@ -65,8 +62,8 @@ function Form({s,ctx,params,close}:PanelProps&{s:Service;ctx:ServiceNodeContext}
         </Group>
       </>}
     </PanelBody>
-    <PanelFooter secondary={<Button onClick={run?back:()=>route.set({view:"test"})}>{run?"Back":"Run example test"}</Button>}
-      primary={changed&&!run?<Stage action="system.updateService" input={{serviceId:s.id,healthPath:path.trim()}} label="Save settings" disabled={!ctx.canEdit||!valid.ok} reason={ctx.readOnlyReason} onDone={close}/>:<Button onClick={close}>Done</Button>}/>
+    <PanelFooter secondary={<Button onClick={run?back:()=>route.set({view:"test"})}>{run?"Back":"Open rehearsal"}</Button>}
+      primary={changed&&!run&&input?<Stage action="system.updateService" input={input} label="Review draft path" disabled={!ctx.canEdit} reason={ctx.readOnlyReason} onDone={close}/>:<Button onClick={close}>Done</Button>}/>
   </>;
 }
 

@@ -9,7 +9,8 @@
  * running estimates. `deploy.promote` sends the source's whole immutable
  * revision, so every row is included — there is no per-row choice to model.
  */
-import type { ChangeOp, Changeset, Deployment, Environment } from "@/lib/domain/types";
+import { diffManifests } from "@/lib/domain/graph";
+import { emptyManifest, type ChangeOp, type Changeset, type Deployment, type Environment, type Revision } from "@/lib/domain/types";
 import type { ServiceMarkKind } from "./mark-kinds";
 import type { ManifestGraph } from "./manifest-shape";
 import { groupChangeItems } from "./changes";
@@ -144,6 +145,36 @@ export function promoteRows(
       versionText: promoteVersionText(g.op, revisions.target, revisions.source),
     };
   });
+}
+
+type PromotionSide = Pick<Environment, "id" | "projectId" | "deployedRevisionId" | "activeDeploymentId" | "class">;
+type PromotionRevision = Pick<Revision, "id" | "projectId" | "number" | "manifest">;
+
+/**
+ * Compare only the full saved revision. This is a review of affected things,
+ * not proof that staging was tested and not a held server approval. Version
+ * and target changes invalidate the client dialog rather than retargeting it.
+ */
+export function wholePromotionReview(
+  projectId: string,
+  from: PromotionSide,
+  to: PromotionSide,
+  source: PromotionRevision | undefined,
+  target: PromotionRevision | undefined,
+) {
+  if (!projectId || from.projectId !== projectId || to.projectId !== projectId || from.id === to.id ||
+    !source || source.projectId !== projectId || source.id !== from.deployedRevisionId ||
+    source.id === to.deployedRevisionId ||
+    (to.deployedRevisionId ? target?.id !== to.deployedRevisionId || target?.projectId !== projectId : !!target)) return undefined;
+
+  const working = source.manifest;
+  const deployed = target?.manifest ?? emptyManifest();
+  const diff = diffManifests(deployed, working);
+  return {
+    key: JSON.stringify([projectId, from.id, source.id, to.id, to.class, to.deployedRevisionId, to.activeDeploymentId]),
+    rows: promoteRows(diff, { source: working, target: deployed }, { source: source.number, target: target?.number }),
+    warnings: diff.warnings,
+  };
 }
 
 export interface PreviewLink {

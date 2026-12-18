@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "boundary": {
+    "mode": "local-fixtures-only",
+    "managedPlanningTarget": "aws",
+    "stagingAuthorized": false,
+    "productionAuthorized": false
+  },
+  "decisions": [
+    {
+      "decision": "Sandbox runtime",
+      "items": [
+        {"id":"connections.reconnect","kind":"write","track":"fixture","acceptance":"Use a scoped fixture connection and distinguish verified, pending and unknown. Do not attach or refresh a real cloud identity."},
+        {"id":"services.restart","kind":"write","track":"fixture","acceptance":"Check the exact service and environment. A repeated local request produces one operation; requesting it is not a confirmed restart."},
+        {"id":"services.restartStatus","kind":"read","track":"fixture","acceptance":"Report only the scoped operation's recorded state. Distinguish pending, confirmed, failed and unavailable."},
+        {"id":"services.cancelRestart","kind":"write","track":"fixture","acceptance":"Cancel a pending fixture operation only. Completed or wrong-scope operations are unchanged."},
+        {"id":"bindings.test","kind":"write","track":"fixture","acceptance":"Use an explicitly declared fixture binding from the consuming service's scope. No arbitrary destination or live traffic."},
+        {"id":"healthChecks.saveSettings","kind":"write","track":"fixture","acceptance":"Reject invalid bounds and stale scope; save valid settings locally without creating or running a check."},
+        {"id":"healthChecks.runCheck","kind":"write","track":"fixture","acceptance":"Start an explicit, target-bound fixture check only; report queued work separately from the eventual result."},
+        {"id":"healthChecks.run","kind":"read","track":"fixture","acceptance":"Show stored state for the exact check and scope. Unknown or stale evidence must not appear healthy."},
+        {"id":"healthChecks.cancelRun","kind":"write","track":"fixture","acceptance":"Cancel only an eligible, scoped local run. Repetition and a completed run do not change the result."},
+        {"id":"resources.testAccess","kind":"write","track":"fixture","acceptance":"Use a named disposable DB fixture and read-only verification, not a user-provided destination or real connection."},
+        {"id":"resources.accessTest","kind":"read","track":"fixture","acceptance":"Show only the matching scoped access check and its sanitized result; missing evidence is unavailable."}
+      ]
+    },
+    {
+      "decision": "Backup and restore-to-copy",
+      "items": [
+        {"id":"backups.setPolicy","kind":"write","track":"fixture","acceptance":"Validate a bounded local policy. Daily backups and seven-day retention are proposed pilot settings, not an enabled provider schedule."},
+        {"id":"backups.list","kind":"read","track":"fixture","acceptance":"List only scoped, recorded recovery points. Distinguish retained, pending and unavailable points."},
+        {"id":"backups.get","kind":"read","track":"fixture","acceptance":"Read the exact scoped backup record and its provenance. Do not expose storage credentials or copied records."},
+        {"id":"backups.create","kind":"write","track":"fixture","acceptance":"Create only a local, synthetic recovery point. Separate completion with verified artifact identity from acceptance of the request."},
+        {"id":"backups.cancel","kind":"write","track":"fixture","acceptance":"Cancel only an eligible local job and reconcile any partial scratch artifact. Unrelated or verified backups remain intact."},
+        {"id":"backups.restoreToCopy","kind":"write","track":"fixture","acceptance":"Pin the backup identity and restore into a new, unbound copy. Verify the synthetic source and all live bindings remain unchanged."},
+        {"id":"backups.cancelRestore","kind":"write","track":"fixture","acceptance":"Cancel a scoped, unfinished local restore; show cleanup of the partial copy separately from the cancellation request."},
+        {"id":"backups.runCopyChecks","kind":"write","track":"fixture","acceptance":"Run read-only integrity and application-data checks on the unbound synthetic copy. Artifact digest alone is not application health."},
+        {"id":"backups.discardCopy","kind":"write","track":"fixture","acceptance":"Remove only an unused, scoped scratch copy; preserve the source and recovery point. Verify cleanup or show it as unresolved."}
+      ]
+    },
+    {
+      "decision": "Observability and alerts",
+      "items": [
+        {"id":"metrics.current","kind":"read","track":"fixture","acceptance":"Report the latest scoped sample and its source and time; label synthetic, missing and stale data distinctly."},
+        {"id":"metrics.currentAll","kind":"read","track":"fixture","acceptance":"Keep measurements bound to each service; do not roll one service's metric into another or replace absent samples with zero."},
+        {"id":"metrics.series","kind":"read","track":"fixture","acceptance":"Validate service, metric and time range. Preserve gaps and units, and distinguish a chart from a proven live provider feed."},
+        {"id":"metrics.baseline","kind":"read","track":"fixture","acceptance":"State the calculation window and data sufficiency. For error rates show the request denominator; gateway latency is not service latency."},
+        {"id":"logs.query","kind":"read","track":"fixture","acceptance":"Scope and bound the query and pagination. Preserve synthetic, stale and unavailable states and keep secrets out of results."},
+        {"id":"logs.entry","kind":"read","track":"fixture","acceptance":"Read a scoped entry and adjacent context where available; never fall back to an unrelated entry or raw sensitive payload."},
+        {"id":"alerts.thresholds","kind":"read","track":"fixture","acceptance":"Show a recorded or explicitly proposed threshold, with metric and source; a read does not imply notification delivery."},
+        {"id":"alerts.setThreshold","kind":"write","track":"fixture","acceptance":"Validate scoped latency, CPU or error-rate thresholds without notifying anyone. Preview-only evidence is not persistence."}
+      ]
+    },
+    {
+      "decision": "Project permissions",
+      "items": [
+        {"id":"access.projectGrants","kind":"read","track":"disabled","acceptance":"Hide project grants and avoid displaying workspace roles as project-specific permissions."},
+        {"id":"access.envAccess","kind":"read","track":"disabled","acceptance":"Do not show per-person environment grants as available. Existing workspace and environment policy remains authoritative."},
+        {"id":"access.suggestions","kind":"read","track":"disabled","acceptance":"Hide project-sharing suggestions. No new path exposes a roster for narrower grants."},
+        {"id":"access.invite","kind":"write","track":"disabled","acceptance":"Reject a project-scoped invite as unsupported; never turn it into a workspace-wide invitation."},
+        {"id":"access.setEnvAccess","kind":"write","track":"disabled","acceptance":"No per-person environment override or permission write. Preserve existing workspace policy."},
+        {"id":"access.grantProject","kind":"write","track":"disabled","acceptance":"No project grant is created. Separate workspaces remain the isolation option for this release."},
+        {"id":"access.revokeProject","kind":"write","track":"disabled","acceptance":"Do not remove workspace membership or change project access when project grants are unsupported."}
+      ]
+    },
+    {
+      "decision": "GitHub and auto-deploy",
+      "items": [
+        {"id":"github.installation","kind":"read","track":"fixture","acceptance":"Show only the explicitly selected fixture repo and branch, sanitized and tied to its installation scope."},
+        {"id":"github.beginAuthorization","kind":"write","track":"fixture","acceptance":"A local fixture may show scope or prepare a preview; no live install flow, consent or token change in this round."},
+        {"id":"sources.autoDeploy","kind":"read","track":"fixture","acceptance":"Show fixture policy separately from connected status; default off and never infer production authority."},
+        {"id":"sources.setAutoDeploy","kind":"write","track":"fixture","acceptance":"Change only a scoped test policy for an explicitly selected branch. Preserve existing production approval and never dispatch in this round."},
+        {"id":"sources.pushes","kind":"read","track":"fixture","acceptance":"Show known delivery and decision states for the selected fixture branch, with skipped and stale entries labeled."},
+        {"id":"sources.delivery","kind":"read","track":"fixture","acceptance":"Show only matching sanitized fixture metadata and the recorded result, not raw webhook payloads or credentials."},
+        {"id":"sources.retryDelivery","kind":"write","track":"fixture","acceptance":"Re-evaluate an exact fixture delivery; require matching scope, current branch head and deduplication. No live retry or deployment."}
+      ]
+    },
+    {
+      "decision": "Recovery and promotion",
+      "items": [
+        {"id":"drift.restore","kind":"write","track":"preview-only","acceptance":"Show the exact observed and intended value, revision and affected targets; do not apply a provider change."},
+        {"id":"promotions.plan","kind":"read","track":"preview-only","acceptance":"Preview source, destination and affected dependency closure, tied to exact revisions; no deployment."},
+        {"id":"promotions.promoteSelected","kind":"write","track":"disabled","acceptance":"Keep selective promotion off. A valid preview alone does not authorize or dispatch an operation."},
+        {"id":"recovery.apply","kind":"write","track":"preview-only","acceptance":"Require matching scope, revision and reviewed plan. Existing approval and rehearsed rollback or reconciliation precede any future provider execution."},
+        {"id":"backups.switchConnection","kind":"write","track":"disabled","acceptance":"Never switch an active service binding or write secrets. Keep restore copies unbound."},
+        {"id":"backups.approveSwitch","kind":"write","track":"disabled","acceptance":"Do not turn preview or copy checks into approval or cutover. Future approval must pin the copy, target, binding and expected revision."}
+      ]
+    },
+    {
+      "decision": "Billing and spend",
+      "items": [
+        {"id":"billing.paymentMethod","kind":"read","track":"fixture","acceptance":"Show masked synthetic metadata only within scope, or unavailable. Do not read a live payment method."},
+        {"id":"billing.replaceCard","kind":"write","track":"fixture","acceptance":"No card input, live checkout or provider session. A future authorized test mode would use the provider's hosted flow and approved billing roles."},
+        {"id":"billing.spendingAlert","kind":"read","track":"fixture","acceptance":"Distinguish a stored local threshold and synthetic spend estimate from an actual charge or paid invoice."},
+        {"id":"billing.setSpendingAlert","kind":"write","track":"fixture","acceptance":"Validate in-product settings only; do not send notifications, bill customers or treat an estimate as an invoice."},
+        {"id":"billing.invoice","kind":"read","track":"fixture","acceptance":"Use a scoped, explicitly synthetic invoice fixture or unavailable state. No live receipts, payment links or raw billing records."}
+      ]
+    },
+    {
+      "decision": "Service runtime scope",
+      "items": [
+        {"id":"services.setBuildSettings","kind":"write","track":"fixture","acceptance":"Preserve Dockerfile precedence and use explicit checked settings. Saving a draft does not build or execute a command."},
+        {"id":"services.autoscaling","kind":"read","track":"fixture","acceptance":"Separate capability support, requested settings and observed replica counts. An unsupported service is not shown as enabled."},
+        {"id":"services.setAutoscaling","kind":"write","track":"fixture","acceptance":"Check capabilities, flags and bounded replica/CPU requirements on synthetic data. No live scaling or fallback on unsupported providers."},
+        {"id":"services.visibility","kind":"read","track":"fixture","acceptance":"Separate intended visibility from observed ingress. Lack of external access proof is not proof of privacy."},
+        {"id":"services.setVisibility","kind":"write","track":"fixture","acceptance":"Refuse unsupported changes; show preview separately from effective routing. Never substitute public routing silently."}
+      ]
+    },
+    {
+      "decision": "Environment lifetime and overlays",
+      "items": [
+        {"id":"environments.lifetime","kind":"read","track":"fixture","acceptance":"Default to persistent. Only explicitly opted-in previews show expiry or review status; expired does not mean torn down."},
+        {"id":"environments.setLifetime","kind":"write","track":"fixture","acceptance":"Set bounded, opt-in preview metadata only. No teardown is scheduled without separate inventory, plan and approval."},
+        {"id":"environments.overlay","kind":"read","track":"disabled","acceptance":"Mark general service or capacity overlays deferred; do not present saved environment settings as an overlay feature."},
+        {"id":"environments.setOverlay","kind":"write","track":"disabled","acceptance":"Do not persist general overlay settings or alter running resources."}
+      ]
+    },
+    {
+      "decision": "Custom domain routing",
+      "items": [
+        {"id":"domains.routingRecord","kind":"read","track":"preview-only","acceptance":"Preview a staging CNAME from an explicitly scoped fixture; ownership, certificate readiness and HTTPS are separate unproven checks."},
+        {"id":"domains.primaryAddress","kind":"read","track":"fixture","acceptance":"Show the stored primary address or unavailable. A recorded value does not prove DNS ownership or HTTP redirects."},
+        {"id":"domains.setPrimaryAddress","kind":"write","track":"disabled","acceptance":"Keep automatic canonical redirects and apex domains off. No DNS mutation, certificate request or serving change."}
+      ]
+    },
+    {
+      "decision": "Manifest source of truth",
+      "items": [
+        {"id":"manifest.sourceFile","kind":"read","track":"substitute","acceptance":"Identify Zenith's stored draft as authoritative and label generated YAML as an export. Never imply a Git path, linked ref or sync."}
+      ]
+    }
+  ],
+  "localEvidence": {}
+}

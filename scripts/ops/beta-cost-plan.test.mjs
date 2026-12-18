@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { estimateBetaCost } from "./beta-cost-plan.mjs";
 
@@ -55,4 +57,14 @@ test("rounds fractional cents up", () => {
   input.lines[0].quantity = 1;
   input.lines[0].rateUsd = 1.001;
   assert.equal(estimateBetaCost(input).lines[0].estimatedCents, 101);
+});
+
+test("CLI flags the five-app illustrative plan above its entered ceiling", () => {
+  const args = ["./beta-cost-plan.mjs", "./fixtures/beta-mumbai-small.estimate.json"]
+    .map((path) => fileURLToPath(new URL(path, import.meta.url)));
+  const result = spawnSync(process.execPath, args, { encoding: "utf8" });
+  assert.equal(result.status, 2);
+  const estimate = JSON.parse(result.stdout);
+  assert.equal(estimate.status, "over-ceiling");
+  assert.equal(estimate.totalCents, 40890);
 });

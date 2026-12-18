@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { api } from "@/lib/client/api";
 import { RepositoryPicker, sourceError, type RepositorySelection } from "@/components/sources/repository-picker";
+import { GithubBuildSource } from "./github-build-source";
 
 interface ProjectSource {
   projectId: string;
@@ -20,11 +21,12 @@ interface ProjectSource {
   root: string;
   contextDir: string;
   version: number;
+  revoked?: boolean;
 }
 
 /** Project attachment is distinct from the workspace's GitHub authorization grant. */
 export default function ProjectRepositoryPage() {
-  const { project, selectedEnvId } = useProjectData();
+  const { project, selectedEnvId, refresh } = useProjectData();
   const { boot } = useShell();
   const workspaceId = project.workspaceId;
   const admin = boot?.role === "admin" || (boot?.auth.configured === false && boot.role === null);
@@ -102,6 +104,10 @@ export default function ProjectRepositoryPage() {
       <Card title="Project source" subtitle={source?.repository ?? "No repository attached"}>
         {loading ? <p role="status" className="text-[13px] text-ink-mute">Reading this project’s source…</p> : source ? <div className="space-y-2 text-[13px]"><p>Tracked ref: <code>{source.ref}</code>. Application root: <code>{source.root || "."}</code>. Build context: <code>{source.contextDir || "."}</code>.</p><p className="text-ink-mute">A tracked ref can move. Each analysis resolves and reviews one exact commit before a deployment plan is used.</p><Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirmDetach(true)}>Remove from project</Button>{confirmDetach && <div role="group" aria-label="Confirm repository detachment" className="space-y-2 rounded-ctl border border-line p-3"><p>Remove this project’s repository attachment? Workspace GitHub access and running applications remain unchanged.</p><div className="flex gap-2"><Button variant="danger" busy={busy} onClick={() => void detach()}>Confirm remove from project</Button><Button variant="ghost" disabled={busy} onClick={() => setConfirmDetach(false)}>Keep attachment</Button></div></div>}</div> : <p className="text-[13px] text-ink-mute">Select an authorized repository below. Connecting code does not approve an infrastructure change.</p>}
       </Card>
+      {!loading && source && !source.revoked && <GithubBuildSource
+        key={`${workspaceId}:${project.id}:${sourceVersion}`} workspaceId={workspaceId} projectId={project.id}
+        repository={source.repository} manifest={project.workingManifest} onStaged={refresh}
+      />}
       {!loading && <Card title={source ? "Inspect or change source" : "Attach a repository"}>
         <RepositoryPicker key={`${workspaceId}:${project.id}:${sourceVersion}`} workspaceId={workspaceId} initialSource={source ?? undefined} disabled={busy} onChange={setSelection} />
         <div className="mt-4 flex flex-wrap items-center gap-3"><Button onClick={() => void attach()} busy={busy} disabled={!selection?.bindingId || !!error} disabledReason="Inspect a connected repository first. If the saved source changed, reload before replacing it.">{source ? "Update project source" : "Attach to project"}</Button>{draft && <Link href={`/platform/coding-agent?${query}`} className="inline-flex min-h-9 items-center rounded-ctl border border-line px-3 text-[13px] text-signal hover:underline">Analyze with Gimbal</Link>}</div>

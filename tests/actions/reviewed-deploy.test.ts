@@ -110,3 +110,17 @@ describe("guided review and durable local intent", () => {
     expect(db().revisions).toHaveLength(0);
   });
 });
+
+it("does not treat a product-held intent as a dispatchable workflow outside the beta profile either", async () => {
+  const { beginWorkflow, approveWorkflowDeployment, cancelWorkflowDeployment, workflowApprovalPlan } = await import("@/lib/bridge/lifecycle");
+  const held = {
+    id:"held", projectId:"portfolio", environmentId:"beta", revisionId:"reserved", status:"planning" as const,
+    executor:"workflow" as const, guidedReviewHeld:true, steps:[], outputs:[], changeSummary:"Held", estCostDeltaUsd:0,
+    actor:ctx.actor, createdAt:"2026-12-01T00:00:00Z",
+  };
+  vi.stubEnv("ZENITH_BETA_PROFILE", "off");
+  const outcomes = await Promise.all([beginWorkflow(ctx, held), approveWorkflowDeployment(ctx, held),
+    cancelWorkflowDeployment(ctx, held)]);
+  for (const outcome of outcomes) expect(outcome).toMatchObject({ok:false,data:{deploymentId:"held",revisionId:"reserved",status:"held"}});
+  expect((await workflowApprovalPlan(ctx, held)).blocked).toMatch(/No platform workflow has been released/);
+});

@@ -10,6 +10,7 @@
 import type { Role } from "@/lib/actions/core";
 import { actionRegistry } from "@/lib/actions/core";
 import { publicChannels, type PublicAlertChannel } from "@/lib/alerts/channels";
+import { awsPrivateBetaEnabled } from "@/lib/beta/profile";
 import { db } from "@/lib/db/store";
 import type { AutonomyLevel, ProviderId, Workspace } from "@/lib/domain/types";
 import { hash32 } from "@/lib/domain/hash";
@@ -187,6 +188,8 @@ export const GET = route(async (req) => {
         declaredPermissions: permissions.get(c.provider) ?? c.grantedPermissions,
       })),
     providers: providers(),
+    // Display policy for new targets, not an authority or a readback filter.
+    awsPrivateBeta: awsPrivateBetaEnabled(),
     settings,
     user,
     role,

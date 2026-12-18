@@ -438,6 +438,8 @@ export interface Deployment {
    * worker projects step progress onto this record.
    */
   executor?: "engine" | "workflow";
+  /** A durable reviewed AWS intent exists, but has not been released to the workflow broker. */
+  guidedReviewHeld?: boolean;
   /** The platform operation (`platform.operations`) this deployment projects; set when `executor` is `"workflow"`. */
   operationId?: string;
   /** When the Temporal workflow was started for this deployment (absent while it is still waiting for an approval). */

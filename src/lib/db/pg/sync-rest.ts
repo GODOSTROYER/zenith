@@ -81,6 +81,8 @@ export interface RestAsyncOptions {
   signal?: AbortSignal;
   /** Test seam for an inert fetch implementation. */
   fetch?: typeof fetch;
+  /** Optional cap on decoded response bytes, including error bodies. */
+  maxResponseBytes?: number;
   /** Per-call deadline, capped at the bridge's hard deadline. */
   timeoutMs?: number;
 }
@@ -255,6 +257,30 @@ export function restSync(req: RestRequest): RestResult {
   return { rows, total: countFrom(reply.range) };
 }
 
+/** Bound the actual streamed bytes; Content-Length need not be present or decoded. */
+async function boundedResponseText(response: Response, cap: number): Promise<string> {
+  if (!Number.isSafeInteger(cap) || cap < 1) throw new Error("Invalid database response limit");
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      bytes += value.byteLength;
+      if (bytes > cap) {
+        void reader.cancel().catch(() => undefined);
+        throw new Error("The database response exceeded the requested byte limit");
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 /**
  * Run one PostgREST query without parking the Node thread.
  *
@@ -305,7 +331,7 @@ export async function restAsync(
       signal: controller.signal,
     });
     if (timedOut) throw new Error("async database request timed out");
-    const body = await response.text();
+    const body = options.maxResponseBytes === undefined ? await response.text() : await boundedResponseText(response, options.maxResponseBytes);
     if (timedOut) throw new Error("async database request timed out");
     if (response.status < 200 || response.status >= 300) {
       let message = `HTTP ${response.status}`;

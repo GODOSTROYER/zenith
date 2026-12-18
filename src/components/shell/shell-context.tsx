@@ -38,6 +38,8 @@ export interface Bootstrap {
   deployments: Deployment[];
   connections: CloudConnection[];
   providers: ProviderInfo[];
+  /** Server-configured presentation for new hosting choices; stored connections remain visible. */
+  awsPrivateBeta?: boolean;
   settings: Record<string, unknown> & { autonomy?: AutonomyLevel };
   /** signed-in user, or null in demo mode / signed out */
   user: { id: string; email: string; name: string } | null;

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChartLine, History, RotateCcw, SquareTerminal } from "lucide-react";
 import { PageLayout, TwoColumn } from "@/components/flow/page-layout";
 import type { ReleaseFacts } from "@/components/deploy/run/use-release-facts";
@@ -8,7 +8,7 @@ import { GimbalLink } from "@/components/deploy/run/outcome";
 import { SimulatedChip } from "@/components/screens/badges";
 import { buildProjectHref } from "@/components/shell/use-project-href";
 import { Button } from "@/components/ui/button";
-import { LogViewer } from "@/components/ui/log-viewer";
+import { DeploymentLogPanel } from "@/components/deploy/run/deployment-log-panel";
 import { StatusBadge } from "@/components/ui/status-badge";
 import type { Deployment } from "@/lib/domain/types";
 import { recordedStop } from "@/lib/view/observed-operations";
@@ -21,12 +21,13 @@ import { ReleaseDetailsCard, useReleaseDetails } from "./release-details";
 import { ReleaseTrace } from "./release-trace";
 import { SANDBOX_RUN } from "./run-view";
 
-export function ReleaseInspection({ deployment: d, facts, logs, onRecovery, focusReview }: {
+export function ReleaseInspection({ deployment: d, facts, logs, onRecovery, focusReview, openLogs }: {
   deployment: Deployment;
   facts: ReleaseFacts;
   logs: RunLogLine[];
   onRecovery: () => void;
   focusReview?: boolean;
+  openLogs?: boolean;
 }) {
   const { targetSnapshot, previousSnapshot, estimates, snapshotsLoading, snapshotsUnavailable, approval } = useReleaseDetails(d, facts.environment);
   const { nodes, sharedSteps } = useMemo(
@@ -37,8 +38,8 @@ export function ReleaseInspection({ deployment: d, facts, logs, onRecovery, focu
     () => recordedChangeCount(targetSnapshot?.manifest, previousSnapshot?.manifest, Boolean(d.previousRevisionId)),
     [targetSnapshot, previousSnapshot, d.previousRevisionId]
   );
-  const [logsOpen, setLogsOpen] = useState(false);
-  const logId = useId();
+  const [logsOpen, setLogsOpen] = useState(openLogs === true);
+  const logId = "deployment-log";
   const review = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (focusReview) review.current?.focus(); }, [focusReview]);
   const number = facts.revisionNumber ?? targetSnapshot?.number;
@@ -106,14 +107,7 @@ export function ReleaseInspection({ deployment: d, facts, logs, onRecovery, focu
       </header>
 
       <section id={logId} aria-label="Deployment log" hidden={!logsOpen} className="mb-8">
-        {logsOpen && <>
-          <LogViewer
-            lines={logs}
-            label={`Recorded deployment log for ${title} on ${facts.envName}`}
-            emptyMessage="No log lines are available for this deployment."
-          />
-          {number !== undefined && <LinkButton variant="link" className="mt-3" href={links.logs} arrow>View revision logs separately</LinkButton>}
-        </>}
+        {logsOpen && <DeploymentLogPanel key={d.id} deploymentId={d.id} />}
       </section>
       <TwoColumn
         asideLabel="Release details"

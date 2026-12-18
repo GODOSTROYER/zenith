@@ -25,6 +25,7 @@ import { readEventsAsync } from "@/lib/db/pg/history";
 import type { DeploymentEvent, DeploymentStatus } from "@/lib/domain/types";
 import { followsStatus } from "@/lib/domain/deployment-status";
 import { intParam, membershipCheck, route, scopedDeployment } from "@/lib/server/context";
+import { readJournalLine } from "@/lib/server/deployment-log-journal";
 import { sseResponse, type SseEvent } from "@/lib/server/sse";
 
 export const dynamic = "force-dynamic";
@@ -64,6 +65,10 @@ export const GET = route<{ id: string }>(async (req, { id }) => {
       terminalSince = null;
     }
 
-    return events.map((e): SseEvent => ({ event: e.type, id: e.seq, data: e }));
+    return events.flatMap((e): SseEvent[] => {
+      if (e.type !== "log") return [{ event: e.type, id: e.seq, data: e }];
+      const line = e.deploymentId === deployment.id ? readJournalLine(e) : undefined;
+      return line ? [{ event: "log", id: e.seq, data: { ...line, type: "log", deploymentId: deployment.id } }] : [];
+    });
   });
 });

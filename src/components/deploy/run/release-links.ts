@@ -13,6 +13,7 @@ export function releaseLinks(slug: string, environmentId: string, deploymentId: 
   return {
     details: buildProjectHref(slug, `deploys/${encodeURIComponent(deploymentId)}`, { env, view: "details" }),
     runLog,
+    journal: buildProjectHref(slug, `deploys/${encodeURIComponent(deploymentId)}`, { env, view: "details", section: "log" }) + "#deployment-log",
     logs: hasRevision ? buildProjectHref(slug, "logs", { env, revision: String(revision) }) : runLog,
     logsLabel: hasRevision ? "View revision logs" : "View deployment log",
     metrics: buildProjectHref(slug, "metrics", { env }),

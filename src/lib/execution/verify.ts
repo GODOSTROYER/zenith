@@ -32,6 +32,7 @@
  * Every one of these is read-only against the cloud and uses the observe role.
  */
 import { digest } from "@/lib/controlplane/digest";
+import { awsPrivateBetaEnabled } from "@/lib/beta/profile";
 import type { VerificationCheck } from "@/lib/drivers/types";
 import type { Output } from "@/lib/domain/types";
 import { computeDriftV2, defaultExpectedAttributes } from "@/lib/resources/drift";
@@ -326,12 +327,29 @@ export function createVerifyActivities(rt: Runtime): VerifyActivities {
           ...(result.reason ? { reason: safeText(result.reason, 200) } : {}),
         };
       });
-      const body = { checks: probes.length, failed, unknown, hosts: rows, skipped };
+      // This observes an HTTPS response to a health path, not which workload revision made it.
+      // Keep the intended identity attached for audit; no consumer may use it as served identity.
+      const body = {
+        scope: "https-reachability-only",
+        projectId: ec.product.project.id, environmentId: ec.environmentId,
+        deploymentId: ec.deploymentId ?? null, intendedRevisionId: ec.product.revision?.id ?? null,
+        intendedGraphDigest: desired.graph.graphDigest,
+        checks: probes.length, failed, unknown, hosts: rows, skipped,
+      };
       const evidence = await rt.evidence(ec.scope, { kind: "http_probe", digest: digest(body), summary: body, simulated: false, key: `app:${digest(rows.map((r) => [r.host, r.status, r.outcome])).slice(0, 16)}` }, { critical: false });
 
       const passed = rows.filter((r) => r.result === "passed");
       if (ec.deploymentId && passed.length > 0) {
-        const outputs: Output[] = passed.map((r) => ({ key: `url:${r.host}`, label: r.host, value: `https://${r.host}/`, kind: "url", targetId: `dns_record/${r.host}`, simulated: false }));
+        const restrict = awsPrivateBetaEnabled();
+        const outputs: Output[] = passed.map((r) => ({
+          key: `url:${r.host}`,
+          label: restrict ? `Reported HTTPS address (revision unverified): ${r.host}` : r.host,
+          value: `https://${r.host}/`,
+          // The legacy history drawer opens URL outputs. Beta reachability records are diagnostic text.
+          kind: restrict ? "text" : "url",
+          targetId: `dns_record/${r.host}`,
+          simulated: false,
+        }));
         await rt.d.product.recordOutputs({ workspaceId: ec.workspaceId, environmentId: ec.environmentId, deploymentId: ec.deploymentId, outputs }).catch((err) => rt.log("warn", "could not record outputs", { error: errorText(err) }));
       }
       const first = rows[0];

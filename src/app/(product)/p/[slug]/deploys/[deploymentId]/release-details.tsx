@@ -3,6 +3,7 @@ import { GitBranch } from "lucide-react";
 import { useMemo } from "react";
 import { DetailCard } from "@/components/flow/detail-card";
 import { useProjectData } from "@/components/shell/project-context";
+import { useShell } from "@/components/shell/shell-context";
 import { TimeAgo } from "@/components/ui/time-ago";
 import { KeyValueList, KeyValueRow } from "@/components/ui/key-value";
 import { useRevisionEstimate } from "@/lib/client/planning-estimates";
@@ -13,6 +14,7 @@ import { revisionImages } from "@/lib/view/observed-operations";
 import { findDeploymentApproval, matchingRevision, releaseGitSources } from "@/lib/view/deploys-inspect";
 import { runDurationMs, shortDuration } from "@/lib/view/deploys-run";
 import type { ReleaseFacts } from "@/components/deploy/run/use-release-facts";
+import { RollbackBaselineCard } from "./rollback-baseline";
 
 interface SnapshotPrice {
   totalUsd: number;
@@ -99,6 +101,9 @@ export function RecordedSource({ snapshot, loading }: { snapshot?: Revision; loa
 }
 
 export function ReleaseDetailsCard({ deployment, facts, snapshot, before, planned, approval }: ReleaseDetailsProps) {
+  const { boot } = useShell();
+  const provider = boot?.connections.find(conn => conn.id === facts.environment?.connectionId)?.provider;
+  const showBaseline = deployment.status === "succeeded" && deployment.executor === "workflow" && provider === "aws" && facts.isLiveNow;
   const trigger = facts.rollback ? "Rollback" : { user: "User request", navigator: "Gimbal", system: "System" }[deployment.actor.type];
   const live = facts.liveNumber !== null
     ? `Revision ${facts.liveNumber}`
@@ -126,6 +131,7 @@ export function ReleaseDetailsCard({ deployment, facts, snapshot, before, planne
         <KeyValueRow label="Duration" value={shortDuration(runDurationMs(deployment)) || "Not recorded"} mono />
         <KeyValueRow label="Current revision" value={<span className="whitespace-normal text-right">{live}</span>} />
       </KeyValueList>
+      {showBaseline && <RollbackBaselineCard deployment={deployment} show />}
       <KeyValueList aria-label="Cost estimates" className="mt-3 border-t border-line pt-2">
         <KeyValueRow label="Current estimate" value={price(facts.monthlyUsd, "Not available")} mono />
         <KeyValueRow label="Before deployment" value={price(before?.totalUsd, deployment.previousRevisionId ? "Not available" : "No previous revision")} mono />

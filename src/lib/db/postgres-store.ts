@@ -469,6 +469,26 @@ export function currentSnapshot(): Snapshot {
   return (requestSnapshot() as Snapshot | undefined) ?? processSnapshot();
 }
 
+/**
+ * Return a loaded, still-unchanged row version. A pending in-process edit is
+ * not proof of an admitted DB snapshot. The dedicated reviewed deploy RPC uses
+ * these witnesses to compare the rows it locks against what the server reviewed.
+ */
+export function loadedProductRowVersion(
+  collection: "projects" | "environments" | "connections",
+  id: string,
+  workspaceId: string,
+): number | undefined {
+  const snap = currentSnapshot();
+  const adapter = adapterFor(collection);
+  const row = adapter.rows!(snap.data).find(item => item.id === id &&
+    adapter.tenant(item as never, { db: snap.data }) === workspaceId);
+  if (!row) return undefined;
+  const baseline = snap.baseline.get(bkey(collection, id, keyScope(collection, workspaceId)));
+  if (!baseline || !Number.isSafeInteger(baseline.version) || baseline.version <= 0 || baseline.json !== canonical(row)) return undefined;
+  return baseline.version;
+}
+
 /* --------------------------------- writing -------------------------------- */
 
 /** Rows of one collection that moved since the snapshot loaded. */

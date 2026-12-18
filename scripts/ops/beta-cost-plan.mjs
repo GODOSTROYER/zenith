@@ -42,3 +42,21 @@ export function estimateBetaCost(plan) {
     status: missing.length ? "incomplete" : totalCents > plan.ceilingCents ? "over-ceiling" : "within-estimate",
   };
 }
+
+async function runCli() {
+  const [{ readFile }, { fileURLToPath }] = await Promise.all([
+    import("node:fs/promises"), import("node:url"),
+  ]);
+  if (process.argv[1] !== fileURLToPath(import.meta.url)) return;
+  try {
+    if (process.argv.length !== 3) throw new Error("Usage: node scripts/ops/beta-cost-plan.mjs <local-plan.json>");
+    const estimate = estimateBetaCost(JSON.parse(await readFile(process.argv[2], "utf8")));
+    console.log(JSON.stringify(estimate, null, 2));
+    if (estimate.status !== "within-estimate") process.exitCode = 2;
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "Invalid planning input");
+    process.exitCode = 1;
+  }
+}
+
+await runCli();

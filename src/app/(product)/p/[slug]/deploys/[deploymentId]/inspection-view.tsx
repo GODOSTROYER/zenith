@@ -7,7 +7,7 @@ import { PageLayout } from "@/components/flow/page-layout";
 import { DeploySteps } from "@/components/deploy/run/deploy-steps";
 import { GimbalLink, LinkButton, OutcomeFooter, OutcomeHeader } from "@/components/deploy/run/outcome";
 import type { ReleaseFacts } from "@/components/deploy/run/use-release-facts";
-import { LiveLog } from "@/components/deploy/run/live-log";
+import { DeploymentLogPanel } from "@/components/deploy/run/deployment-log-panel";
 import { SimulatedChip } from "@/components/screens/badges";
 import { useProjectHref } from "@/components/shell/use-project-href";
 import { Button } from "@/components/ui/button";
@@ -24,13 +24,14 @@ interface InspectionProps {
   deployment: Deployment;
   facts: ReleaseFacts;
   logs: RunLogLine[];
+  openLogs?: boolean;
 }
 
-export function InspectionView({ mode, deployment: d, facts, logs }: InspectionProps) {
+export function InspectionView({ mode, deployment: d, facts, logs, openLogs }: InspectionProps) {
   const href = useProjectHref();
   const [recovery, setRecovery] = useState(false);
   const [choice, setChoice] = useState<"retry" | "restore">("retry");
-  const [showLogs, setShowLogs] = useState(false);
+  const [showLogs, setShowLogs] = useState(openLogs === true);
   const [returnFocus, setReturnFocus] = useState(false);
   const recoveryTitle = useRef<HTMLSpanElement>(null);
   useEffect(() => { if (recovery) recoveryTitle.current?.focus(); }, [recovery]);
@@ -48,7 +49,7 @@ export function InspectionView({ mode, deployment: d, facts, logs }: InspectionP
   const titleLabel = facts.revisionNumber !== undefined ? `Revision ${facts.revisionNumber}` : "Revision";
   if (!build && !recovery) {
     return (
-      <ReleaseInspection deployment={d} facts={facts} logs={logs} focusReview={returnFocus} onRecovery={() => {
+      <ReleaseInspection deployment={d} facts={facts} logs={logs} openLogs={openLogs} focusReview={returnFocus} onRecovery={() => {
         setReturnFocus(false);
         setChoice(d.status === "succeeded" ? "restore" : "retry");
         setRecovery(true);
@@ -74,14 +75,14 @@ export function InspectionView({ mode, deployment: d, facts, logs }: InspectionP
         </section>
         <section className="border-t border-line pt-4">
           <h2 className="font-semibold text-err">{reason.step?.title || "Build error"}</h2>
-          <pre className="mt-3 whitespace-pre-wrap break-words rounded-ctl bg-inset p-3 text-xs">{firstError || "No provider error line was recorded."}</pre>
+          <pre className="mt-3 whitespace-pre-wrap break-words rounded-ctl bg-inset p-3 text-xs">{firstError || "No error line was recorded."}</pre>
         </section>
       </div>} steps={<DeploySteps deployment={d} variant="summary" rollback={facts.rollback} />} />}
-      {showLogs && !recovery && <div className="mt-5"><LiveLog steps={d.steps} logs={logs} startedAt={d.startedAt ?? d.createdAt} endedAt={d.endedAt} live={false} /></div>}
+      {showLogs && !recovery && <section id="deployment-log" aria-label="Deployment log" className="mt-5"><DeploymentLogPanel key={d.id} deploymentId={d.id} initialView="build" /></section>}
       <OutcomeFooter left={<>{recovery ? <Button onClick={()=>{setRecovery(false);setReturnFocus(true);}} icon={<ArrowLeft/>}>Back to details</Button> : <LinkButton href={href("deploys", { env: d.environmentId })} icon={<ArrowLeft/>}>All deployments</LinkButton>}
       {!recovery && <GimbalLink href={href("",{env:d.environmentId,panel:"gimbal",ask:failed?"Why did this deployment stop?":"What changed in this deployment?",context:"deployment:"+d.id})}>{failed?"Why did it stop?":"What changed?"}</GimbalLink>}</>}
       right={recovery ? (choice === "retry" ? <RetryControl deploymentId={d.id} environmentId={d.environmentId} projectId={facts.projectId} envName={facts.envName} isProd={facts.isProd} gate={retryGate} /> : <RollbackControl environmentId={d.environmentId} projectId={facts.projectId} envName={facts.envName} isProd={facts.isProd} toRevisionId={d.previousRevisionId} toNumber={facts.previousNumber} gate={rollbackGate} unavailable={restoreDisabled}/>) :
-        <><Button icon={<List/>} onClick={()=>setShowLogs(!showLogs)}>{showLogs?"Hide logs":build?"View build logs":"View logs"}</Button>{build ? <RetryControl deploymentId={d.id} environmentId={d.environmentId} projectId={facts.projectId} envName={facts.envName} isProd={facts.isProd} gate={retryGate} /> : <Button variant="primary" icon={failed?<RotateCcw/>:<History/>} onClick={()=>setRecovery(true)}>Review recovery</Button>}</>} />
+        <><Button icon={<List/>} onClick={()=>setShowLogs(!showLogs)}>{showLogs?"Hide logs":build?"View build-step notes":"View logs"}</Button>{build ? <RetryControl deploymentId={d.id} environmentId={d.environmentId} projectId={facts.projectId} envName={facts.envName} isProd={facts.isProd} gate={retryGate} /> : <Button variant="primary" icon={failed?<RotateCcw/>:<History/>} onClick={()=>setRecovery(true)}>Review recovery</Button>}</>} />
     </PageLayout>
   );
 }

@@ -103,7 +103,7 @@ export function DeploymentPage({ deploymentId }: { deploymentId: string }) {
       return <StoppedView deployment={deployment} facts={facts} variant="rolled-back" />;
     case "build-failed":
     case "details":
-      return <InspectionView mode={kind} deployment={deployment} facts={facts} logs={run.logs} />;
+      return <InspectionView mode={kind} deployment={deployment} facts={facts} logs={run.logs} openLogs={params.get("section") === "log"} />;
     case "stopped":
       return <StoppedView deployment={deployment} facts={facts} />;
   }

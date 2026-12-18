@@ -1,12 +1,12 @@
 "use client";
 /**
- * "Live logs" — the terminal card of the run page (15 / 15b / 15c, 50 state 3).
+ * "Deployment activity" — the terminal card of the run page (15 / 15b / 15c, 50 state 3).
  *
  * Header: terminal icon, "Live logs", the Raw toggle, a live dot and the
  * elapsed `mm:ss`. Rows: `mm:ss · phase · message`; the newest line of a
  * running deployment is in the accent with a caret after it. Phones drop the
  * phase column. Friendly narration comes from `narrateDeployment`; the
- * provider's own lines are one toggle away, never dropped.
+ * additional recorded lines are one toggle away; this is not provider runtime telemetry.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { SquareTerminal } from "lucide-react";
@@ -86,19 +86,19 @@ export function LiveLog({
 
   return (
     <section
-      aria-label="Live logs"
+      aria-label="Deployment activity"
       className={cx("flex min-w-0 flex-col overflow-hidden rounded-card border border-line bg-bg2", className)}
     >
       <header className="flex min-h-14 items-center gap-3 border-b border-line px-5">
         <SquareTerminal aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-ink-mute" />
-        <h2 className="min-w-0 flex-1 truncate text-[15.5px] font-semibold text-ink">Live logs</h2>
+        <h2 className="min-w-0 flex-1 truncate text-[15.5px] font-semibold text-ink">Deployment activity</h2>
         {rawCount > 0 && (
           <Button
             size="sm"
             variant="ghost"
             aria-pressed={raw}
             onClick={() => setRaw((r) => !r)}
-            title={raw ? "Hide the provider's raw lines" : "Show the provider's raw lines too"}
+            title={raw ? "Hide recorded output" : "Show additional recorded output"}
             className={cx("h-7 font-mono text-[12px]", raw && "bg-inset text-ink")}
           >
             Raw
@@ -113,6 +113,7 @@ export function LiveLog({
           {elapsed !== undefined ? clock(elapsed) : "--:--"}
         </span>
       </header>
+      <p className="border-b border-line px-5 py-2 text-[12px] text-ink-mute">Zenith activity only. This is not a stream of provider build output or application logs.</p>
       <div
         ref={body}
         onScroll={(e) => {

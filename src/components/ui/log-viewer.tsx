@@ -34,6 +34,8 @@ export interface LogViewerProps {
   label?: string;
   /** filename for the download button; omit to hide the button */
   downloadName?: string;
+  /** The legacy provider stream label represents a note from a journal, not live stdout. */
+  recordedOutput?: boolean;
   className?: string;
 }
 
@@ -115,6 +117,7 @@ export function LogViewer({
   emptyMessage = "No output yet. Lines appear here as the deployment runs.",
   label = "Log output",
   downloadName,
+  recordedOutput = false,
   className,
 }: LogViewerProps) {
   const [stream, setStream] = useState<"all" | LogLine["stream"]>("all");
@@ -123,6 +126,9 @@ export function LogViewer({
   const [follow, setFollow] = useState(true);
   const [wrap, setWrap] = useState(true);
   const boxRef = useRef<HTMLDivElement>(null);
+  const meta = (stream: LogLine["stream"]) => recordedOutput && stream === "provider"
+    ? { ...STREAMS.provider, label: "Output", title: "Recorded step output; may be simulated" }
+    : STREAMS[stream];
 
   const streamsPresent = useMemo(
     () => STREAM_ORDER.filter((s) => lines.some((l) => l.stream === s)),
@@ -188,8 +194,8 @@ export function LogViewer({
               { value: "all", label: "All", title: "Every line" },
               ...streamsPresent.map((s) => ({
                 value: s,
-                label: STREAMS[s].label,
-                title: STREAMS[s].title,
+                label: meta(s).label,
+                title: meta(s).title,
               })),
             ]}
           />
@@ -311,7 +317,7 @@ export function LogViewer({
                     STREAMS[l.stream].badge
                   )}
                 >
-                  {STREAMS[l.stream].label}
+                  {meta(l.stream).label}
                 </span>
                 <span className={cx("min-w-0 flex-1 text-ink", wrap && "break-words")}>
                   {splitMatches(l.line, query.trim()).map((part, p) =>

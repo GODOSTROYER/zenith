@@ -33,6 +33,7 @@ const { GET: prices } = await import("@/app/api/environments/[id]/planning-estim
 const { GET: drift } = await import("@/app/api/environments/[id]/drift/route");
 const { GET: bundle } = await import("@/app/api/environments/[id]/export/route");
 const { GET: newEnvQuote } = await import("@/app/api/projects/[id]/environment-estimate/route");
+const { GET: bootstrap } = await import("@/app/api/bootstrap/route");
 const { appendCatalogShape } = await import("@/lib/planning/catalog-graph");
 const { environmentCopyHash } = await import("@/lib/view/env-recovery-create");
 const { revertDraftNode, v2DraftMetadataChanged } = await import("@/lib/planning/reviewed-draft");
@@ -214,6 +215,34 @@ describe("draft-only edits", () => {
 });
 
 describe("source-aware environment creation", () => {
+  it("ships the server's new-hosting policy without hiding this workspace's legacy connections", async () => {
+    const operator = "10000000-0000-4000-8000-000000000001";
+    caller.user = { ...user, id: operator };
+    db().members[0].id = operator;
+    db().connections.push({ ...connection("ws-a"), id: "legacy-azure", provider: "azure" });
+    const read = (etag?: string) => bootstrap(new NextRequest("http://localhost/api/bootstrap",
+      { headers: etag ? { "if-none-match": etag } : {} }), { params: Promise.resolve({}) });
+
+    try {
+      vi.stubEnv("ZENITH_BETA_PROFILE", "off");
+      const ordinary = await read();
+      expect(ordinary.status).toBe(200);
+      expect(await ordinary.json()).toMatchObject({ awsPrivateBeta: false });
+
+      vi.stubEnv("ZENITH_BETA_PROFILE", "aws-private");
+      vi.stubEnv("ZENITH_WAITLIST_ADMIN_IDS", operator);
+      vi.stubEnv("ZENITH_WAITLIST_GATE_ENABLED", "1");
+      const beta = await read(ordinary.headers.get("etag")!);
+      expect(beta.status).toBe(200);
+      expect(beta.headers.get("etag")).not.toBe(ordinary.headers.get("etag"));
+      const boot = await beta.json();
+      expect(boot.awsPrivateBeta).toBe(true);
+      expect(boot.connections.map((c: CloudConnection) => c.id)).toEqual(["connection-ws-a", "legacy-azure"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("copies reviewed settings to staging, not a production class, deployment, permission grant or source data", async () => {
     const source = q.environment("env-a")!;
     source.class = "production";

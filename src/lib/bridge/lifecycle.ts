@@ -39,10 +39,17 @@ async function detailFor(ctx: ActionContext, d: Deployment) {
   return { broker, op };
 }
 
+const heldReviewMessage = "This reviewed deployment is held in the product store. No platform workflow has been released.";
+function heldReviewRefusal(d: Deployment): ActionResult {
+  return { ok: false, summary: "Deployment not dispatched.", error: heldReviewMessage,
+    data: { deploymentId: d.id, revisionId: d.revisionId, status: "held" } };
+}
+
 // Same-process duplicate controls share one start. Broker claim CAS is the
 // cross-process fence; another process's already_claimed never starts a workflow.
 type G = typeof globalThis & { __zenithBridgeStarts?: Map<string, Promise<ActionResult>> };
 export function beginWorkflow(ctx: ActionContext, d: Deployment): Promise<ActionResult> {
+  if (d.guidedReviewHeld) return Promise.resolve(heldReviewRefusal(d));
   const starts = (globalThis as G).__zenithBridgeStarts ??= new Map();
   const key = `${ctx.workspaceId}:${d.operationId}`;
   const existing = starts.get(key);
@@ -141,6 +148,8 @@ async function start(ctx: ActionContext, d: Deployment): Promise<ActionResult> {
 
 const browserFix = "Workflow approval requires a browser session. Use the web app to review the platform operation; bearer tokens, integrations and Navigator cannot approve it.";
 export async function workflowApprovalPlan(ctx: ActionContext, d: Deployment): Promise<ActionPlan> {
+  if (d.guidedReviewHeld) return { summary: "Deployment held.", details: [heldReviewMessage], costDeltaUsd: d.estCostDeltaUsd,
+    risk: "high", warnings: [], blocked: heldReviewMessage, requiresApproval: false };
   const plan: ActionPlan = { summary: "Approve the platform operation and apply this deployment.", details: ["Approval is routed through the platform operation; approve starts a real change in the customer's cloud.", d.changeSummary], costDeltaUsd: d.estCostDeltaUsd, risk: "high", warnings: [], requiresApproval: false };
   if (ctx.actor.type !== "user" || ctx.integration || !(await bridgeDeps().browserSession(ctx))) plan.blocked = browserFix;
   let awaiting = d.status === "awaiting_approval";
@@ -157,6 +166,7 @@ export async function workflowApprovalPlan(ctx: ActionContext, d: Deployment): P
 }
 
 export async function approveWorkflowDeployment(ctx: ActionContext, d: Deployment, reviewedPlanDigest?: string, reviewedSemanticsDigest?: string): Promise<ActionResult> {
+  if (d.guidedReviewHeld) return heldReviewRefusal(d);
   if (ctx.actor.type !== "user" || ctx.integration) return { ok: false, summary: "Approval refused.", error: browserFix };
   const session = await bridgeDeps().browserSession(ctx);
   if (!session) return { ok: false, summary: "Approval refused.", error: browserFix };
@@ -194,6 +204,7 @@ export async function approveWorkflowDeployment(ctx: ActionContext, d: Deploymen
 async function startParkedDeployment(op: OperationView, approver: Principal): Promise<{ delivered: boolean; reason?: "not_found" | "unavailable" } | undefined> {
   const d = db().deployments.find((x) => x.operationId === op.id);
   if (!d) return { delivered: false, reason: "not_found" };
+  if (d.guidedReviewHeld) return { delivered: false, reason: "unavailable" };
   // Same guards as the product approval: an already-started workflow is not started again.
   if (d.workflowStartedAt) return { delivered: true };
   if (privateWorkflowBlock()) return { delivered: false, reason: "unavailable" };
@@ -216,6 +227,7 @@ export async function deliverPlanApproval(op: OperationView, approver?: Principa
 }
 
 export async function cancelWorkflowDeployment(ctx: ActionContext, d: Deployment): Promise<ActionResult> {
+  if (d.guidedReviewHeld) return { ...heldReviewRefusal(d), error: `${heldReviewMessage} Releasing its product-store reservation requires a separate transaction.` };
   if (["succeeded", "failed", "cancelled", "rolled_back"].includes(d.status)) return { ok: false, summary: "Cancellation refused.", error: `This deployment is ${d.status}; it cannot be cancelled.` };
   try {
     const { broker, op } = await detailFor(ctx, d);

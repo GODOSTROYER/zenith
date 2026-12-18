@@ -129,8 +129,8 @@ export function StoppedView({ deployment, facts, variant = "stopped" }: StoppedV
         }
         right={
           <>
-            <LinkButton href={links.logs} icon={<List />}>
-              {links.logsLabel}
+            <LinkButton href={links.journal} icon={<List />}>
+              View deployment log
             </LinkButton>
             {variant === "stopped" && <RetryControl deploymentId={deployment.id} projectId={facts.projectId} environmentId={deployment.environmentId} envName={facts.envName} isProd={facts.isProd} gate={retryGate} />}
           </>

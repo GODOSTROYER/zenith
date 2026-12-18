@@ -1,0 +1,18 @@
+{
+  "region":"ap-south-1",
+  "ceilingCents":40000,
+  "reserveCents":5000,
+  "lines":[
+    {"id":"control-tasks", "kind":"control", "quantity":730, "rateUsd":0.10374, "evidence":"Illustrative Linux x86 VCPU and GiB for API, worker, and Temporal tasks"},
+    {"id":"data-auth-workflow-allowance", "kind":"database", "quantity":1, "rateUsd":65, "evidence":"Planning allowance; reprice data, identity, and workflow topology before approval"},
+    {"id":"two-load-balancers-ipv4", "kind":"network", "quantity":1460, "rateUsd":0.0339, "evidence":"Mumbai ALB base + two public IPv4, excludes LCU"},
+    {"id":"load-balancer-lcu", "kind":"network", "quantity":1460, "rateUsd":0.008, "evidence":"Illustrative one LCU per ALB-hour"},
+    {"id":"private-endpoints", "kind":"network", "quantity":4380, "rateUsd":0.013, "evidence":"ECR API, ECR Docker and Logs in two AZs"},
+    {"id":"five-tasks", "kind":"runtime", "quantity":3650, "rateUsd":0.0129675, "evidence":"730 h for five private Linux x86 0.25 vCPU / 0.5 GiB tasks"},
+    {"id":"build-allowance", "kind":"build", "quantity":800, "rateUsd":0.02, "evidence":"Provisional 4x CodeBuild small reference to sensitivity-test an isolated builder; not an executor choice or quote"},
+    {"id":"logs-ingest", "kind":"logs", "quantity":10, "rateUsd":0.67, "evidence":"10 GB CloudWatch Logs Standard ingest; storage below"},
+    {"id":"retained-images-archives-logs", "kind":"storage", "quantity":1, "rateUsd":8, "evidence":"Planning allowance; meter by retention and actual size"},
+    {"id":"metered-processing-and-transfer", "kind":"transfer", "quantity":1, "rateUsd":12, "evidence":"Planning allowance; validate actual egress and endpoint byte rates"},
+    {"id":"cleanup-residue", "kind":"cleanup", "quantity":1, "rateUsd":10, "evidence":"Planning allowance for resource overlap/residue beyond modeled steady state"}
+  ]
+}

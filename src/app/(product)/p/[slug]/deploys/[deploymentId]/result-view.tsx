@@ -91,8 +91,8 @@ export function ResultView({ deployment, facts }: ResultViewProps) {
         }
         right={
           <>
-            <LinkButton href={links.logs} icon={<List />}>
-              {links.logsLabel}
+            <LinkButton href={links.journal} icon={<List />}>
+              View deployment log
             </LinkButton>
             <LinkButton href={href("", { env: deployment.environmentId })} variant="primary" icon={<ArrowLeft />}>
               Back to Canvas

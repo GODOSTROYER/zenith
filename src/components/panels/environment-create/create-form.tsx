@@ -26,11 +26,13 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { Chip } from "@/components/ui/chip";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { NodeRef } from "@/lib/stubs/shared";
 import { roleShortfall } from "@/lib/domain/roles";
 import { serviceKind } from "@/lib/view/service-kind";
 import { money } from "@/lib/view/cost";
+import { isAwsBetaTarget } from "@/lib/beta/profile";
 import {
   buildCreateInput,
   checkEnvName,
@@ -43,6 +45,7 @@ import {
 
 const TITLE = "Create environment";
 const SUBTITLE = "Production data and secrets stay separate.";
+const EMPTY_PLACEMENT = { connectionId: "", region: "" };
 
 /** Why a connection cannot be deployed through — the settings form's rule (settings/shared.ts). */
 function unusableReason(c: CloudConnection, providers: Map<string, ProviderInfo>): string | undefined {
@@ -92,30 +95,43 @@ function Loaded({
 }: CreateEnvironmentFormProps & { data: NonNullable<ReturnType<typeof useProjectDataOptional>> }) {
   const shell = useShellOptional();
   const boot = shell?.boot;
+  const awsOnly = boot?.awsPrivateBeta === true;
+  const bootLoading = !boot;
   const { project, environments, selectedEnvId, setSelectedEnv } = data;
 
   const providers = useMemo(() => new Map((boot?.providers ?? []).map((p) => [p.id, p])), [boot]);
   const connections = useMemo(
-    () => (boot?.connections ?? []).map((c) => ({ c, why: unusableReason(c, providers) })),
-    [boot, providers]
+    () => (boot?.connections ?? []).map((c) => {
+      const outsideBeta = awsOnly && !isAwsBetaTarget(c.provider);
+      return { c, outsideBeta, why: outsideBeta ? "not available in the AWS private beta" : unusableReason(c, providers) };
+    }),
+    [awsOnly, boot, providers]
   );
+  const hasUpcoming = connections.some(({ outsideBeta }) => outsideBeta);
   const source = copySourceOf(environments, selectedEnvId);
+  const sourceConnection = connections.find(({ c }) => c.id === source?.connectionId);
+  const copyBlock = awsOnly && source && (!sourceConnection || sourceConnection.why)
+    ? "The original hosting connection cannot be used for a new environment in this beta. Start blank and choose an available connection."
+    : undefined;
   const taken = environments.map((e) => e.name);
 
   const [name, setName] = useState(() => suggestEnvName(taken));
-  const [start, setStart] = useState<CreateStart>(source ? "copy" : "blank");
-  const placementFor = (s: CreateStart) =>
-    initialPlacement(s, source, connections.map(({ c, why }) => ({ id: c.id, region: c.region, usable: !why })));
-  const [placement, setPlacement] = useState(() => placementFor(start));
-  // Connections arrive with the bootstrap; adopt a default once they do.
-  useEffect(() => {
-    if (!placement.connectionId && connections.length) setPlacement(placementFor(start));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connections.length]);
+  const [startChoice, setStart] = useState<CreateStart>();
+  const [placementChoice, setPlacement] = useState<{ connectionId: string; region: string }>();
+  const start = startChoice ?? (boot && source && !copyBlock ? "copy" : "blank");
+  // In beta, a disabled copy must not silently switch to AWS or a rehearsal.
+  // Leave blank starts empty and let the operator explicitly choose the target.
+  const placement = placementChoice ?? (awsOnly && (start === "blank" || copyBlock)
+    ? EMPTY_PLACEMENT
+    : initialPlacement(start, source, connections.map(({ c, why }) => ({ id: c.id, region: c.region, usable: !why }))));
 
   const choose = (s: CreateStart) => {
     setStart(s);
-    setPlacement(placementFor(s));
+    setPlacement(undefined);
+  };
+  const selectPlacement = (next: typeof placement) => {
+    setStart(start);
+    setPlacement(next);
   };
 
   const nameCheck = checkEnvName(name, taken);
@@ -151,23 +167,29 @@ function Loaded({
     ],
     [manifest]
   );
-  const estimate = useEnvironmentEstimate(project.id, data.manifestHash, placement.connectionId, placement.region);
-
   const selected = connections.find(({ c }) => c.id === placement.connectionId);
-  const regions = selected ? (providers.get(selected.c.provider)?.regions ?? []) : [];
-  const regionOptions = regions.some((r) => r.id === placement.region) || !placement.region
+  const targetBlocked = awsOnly && !!placement.connectionId && (!selected || !!selected.why);
+  const visiblePlacement = targetBlocked ? EMPTY_PLACEMENT : placement;
+  const estimateTarget = !bootLoading && !targetBlocked && !(start === "copy" && copyBlock)
+    && placement.connectionId && placement.region ? placement : undefined;
+  const estimate = useEnvironmentEstimate(project.id, data.manifestHash, estimateTarget?.connectionId, estimateTarget?.region);
+  const estimateData = estimateTarget ? estimate.data : undefined;
+  const regions = selected && !targetBlocked ? (providers.get(selected.c.provider)?.regions ?? []) : [];
+  const regionOptions = regions.some((r) => r.id === visiblePlacement.region) || !visiblePlacement.region
     ? regions
-    : [{ id: placement.region, label: placement.region }, ...regions];
+    : [{ id: visiblePlacement.region, label: visiblePlacement.region }, ...regions];
 
   const readOnly = !!roleBlock;
-  const bootLoading = !boot;
   const notReady = bootLoading
     ? "Still loading this workspace's connections."
-    : !placement.connectionId
-      ? "This workspace has no connection to host the environment. Add one under Settings → Connections."
-      : selected?.why
-        ? `Zenith can't deploy through ${selected.c.label}: ${selected.why}. Pick another hosting connection.`
-        : undefined;
+    : (start === "copy" ? copyBlock : undefined) ??
+      (!placement.connectionId || (awsOnly && !selected)
+        ? connections.some(({ why }) => !why)
+          ? "Choose an available hosting connection."
+          : "No eligible hosting connection. Add one under Settings → Connections."
+        : selected?.why
+          ? `Zenith can't use ${selected.c.label}: ${selected.why}. Pick another hosting connection.`
+          : undefined);
   const blockReason = roleBlock ?? nameCheck.error ?? notReady;
   const preview = edit.preview;
   const applied = !!createdId;
@@ -217,17 +239,20 @@ function Loaded({
                 {
                   value: "copy",
                   label: <span className={start === "copy" ? "text-signal-text" : undefined}>{copyLabel(source)}</span>,
-                  disabled: !source || readOnly,
-                  disabledReason: !source ? "There is no environment to copy yet." : roleBlock,
+                  disabled: !source || !!copyBlock || readOnly || bootLoading,
+                  disabledReason: !source ? "There is no environment to copy yet." : copyBlock ?? roleBlock ?? (bootLoading ? notReady : undefined),
                 },
                 { value: "blank", label: "Blank", disabled: readOnly, disabledReason: roleBlock },
               ]}
             />
             <p className="mt-2 text-[13px] leading-5 text-ink-mute">
-              {start === "copy" && source
-                ? `Copies ${source.class === "production" ? "Production" : source.name}'s hosting, region, budget and approval policy — never its data or secrets.`
-                : "Starts on the hosting and region you pick, with no budget and no approval gate."}
+              {start === "copy" && source && !copyBlock
+                ? `Starts with ${source.class === "production" ? "Production" : source.name}'s hosting and region. Copies its budget and approval settings, not its data or secrets.`
+                : awsOnly
+                  ? "Starts on the hosting and region you choose. No budget or approval settings are copied."
+                  : "Starts on the hosting and region you pick, with no budget and no approval gate."}
             </p>
+            {copyBlock && <p className="mt-1 text-[12.5px] leading-5 text-ink-mute">{copyBlock}</p>}
           </div>
 
           {/* services */}
@@ -248,7 +273,7 @@ function Loaded({
             ) : (
               <ul className="mt-2">
                 {nodes.map((n) => {
-                  const usd = estimate.data?.perNodeMonthlyUsd[n.id];
+                  const usd = estimateData?.perNodeMonthlyUsd[n.id];
                   return (
                     <li key={n.id} className="flex min-h-10 items-center justify-between gap-3">
                       <span className="flex min-w-0 items-center gap-2.5" title="Service selection is shared across this project">
@@ -289,19 +314,21 @@ function Loaded({
                 ) : (
                   <Select
                     aria-label="Hosting"
+                    aria-describedby={awsOnly ? "env-create-beta-hosting" : undefined}
                     className="w-[200px] max-w-full"
-                    value={placement.connectionId}
+                    value={visiblePlacement.connectionId}
                     disabled={readOnly}
-                    placeholder={connections.length ? undefined : "No connection"}
+                    placeholder={awsOnly ? "Choose a connection" : (connections.length ? undefined : "No connection")}
                     onChange={(e) => {
-                      const c = connections.find((x) => x.c.id === e.target.value)?.c;
-                      setPlacement({ connectionId: e.target.value, region: c?.region ?? "" });
+                      const next = connections.find((x) => x.c.id === e.target.value);
+                      if (!next || next.why) return;
+                      selectPlacement({ connectionId: next.c.id, region: next.c.region });
                     }}
-                    options={connections.map(({ c, why }) => ({
-                      value: c.id,
-                      label: why ? `${c.label} — ${why}` : c.label,
-                      disabled: !!why,
-                    }))}
+                    options={connections.map(({ c, why, outsideBeta }) => {
+                      const label = awsOnly && c.provider === "sandbox" ? `${c.label} (simulation)`
+                        : awsOnly && c.provider === "localstack" ? `${c.label} (local emulator)` : c.label;
+                      return { value: c.id, label: why && !outsideBeta ? `${label} — ${why}` : label, disabled: !!why };
+                    })}
                   />
                 )
               }
@@ -316,24 +343,33 @@ function Loaded({
                   <Select
                     aria-label="Region"
                     className="w-[200px] max-w-full font-mono"
-                    value={placement.region}
+                    value={visiblePlacement.region}
                     disabled={readOnly}
-                    onChange={(e) => setPlacement((p) => ({ ...p, region: e.target.value }))}
+                    onChange={(e) => selectPlacement({ ...visiblePlacement, region: e.target.value })}
                     options={regionOptions.map((r) => ({ value: r.id, label: r.id }))}
                   />
                 ) : (
-                  placement.region || "—"
+                  visiblePlacement.region || "—"
                 )
               }
             />
-            <KeyValueRow label="Database" value="New empty database" />
+            <KeyValueRow label="Database" value={awsOnly ? "Not provisioned on create" : "New empty database"} />
             <KeyValueRow label="Variables" value="Same as the project" />
             <KeyValueRow label="Secrets" value="Set separately" />
             <KeyValueRow label="Lifetime" value="Persistent" />
           </KeyValueList>
+          {awsOnly && (
+            <p id="env-create-beta-hosting" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] leading-5 text-ink-mute">
+              {hasUpcoming && <Chip>Coming soon</Chip>}
+              <span>
+                {hasUpcoming && "Other cloud connections are shown but disabled. "}
+                AWS is the only cloud target. Live AWS deployment is paused. Sandbox and LocalStack are local rehearsals.
+              </span>
+            </p>
+          )}
           <p className="-mt-2 text-[12.5px] leading-5 text-ink-mute">
-            Nothing copies data: each environment provisions its own databases. Variables come from the project&apos;s
-            shared configuration; secrets are set per environment. New staging environments stay persistent.
+            {awsOnly ? "Creating an environment does not deploy or copy data." : "Nothing copies data: each environment provisions its own databases."}{" "}
+            Variables come from the project&apos;s shared configuration; secrets are set per environment. New staging environments stay persistent.
           </p>
         </div>
       </PanelBody>
@@ -374,9 +410,9 @@ function Loaded({
             <p className="flex items-center gap-2 text-[13px] text-ink-mute">
               Estimated if deployed
             </p>
-            <p className="font-mono text-[18px] font-semibold text-ink" title={estimate.data?.label}>
-              {estimate.data ? money(estimate.data.totalMonthlyUsd, { perMonth: true }) : "—"}{" "}
-              <span className="font-sans text-[12px] font-normal text-ink-mute">{estimate.data?.simulated ? "simulated · not billed" : "est."}</span>
+            <p className="font-mono text-[18px] font-semibold text-ink" title={estimateData?.label}>
+              {estimateData ? money(estimateData.totalMonthlyUsd, { perMonth: true }) : "—"}{" "}
+              <span className="font-sans text-[12px] font-normal text-ink-mute">{estimateData?.simulated ? "simulated · not billed" : "est."}</span>
             </p>
           </div>
         }
@@ -405,7 +441,7 @@ function Loaded({
               busy={edit.planning || applied}
               disabled={!!blockReason}
               disabledReason={blockReason}
-              onClick={() => void edit.plan()}
+              onClick={() => { selectPlacement(placement); void edit.plan(); }}
             >
               Create environment
             </Button>

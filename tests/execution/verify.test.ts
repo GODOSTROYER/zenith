@@ -5,7 +5,7 @@
  * activities turn what they return into statuses, evidence, persisted state and
  * drift — and that unknown stays unknown.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { StepFailedError } from "@/lib/execution/errors";
 import type { ObservabilityFactory } from "@/lib/execution/ports";
 import { routeTargets } from "@/lib/execution/verify";
@@ -25,6 +25,7 @@ const world = (opts: WorldOptions = {}): World => {
   return w;
 };
 afterEach(() => {
+  vi.unstubAllEnvs();
   wireReconcilePorts(null);
   while (worlds.length) worlds.pop()!.dispose();
 });
@@ -261,6 +262,21 @@ describe("verifyApplication", () => {
     expect(row.summary).toMatchObject({ checks: 1, failed: 0, unknown: 0 });
     expect((row.summary.hosts as { status: number; latencyMs: number; tlsExpiresAt: string; bodyDigest: string }[])[0]).toMatchObject({ status: 200, latencyMs: 12, tlsExpiresAt: "2027-01-01T00:00:00.000Z", bodyDigest: "e".repeat(64) });
     expect(w.product.outputs).toEqual([{ key: "url:app.atlas.zenith.test", label: "app.atlas.zenith.test", value: "https://app.atlas.zenith.test/", kind: "url", targetId: "dns_record/app.atlas.zenith.test", simulated: false }]);
+  });
+
+  it("records beta HTTPS reachability as diagnostic evidence, never a website link or a serving revision", async () => {
+    vi.stubEnv("ZENITH_BETA_PROFILE", "aws-private");
+    const w = world();
+    expect(await w.activities.verifyApplication({ operationId: OP })).toMatchObject({ status: "passed", checks: 1 });
+    const [row] = w.evidence.ofKind("http_probe");
+    expect(row.summary).toMatchObject({
+      scope: "https-reachability-only", environmentId: ENV, deploymentId: DEPLOYMENT, intendedRevisionId: REVISION,
+      intendedGraphDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
+    expect(row.summary).not.toHaveProperty("servedRevisionId");
+    expect(w.product.outputs).toEqual([expect.objectContaining({
+      kind: "text", label: expect.stringContaining("revision unverified"),
+    })]);
   });
 
   it("retries a host through DNS and TLS propagation before believing a failure", async () => {

@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type CSSProperties } from "react";
 import { cx } from "@/lib/format";
 import type { ServiceMarkKind } from "@/lib/view/mark-kinds";
 import { ServiceMark } from "./service-mark";
@@ -25,6 +25,36 @@ const JOIN: [number, number][] = [
   [160, 104],
   [240, 104],
 ];
+
+type Line = { from: [number, number]; to: [number, number] };
+
+/** Tile connectors, every one drawn left to right: into the block on the left, out of it on the right. */
+const CONNECTORS: Line[] = TILES.map((t, i) => {
+  const tile: [number, number] = [t.x - t.side * 22, t.y + (t.y < 90 ? 10 : -10)];
+  return t.side < 0 ? { from: tile, to: JOIN[i] } : { from: JOIN[i], to: tile };
+});
+
+/** The dotted guides either side of the block. */
+const GUIDES: Line[] = [
+  { from: [34, 89], to: [146, 89] },
+  { from: [254, 89], to: [366, 89] },
+];
+
+/**
+ * A dot that rides one line. It rests on the line's midpoint and travels half
+ * the line each way, so it is on the line at every moment and with motion off.
+ */
+function Rider({ line, delay, glow }: { line: Line; delay: number; glow?: boolean }) {
+  const [x1, y1] = line.from;
+  const [x2, y2] = line.to;
+  const style = { "--ride-x": `${(x2 - x1) / 2}px`, "--ride-y": `${(y2 - y1) / 2}px`, animationDelay: `${delay}s` } as CSSProperties;
+  return (
+    <g className="starter-rider" style={style}>
+      {glow && <circle cx={(x1 + x2) / 2} cy={(y1 + y2) / 2} r="6" opacity="0.18" />}
+      <circle cx={(x1 + x2) / 2} cy={(y1 + y2) / 2} r="2.4" />
+    </g>
+  );
+}
 
 /** One isometric plate: top face, left face, right face. */
 function plate(top: number, w = 108, h = 54, t = 13) {
@@ -93,21 +123,18 @@ export function StarterStackIllustration({ size = "lg", ground = true, className
         {/* outward hairlines and the dotted guides between tiles and block */}
         <g className="stroke-signal" strokeWidth="1">
           {TILES.map((t) => (
-            <line key={t.kind} x1={t.side < 0 ? 0 : W} y1={t.y} x2={t.x - t.side * 26} y2={t.y} strokeOpacity="0.22" />
+            <line key={`out-${t.kind}`} x1={t.side < 0 ? 0 : W} y1={t.y} x2={t.x - t.side * 26} y2={t.y} strokeOpacity="0.22" />
           ))}
-          {TILES.map((t, i) => (
-            <line key={`j-${t.kind}`} x1={t.x - t.side * 22} y1={t.y + (t.y < 90 ? 10 : -10)} x2={JOIN[i][0]} y2={JOIN[i][1]} strokeOpacity="0.6" />
+          {CONNECTORS.map((l, i) => (
+            <line key={TILES[i].kind} x1={l.from[0]} y1={l.from[1]} x2={l.to[0]} y2={l.to[1]} strokeOpacity="0.6" />
           ))}
         </g>
         <g className="stroke-ink-faint" strokeWidth="1.4" strokeLinecap="round" strokeDasharray="0 6" strokeOpacity="0.55">
-          <line x1="34" y1="89" x2="108" y2="89" />
-          <line x1="292" y1="89" x2="366" y2="89" />
+          {GUIDES.map((l) => <line key={l.from[0]} className="starter-guide" x1={l.from[0]} y1={l.from[1]} x2={l.to[0]} y2={l.to[1]} />)}
         </g>
         <g className="fill-signal">
-          <circle cx="114" cy="89" r="2.6" />
-          <circle cx="286" cy="89" r="2.6" />
-          <circle cx="104" cy="49" r="6" opacity="0.18" />
-          <circle cx="104" cy="49" r="2.4" />
+          {CONNECTORS.map((l, i) => <Rider key={TILES[i].kind} line={l} delay={[-0.4, -2, -1.6, -3.2][i]} glow />)}
+          {GUIDES.map((l, i) => <Rider key={l.from[0]} line={l} delay={i ? -2.8 : -1.2} />)}
         </g>
 
         <ellipse cx={CX} cy="100" rx="96" ry="56" fill={`url(#${id}-glow)`} />

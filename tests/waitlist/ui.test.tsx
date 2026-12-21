@@ -16,10 +16,12 @@ const auth = vi.hoisted(() => ({
   operator: true,
   allowed: false,
   enabled: true,
+  joined: false,
 }));
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => auth.user }));
 vi.mock("@/lib/waitlist/access", () => ({
   isWaitlistOperator: () => auth.operator,
+  hasJoinedWaitlist: async () => auth.joined,
   getWaitlistAccess: async () => ({ allowed: auth.allowed, reason: auth.allowed ? "admitted" : "waiting" }),
 }));
 vi.mock("@/lib/waitlist/config", () => ({ waitlistEnabled: () => auth.enabled }));
@@ -74,6 +76,7 @@ beforeEach(() => {
   auth.operator = true;
   auth.allowed = false;
   auth.enabled = true;
+  auth.joined = false;
   vi.stubGlobal("fetch", fetchMock);
   host = document.createElement("div");
   document.body.append(host);
@@ -406,7 +409,7 @@ it("submits the account email and answers, preserving retry after throttling", a
   expect(button("Join the waitlist").disabled).toBe(false);
   await click("Join the waitlist");
   expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ email: "builder@example.test", name: "Builder", occupation: "Engineer", features: ["Deploy team apps"] });
-  expect(host.querySelector('[role="status"]')?.textContent).toContain("Your request has been received");
+  expect(host.querySelector('[role="status"]')?.textContent).toContain("You’re on the list");
   expect(host.textContent).not.toMatch(/position|#\d/i);
 });
 
@@ -435,7 +438,7 @@ it("saves selected interests and prevents duplicate submissions while a request 
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ email: "visitor@example.test", name: "", occupation: "Developer", features: ["Deploy my app"] });
   await act(async () => finish(json({ accepted: true }, 202)));
-  expect(host.textContent).toContain("Your place is safe");
+  expect(host.textContent).toContain("You’re on the list");
 });
 
 it("keeps intake public while requiring operator authorization for administration", async () => {
@@ -463,7 +466,7 @@ it("sends admitted users to the auth continuation and pauses intake without losi
   auth.allowed = false;
   auth.enabled = false;
   await render(await WaitlistPage({}));
-  expect(host.textContent).toContain("New waitlist requests are paused");
+  expect(host.textContent).toContain("New sign-ups are paused");
   expect(host.querySelector('a[href="/auth/continue"]')?.textContent).toContain("Check your access again");
   expect(host.querySelector('form[action="/auth/signout"]')).not.toBeNull();
   expect(host.querySelector('[name="occupation"]')).toBeNull();
@@ -482,6 +485,23 @@ it("preserves safe invitation continuations and prevents waitlist redirect loops
 });
 
 
+
+it("tells a signed-in person who already joined, instead of showing the form again", async () => {
+  auth.joined = true;
+  for (const enabled of [true, false]) {
+    auth.enabled = enabled;
+    await render(await WaitlistPage({ searchParams: Promise.resolve({ next: "/invite?invite=token" }) }));
+    expect(host.querySelector("h1")?.textContent).toBe("You’re on the list");
+    expect(host.textContent).toContain("You’ve already signed up");
+    expect(host.textContent).toContain("builder@example.test");
+    expect(host.querySelector("input")).toBeNull();
+    expect(host.querySelector('a[href="/auth/continue?next=%2Finvite%3Finvite%3Dtoken"]')?.textContent).toContain("Check again");
+  }
+  // Someone who is signed out is never told whether an address joined.
+  auth.user = null; auth.enabled = true;
+  await render(await WaitlistPage({}));
+  expect(host.querySelector('[name="email"]')).not.toBeNull();
+});
 
 it("offers only sign-in after joining while preserving an invitation", async () => {
   fetchMock.mockResolvedValue(json({ accepted: true }, 202));

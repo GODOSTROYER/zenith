@@ -23,6 +23,14 @@ export async function waitlistOpen(): Promise<boolean> {
   } catch { return false; }
 }
 
+/** Lets a signed-in person see that they already joined. If it can't be read, the form shows; joining twice is harmless. */
+export async function hasJoinedWaitlist(user: { email: string }): Promise<boolean> {
+  try {
+    const { waitlistRepository } = await import("./repository");
+    return await (await waitlistRepository()).joined(user.email);
+  } catch { return false; }
+}
+
 /** Whether new people currently have to wait, for pages that only choose what to show. */
 export async function waitlistRequired(): Promise<boolean> {
   return waitlistGateEnabled() && !(await waitlistOpen());

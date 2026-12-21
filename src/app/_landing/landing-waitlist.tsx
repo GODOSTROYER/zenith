@@ -81,9 +81,8 @@ export function LandingWaitlist({ signedIn = false }: { signedIn?: boolean }) {
         <div className={styles.windowTop}><OrbitMark size={24} /><span>EARLY ACCESS</span><button type="button" className={styles.close} onClick={close} aria-label="Close waitlist"><X size={18} aria-hidden="true" /></button></div>
         <div className={styles.windowBody}>
           {!joined && <div className={formStyles.intro}>
-            <p className={formStyles.eyebrow}>A little closer to Zenith</p>
-            <h2 id={`${id}-title`} className={formStyles.title} tabIndex={-1} data-waitlist-title>Your next<br /><em>great beginning.</em></h2>
-            <p id={`${id}-description`} className={formStyles.description}>A clearer view of your cloud is coming. Leave your email for early access.</p>
+            <h2 id={`${id}-title`} className={formStyles.title} tabIndex={-1} data-waitlist-title>Get early access</h2>
+            <p id={`${id}-description`} className={formStyles.description}>We’re letting people in a few at a time.</p>
           </div>}
           {joined && <span id={`${id}-title`} className="sr-only">Zenith waitlist</span>}
           <WaitlistJoinForm onDone={() => setJoined(true)} onDismiss={close} />

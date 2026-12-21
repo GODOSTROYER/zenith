@@ -289,6 +289,10 @@ export class FileWaitlistRepository implements WaitlistRepository {
       .get(email.trim().toLowerCase()));
   }
 
+  async joined(email: string): Promise<boolean> {
+    return Boolean(this.sql.prepare("SELECT 1 FROM waitlist_entries WHERE email=?").get(email.trim().toLowerCase()));
+  }
+
   async settings(): Promise<WaitlistSettings> {
     const row = this.sql.prepare("SELECT open,updated_at,updated_by FROM waitlist_settings WHERE singleton=1")
       .get() as { open: number; updated_at: string; updated_by: string } | undefined;

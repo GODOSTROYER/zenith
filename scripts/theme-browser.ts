@@ -14,12 +14,17 @@ import { chromium, type Browser, type BrowserContext, type Locator, type Page } 
 const OUT = path.resolve(process.env.ZENITH_THEME_EVIDENCE ?? ".data-theme-evidence");
 const THEMES = { light: "Light", dark: "Dark", amoled: "AMOLED Dark" } as const;
 type Theme = keyof typeof THEMES;
-const GROUNDS = { light: "rgb(244, 243, 238)", dark: "rgb(34, 36, 31)", amoled: "rgb(0, 0, 0)" };
+// Resolved values of the product tokens in src/app/globals.css: --bg0 (page
+// ground), --canvas (service graph), --bg2 (card, control and popover surface),
+// --ink and --signal. The landing page paints its own ground (LANDING).
+const GROUNDS = { light: "rgb(255, 255, 255)", dark: "rgb(26, 24, 22)", amoled: "rgb(0, 0, 0)" };
 const COLORS = {
-  light: { chrome: "rgb(238, 238, 230)", panel: "rgb(250, 249, 245)", ink: "rgb(32, 33, 31)", accent: "rgb(190, 62, 37)" },
-  dark: { chrome: "rgb(40, 43, 36)", panel: "rgb(44, 47, 40)", ink: "rgb(242, 241, 233)", accent: "rgb(255, 136, 108)" },
-  amoled: { chrome: "rgb(8, 9, 8)", panel: "rgb(17, 19, 15)", ink: "rgb(230, 230, 223)", accent: "rgb(255, 136, 108)" },
+  light: { canvas: "rgb(250, 250, 250)", panel: "rgb(255, 255, 255)", ink: "rgb(26, 26, 26)", accent: "rgb(255, 94, 30)" },
+  dark: { canvas: "rgb(20, 20, 20)", panel: "rgb(33, 31, 29)", ink: "rgb(250, 248, 246)", accent: "rgb(255, 94, 30)" },
+  amoled: { canvas: "rgb(0, 0, 0)", panel: "rgb(15, 14, 13)", ink: "rgb(232, 230, 227)", accent: "rgb(255, 94, 30)" },
 };
+// The landing page is outside the product shell and keeps its own palette.
+const LANDING = { ground: "rgb(8, 9, 13)", amoledPanel: "rgb(17, 19, 15)", amoledInk: "rgb(230, 230, 223)", amoledCard: "rgb(8, 9, 8)", card: "rgb(255, 208, 185)" };
 const VIEWPORTS = { desktop: { width: 1440, height: 1000 }, mobile: { width: 390, height: 844 } };
 const MISSING_ROUTE = "/__theme-verification-missing-page";
 const ROUTES = ["/overview", "/p/atlas", "/p/atlas/source", "/p/atlas/observe", "/p/atlas/navigator",
@@ -75,11 +80,20 @@ async function check(name: string, page: Page, run: () => Promise<void>, screens
   }
 }
 
+/** Routes that now forward to another screen. /guide redirects from inside a streamed page
+ * (it has a loading boundary, so the HTTP status is already 200), which means the browser
+ * is still on /guide at DOMContentLoaded and only later lands on the destination. */
+const REDIRECTS: Record<string, { path: string; search: RegExp }> = { "/guide": { path: "/overview", search: /(^|[?&])tour=workspace(&|$)/ } };
+
 async function rendered(page: Page, route: string, options: { allowLoading?: boolean } = {}) {
   const errorStart = errors.get(page)!.length;
   const response = await page.goto(base + route, { waitUntil: "domcontentloaded" });
   assert.equal(response?.status(), route === MISSING_ROUTE ? 404 : 200, `${route} must return its expected HTTP status`);
-  assert.equal(new URL(page.url()).pathname, new URL(base + route).pathname, "Unexpected navigation or auth redirect");
+  const redirect = REDIRECTS[route];
+  if (redirect) {
+    await page.waitForURL((url) => url.pathname === redirect.path);
+    assert.match(new URL(page.url()).search, redirect.search, `${route} must forward to its documented destination`);
+  } else assert.equal(new URL(page.url()).pathname, new URL(base + route).pathname, "Unexpected navigation or auth redirect");
   assert.match(await page.title(), /Zenith/);
   await page.waitForFunction((allowLoading) => (document.querySelector("main")?.textContent?.trim().length ?? 0) > 25 ||
     (allowLoading && !!document.querySelector("main [data-screen-loading]")), options.allowLoading ?? false);
@@ -110,7 +124,7 @@ async function rendered(page: Page, route: string, options: { allowLoading?: boo
 }
 
 async function themeApplied(page: Page, theme: Theme) {
-  const expectedBody = new URL(page.url()).pathname === "/" && theme !== "amoled" ? "rgb(8, 9, 13)" : GROUNDS[theme];
+  const expectedBody = new URL(page.url()).pathname === "/" && theme !== "amoled" ? LANDING.ground : GROUNDS[theme];
   // Observe the resolved preference and actual paint together: background tabs
   // can expose the new attribute before their computed colors catch up.
   try {
@@ -126,17 +140,17 @@ async function themeApplied(page: Page, theme: Theme) {
   if (theme === "amoled") {
     // Wait for the paint, as the body check above does: right after client navigation the
     // nearest painted ancestor of <main> can still be the previous route's surface.
-    const groundOf = () => {
+    // Real functions, not strings: the page's CSP refuses to evaluate a string, so a string poll never waits.
+    await page.waitForFunction((expected) => {
       let node: Element | null = document.querySelector("main");
-      while (node) {
-        const color = getComputedStyle(node).backgroundColor;
-        if (color !== "rgba(0, 0, 0, 0)" && color !== "transparent") return color;
-        node = node.parentElement;
-      }
-      return "transparent";
-    };
-    await page.waitForFunction(`(${groundOf.toString()})() === "${GROUNDS.amoled}"`, undefined, { timeout: 10_000 }).catch(() => undefined);
-    const ground = await page.evaluate(`(${groundOf.toString()})()`);
+      while (node && ["rgba(0, 0, 0, 0)", "transparent"].includes(getComputedStyle(node).backgroundColor)) node = node.parentElement;
+      return !!node && getComputedStyle(node).backgroundColor === expected;
+    }, GROUNDS.amoled, { timeout: 10_000 }).catch(() => undefined);
+    const ground = await page.evaluate(() => {
+      let node: Element | null = document.querySelector("main");
+      while (node && ["rgba(0, 0, 0, 0)", "transparent"].includes(getComputedStyle(node).backgroundColor)) node = node.parentElement;
+      return node ? getComputedStyle(node).backgroundColor : "transparent";
+    });
     assert.equal(ground, GROUNDS.amoled, "The visible primary surface must be true black");
   }
 }
@@ -188,11 +202,14 @@ async function withinViewport(panel: Locator) {
   assert(fits, "Overlay must remain inside the viewport");
 }
 
+/** The full theme choice lives in two places: the public pages' "Theme:" menu and,
+ * inside the product, the avatar ("Account menu") popover. The top bar's moon/sun
+ * button only flips Light and Dark and is not a picker. */
 async function openThemeMenu(page: Page) {
-  if (!(await page.locator('button[aria-label^="Theme:"]:visible').count()))
-    await page.getByRole("button", { name: "Open navigation", exact: true }).click();
-  await page.locator('button[aria-label^="Theme:"]:visible').first().click();
-  const menu = page.getByRole("menu", { name: "Theme", exact: true });
+  const picker = page.locator('button[aria-label^="Theme:"]:visible');
+  const standalone = (await picker.count()) > 0;
+  await (standalone ? picker : page.getByRole("button", { name: /^Account menu/ })).first().click();
+  const menu = standalone ? page.getByRole("menu", { name: "Theme", exact: true }) : page.getByRole("menu", { name: /^Account menu/ });
   await menu.waitFor();
   assert(await menu.evaluate((el) => el.parentElement === document.body), "Theme menu must portal to the themed body");
   await withinViewport(menu);
@@ -209,22 +226,12 @@ async function choose(page: Page, label: string) {
   await menu.waitFor({ state: "hidden" });
 }
 
-async function closeMobileNavigation(page: Page) {
-  const close = page.getByRole("button", { name: "Close panel", exact: true, includeHidden: true });
-  if (!(await close.isVisible())) return;
-  await close.click();
-  // Closing makes the drawer inert before its exit transition unmounts it.
-  // Wait for removal so the next menu lookup cannot find its departing trigger.
-  await close.waitFor({ state: "detached" });
-}
-
 async function liveSwitch(page: Page, theme: Theme, surface: Locator, verify: (theme: Theme) => Promise<void>) {
   const mounted = await surface.elementHandle();
   assert(mounted);
   try {
     for (const next of [theme === "amoled" ? "light" : "amoled", theme] as Theme[]) {
       await choose(page, THEMES[next]);
-      await closeMobileNavigation(page);
       await themeApplied(page, next);
       assert(await mounted.evaluate((el) => el.isConnected), "Theme changes must retain the mounted interface");
       await verify(next);
@@ -252,10 +259,13 @@ async function prepaint(context: BrowserContext, theme: Theme, label: string) {
     const before = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
     release();
     await page.waitForLoadState("domcontentloaded");
-    // Next scripts are async: DOMContentLoaded can precede hydration. This
-    // control appears only after the shell's client bootstrap has committed,
-    // so the one theme-menu click cannot be lost on an inert SSR button.
-    await page.getByRole("link", { name: "Share Kepler Labs", exact: true }).waitFor();
+    // Next scripts are async: DOMContentLoaded can precede hydration. The
+    // account button is server-rendered, so wait until React has attached its
+    // props to it; only then can the one menu click not be lost on an inert SSR button.
+    await page.waitForFunction(() => {
+      const button = document.querySelector('button[aria-label^="Account menu"]');
+      return !!button && Object.keys(button).some((key) => key.startsWith("__reactProps$"));
+    });
     await openThemeMenu(page); // proves the client actually hydrated
     assert.equal(await page.evaluate(() => document.documentElement.getAttribute("data-theme")), before);
     await themeApplied(page, theme);
@@ -266,10 +276,14 @@ async function prepaint(context: BrowserContext, theme: Theme, label: string) {
 
 async function interactions(page: Page, theme: Theme, label: string, mobile: boolean) {
   await check(`${label}/themed-select`, page, async () => {
-    await rendered(page, "/p/atlas/source?env=env-staging");
-    const select = page.getByRole("combobox", { name: "Environment", exact: true });
+    // The old Environment select became a top-bar pill (covered by environment-pill
+    // below). The Observe "Log level" filter renders only once the simulated stream has
+    // produced more than one level, so it is absent on some runs; the Activity filters
+    // always render with fixed options and use the same themed Select.
+    await rendered(page, "/p/atlas/activity?env=env-staging");
+    const select = page.getByRole("combobox", { name: "Filter by result", exact: true });
     await select.click();
-    const list = page.getByRole("listbox", { name: "Environment", exact: true });
+    const list = page.getByRole("listbox", { name: "Filter by result", exact: true });
     await list.waitFor(); await withinViewport(list);
     assert(await list.evaluate((el) => el.parentElement === document.body), "Select options must escape clipping containers");
     assert.equal(await select.evaluate((el) => el.tagName), "BUTTON", "The visible trigger must not open a system select");
@@ -295,27 +309,48 @@ async function interactions(page: Page, theme: Theme, label: string, mobile: boo
     });
     assert(contrast.length > 0 && contrast.every((ratio) => ratio >= 4.5), `Dropdown text contrast: ${contrast.join(", ")}`);
     if (mobile) assert(await list.getByRole("option").evaluateAll((items) => items.every((el) => el.getBoundingClientRect().height >= 44)), "Select options need 44px touch targets");
-    await list.getByRole("option", { name: "production", exact: true }).click();
+    await list.getByRole("option", { name: "Failed", exact: true }).click();
     await list.waitFor({ state: "hidden" });
-    assert.match(await select.innerText(), /production/);
+    assert.match(await select.innerText(), /Failed/);
     await select.press("ArrowDown");
     await select.press("Home");
     await select.press("Enter");
-    assert.match(await select.innerText(), /staging/);
+    assert.match(await select.innerText(), /Any result/);
     await select.click();
     await select.press("End");
     await select.press("Escape");
-    assert.match(await select.innerText(), /staging/, "Escape must cancel the highlighted change");
+    assert.match(await select.innerText(), /Any result/, "Escape must cancel the highlighted change");
     assert(await select.evaluate((el) => document.activeElement === el), "Focus must remain on the dropdown trigger");
     await select.click(); // retain the actual menu in the evidence screenshot
     await themeApplied(page, theme);
+  }, true);
+  await check(`${label}/environment-pill`, page, async () => {
+    // Replaces the old Environment combobox: the picker is now a dialog popover
+    // opened from the top-bar pill. Same properties: themed, portaled out of
+    // clipping containers, inside the viewport, Escape restores trigger focus.
+    await rendered(page, "/p/atlas/observe?env=env-staging");
+    const pill = page.getByRole("button", { name: /^Environment: staging/ });
+    await pill.click();
+    const popover = page.getByRole("dialog", { name: "Environments", exact: true });
+    await popover.waitFor(); await withinViewport(popover);
+    assert(await popover.evaluate((el) => el.parentElement === document.body), "Environment picker must escape clipping containers");
+    assert.equal(await popover.getByRole("button", { name: /^production/ }).count(), 1, "The picker must list production");
+    if (mobile) assert(await popover.getByRole("button", { name: /^(staging|production)/ }).evaluateAll((items) =>
+      items.every((el) => el.getBoundingClientRect().height >= 44)), "Environment choices need 44px touch targets");
+    await themeApplied(page, theme);
+    await page.keyboard.press("Escape");
+    await popover.waitFor({ state: "hidden" });
+    assert(await pill.evaluate((el) => document.activeElement === el), "Escape must close the picker and restore the pill's focus");
+    assert.match(new URL(page.url()).search, /env=env-staging/, "Dismissing must not switch environment");
+    await pill.click(); // retain the open picker in the evidence screenshot
+    await popover.waitFor();
   }, true);
   await check(`${label}/keyboard-and-portals`, page, async () => {
     await rendered(page, "/overview");
     const menu = await openThemeMenu(page);
     await page.keyboard.press("Home");
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowUp");
     assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ""), /^AMOLED Dark/);
     const focus = await page.evaluate(() => {
       const style = getComputedStyle(document.activeElement!);
@@ -324,13 +359,13 @@ async function interactions(page: Page, theme: Theme, label: string, mobile: boo
     assert(focus.width >= 2 && focus.style !== "none", "Keyboard menu focus must be visible");
     await page.keyboard.press("Escape");
     await menu.waitFor({ state: "hidden" });
-    if (mobile) {
-      assert.equal(await page.getByRole("dialog").count(), 1, "Closing nested menu must keep its drawer open");
-      await closeMobileNavigation(page);
-    }
+    const account = page.getByRole("button", { name: /^Account menu/ });
+    assert(await account.evaluate((el) => document.activeElement === el), "Escape must restore focus to the account button");
     await themeApplied(page, theme);
-    await page.getByRole("button", { name: "Search screens and actions", exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    // The palette has no visible trigger any more: it opens from the keyboard.
+    await page.keyboard.press("Control+k");
+    // A first-visit coach mark (non-modal role="dialog") may be on screen too: the palette is the modal one.
+    const dialog = page.locator('[role="dialog"][aria-modal="true"]');
     await dialog.waitFor();
     await withinViewport(dialog);
     assert(await dialog.evaluate((el) => el.parentElement?.parentElement === document.body));
@@ -342,34 +377,43 @@ async function interactions(page: Page, theme: Theme, label: string, mobile: boo
     await search.waitFor();
     await search.press("Escape");
     await page.getByRole("dialog", { name: "Go to a screen, or to the screen that owns an action", exact: true }).waitFor({ state: "hidden" });
-    const trigger = page.getByRole("button", { name: "Search screens and actions", exact: true });
-    assert(await trigger.evaluate((el) => document.activeElement === el), "Escape must dismiss the search palette and restore its trigger focus");
+    const trigger = page.getByRole("button", { name: /^Account menu/ });
+    assert(await trigger.evaluate((el) => document.activeElement === el), "Escape must dismiss the search palette and restore the focus it was opened from");
   });
-  await check(`${label}/map-and-import-dialog`, page, async () => {
+  await check(`${label}/map-and-add-service-panel`, page, async () => {
     await rendered(page, "/p/atlas");
     await page.locator(".react-flow__node").first().waitFor();
     assert((await page.locator(".react-flow__edge path").count()) > 0, "Seeded bindings must render");
     const canvas = page.locator(".react-flow"), viewport = page.locator(".react-flow__viewport");
     const initialTransform = await viewport.getAttribute("style");
-    await page.locator(".react-flow__controls-zoomin").click();
+    if (mobile) { // phones fold the zoom tools into one menu button
+      await page.getByRole("button", { name: /^Zoom \d+%, canvas view options$/ }).click();
+      await page.getByRole("menuitem", { name: "Zoom in", exact: true }).click();
+      await page.keyboard.press("Escape");
+    } else await page.getByRole("button", { name: "Zoom in", exact: true }).click();
     await page.waitForFunction((before) => document.querySelector(".react-flow__viewport")?.getAttribute("style") !== before, initialTransform);
     const transform = await viewport.getAttribute("style");
     await liveSwitch(page, theme, canvas, async (next) => {
-      assert.equal(await canvas.evaluate((el) => getComputedStyle(el).backgroundColor), GROUNDS[next]);
+      assert.equal(await canvas.evaluate((el) => getComputedStyle(el).backgroundColor), COLORS[next].canvas);
       assert.equal(await viewport.getAttribute("style"), transform, "A theme change must preserve graph zoom/pan");
       assert((await page.locator(".react-flow__edge path").count()) > 0);
     });
     const node = page.locator('.react-flow__node [role="button"]').first();
     await node.focus();
     await page.keyboard.press("Enter");
-    await page.locator('[aria-label="Inspector"], [role="dialog"]').first().waitFor();
+    await page.getByRole("dialog").first().waitFor();
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Import", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Import into this system", exact: true });
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert(await node.evaluate((el) => document.activeElement === el), "Closing the inspector must restore focus to the node");
+    // The canvas "Import" button and dialog were removed by the redesign (ImportDialog is
+    // no longer mounted anywhere); the nearest dialog reachable from the canvas is the
+    // Add service panel, which takes the same typed input.
+    await page.getByRole("link", { name: "Add service", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Add service", exact: true });
     await dialog.waitFor(); await withinViewport(dialog);
-    const input = page.getByRole("textbox", { name: /contents$/ });
-    await input.fill("services:\n  web:\n    image: nginx\n");
-    assert.equal(await input.inputValue(), "services:\n  web:\n    image: nginx\n");
+    const input = dialog.getByRole("textbox", { name: "Search services", exact: true });
+    await input.fill("postgres");
+    assert.equal(await input.inputValue(), "postgres");
     await themeApplied(page, theme);
   }, true);
   await check(`${label}/source-editor`, page, async () => {
@@ -399,17 +443,17 @@ async function interactions(page: Page, theme: Theme, label: string, mobile: boo
     const log = page.getByRole("log").first(), chart = page.getByRole("img", { name: /Lines per minute/ });
     await liveSwitch(page, theme, log, async (next) => {
       assert.equal(await search.inputValue(), "theme gate missing line", "Log filtering must survive a theme change");
-      assert.equal(await log.evaluate((el) => getComputedStyle(el.parentElement!).backgroundColor), COLORS[next].chrome);
+      assert.equal(await log.evaluate((el) => getComputedStyle(el.parentElement!).backgroundColor), COLORS[next].panel);
       assert.equal(await chart.locator("polyline").evaluate((el) => getComputedStyle(el).stroke), COLORS[next].accent);
     });
     await search.fill("");
     await page.getByRole("log").first().scrollIntoViewIfNeeded();
     await themeApplied(page, theme);
   }, true);
-  await loadingChecks(page, theme, label, mobile);
+  await loadingChecks(page, theme, label);
 }
 
-async function loadingChecks(page: Page, theme: Theme, label: string, mobile: boolean) {
+async function loadingChecks(page: Page, theme: Theme, label: string) {
   // Hold real project responses, not fabricated data. Both the GET and SSE
   // transport must wait so the actual initial-data fallback is observable.
   let release!: () => void;
@@ -424,9 +468,11 @@ async function loadingChecks(page: Page, theme: Theme, label: string, mobile: bo
       assert.equal(await loading.getByRole("status").count(), 1);
       assert.equal(await loading.locator('[aria-busy="true"]').count(), 1);
       assert.equal(await loading.evaluate((el) => getComputedStyle(el).position), "static");
-      await page.locator(".workbench-context-bar").waitFor();
-      if (mobile) assert(await page.getByRole("button", { name: "Open navigation", exact: true }).isEnabled());
-      else assert(await page.getByRole("navigation", { name: "Main navigation", exact: true }).isVisible());
+      // The shell must stay interactive while the project loads: the top bar carries
+      // the project breadcrumb and account menu on every viewport (no drawer any more).
+      await page.getByRole("banner").waitFor();
+      assert(await page.getByRole("navigation", { name: "Project", exact: true }).isVisible());
+      assert(await page.getByRole("button", { name: /^Account menu/ }).isEnabled());
       const skeleton = loading.locator("[data-skeleton]").first();
       assert.equal(await skeleton.evaluate((el) => getComputedStyle(el).animationName), "none");
       await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -443,8 +489,10 @@ async function loadingChecks(page: Page, theme: Theme, label: string, mobile: bo
   }
   await check(`${label}/uninterrupted-tab-navigation`, page, async () => {
     await page.getByRole("radio", { name: "Edit", exact: true }).waitFor();
-    const header = await page.locator(".workbench-context-bar").elementHandle();
-    assert(header);
+    // The top bar and the project toolbar belong to the shell: both must survive tab changes.
+    const header = await page.getByRole("banner").elementHandle();
+    const toolbar = await page.getByRole("region", { name: "Project toolbar", exact: true }).elementHandle();
+    assert(header && toolbar);
     // Observe the entire navigation, including short-lived overlays which a
     // screenshot taken after the destination settles would otherwise miss.
     await page.evaluate(() => {
@@ -456,14 +504,17 @@ async function loadingChecks(page: Page, theme: Theme, label: string, mobile: bo
       (window as typeof window & { __themeNavigation?: typeof state }).__themeNavigation = state;
     });
     try {
-      for (const [name, route] of [["Observe", "/p/atlas/observe"], ["Navigator", "/p/atlas/navigator"]]) {
-        if (mobile) await page.getByRole("button", { name: "Open navigation", exact: true }).click();
-        await page.getByRole("navigation", { name: "Main navigation", exact: true }).filter({ visible: true }).getByRole("link", { name, exact: true }).click();
+      // The side navigation became the toolbar's "Project views" tabs (Observe and
+      // Navigator are no longer tabs; Logs and Overview are the nearest equivalents).
+      for (const [name, route] of [["Overview", "/p/atlas/overview"], ["Logs", "/p/atlas/logs"]]) {
+        await page.getByRole("navigation", { name: "Project views", exact: true }).getByRole("link", { name, exact: true }).click();
         await page.waitForURL((url) => url.pathname === route);
-        if (name === "Observe") await page.getByRole("log").first().waitFor();
-        else await page.getByRole("textbox", { name: "Goal for the Navigator", exact: true }).waitFor();
+        await page.getByRole("heading", { level: 1 }).first().waitFor();
+        await page.waitForFunction(() => [...document.querySelectorAll("main [data-screen-loading]")]
+          .every((element) => element.getClientRects().length === 0));
         await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
         assert(await header.evaluate((el) => el.isConnected), "Tab changes must preserve the shell header");
+        assert(await toolbar.evaluate((el) => el.isConnected), "Tab changes must preserve the project toolbar");
       }
       const sawCurtain = await page.evaluate(() =>
         (window as typeof window & { __themeNavigation?: { seen: boolean } }).__themeNavigation!.seen);
@@ -474,7 +525,7 @@ async function loadingChecks(page: Page, theme: Theme, label: string, mobile: bo
         const scope = window as typeof window & { __themeNavigation?: { observer: MutationObserver } };
         scope.__themeNavigation?.observer.disconnect(); delete scope.__themeNavigation;
       });
-      await header.dispose();
+      await header.dispose(); await toolbar.dispose();
       await page.emulateMedia({ reducedMotion: "reduce" });
     }
   });
@@ -497,7 +548,7 @@ async function landingChecks(page: Page, theme: Theme, label: string) {
       assert((await card.getByRole("button", { name: /proposed addition/ }).count()) > 0);
       await card.scrollIntoViewIfNeeded();
       assert(await page.evaluate(() => scrollY > 100), "Below-fold bento must be in view");
-      assert.equal(await card.evaluate((el) => getComputedStyle(el).backgroundColor), theme === "amoled" ? COLORS.amoled.chrome : "rgb(255, 208, 185)");
+      assert.equal(await card.evaluate((el) => getComputedStyle(el).backgroundColor), theme === "amoled" ? LANDING.amoledCard : LANDING.card);
     }, true);
     await check(`${label}/landing-visitor-loading-dialog`, page, async () => {
       await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
@@ -510,8 +561,8 @@ async function landingChecks(page: Page, theme: Theme, label: string) {
       const email = dialog.getByRole("textbox", { name: /Email address/ });
       await email.fill("theme-check@example.invalid");
       if (theme === "amoled") {
-        assert.equal(await dialog.locator(":scope > div").evaluate((el) => getComputedStyle(el).backgroundColor), COLORS.amoled.panel);
-        assert.equal(await email.evaluate((el) => getComputedStyle(el).color), COLORS.amoled.ink);
+        assert.equal(await dialog.locator(":scope > div").evaluate((el) => getComputedStyle(el).backgroundColor), LANDING.amoledPanel);
+        assert.equal(await email.evaluate((el) => getComputedStyle(el).color), LANDING.amoledInk);
       }
       await page.keyboard.press("Escape"); await dialog.waitFor({ state: "hidden" });
       assert(await trigger.evaluate((el) => document.activeElement === el), "Native dialog must restore its trigger focus");

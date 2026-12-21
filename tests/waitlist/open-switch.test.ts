@@ -45,6 +45,16 @@ describe("global waitlist switch", () => {
     expect(await (await GET(new NextRequest(`${ORIGIN}/api/admin/waitlist/settings`))).json()).toMatchObject({ waitlistOn: true });
   });
 
+  it("knows who joined without treating them as approved", async () => {
+    const { hasJoinedWaitlist } = await import("@/lib/waitlist/access");
+    expect(await hasJoinedWaitlist(USER)).toBe(false);
+    await repository.join({ email: USER.email });
+    expect(await hasJoinedWaitlist({ email: " NEW@example.test " })).toBe(true);
+    expect(await getWaitlistAccess(USER)).toEqual({ allowed: false, reason: "waiting" });
+    vi.spyOn(repository, "joined").mockRejectedValue(new Error("offline"));
+    expect(await hasJoinedWaitlist(USER)).toBe(false);
+  });
+
   it("keeps the waitlist on when the setting cannot be read", async () => {
     vi.spyOn(repository, "settings").mockRejectedValue(new Error("offline"));
     expect(await waitlistRequired()).toBe(true);

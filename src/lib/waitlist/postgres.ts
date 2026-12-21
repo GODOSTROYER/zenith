@@ -153,6 +153,13 @@ export function postgresWaitlistRepository(): WaitlistRepository {
       });
     },
 
+    async joined(email) {
+      client ??= createAdminClient();
+      const { data, error } = await client.from("waitlist_entries").select("id").eq("email", email.trim().toLowerCase()).maybeSingle();
+      if (error) throw new ApiError("Waitlist storage is unavailable. Please try again.", 500);
+      return Boolean(data);
+    },
+
     async settings() {
       return settingsFrom(await rpc<WaitlistSettings>("zenith_waitlist_settings", {}));
     },

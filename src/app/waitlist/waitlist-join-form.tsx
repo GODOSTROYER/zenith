@@ -15,12 +15,32 @@ export interface WaitlistJoinFormProps {
   name?: string;
   emailReadOnly?: boolean;
   next?: string;
+  /** Set when signed in: where to look again for approval. */
+  checkHref?: string;
   onDone?: () => void;
   onDismiss?: () => void;
 }
 
+interface WaitlistJoinedProps { heading?: "h1" | "h2"; email?: string; already?: boolean; checkHref?: string; next?: string; onDismiss?: () => void }
+
+/** The one message for everyone who has joined, right after the form and on every later visit. */
+export function WaitlistJoined({ heading: Heading = "h2", email, already = false, checkHref, next, onDismiss }: WaitlistJoinedProps) {
+  return <div className={styles.joined} data-joined>
+    <span className={styles.successMark}><Check size={27} strokeWidth={1.6} aria-hidden="true" /></span>
+    <Heading>You’re on the list</Heading>
+    <p>{already ? "You’ve already signed up." : "Thanks for signing up."} You can start using Zenith once you’re approved.</p>
+    {checkHref ? <>
+      {email && <p className={styles.successNote}>Signed in as {email}</p>}
+      <a className={styles.submit} href={checkHref}>Check again <ArrowUpRight size={18} aria-hidden="true" /></a>
+    </> : <>
+      <p className={styles.successNote}>Then <Link href={authPageUrl("/login", next)}>sign in</Link> with the same email.</p>
+      {onDismiss ? <button type="button" className={styles.submit} onClick={onDismiss}>Done</button> : <Link className={styles.submit} href="/">Back to home <ArrowUpRight size={18} aria-hidden="true" /></Link>}
+    </>}
+  </div>;
+}
+
 /** Email is the only required answer. Shared by the landing dialog and public page. */
-export function WaitlistJoinForm({ email: initialEmail = "", name: initialName = "", emailReadOnly = false, next, onDone, onDismiss }: WaitlistJoinFormProps) {
+export function WaitlistJoinForm({ email: initialEmail = "", name: initialName = "", emailReadOnly = false, next, checkHref, onDone, onDismiss }: WaitlistJoinFormProps) {
   const id = useId();
   const [email, setEmail] = useState(initialEmail);
   const [name, setName] = useState(initialName);
@@ -73,45 +93,33 @@ export function WaitlistJoinForm({ email: initialEmail = "", name: initialName =
   }
 
   if (done) return <div className={styles.success} ref={success} tabIndex={-1} role="status" aria-live="polite">
-    <span className={styles.successMark}><Check size={27} strokeWidth={1.6} aria-hidden="true" /></span>
-    <h2>You’re on the list.</h2>
-    <p>Your request has been received. Access opens in small batches.</p>
-    <p className={styles.successNote}>Already joined? Your place is safe. Sending another request never moves you back.</p>
-    <p className={styles.successNote}>Once you’re admitted, <Link href={authPageUrl("/login", next)}>sign in</Link> with the same email.</p>
-    {onDismiss ? <button type="button" className={styles.submit} onClick={onDismiss}>Keep exploring <ArrowUpRight size={18} aria-hidden="true" /></button> : <Link className={styles.submit} href="/">Explore Zenith <ArrowUpRight size={18} aria-hidden="true" /></Link>}
+    <WaitlistJoined email={email} checkHref={checkHref} next={next} onDismiss={onDismiss} />
   </div>;
 
   return <form className={styles.form} onSubmit={(event) => void submit(event)} aria-busy={busy || undefined}>
     <div className={styles.field}>
-      <label htmlFor={`${id}-email`}>Email address <span className={styles.required}>Required</span></label>
-      <input id={`${id}-email`} type="email" name="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@company.com" maxLength={254} required readOnly={emailReadOnly} autoComplete="email" inputMode="email" spellCheck={false} disabled={busy} aria-describedby={emailReadOnly ? `${id}-email-note` : undefined} />
-      {emailReadOnly && <p id={`${id}-email-note`} className={styles.fieldNote}>Your invitation will be linked to this account.</p>}
+      <label htmlFor={`${id}-email`}>Email</label>
+      <input id={`${id}-email`} type="email" name="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@company.com" maxLength={254} required readOnly={emailReadOnly} autoComplete="email" inputMode="email" spellCheck={false} disabled={busy} />
     </div>
-    <section className={styles.preferences} aria-labelledby={`${id}-preferences-title`} aria-describedby={`${id}-preferences-note`}>
-      <div className={styles.preferenceHeading}><h3 id={`${id}-preferences-title`}>Make it yours</h3><span className={styles.optional}>Optional</span></div>
-      <p id={`${id}-preferences-note`} className={styles.priorityNote}>Share a little about yourself to <strong>improve your chances of getting early access sooner.</strong></p>
-      <div className={styles.preferenceBody}>
-        <div className={styles.field}>
-          <label htmlFor={`${id}-name`}>Your name <span>Optional</span></label>
-          <input id={`${id}-name`} name="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="What should we call you?" autoComplete="name" maxLength={120} disabled={busy} />
-        </div>
-        <fieldset className={styles.choices} disabled={busy}>
-          <legend>What do you do? <span>Optional</span></legend>
-          <div className={styles.chips}>{[...PROFESSIONS, "Other"].map((item) => <button key={item} type="button" aria-pressed={profession === item} onClick={() => setProfession(profession === item ? "" : item)}>{item}{profession === item && <Check size={12} aria-hidden="true" />}</button>)}</div>
-          {profession === "Other" && <div className={`${styles.field} ${styles.customField}`}><label htmlFor={`${id}-profession`}>Your profession</label><input id={`${id}-profession`} name="occupation" value={customProfession} onChange={(event) => setCustomProfession(event.target.value)} placeholder="Tell us in your own words" maxLength={120} autoComplete="organization-title" /></div>}
-        </fieldset>
-        <fieldset className={styles.choices} disabled={busy}>
-          <legend>What brings you to Zenith? <span>Pick any · Optional</span></legend>
-          <div className={styles.featureGrid}>
-            {FEATURES.map((item) => <label key={item} className={styles.feature}><input type="checkbox" checked={features.includes(item)} onChange={(event) => setFeatures(event.target.checked ? [...features, item] : features.filter((feature) => feature !== item))} /><span className={styles.checkbox}><Check size={12} aria-hidden="true" /></span><span>{item}</span></label>)}
-            <button type="button" className={styles.customFeature} aria-expanded={customizingFeature} aria-controls={customizingFeature ? `${id}-custom-feature` : undefined} onClick={() => setCustomizingFeature(!customizingFeature)}><Plus size={15} aria-hidden="true" />Something else</button>
-          </div>
-          {customizingFeature && <div className={`${styles.field} ${styles.customField}`} id={`${id}-custom-feature`}><label htmlFor={`${id}-feature`}>Your idea</label><input id={`${id}-feature`} name="customFeature" value={customFeature} onChange={(event) => setCustomFeature(event.target.value)} placeholder="What would you love to do?" maxLength={120} /></div>}
-        </fieldset>
+    <div className={styles.field}>
+      <label htmlFor={`${id}-name`}>Name <span>Optional</span></label>
+      <input id={`${id}-name`} name="name" value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={120} disabled={busy} />
+    </div>
+    <fieldset className={styles.choices} disabled={busy}>
+      <legend>What do you do? <span>Optional</span></legend>
+      <div className={styles.chips}>{[...PROFESSIONS, "Other"].map((item) => <button key={item} type="button" aria-pressed={profession === item} onClick={() => setProfession(profession === item ? "" : item)}>{item}{profession === item && <Check size={12} aria-hidden="true" />}</button>)}</div>
+      {profession === "Other" && <div className={`${styles.field} ${styles.customField}`}><label htmlFor={`${id}-profession`}>Your profession</label><input id={`${id}-profession`} name="occupation" value={customProfession} onChange={(event) => setCustomProfession(event.target.value)} maxLength={120} autoComplete="organization-title" /></div>}
+    </fieldset>
+    <fieldset className={styles.choices} disabled={busy}>
+      <legend>What do you want to do? <span>Optional</span></legend>
+      <div className={styles.featureGrid}>
+        {FEATURES.map((item) => <label key={item} className={styles.feature}><input type="checkbox" checked={features.includes(item)} onChange={(event) => setFeatures(event.target.checked ? [...features, item] : features.filter((feature) => feature !== item))} /><span className={styles.checkbox}><Check size={12} aria-hidden="true" /></span><span>{item}</span></label>)}
+        <button type="button" className={styles.customFeature} aria-expanded={customizingFeature} aria-controls={customizingFeature ? `${id}-custom-feature` : undefined} onClick={() => setCustomizingFeature(!customizingFeature)}><Plus size={15} aria-hidden="true" />Something else</button>
       </div>
-    </section>
+      {customizingFeature && <div className={`${styles.field} ${styles.customField}`} id={`${id}-custom-feature`}><label htmlFor={`${id}-feature`}>Tell us more</label><input id={`${id}-feature`} name="customFeature" value={customFeature} onChange={(event) => setCustomFeature(event.target.value)} maxLength={120} /></div>}
+    </fieldset>
     {error && <p role="alert" className={styles.error}>{error}</p>}
     <button type="submit" className={styles.submit} disabled={busy}>{busy ? <>Saving your place <ZenithLoader id={`${id}-saving`} size={22} tone="dark" /></> : <>Join the waitlist <ArrowUpRight size={18} aria-hidden="true" /></>}</button>
-    <p className={styles.privacy}>By joining, you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
+    <p className={styles.privacy}>By joining you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
   </form>;
 }

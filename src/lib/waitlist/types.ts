@@ -93,6 +93,8 @@ export interface WaitlistRepository {
   history(options: { limit: number }): Promise<WaitlistAdmissionHistory>;
   historyDetail(requestId: string, options?: { offset?: number; limit?: number }): Promise<WaitlistAdmissionHistoryDetail>;
   admitted(email: string): Promise<boolean>;
+  /** Whether this address is in the queue at all. Only for the signed-in owner of the address. */
+  joined(email: string): Promise<boolean>;
   settings(): Promise<WaitlistSettings>;
   setOpen(open: boolean, actorId: string): Promise<WaitlistSettings>;
   consumeRateLimit(key: string, limit: number, windowSeconds: number): Promise<boolean>;

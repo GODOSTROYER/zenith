@@ -12,6 +12,8 @@ export interface EmptyHeroLink {
 export interface EmptyHeroProps {
   /** artwork above the title (the stacked-plus illustration on 02 and 04) */
   illustration?: ReactNode;
+  /** the artwork holds links, so it is not hidden from assistive technology */
+  illustrationInteractive?: boolean;
   /** "Create your first project" */
   title: ReactNode;
   /** one sentence under the title */
@@ -30,6 +32,7 @@ export interface EmptyHeroProps {
 /** Centred first-run hero: illustration, title, body, primary action, secondary link (02, 04). */
 export function EmptyHero({
   illustration,
+  illustrationInteractive = false,
   title,
   children,
   primary,
@@ -50,7 +53,7 @@ export function EmptyHero({
   return (
     <section className={cx("mx-auto flex w-full max-w-[520px] flex-col items-center text-center", className)}>
       {illustration && (
-        <div aria-hidden="true" className="mb-7 flex w-full justify-center">
+        <div aria-hidden={illustrationInteractive ? undefined : true} className="mb-7 flex w-full justify-center">
           {illustration}
         </div>
       )}

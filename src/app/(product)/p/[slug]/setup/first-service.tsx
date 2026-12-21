@@ -11,7 +11,7 @@
  * until 04b.
  */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { FocusedFlow } from "@/components/flow/focused-flow";
 import { ServiceMark, StarterStackIllustration } from "@/components/marks";
 import { useSelectedEnv } from "@/components/screens/project-data";
@@ -42,6 +42,8 @@ export function FirstService() {
   const { data, env, projectId } = useSelectedEnv();
   const { boot } = useShell();
   const href = useProjectHref();
+  // The blank canvas's tiles link here with the choice already made.
+  const asked = useSearchParams().get("add");
   const [open, setOpen] = useState<FormId | null>(null);
   const formRef = useRef<HTMLDivElement>(null);
 
@@ -50,6 +52,10 @@ export function FirstService() {
   }, [open]);
 
   const options = firstServiceOptions(boot?.role);
+  const askedId = options.find((o) => o.id === asked && o.id !== "github" && !o.disabled)?.id as FormId | undefined;
+  useEffect(() => {
+    if (askedId) setOpen(askedId);
+  }, [askedId]);
   const pending = env ? (data.changesets[env.id]?.items.length ?? 0) : 0;
 
   return (

@@ -1,0 +1,152 @@
+/*
+ * The starter artwork, drawn from the "Service map motion" and "Connection
+ * preview" design files. One 4.8 s loop: a pulse leaves a tile every 1.2 s,
+ * clockwise, and the three layers glow on their own. Every moving part is a
+ * whole layer that only changes transform or opacity, so filters paint once.
+ * The resting values are the design's still frame, which is what shows when
+ * motion is reduced.
+ */
+.art {
+  --s-line: #fa7631;
+  --s-line-o: 0.82;
+  --s-port: #fafaf9;
+  --s-dot: #f54e0a;
+  --s-rim: #ffa569;
+  --s-rim-o: 0.96;
+  --s-rim-top: #ff7c37;
+  --s-b1: #ffe6d4; --s-b2: #ffba8a; --s-b3: #ffd8bb;
+  --s-bt1: #fffbf5; --s-bt2: #ffe1cc;
+  --s-m1: #ffba77; --s-m2: #ff8843; --s-m3: #ffad64;
+  --s-mt1: #fff0db; --s-mt2: #ffa15a;
+  --s-ground: #dcdbd9;
+  /* the glow is lit gold on dark; on light it stays, over the pale base */
+  --loop: 4.8s;
+}
+:global([data-theme="dark"]) .art,
+:global([data-theme="amoled"]) .art,
+:global(:root:not([data-theme="light"])) .art {
+  --s-line: #ff8d4a;
+  --s-line-o: 0.74;
+  --s-port: #151414;
+  --s-dot: #ff6a2c;
+  --s-rim: #ff8139;
+  --s-rim-o: 0.78;
+  --s-rim-top: #ff8139;
+  --s-b1: #65351d; --s-b2: #361c11; --s-b3: #754024;
+  --s-bt1: #47271a; --s-bt2: #92401c;
+  --s-m1: #b8440a; --s-m2: #772705; --s-m3: #af4316;
+  --s-mt1: #843009; --s-mt2: #e7631e;
+  --s-ground: #312f2d;
+}
+
+.ground {
+  position: absolute;
+  inset: -12% -8%;
+  background-image: radial-gradient(circle at center, var(--s-ground) 0.9px, transparent 1.3px);
+  background-size: 24px 24px;
+  background-position: center;
+  mask-image: radial-gradient(closest-side, #000 55%, transparent);
+}
+
+.layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.block { filter: drop-shadow(0 9px 11px rgb(255 94 31 / 0.15)); }
+.glow { filter: drop-shadow(0 0 2.5px rgb(255 90 12 / 0.9)) drop-shadow(0 0 7px rgb(255 94 16 / 0.6)); }
+
+.line { transition: opacity 180ms ease; }
+.art[data-lit] .line:not([data-on]) { opacity: 0.6; }
+
+/* resting frame */
+.bottom { opacity: 0.3; }
+.middle { opacity: 0.817; }
+.top { opacity: 0; }
+.track, .comet, .hit { opacity: 0; }
+.track[data-first] { opacity: 0.72; }
+.comet[data-first] { opacity: 1; transform: translate(calc(var(--dx) * 0.25), calc(var(--dy) * 0.25)); }
+
+/* the line under the pointer, or the one just tapped */
+.track[data-on] { opacity: 1; animation: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .bottom { animation: bottom var(--loop) linear infinite; will-change: opacity; }
+  .middle { animation: middle calc(var(--loop) / 2) linear infinite; will-change: opacity; }
+  .top { animation: top var(--loop) linear infinite; will-change: opacity; }
+  .track:not([data-on]) { animation: track var(--loop) linear infinite; animation-delay: var(--at); }
+  .comet { animation: comet var(--loop) linear infinite; animation-delay: var(--at); will-change: transform, opacity; }
+  .hit { animation: hit var(--loop) linear infinite; animation-delay: var(--at); }
+}
+
+@keyframes bottom {
+  0%, 100% { opacity: 0.61; }
+  6.25% { opacity: 0.3; }
+  12.5% { opacity: 0.08; }
+  18.75%, 56.25% { opacity: 0.035; }
+  62.5% { opacity: 0.08; }
+  68.75% { opacity: 0.3; }
+  75% { opacity: 0.61; }
+  81.25% { opacity: 0.876; }
+  87.5% { opacity: 0.98; }
+  93.75% { opacity: 0.876; }
+}
+/* twice as fast: the middle layer lights on the way up and on the way down */
+@keyframes middle {
+  0%, 100% { opacity: 0.459; }
+  12.5% { opacity: 0.817; }
+  25% { opacity: 0.97; }
+  37.5% { opacity: 0.817; }
+  50% { opacity: 0.459; }
+  62.5% { opacity: 0.133; }
+  75% { opacity: 0.045; }
+  87.5% { opacity: 0.133; }
+}
+@keyframes top {
+  0%, 6.25%, 68.75%, 100% { opacity: 0.03; }
+  12.5% { opacity: 0.06; }
+  18.75% { opacity: 0.27; }
+  25% { opacity: 0.59; }
+  31.25% { opacity: 0.87; }
+  37.5% { opacity: 0.99; }
+  43.75% { opacity: 0.87; }
+  50% { opacity: 0.59; }
+  56.25% { opacity: 0.27; }
+  62.5% { opacity: 0.06; }
+}
+@keyframes track {
+  0%, 100% { opacity: 0.14; }
+  6.25% { opacity: 0.68; }
+  12.5% { opacity: 0.86; }
+  18.75% { opacity: 0.72; }
+  25% { opacity: 0.19; }
+  31.25% { opacity: 0.095; }
+  37.5%, 93.75% { opacity: 0.08; }
+}
+/* tile edge to block edge in 1.2 s, so the next one sets off as this one lands */
+@keyframes comet {
+  0% { opacity: 0; transform: none; }
+  3% { opacity: 1; }
+  22% { opacity: 1; }
+  25%, 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); }
+}
+@keyframes hit {
+  0%, 12.5%, 40%, 100% { opacity: 0; }
+  18.75% { opacity: 0.3; }
+  25% { opacity: 1; }
+  31.25% { opacity: 0.18; }
+}
+
+.tile {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 11.74%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+}
+.tile img { width: 52% !important; height: 52% !important; }

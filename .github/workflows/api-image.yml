@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SOURCE_SHA: 3d318f8628d6acc879a3412505480ed980e61fa4
+  SOURCE_SHA: 07f934ef17d0b2d707548b4985e2216db20e08b8
 
 jobs:
   build:

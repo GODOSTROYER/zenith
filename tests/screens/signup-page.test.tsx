@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import SignupPage, { generateMetadata } from "@/app/(auth)/signup/page";
 
 const state = vi.hoisted(() => ({ gated: true }));
-vi.mock("@/lib/waitlist/config", () => ({ waitlistGateEnabled: () => state.gated }));
+vi.mock("@/lib/waitlist/access", () => ({ waitlistRequired: async () => state.gated }));
 vi.mock("@/components/auth/auth-form", () => ({
   AuthForm: () => <form aria-label="Account creation" />,
   AuthFormSkeleton: () => null,
@@ -20,7 +20,7 @@ it("server-renders a waitlist notice instead of mounting public signup when gate
   expect(host.querySelector("input")).toBeNull();
   expect(host.querySelector('a[href^="/waitlist"]')?.getAttribute("href")).toBe(`/waitlist?next=${encodeURIComponent(next)}`);
   expect(host.querySelector('a[href^="/login"]')?.getAttribute("href")).toBe(`/login?next=${encodeURIComponent(next)}`);
-  expect(generateMetadata().title).toBe("Join the waitlist");
+  expect((await generateMetadata()).title).toBe("Join the waitlist");
 });
 
 it("discards unsafe destinations and ambiguous repeated query values in the signup notice", async () => {
@@ -36,5 +36,5 @@ it("retains normal signup on deployments without the admission gate", async () =
   state.gated = false;
   const html = renderToStaticMarkup(await SignupPage({ searchParams: Promise.resolve({}) }));
   expect(html).toContain('aria-label="Account creation"');
-  expect(generateMetadata().title).toBe("Create account");
+  expect((await generateMetadata()).title).toBe("Create account");
 });

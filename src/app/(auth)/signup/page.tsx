@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AuthForm, AuthFormSkeleton } from "@/components/auth/auth-form";
 import { SignupWaitlistNotice } from "@/components/auth/signup-waitlist-notice";
-import { waitlistGateEnabled } from "@/lib/waitlist/config";
+import { waitlistRequired } from "@/lib/waitlist/access";
 
-export function generateMetadata(): Metadata {
-  return { title: waitlistGateEnabled() ? "Join the waitlist" : "Create account" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await waitlistRequired() ? "Join the waitlist" : "Create account" };
 }
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,7 @@ export default async function SignupPage({
 }: {
   searchParams: Promise<{ next?: string | string[] }>;
 }) {
-  if (waitlistGateEnabled()) {
+  if (await waitlistRequired()) {
     const { next } = await searchParams;
     return <SignupWaitlistNotice next={typeof next === "string" ? next : undefined} />;
   }

@@ -453,7 +453,7 @@ it("keeps intake public while requiring operator authorization for administratio
   auth.operator = true;
   const owner = await AdminPage();
   expect(owner.type).not.toBe(AdminEntry);
-  expect(owner.props.children.props.operatorId).toBe("member");
+  expect(owner.props.children.map((child: { props: { operatorId?: string } }) => child.props.operatorId)).toEqual([undefined, "member"]);
   await expect(WaitlistAdminPage()).rejects.toThrow("redirect:/admin#waitlist");
 });
 
@@ -491,4 +491,27 @@ it("offers only sign-in after joining while preserving an invitation", async () 
   expect(host.querySelector('a[href^="/login"]')?.getAttribute("href")).toBe(`/login?next=${encodeURIComponent(next)}`);
   expect(host.querySelector('a[href^="/signup"]')).toBeNull();
   expect(host.textContent).not.toContain("create an account");
+});
+
+it("confirms before turning the waitlist off, and turns it back on directly", async () => {
+  const { WaitlistSwitch } = await import("@/app/admin/waitlist/waitlist-switch");
+  let waitlistOn = true;
+  const fetcher = vi.fn(async (_url: unknown, init?: RequestInit) => {
+    if (init?.method === "PUT") waitlistOn = !JSON.parse(String(init.body)).open;
+    return new Response(JSON.stringify({ configurable: true, waitlistOn }), { status: 200, headers: { "content-type": "application/json" } });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  await render(<WaitlistSwitch />);
+  const puts = () => fetcher.mock.calls.filter(([, init]) => init?.method === "PUT").length;
+  const toggle = () => document.querySelector<HTMLButtonElement>('[role="switch"]')!;
+  const press = async (button: HTMLElement) => { await act(async () => { button.click(); }); await act(async () => {}); };
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+  await press(toggle());
+  expect(puts()).toBe(0);
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent === "Turn off waitlist")!);
+  expect(puts()).toBe(1);
+  expect(toggle().getAttribute("aria-checked")).toBe("false");
+  await press(toggle());
+  expect(puts()).toBe(2);
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
 });

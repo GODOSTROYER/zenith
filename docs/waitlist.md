@@ -74,6 +74,17 @@ Retain the additive Postgres tables or dedicated SQLite database to preserve
 the queue, admission history and idempotent replay records. Older builds ignore
 the new tables; no destructive rollback SQL or data deletion is needed.
 
+## Global switch
+
+Migration `0033_waitlist_open_access.sql` adds one switch, shown to waitlist
+operators at the top of `/admin`. The waitlist is on by default. Turning it off
+lets every account in at once, without a restart and without changing the queue;
+turning it back on restores the admission rules above, so people who were never
+approved lose access again. If the setting cannot be read, the waitlist stays on.
+`ZENITH_WAITLIST_GATE_ENABLED=1` is still required for the switch to have any
+effect, and the `aws-private` beta profile ignores it. The Before User Created
+hook reads the same row, so email sign-up follows the switch as well.
+
 ## Google identity and product admission
 
 Keep the Supabase **Before User Created** hook enabled at

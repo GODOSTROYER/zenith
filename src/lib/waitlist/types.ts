@@ -73,6 +73,13 @@ export interface WaitlistAdmissionHistory {
   batches: WaitlistAdmissionBatch[];
 }
 
+/** The global switch. `open` admits everyone; the default keeps the waitlist on. */
+export interface WaitlistSettings {
+  open: boolean;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
 export interface WaitlistRepository {
   /** Duplicate addresses preserve the original answers, queue position and grant. */
   join(input: WaitlistSubmission): Promise<void>;
@@ -86,5 +93,7 @@ export interface WaitlistRepository {
   history(options: { limit: number }): Promise<WaitlistAdmissionHistory>;
   historyDetail(requestId: string, options?: { offset?: number; limit?: number }): Promise<WaitlistAdmissionHistoryDetail>;
   admitted(email: string): Promise<boolean>;
+  settings(): Promise<WaitlistSettings>;
+  setOpen(open: boolean, actorId: string): Promise<WaitlistSettings>;
   consumeRateLimit(key: string, limit: number, windowSeconds: number): Promise<boolean>;
 }

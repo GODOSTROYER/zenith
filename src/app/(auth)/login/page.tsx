@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AuthForm, AuthFormSkeleton } from "@/components/auth/auth-form";
-import { waitlistGateEnabled } from "@/lib/waitlist/config";
+import { waitlistRequired } from "@/lib/waitlist/access";
 
 export const metadata: Metadata = { title: "Sign in" };
 export const dynamic = "force-dynamic";
 
-export default function LoginPage() {
+export default async function LoginPage() {
+  const required = await waitlistRequired();
   return (
     <Suspense fallback={<AuthFormSkeleton />}>
-      <AuthForm mode="login" waitlistRequired={waitlistGateEnabled()} />
+      <AuthForm mode="login" waitlistRequired={required} />
     </Suspense>
   );
 }

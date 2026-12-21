@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import path from "node:path";
 import { ApiError } from "@/lib/server/errors";
-import type { WaitlistAdmissionHistory, WaitlistAdmissionHistoryDetail, WaitlistAdmissionPreview, WaitlistAdmissionResult, WaitlistAdmissionSelection, WaitlistEntry, WaitlistPage, WaitlistRepository, WaitlistStatus, WaitlistSubmission } from "./types";
+import type { WaitlistAdmissionHistory, WaitlistAdmissionHistoryDetail, WaitlistAdmissionPreview, WaitlistAdmissionResult, WaitlistAdmissionSelection, WaitlistEntry, WaitlistPage, WaitlistRepository, WaitlistSettings, WaitlistStatus, WaitlistSubmission } from "./types";
 import { waitlistHistoryDetailSchema, waitlistHistorySchema, waitlistListSchema, waitlistPreviewIdSchema, waitlistPreviewSchema, waitlistSubmissionSchema } from "./validation";
 import { WaitlistPreviewExpiredError } from "./errors";
 
@@ -83,6 +83,10 @@ export class FileWaitlistRepository implements WaitlistRepository {
         key TEXT NOT NULL, window_seconds INTEGER NOT NULL, bucket INTEGER NOT NULL,
         count INTEGER NOT NULL, expires_at INTEGER NOT NULL,
         PRIMARY KEY(key,window_seconds,bucket)
+      );
+      CREATE TABLE IF NOT EXISTS waitlist_settings (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1), open INTEGER NOT NULL CHECK(open IN (0,1)),
+        updated_at TEXT NOT NULL, updated_by TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS waitlist_rate_expiry ON waitlist_rate_limits(expires_at);
     `);
@@ -283,6 +287,20 @@ export class FileWaitlistRepository implements WaitlistRepository {
   async admitted(email: string): Promise<boolean> {
     return Boolean(this.sql.prepare("SELECT 1 FROM waitlist_entries WHERE email=? AND status='admitted'")
       .get(email.trim().toLowerCase()));
+  }
+
+  async settings(): Promise<WaitlistSettings> {
+    const row = this.sql.prepare("SELECT open,updated_at,updated_by FROM waitlist_settings WHERE singleton=1")
+      .get() as { open: number; updated_at: string; updated_by: string } | undefined;
+    return { open: row?.open === 1, updatedAt: row?.updated_at ?? null, updatedBy: row?.updated_by ?? null };
+  }
+
+  async setOpen(open: boolean, actorId: string): Promise<WaitlistSettings> {
+    if (typeof open !== "boolean" || !actorId.trim() || actorId.length > 200) throw new ApiError("Invalid waitlist setting.", 400);
+    this.sql.prepare(`INSERT INTO waitlist_settings(singleton,open,updated_at,updated_by) VALUES(1,?,?,?)
+      ON CONFLICT(singleton) DO UPDATE SET open=excluded.open,updated_at=excluded.updated_at,updated_by=excluded.updated_by
+      WHERE waitlist_settings.open<>excluded.open`).run(open ? 1 : 0, new Date(this.clock()).toISOString(), actorId);
+    return this.settings();
   }
 
   async consumeRateLimit(key: string, limit: number, windowSeconds: number): Promise<boolean> {

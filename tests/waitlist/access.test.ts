@@ -75,7 +75,7 @@ describe("waitlist access authorization", () => {
     enableGate();
     await expect(getWaitlistAccess(null)).resolves.toEqual({ allowed: false, reason: "waiting" });
     expect(mocks.createAdminClient).not.toHaveBeenCalled();
-    expect(mocks.waitlistRepository).not.toHaveBeenCalled();
+    expect(mocks.admitted).not.toHaveBeenCalled();
   });
 
   it("recognizes operators only by their configured immutable user ID", async () => {
@@ -156,7 +156,7 @@ describe("waitlist access authorization", () => {
     mocks.getUserById.mockResolvedValue({ data: { user: canonical(overrides) }, error: null });
     mocks.admitted.mockResolvedValue(true);
     await expect(getWaitlistAccess(CALLER)).resolves.toEqual({ allowed: false, reason: "waiting" });
-    expect(mocks.waitlistRepository).not.toHaveBeenCalled();
+    expect(mocks.admitted).not.toHaveBeenCalled();
   });
 
   it.each([

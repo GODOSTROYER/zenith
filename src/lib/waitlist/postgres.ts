@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ApiError } from "@/lib/server/errors";
-import type { WaitlistAdmissionHistory, WaitlistAdmissionPreview, WaitlistAdmissionResult, WaitlistEntry, WaitlistPage, WaitlistRepository } from "./types";
+import type { WaitlistAdmissionHistory, WaitlistAdmissionPreview, WaitlistAdmissionResult, WaitlistEntry, WaitlistPage, WaitlistRepository, WaitlistSettings } from "./types";
 import { waitlistHistoryDetailSchema, waitlistHistorySchema, waitlistListSchema, waitlistPreviewIdSchema, waitlistPreviewSchema, waitlistSubmissionSchema } from "./validation";
 import { WaitlistPreviewExpiredError } from "./errors";
 
@@ -32,6 +32,11 @@ function entry(row: EntryRow): WaitlistEntry {
     admittedAt: row.admitted_at ? new Date(row.admitted_at).toISOString() : null,
     admittedBy: row.admitted_by,
   };
+}
+
+function settingsFrom(row: WaitlistSettings): WaitlistSettings {
+  // Only an explicit true opens access.
+  return { open: row?.open === true, updatedAt: row?.updatedAt ? new Date(row.updatedAt).toISOString() : null, updatedBy: row?.updatedBy ?? null };
 }
 
 /** Independent of workspace snapshots: each RPC reads or commits durable state. */
@@ -146,6 +151,14 @@ export function postgresWaitlistRepository(): WaitlistRepository {
       return rpc<boolean>("zenith_waitlist_admitted", {
         p_email: email.trim().toLowerCase(),
       });
+    },
+
+    async settings() {
+      return settingsFrom(await rpc<WaitlistSettings>("zenith_waitlist_settings", {}));
+    },
+
+    async setOpen(open, actorId) {
+      return settingsFrom(await rpc<WaitlistSettings>("zenith_waitlist_set_open", { p_open: open, p_actor_id: actorId }));
     },
 
     async consumeRateLimit(key, limit, windowSeconds) {

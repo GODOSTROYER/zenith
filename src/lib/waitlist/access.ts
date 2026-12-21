@@ -6,12 +6,26 @@ export { waitlistGateEnabled };
 
 export type WaitlistAccess = {
   allowed: boolean;
-  reason: "disabled" | "operator" | "existing-account" | "admitted" | "waiting";
+  reason: "disabled" | "operator" | "existing-account" | "open" | "admitted" | "waiting";
 };
 
 /** Platform operators are explicitly configured IDs, never workspace roles. */
 export function isWaitlistOperator(user: { id: string } | null): boolean {
   return Boolean(user && waitlistConfig().adminIds.has(user.id));
+}
+
+/** The operator's global switch. Unreadable settings keep the waitlist on, and the private beta ignores it. */
+export async function waitlistOpen(): Promise<boolean> {
+  if (waitlistConfig().inviteOnly) return false;
+  try {
+    const { waitlistRepository } = await import("./repository");
+    return (await (await waitlistRepository()).settings()).open === true;
+  } catch { return false; }
+}
+
+/** Whether new people currently have to wait, for pages that only choose what to show. */
+export async function waitlistRequired(): Promise<boolean> {
+  return waitlistGateEnabled() && !(await waitlistOpen());
 }
 
 /**
@@ -23,7 +37,7 @@ export function isWaitlistOperator(user: { id: string } | null): boolean {
 export async function getWaitlistAccess(user: { id: string; email: string } | null): Promise<WaitlistAccess> {
   const config = waitlistConfig();
   if (!config.gateEnabled) return { allowed: true, reason: "disabled" };
-  if (!user) return { allowed: false, reason: "waiting" };
+  if (!user) return await waitlistOpen() ? { allowed: true, reason: "open" } : { allowed: false, reason: "waiting" };
   if (config.adminIds.has(user.id)) return { allowed: true, reason: "operator" };
 
   let canonical: User;
@@ -40,6 +54,7 @@ export async function getWaitlistAccess(user: { id: string; email: string } | nu
   const createdAt = Date.parse(canonical.created_at);
   if (!config.inviteOnly && config.existingUsersBefore && Number.isFinite(createdAt) && createdAt < Date.parse(config.existingUsersBefore))
     return { allowed: true, reason: "existing-account" };
+  if (await waitlistOpen()) return { allowed: true, reason: "open" };
   if (!canonical.email || !canonical.email_confirmed_at)
     return { allowed: false, reason: "waiting" };
 

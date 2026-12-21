@@ -14,8 +14,16 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 
-/** Opaque here on purpose: the shape belongs to `./postgres-store`. */
-const storage = new AsyncLocalStorage<unknown>();
+type GStorage = typeof globalThis & { __zenithRequestSnapshot?: AsyncLocalStorage<unknown> };
+
+/**
+ * One per process, on `globalThis`. Next.js bundles API routes and pages
+ * separately, so this module is evaluated once for each. The store they share
+ * (`__zenithStore`) belongs to whichever ran first; with a storage per module it
+ * looked for the other bundle's snapshot in its own and found nothing.
+ * Opaque here on purpose: the shape belongs to `./postgres-store`.
+ */
+const storage = ((globalThis as GStorage).__zenithRequestSnapshot ??= new AsyncLocalStorage<unknown>());
 
 /** Run `fn` with `snapshot` as the store's view for everything it awaits. */
 export const runWithSnapshot = <T>(snapshot: unknown, fn: () => T): T =>

@@ -1,0 +1,12 @@
+after confirm: http://localhost:3400/onboarding
+after onboarding: http://localhost:3400/onboarding?step=2
+after MFA enrol: http://localhost:3400/account/mfa/enrol
+created key zk_RO5KJHIXOGGUXB5S
+list API contains secret: false
+curl before revoke:
+{"operations":[]}
+HTTP 200
+curl after revoke:
+{"error":{"code":"unauthenticated","message":"The API key is invalid, expired or revoked.","fix":"Create a new key under Account → API keys."}}
+HTTP 401
+RESULT PASS (200 → revoke → 401)

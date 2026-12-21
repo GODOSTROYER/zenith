@@ -14,6 +14,8 @@ export interface CheckboxProps {
   disabledReason?: string;
   id?: string;
   className?: string;
+  /** test hook, placed on the native input */
+  "data-testid"?: string;
 }
 
 /**
@@ -30,6 +32,7 @@ export function Checkbox({
   disabledReason,
   id,
   className,
+  "data-testid": testId,
 }: CheckboxProps) {
   const auto = useId();
   const ctl = id ?? auto;
@@ -42,6 +45,7 @@ export function Checkbox({
       <input
         id={ctl}
         type="checkbox"
+        data-testid={testId}
         checked={checked}
         disabled={disabled}
         aria-describedby={help ? helpId : undefined}

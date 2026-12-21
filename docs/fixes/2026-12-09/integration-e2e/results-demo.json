@@ -1,0 +1,85 @@
+[
+  {
+    "id": "C2",
+    "name": "Demo mode: banner on / and /overview",
+    "status": "pass",
+    "checks": [
+      {
+        "label": "banner on /",
+        "ok": true
+      },
+      {
+        "label": "banner on /overview",
+        "ok": true
+      }
+    ],
+    "errors": [],
+    "shots": [
+      "demo-01-landing-desktop.png",
+      "demo-01-landing-mobile.png",
+      "demo-02-overview-desktop.png",
+      "demo-02-overview-mobile.png"
+    ]
+  },
+  {
+    "id": "C3",
+    "name": "Demo mode: placement compare with the ephemeral demo signing key",
+    "status": "pass",
+    "checks": [
+      {
+        "label": "candidates returned, no signer_unavailable note (ephemeral demo key)",
+        "ok": true,
+        "detail": {
+          "candidates": 5,
+          "signerNote": false
+        }
+      },
+      {
+        "label": "compute-recommendations 200 (snapshot via ZENITH_DEMO_MODE)",
+        "ok": true,
+        "detail": 200
+      }
+    ],
+    "errors": [],
+    "shots": [
+      "demo-03-placement-compare-desktop.png",
+      "demo-03-placement-compare-mobile.png",
+      "demo-04-vm-prices-desktop.png",
+      "demo-04-vm-prices-mobile.png"
+    ]
+  },
+  {
+    "id": "C4",
+    "name": "Demo mode: one sandbox deploy",
+    "status": "pass",
+    "checks": [
+      {
+        "label": "working-copy change (web replicas +1) saved",
+        "ok": true,
+        "detail": {
+          "status": 200,
+          "body": "{\"result\":{\"ok\":true,\"summary\":\"Source saved — 1 change staged for the next deploy.\",\"data\":{\"changes\":1,\"costDeltaUsd\":14,\"manifestHash\":\"5ad2d86c\",\"warnings\":[]}},\"idempotency\":{\"applied\":false,\"scope\":\"process\",\"bestEffort\":true,\"replayed\":false,\"windowMs\":600000,\"note\":\"Retries with the same ide"
+        }
+      },
+      {
+        "label": "sandbox deploy succeeded",
+        "ok": true
+      },
+      {
+        "label": "no browser request left localhost",
+        "ok": true,
+        "detail": {
+          "aborted": 0,
+          "hosts": []
+        }
+      }
+    ],
+    "errors": [],
+    "shots": [
+      "demo-05-review-desktop.png",
+      "demo-05-review-mobile.png",
+      "demo-06-deploy-success-desktop.png",
+      "demo-06-deploy-success-mobile.png"
+    ]
+  }
+]

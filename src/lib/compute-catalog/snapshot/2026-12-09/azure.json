@@ -1,0 +1,639 @@
+{
+  "schemaVersion": 1,
+  "provider": "azure",
+  "capturedOn": "2026-12-09",
+  "retrievedAt": "2026-12-09T16:47:27Z",
+  "currency": "USD",
+  "sources": [
+    {
+      "id": "s1",
+      "url": "https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Virtual%20Machines%27%20and%20priceType%20eq%20%27Consumption%27%20and%20armSkuName%20eq%20%27Standard_B2s%27%20and%20%28armRegionName%20eq%20%27eastus%27%20or%20armRegionName%20eq%20%27westus2%27%20or%20armRegionName%20eq%20%27westeurope%27%20or%20armRegionName%20eq%20%27northeurope%27%20or%20armRegionName%20eq%20%27centralindia%27%20or%20armRegionName%20eq%20%27southeastasia%27%29",
+      "retrievedAt": "2026-12-09T16:47:27Z",
+      "sha256": "bd4781356e737baa55f3ea38116e03bdeabc1a5ad78a9f2f565a442fae9b1776",
+      "description": "Azure Retail Prices API (public, unauthenticated) for armSkuName Standard_B2s in the six snapshot regions; used items with type Consumption, productName without 'Windows', skuName without 'Spot'/'Low Priority' (Linux pay-as-you-go)."
+    },
+    {
+      "id": "s2",
+      "url": "https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Virtual%20Machines%27%20and%20priceType%20eq%20%27Consumption%27%20and%20armSkuName%20eq%20%27Standard_B2ms%27%20and%20%28armRegionName%20eq%20%27eastus%27%20or%20armRegionName%20eq%20%27westus2%27%20or%20armRegionName%20eq%20%27westeurope%27%20or%20armRegionName%20eq%20%27northeurope%27%20or%20armRegionName%20eq%20%27centralindia%27%20or%20armRegionName%20eq%20%27southeastasia%27%29",
+      "retrievedAt": "2026-12-09T16:47:30Z",
+      "sha256": "328bf58b63d42683655601effc459cff035263499c82b1deb48c609b15b2c0b9",
+      "description": "Azure Retail Prices API (public, unauthenticated) for armSkuName Standard_B2ms in the six snapshot regions; used items with type Consumption, productName without 'Windows', skuName without 'Spot'/'Low Priority' (Linux pay-as-you-go)."
+    },
+    {
+      "id": "s3",
+      "url": "https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Virtual%20Machines%27%20and%20priceType%20eq%20%27Consumption%27%20and%20armSkuName%20eq%20%27Standard_D2s_v5%27%20and%20%28armRegionName%20eq%20%27eastus%27%20or%20armRegionName%20eq%20%27westus2%27%20or%20armRegionName%20eq%20%27westeurope%27%20or%20armRegionName%20eq%20%27northeurope%27%20or%20armRegionName%20eq%20%27centralindia%27%20or%20armRegionName%20eq%20%27southeastasia%27%29",
+      "retrievedAt": "2026-12-09T16:47:31Z",
+      "sha256": "4593ef940e1cd4c27c2f7155b1dbf465206bae0376b4a189af0cdd2a28c00bb5",
+      "description": "Azure Retail Prices API (public, unauthenticated) for armSkuName Standard_D2s_v5 in the six snapshot regions; used items with type Consumption, productName without 'Windows', skuName without 'Spot'/'Low Priority' (Linux pay-as-you-go)."
+    },
+    {
+      "id": "s4",
+      "url": "https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Virtual%20Machines%27%20and%20priceType%20eq%20%27Consumption%27%20and%20armSkuName%20eq%20%27Standard_D4s_v5%27%20and%20%28armRegionName%20eq%20%27eastus%27%20or%20armRegionName%20eq%20%27westus2%27%20or%20armRegionName%20eq%20%27westeurope%27%20or%20armRegionName%20eq%20%27northeurope%27%20or%20armRegionName%20eq%20%27centralindia%27%20or%20armRegionName%20eq%20%27southeastasia%27%29",
+      "retrievedAt": "2026-12-09T16:47:31Z",
+      "sha256": "107215ff8447dba9e6327a232c156e4b9366f02fbe1b75d47418d3fffe966db9",
+      "description": "Azure Retail Prices API (public, unauthenticated) for armSkuName Standard_D4s_v5 in the six snapshot regions; used items with type Consumption, productName without 'Windows', skuName without 'Spot'/'Low Priority' (Linux pay-as-you-go)."
+    },
+    {
+      "id": "s5",
+      "url": "https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Virtual%20Machines%27%20and%20priceType%20eq%20%27Consumption%27%20and%20armSkuName%20eq%20%27Standard_D8s_v5%27%20and%20%28armRegionName%20eq%20%27eastus%27%20or%20armRegionName%20eq%20%27westus2%27%20or%20armRegionName%20eq%20%27westeurope%27%20or%20armRegionName%20eq%20%27northeurope%27%20or%20armRegionName%20eq%20%27centralindia%27%20or%20armRegionName%20eq%20%27southeastasia%27%29",
+      "retrievedAt": "2026-12-09T16:47:37Z",
+      "sha256": "41530736f3ac1ad560cf40f22f2d4651d135de5f6a27a446defeab60459e930d",
+      "description": "Azure Retail Prices API (public, unauthenticated) for armSkuName Standard_D8s_v5 in the six snapshot regions; used items with type Consumption, productName without 'Windows', skuName without 'Spot'/'Low Priority' (Linux pay-as-you-go)."
+    },
+    {
+      "id": "s6",
+      "url": "https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Virtual%20Machines%27%20and%20priceType%20eq%20%27Consumption%27%20and%20armSkuName%20eq%20%27Standard_E2s_v5%27%20and%20%28armRegionName%20eq%20%27eastus%27%20or%20armRegionName%20eq%20%27westus2%27%20or%20armRegionName%20eq%20%27westeurope%27%20or%20armRegionName%20eq%20%27northeurope%27%20or%20armRegionName%20eq%20%27centralindia%27%20or%20armRegionName%20eq%20%27southeastasia%27%29",
+      "retrievedAt": "2026-12-09T16:47:37Z",
+      "sha256": "dd4c9257024cd5365bf7b181ea4b362c15ca9eca0ae1b3434d2b936bec8abf1c",
+      "description": "Azure Retail Prices API (public, unauthenticated) for armSkuName Standard_E2s_v5 in the six snapshot regions; used items with type Consumption, productName without 'Windows', skuName without 'Spot'/'Low Priority' (Linux pay-as-you-go)."
+    },
+    {
+      "id": "s7",
+      "url": "https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Virtual%20Machines%27%20and%20priceType%20eq%20%27Consumption%27%20and%20armSkuName%20eq%20%27Standard_F2s_v2%27%20and%20%28armRegionName%20eq%20%27eastus%27%20or%20armRegionName%20eq%20%27westus2%27%20or%20armRegionName%20eq%20%27westeurope%27%20or%20armRegionName%20eq%20%27northeurope%27%20or%20armRegionName%20eq%20%27centralindia%27%20or%20armRegionName%20eq%20%27southeastasia%27%29",
+      "retrievedAt": "2026-12-09T16:47:41Z",
+      "sha256": "87dbc85d9ed165d07ca7076985dd45d6586ef1ba06c30db7f5739def3b4d4cf4",
+      "description": "Azure Retail Prices API (public, unauthenticated) for armSkuName Standard_F2s_v2 in the six snapshot regions; used items with type Consumption, productName without 'Windows', skuName without 'Spot'/'Low Priority' (Linux pay-as-you-go)."
+    },
+    {
+      "id": "s8",
+      "url": "https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Virtual%20Machines%27%20and%20priceType%20eq%20%27Consumption%27%20and%20armSkuName%20eq%20%27Standard_D2ps_v5%27%20and%20%28armRegionName%20eq%20%27eastus%27%20or%20armRegionName%20eq%20%27westus2%27%20or%20armRegionName%20eq%20%27westeurope%27%20or%20armRegionName%20eq%20%27northeurope%27%20or%20armRegionName%20eq%20%27centralindia%27%20or%20armRegionName%20eq%20%27southeastasia%27%29",
+      "retrievedAt": "2026-12-09T16:47:43Z",
+      "sha256": "b40b5392724aedae3ea00ddc08eed37bf34833ab1a3a1072d96ddc81912b38fd",
+      "description": "Azure Retail Prices API (public, unauthenticated) for armSkuName Standard_D2ps_v5 in the six snapshot regions; used items with type Consumption, productName without 'Windows', skuName without 'Spot'/'Low Priority' (Linux pay-as-you-go)."
+    },
+    {
+      "id": "s9",
+      "url": "https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Virtual%20Machines%27%20and%20priceType%20eq%20%27Consumption%27%20and%20armSkuName%20eq%20%27Standard_NC4as_T4_v3%27%20and%20%28armRegionName%20eq%20%27eastus%27%20or%20armRegionName%20eq%20%27westus2%27%20or%20armRegionName%20eq%20%27westeurope%27%20or%20armRegionName%20eq%20%27northeurope%27%20or%20armRegionName%20eq%20%27centralindia%27%20or%20armRegionName%20eq%20%27southeastasia%27%29",
+      "retrievedAt": "2026-12-09T16:48:21Z",
+      "sha256": "4b7ab70e2e93a84ba97785b48a708df21cfad48c636f2ac986982f765a0af0f8",
+      "description": "Azure Retail Prices API (public, unauthenticated) for armSkuName Standard_NC4as_T4_v3 in the six snapshot regions; used items with type Consumption, productName without 'Windows', skuName without 'Spot'/'Low Priority' (Linux pay-as-you-go)."
+    },
+    {
+      "id": "s10",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/bv1-series",
+      "retrievedAt": "2026-12-09T16:48:25Z",
+      "sha256": "556154fe5560671673f1a3ec52ae88091ce6ba8d448996c091972aa9dac220e4",
+      "description": "Microsoft Learn size specifications for the bv1-series (vCPUs, memory, accelerators, CPU architecture)."
+    },
+    {
+      "id": "s11",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dpsv5-series",
+      "retrievedAt": "2026-12-09T16:48:26Z",
+      "sha256": "76a3e5b21a08c0c8e07a5e083b6d3f16992ce6fab836e042df9dadcfdaddb17f",
+      "description": "Microsoft Learn size specifications for the dpsv5-series (vCPUs, memory, accelerators, CPU architecture)."
+    },
+    {
+      "id": "s12",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series",
+      "retrievedAt": "2026-12-09T16:48:26Z",
+      "sha256": "1295f92422514b9b9a75ae2f8e46f7e334e045b6d303ddbd529c5ffaa2e7cd06",
+      "description": "Microsoft Learn size specifications for the dsv5-series (vCPUs, memory, accelerators, CPU architecture)."
+    },
+    {
+      "id": "s13",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/memory-optimized/esv5-series",
+      "retrievedAt": "2026-12-09T16:48:26Z",
+      "sha256": "929e0fc3733ee49bb8b65f9e8a1850c8c7becfc9178c55f5af20f1fd320ac056",
+      "description": "Microsoft Learn size specifications for the esv5-series (vCPUs, memory, accelerators, CPU architecture)."
+    },
+    {
+      "id": "s14",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/compute-optimized/fsv2-series",
+      "retrievedAt": "2026-12-09T16:48:26Z",
+      "sha256": "a36ac3ebb08561179e0eda68c5d17d35da63bc6664e64b5dcbf9dbb33c09ce59",
+      "description": "Microsoft Learn size specifications for the fsv2-series (vCPUs, memory, accelerators, CPU architecture)."
+    },
+    {
+      "id": "s15",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/gpu-accelerated/ncast4v3-series",
+      "retrievedAt": "2026-12-09T16:48:27Z",
+      "sha256": "0c6acc196c364925a3a584c543f5e555d6d46be0db1406875cad474477616d0e",
+      "description": "Microsoft Learn size specifications for the ncast4v3-series (vCPUs, memory, accelerators, CPU architecture)."
+    },
+    {
+      "id": "s16",
+      "url": "https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Bandwidth%27%20and%20armRegionName%20eq%20%27eastus%27%20and%20priceType%20eq%20%27Consumption%27",
+      "retrievedAt": "2026-12-09T16:48:38Z",
+      "sha256": "89eeb43a1a2e91b142f2583dd0de75b8f48d0b660b44b2e21438cd5eaae9593e",
+      "description": "Azure Retail Prices API, Bandwidth, eastus: 'Rtn Preference: MGN' (default Microsoft-network routing) Standard Data Transfer Out tiers: 0 GB -> $0, from 100 GB -> $0.087 per 1 GB."
+    },
+    {
+      "id": "s17",
+      "url": "https://azure.microsoft.com/en-us/pricing/details/bandwidth/",
+      "retrievedAt": "2026-12-09T16:48:42Z",
+      "sha256": "92f9ab53f8aeaa63fb34b2fbf7f2e2cae6eecc93f209256d6614d949121c0d85",
+      "description": "Azure bandwidth pricing page: first 100 GB/month free, then $0.087 per GB from North America/Europe (Microsoft global network routing)."
+    },
+    {
+      "id": "s18",
+      "url": "https://azure.microsoft.com/api/v3/pricing/virtual-machines/calculator/?culture=en-us",
+      "retrievedAt": "2026-12-09T16:49:13Z",
+      "sha256": "c5481fa3c48ba8b63358643ec239dadec03541307f6047e72ed35161a4f30ddd",
+      "description": "Azure pricing calculator VM data (public JSON behind azure.microsoft.com); used only for spot-checks."
+    }
+  ],
+  "fx": null,
+  "egress": {
+    "includedGiBPerMonth": 93.1323,
+    "overageUsdPerGiB": "0.093415538688",
+    "publishedUnit": "GB",
+    "publishedRate": "0.087",
+    "pooled": true,
+    "notes": "Internet data transfer out with default Microsoft global network routing, from North America/Europe: first 100 GB/month free (per account, all regions), then $0.087/GB for the next ~10 TB; volume tiers ignored; the published rate is for traffic originating in North America/Europe and rates for traffic from centralindia/southeastasia were not separately captured. Converted GB->GiB with 1 GiB = 1.073741824 GB.",
+    "sourceId": "s16"
+  },
+  "regions": [
+    {
+      "id": "eastus",
+      "name": "East US",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 36.7,
+      "lon": -78.4
+    },
+    {
+      "id": "westus2",
+      "name": "West US 2",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 47.2,
+      "lon": -119.9
+    },
+    {
+      "id": "westeurope",
+      "name": "West Europe",
+      "country": "NL",
+      "continent": "europe",
+      "lat": 52.4,
+      "lon": 4.9
+    },
+    {
+      "id": "northeurope",
+      "name": "North Europe",
+      "country": "IE",
+      "continent": "europe",
+      "lat": 53.3,
+      "lon": -6.3
+    },
+    {
+      "id": "centralindia",
+      "name": "Central India",
+      "country": "IN",
+      "continent": "asia",
+      "lat": 18.5,
+      "lon": 73.9
+    },
+    {
+      "id": "southeastasia",
+      "name": "Southeast Asia",
+      "country": "SG",
+      "continent": "asia",
+      "lat": 1.35,
+      "lon": 103.8
+    }
+  ],
+  "offers": [
+    {
+      "instanceType": "Standard_B2s",
+      "vcpus": 2,
+      "memoryMiB": 4096,
+      "architecture": "x86_64",
+      "cpuMode": "burstable",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "eastus": {
+          "hourlyUsd": "0.0416",
+          "monthlyUsd": null
+        },
+        "westus2": {
+          "hourlyUsd": "0.0416",
+          "monthlyUsd": null
+        },
+        "westeurope": {
+          "hourlyUsd": "0.048",
+          "monthlyUsd": null
+        },
+        "northeurope": {
+          "hourlyUsd": "0.045",
+          "monthlyUsd": null
+        },
+        "centralindia": {
+          "hourlyUsd": "0.0448",
+          "monthlyUsd": null
+        },
+        "southeastasia": {
+          "hourlyUsd": "0.0528",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "Standard_B2s"
+    },
+    {
+      "instanceType": "Standard_B2ms",
+      "vcpus": 2,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "burstable",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "eastus": {
+          "hourlyUsd": "0.0832",
+          "monthlyUsd": null
+        },
+        "westus2": {
+          "hourlyUsd": "0.0832",
+          "monthlyUsd": null
+        },
+        "westeurope": {
+          "hourlyUsd": "0.096",
+          "monthlyUsd": null
+        },
+        "northeurope": {
+          "hourlyUsd": "0.091",
+          "monthlyUsd": null
+        },
+        "centralindia": {
+          "hourlyUsd": "0.0896",
+          "monthlyUsd": null
+        },
+        "southeastasia": {
+          "hourlyUsd": "0.106",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s2",
+      "nativeSku": "Standard_B2ms"
+    },
+    {
+      "instanceType": "Standard_D2s_v5",
+      "vcpus": 2,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "eastus": {
+          "hourlyUsd": "0.096",
+          "monthlyUsd": null
+        },
+        "westus2": {
+          "hourlyUsd": "0.096",
+          "monthlyUsd": null
+        },
+        "westeurope": {
+          "hourlyUsd": "0.115",
+          "monthlyUsd": null
+        },
+        "northeurope": {
+          "hourlyUsd": "0.107",
+          "monthlyUsd": null
+        },
+        "centralindia": {
+          "hourlyUsd": "0.101",
+          "monthlyUsd": null
+        },
+        "southeastasia": {
+          "hourlyUsd": "0.12",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s3",
+      "nativeSku": "Standard_D2s_v5"
+    },
+    {
+      "instanceType": "Standard_D4s_v5",
+      "vcpus": 4,
+      "memoryMiB": 16384,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "eastus": {
+          "hourlyUsd": "0.192",
+          "monthlyUsd": null
+        },
+        "westus2": {
+          "hourlyUsd": "0.192",
+          "monthlyUsd": null
+        },
+        "westeurope": {
+          "hourlyUsd": "0.23",
+          "monthlyUsd": null
+        },
+        "northeurope": {
+          "hourlyUsd": "0.214",
+          "monthlyUsd": null
+        },
+        "centralindia": {
+          "hourlyUsd": "0.202",
+          "monthlyUsd": null
+        },
+        "southeastasia": {
+          "hourlyUsd": "0.24",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s4",
+      "nativeSku": "Standard_D4s_v5"
+    },
+    {
+      "instanceType": "Standard_D8s_v5",
+      "vcpus": 8,
+      "memoryMiB": 32768,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "eastus": {
+          "hourlyUsd": "0.384",
+          "monthlyUsd": null
+        },
+        "westus2": {
+          "hourlyUsd": "0.384",
+          "monthlyUsd": null
+        },
+        "westeurope": {
+          "hourlyUsd": "0.46",
+          "monthlyUsd": null
+        },
+        "northeurope": {
+          "hourlyUsd": "0.428",
+          "monthlyUsd": null
+        },
+        "centralindia": {
+          "hourlyUsd": "0.404",
+          "monthlyUsd": null
+        },
+        "southeastasia": {
+          "hourlyUsd": "0.48",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s5",
+      "nativeSku": "Standard_D8s_v5"
+    },
+    {
+      "instanceType": "Standard_E2s_v5",
+      "vcpus": 2,
+      "memoryMiB": 16384,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "eastus": {
+          "hourlyUsd": "0.126",
+          "monthlyUsd": null
+        },
+        "westus2": {
+          "hourlyUsd": "0.126",
+          "monthlyUsd": null
+        },
+        "westeurope": {
+          "hourlyUsd": "0.152",
+          "monthlyUsd": null
+        },
+        "northeurope": {
+          "hourlyUsd": "0.141",
+          "monthlyUsd": null
+        },
+        "centralindia": {
+          "hourlyUsd": "0.13",
+          "monthlyUsd": null
+        },
+        "southeastasia": {
+          "hourlyUsd": "0.152",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s6",
+      "nativeSku": "Standard_E2s_v5"
+    },
+    {
+      "instanceType": "Standard_F2s_v2",
+      "vcpus": 2,
+      "memoryMiB": 4096,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "eastus": {
+          "hourlyUsd": "0.0846",
+          "monthlyUsd": null
+        },
+        "westus2": {
+          "hourlyUsd": "0.0846",
+          "monthlyUsd": null
+        },
+        "westeurope": {
+          "hourlyUsd": "0.097",
+          "monthlyUsd": null
+        },
+        "northeurope": {
+          "hourlyUsd": "0.096",
+          "monthlyUsd": null
+        },
+        "centralindia": {
+          "hourlyUsd": "0.085",
+          "monthlyUsd": null
+        },
+        "southeastasia": {
+          "hourlyUsd": "0.098",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s7",
+      "nativeSku": "Standard_F2s_v2"
+    },
+    {
+      "instanceType": "Standard_D2ps_v5",
+      "vcpus": 2,
+      "memoryMiB": 8192,
+      "architecture": "arm64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "eastus": {
+          "hourlyUsd": "0.077",
+          "monthlyUsd": null
+        },
+        "westus2": {
+          "hourlyUsd": "0.077",
+          "monthlyUsd": null
+        },
+        "westeurope": {
+          "hourlyUsd": "0.092",
+          "monthlyUsd": null
+        },
+        "northeurope": {
+          "hourlyUsd": "0.086",
+          "monthlyUsd": null
+        },
+        "centralindia": {
+          "hourlyUsd": "0.0506",
+          "monthlyUsd": null
+        },
+        "southeastasia": {
+          "hourlyUsd": "0.096",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s8",
+      "nativeSku": "Standard_D2ps_v5"
+    },
+    {
+      "instanceType": "Standard_NC4as_T4_v3",
+      "vcpus": 4,
+      "memoryMiB": 28672,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 1,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "eastus": {
+          "hourlyUsd": "0.526",
+          "monthlyUsd": null
+        },
+        "westus2": {
+          "hourlyUsd": "0.526",
+          "monthlyUsd": null
+        },
+        "westeurope": {
+          "hourlyUsd": "0.658",
+          "monthlyUsd": null
+        },
+        "northeurope": {
+          "hourlyUsd": "0.587",
+          "monthlyUsd": null
+        },
+        "centralindia": {
+          "hourlyUsd": "0.579",
+          "monthlyUsd": null
+        },
+        "southeastasia": {
+          "hourlyUsd": "0.736",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s9",
+      "nativeSku": "Standard_NC4as_T4_v3"
+    }
+  ],
+  "spotChecks": [
+    {
+      "item": "Azure Standard_D2s_v5 eastus Linux pay-as-you-go",
+      "snapshotValue": "0.096",
+      "officialValue": "0.096",
+      "url": "https://azure.microsoft.com/api/v3/pricing/virtual-machines/calculator/?culture=en-us",
+      "checkedAt": "2026-12-09T16:49:13Z",
+      "verdict": "MATCH",
+      "notes": "Pricing-calculator offer 'linux-d2sv5-standard', region slug 'us-east', perhour."
+    },
+    {
+      "item": "Azure Standard_B2s westeurope Linux pay-as-you-go",
+      "snapshotValue": "0.048",
+      "officialValue": "0.048",
+      "url": "https://azure.microsoft.com/api/v3/pricing/virtual-machines/calculator/?culture=en-us",
+      "checkedAt": "2026-12-09T16:49:13Z",
+      "verdict": "MATCH",
+      "notes": "Pricing-calculator offer 'linux-b2s-standard', region slug 'europe-west', perhour."
+    },
+    {
+      "item": "Azure Standard_E2s_v5 southeastasia Linux pay-as-you-go",
+      "snapshotValue": "0.152",
+      "officialValue": "0.152",
+      "url": "https://azure.microsoft.com/api/v3/pricing/virtual-machines/calculator/?culture=en-us",
+      "checkedAt": "2026-12-09T16:49:13Z",
+      "verdict": "MATCH",
+      "notes": "Pricing-calculator offer 'linux-e2sv5-standard', region slug 'asia-pacific-southeast', perhour."
+    },
+    {
+      "item": "Azure Standard_D2ps_v5 centralindia Linux pay-as-you-go",
+      "snapshotValue": "0.0506",
+      "officialValue": "0.0506",
+      "url": "https://azure.microsoft.com/api/v3/pricing/virtual-machines/calculator/?culture=en-us",
+      "checkedAt": "2026-12-09T16:49:13Z",
+      "verdict": "MATCH",
+      "notes": "Pricing-calculator offer 'linux-d2psv5-standard', region slug 'central-india', perhour."
+    },
+    {
+      "item": "Azure Standard_NC4as_T4_v3 westeurope Linux pay-as-you-go",
+      "snapshotValue": "0.658",
+      "officialValue": "0.658",
+      "url": "https://azure.microsoft.com/api/v3/pricing/virtual-machines/calculator/?culture=en-us",
+      "checkedAt": "2026-12-09T16:49:13Z",
+      "verdict": "MATCH",
+      "notes": "Pricing-calculator offer 'linux-nc4ast4v3-standard', region slug 'europe-west', perhour."
+    },
+    {
+      "item": "Azure Standard_F2s_v2 northeurope Linux pay-as-you-go",
+      "snapshotValue": "0.096",
+      "officialValue": "0.096",
+      "url": "https://azure.microsoft.com/api/v3/pricing/virtual-machines/calculator/?culture=en-us",
+      "checkedAt": "2026-12-09T16:49:13Z",
+      "verdict": "MATCH",
+      "notes": "Pricing-calculator offer 'linux-f2sv2-standard', region slug 'europe-north', perhour."
+    },
+    {
+      "item": "Azure Standard_D8s_v5 westus2 Linux pay-as-you-go",
+      "snapshotValue": "0.384",
+      "officialValue": "0.384",
+      "url": "https://azure.microsoft.com/api/v3/pricing/virtual-machines/calculator/?culture=en-us",
+      "checkedAt": "2026-12-09T16:49:13Z",
+      "verdict": "MATCH",
+      "notes": "Pricing-calculator offer 'linux-d8sv5-standard', region slug 'us-west-2', perhour."
+    },
+    {
+      "item": "Azure Standard_B2ms eastus Linux pay-as-you-go",
+      "snapshotValue": "0.0832",
+      "officialValue": "0.0832",
+      "url": "https://azure.microsoft.com/api/v3/pricing/virtual-machines/calculator/?culture=en-us",
+      "checkedAt": "2026-12-09T16:49:13Z",
+      "verdict": "MATCH",
+      "notes": "Pricing-calculator offer 'linux-b2ms-standard', region slug 'us-east', perhour."
+    },
+    {
+      "item": "Azure internet egress first paid tier (NA/EU, Microsoft network routing)",
+      "snapshotValue": "0.087",
+      "officialValue": "0.087",
+      "url": "https://azure.microsoft.com/en-us/pricing/details/bandwidth/",
+      "checkedAt": "2026-12-09T16:48:42Z",
+      "verdict": "MATCH",
+      "notes": "Bandwidth page: 'From North America, Europe to any destination': first 100 GB Free, next tier $0.087 per GB; equals Retail Prices API tier at 100 GB."
+    }
+  ],
+  "notes": [
+    "Hourly prices are Azure Retail Prices API retailPrice for Linux pay-as-you-go (Consumption, non-Spot, non-Low-Priority, non-Windows), copied verbatim from the JSON number text.",
+    "vCPU, memory, GPU count and CPU architecture come from the Microsoft Learn size pages (sources s10, s11, s12, s13, s14, s15); the Esv5 page labels memory as 'GB' (16) and it is recorded as 16 GiB.",
+    "Prices exclude managed OS disk, public IP and bandwidth. Standard_B2s/B2ms are credit-based burstable sizes (baseline 20% / 30% of CPU).",
+    "Standard_NC4as_T4_v3 price includes its 1x NVIDIA Tesla T4 GPU.",
+    "Omitted: none.",
+    "Region lat/lon are approximate coordinates of the region's metro area (not taken from an Azure source; the ARM locations API requires authentication)."
+  ]
+}

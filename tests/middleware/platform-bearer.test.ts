@@ -21,6 +21,7 @@ const bearerRoutes = [
   ["GET", "/environments/env_1/autonomy"], ["GET", "/workspace/policy"], ["GET", "/capability-catalog"],
   ["GET", "/environments/env_1/teardown-review"], ["POST", "/environments/env_1/teardown-review"],
   ["GET", "/environments/env_1/spend"],
+  ["POST", "/environments/env_1/compute-recommendations"],
   ["GET", "/connections"], ["GET", "/connections/conn_1"], ["POST", "/connections/conn_1/verify"], ["POST", "/connections/conn_1/revoke"],
   ["GET", "/environments/env_1/state-backend"], ["POST", "/environments/env_1/state-backend/probe"], ["POST", "/environments/env_1/state-backend/restores"],
   ["GET", "/effects"], ["GET", "/effects/fx_1"], ["POST", "/effects/fx_1/readback"],
@@ -30,6 +31,11 @@ const browserRoutes = [
   ["POST", "/operations/op_1/approve"], ["POST", "/operations/op_1/reject"],
   ["PUT", "/environments/env_1/autonomy"], ["PUT", "/workspace/policy"],
   ["GET", "/github/callback"], ["POST", "/github/callback"],
+  ["GET", "/github/discovery"], ["POST", "/github/discovery"],
+  ["GET", "/github/project-source"], ["POST", "/github/project-source"],
+  ["GET", "/github/branches"], ["POST", "/github/binding/sync"],
+  ["POST", "/coding-agent/runs/run_1/handoff"],
+  ["DELETE", "/coding-agent/runs/run_1"],
   ["GET", "/runners"], ["GET", "/machines"], ["POST", "/runners/tokens"],
   ["POST", "/runners/run_1/revoke"], ["POST", "/machines/mac_1/revoke"],
   ["GET", "/runners/run_1/update"], ["POST", "/runners/run_1/update"],
@@ -172,7 +178,9 @@ describe("platform route inventory", () => {
         expect(isAgentSignedPath(normalized), normalized).toBe(access === "agent-signed");
       }
     }
-    expect(seen.size).toBe(119);
+    expect(seen).toContain(`POST ${ROOT}/environments/x/compute-recommendations`);
+    // master 119; +8 PR #74 (fix/github-connect); +3 fix/api-keys; +1 PR #67 compute-recommendations.
+    expect(seen.size).toBe(131);
     for (const entry of PLATFORM_PATHS) {
       expect(entry.path.source.startsWith("^")).toBe(true);
       expect(entry.path.source.endsWith("$")).toBe(true);

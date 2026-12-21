@@ -181,13 +181,13 @@ function sealWithKey(key: Buffer, workspaceId: string, ref: string, value: strin
  */
 export function unseal(workspaceId: string, ref: string, sealed: Sealed): string {
   try {
-    const d = crypto.createDecipheriv(
-      "aes-256-gcm",
-      requireKey(),
-      Buffer.from(sealed.iv, "base64")
-    );
+    const iv = Buffer.from(sealed.iv, "base64");
+    const tag = Buffer.from(sealed.authTag, "base64");
+    // Same shape check as the keyring's `open`: GCM would otherwise accept a truncated (4-byte) tag.
+    if (iv.length !== 12 || tag.length !== 16) throw new Error("malformed sealed value");
+    const d = crypto.createDecipheriv("aes-256-gcm", requireKey(), iv, { authTagLength: 16 });
     d.setAAD(aad(workspaceId, ref));
-    d.setAuthTag(Buffer.from(sealed.authTag, "base64"));
+    d.setAuthTag(tag);
     return Buffer.concat([
       d.update(Buffer.from(sealed.ciphertext, "base64")),
       d.final(),

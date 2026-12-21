@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   push: vi.fn(),
   routerRefresh: vi.fn(),
   shellRefresh: vi.fn(),
+  listFactors: vi.fn(),
 }));
 
 vi.mock("@/lib/client/api", async (original) => ({
@@ -20,6 +21,9 @@ vi.mock("@/lib/client/api", async (original) => ({
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => state.shell }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: state.push, refresh: state.routerRefresh }),
+}));
+vi.mock("@/lib/supabase/client", () => ({
+  createClient: () => ({ auth: { mfa: { listFactors: state.listFactors } } }),
 }));
 vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a>,
@@ -61,6 +65,7 @@ beforeEach(() => {
   state.push.mockReset();
   state.routerRefresh.mockReset();
   state.shellRefresh.mockReset();
+  state.listFactors.mockReset();
   state.shell = {
     boot: { workspace: { id: "workspace-old" }, user: { email: "invited@example.com" } },
     loading: false,
@@ -203,5 +208,62 @@ describe("workspace invitation acceptance", () => {
     expect(host.textContent).toContain("No pending invitations");
     expect(host.textContent).not.toContain("This invitation is unavailable");
     expect(state.api).not.toHaveBeenCalled();
+  });
+});
+
+describe("authenticator step-up before joining (auth audit M3)", () => {
+  // The exact refusal the accept route answers with when AAL2 is required.
+  const stepUp = () => new ApiError(
+    "Verify your authenticator before continuing with this privileged action.",
+    403,
+    "Open /account/mfa/challenge, verify your authenticator, then review and submit the action again."
+  );
+  const back = encodeURIComponent("/invite?invite=invite-atlas");
+  const links = () => [...host.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
+
+  it("sends a new invitee without a factor to set one up, as a real link back to this invitation", async () => {
+    state.api.mockRejectedValue(stepUp());
+    state.listFactors.mockResolvedValue({ data: { totp: [] }, error: null });
+    await show();
+    await act(async () => acceptButton().click());
+
+    expect(host.textContent).toContain("Set up an authenticator to join Atlas");
+    expect(host.textContent).toContain("To join, first set up an authenticator app. This protects the workspace");
+    expect(links()).toContainEqual(["Set up an authenticator", `/account/mfa/enrol?next=${back}`]);
+    expect(links().some(([, href]) => href?.startsWith("/account/mfa/challenge"))).toBe(false);
+    // Not printed as a bare path, and nothing was accepted or navigated.
+    expect(host.textContent).not.toContain("Open /account/mfa/challenge");
+    expect(state.push).not.toHaveBeenCalled();
+    expect(acceptButton().disabled).toBe(false);
+  });
+
+  it("sends an invitee who has a verified factor to the challenge instead", async () => {
+    state.api.mockRejectedValue(stepUp());
+    state.listFactors.mockResolvedValue({ data: { totp: [{ id: "f1", status: "verified" }] }, error: null });
+    await show();
+    await act(async () => acceptButton().click());
+
+    expect(host.textContent).toContain("Verify your authenticator to join Atlas");
+    expect(links()).toContainEqual(["Verify your authenticator", `/account/mfa/challenge?next=${back}`]);
+    expect(links().some(([, href]) => href?.startsWith("/account/mfa/enrol"))).toBe(false);
+  });
+
+  it("offers both when the factor list cannot be read", async () => {
+    state.api.mockRejectedValue(stepUp());
+    state.listFactors.mockRejectedValue(new Error("offline"));
+    await show();
+    await act(async () => acceptButton().click());
+
+    expect(links()).toContainEqual(["Set up an authenticator", `/account/mfa/enrol?next=${back}`]);
+    expect(links()).toContainEqual(["I already have one: verify it", `/account/mfa/challenge?next=${back}`]);
+  });
+
+  it("leaves other refusals as they were", async () => {
+    state.api.mockRejectedValue(new ApiError("Sign in with the email address this invitation names.", 403));
+    await show();
+    await act(async () => acceptButton().click());
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Sign in with the email address");
+    expect(state.listFactors).not.toHaveBeenCalled();
+    expect(links().some(([, href]) => href?.startsWith("/account/mfa"))).toBe(false);
   });
 });

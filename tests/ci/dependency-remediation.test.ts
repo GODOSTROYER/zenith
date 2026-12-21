@@ -10,14 +10,24 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"))
 const lock = JSON.parse(fs.readFileSync(path.join(root, "package-lock.json"), "utf8"));
 
 describe("approved dependency remediation", () => {
+  it("pins the patched process launcher and CSV parser used by CI and provider imports", () => {
+    expect(pkg.dependencies["csv-parse"]).toBe("7.0.3");
+    expect(pkg.overrides["cross-spawn@7"]).toBe("7.1.2");
+    for (const [name, version] of [["csv-parse", "7.0.3"], ["cross-spawn", "7.1.2"]]) {
+      const entries = Object.entries(lock.packages).filter(([path]) => path.endsWith("node_modules/" + name));
+      expect(entries.length).toBeGreaterThan(0);
+      for (const [, entry] of entries) expect(entry).toMatchObject({ version });
+    }
+  });
+
   it("preserves the supported runtime and pins both major migrations", () => {
     expect(pkg.engines.node).toBe(">=22.22.2 <23");
     expect(lock.packages[""].engines.node).toBe(pkg.engines.node);
-    expect(pkg.dependencies.nodemailer).toBe("10.2.1");
-    expect(pkg.devDependencies.vitest).toBe("4.1.12");
-    expect(require("nodemailer/package.json").version).toBe("10.2.1");
-    expect(require("vitest/package.json").version).toBe("4.1.12");
-    expect(require("@vitest/mocker/package.json").version).toBe("4.1.12");
+    expect(pkg.dependencies.nodemailer).toBe("10.6.4");
+    expect(pkg.devDependencies.vitest).toBe("5.1.2");
+    expect(require("nodemailer/package.json").version).toBe("10.6.4");
+    expect(require("vitest/package.json").version).toBe("5.1.2");
+    expect(require("@vitest/mocker/package.json").version).toBe("5.1.2");
   });
 
   it("resolves the root HTTP client and the E2B alias to the fixed branch and keeps E2B on fixed Undici 7", () => {

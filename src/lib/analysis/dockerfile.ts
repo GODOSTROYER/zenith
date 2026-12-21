@@ -78,6 +78,37 @@ const IMAGE_LANG: [RegExp, Language][] = [
   [/^(?:library\/)?php$|\/php$/, "php"],
 ];
 
+/**
+ * Well-known debugger/inspector ports (Node inspector 9229/9230, legacy node debug 5858,
+ * JDWP 5005, Chrome remote debugging 9222). Exposed for development; never the app port
+ * when an application port is also exposed.
+ */
+export const DEBUG_PORTS: ReadonlySet<number> = new Set([9229, 9230, 5005, 5858, 9222]);
+
+const VAR_REF = /\$\{([A-Za-z_][A-Za-z0-9_]{0,99})(?::?[-=]([^}\n]{0,100}))?\}|\$([A-Za-z_][A-Za-z0-9_]{0,99})/g;
+
+/** Substitute `$VAR`, `${VAR}` and `${VAR:-default}` from ARG/ENV values seen so far; undefined when any reference is unknown. */
+function substitute(text: string, vars: Map<string, string>): string | undefined {
+  let ok = true;
+  const out = text.replace(VAR_REF, (_m, braced: string | undefined, def: string | undefined, bare: string | undefined) => {
+    const v = vars.get((braced ?? bare)!) ?? def;
+    if (v === undefined) ok = false;
+    return v ?? "";
+  });
+  return ok ? out : undefined;
+}
+
+const unquoteValue = (v: string): string => (v.length >= 2 && ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) ? v.slice(1, -1) : v);
+
+/** `ARG A=1` / `ENV A=1 B=2` / legacy `ENV A 1` → name/value pairs (an ARG with no default has none). */
+function assignments(keyword: "ARG" | "ENV", rest: string): [string, string | undefined][] {
+  const legacy = /^([A-Za-z_][A-Za-z0-9_]{0,99})\s{1,10}([^=\s].{0,500})$/.exec(rest);
+  if (keyword === "ENV" && legacy && !legacy[1].includes("=")) return [[legacy[1], unquoteValue(legacy[2].trim())]];
+  const out: [string, string | undefined][] = [];
+  for (const m of rest.matchAll(/([A-Za-z_][A-Za-z0-9_]{0,99})(?:=("[^"\n]{0,500}"|'[^'\n]{0,500}'|\S{0,500}))?/g)) out.push([m[1], m[2] === undefined ? undefined : unquoteValue(m[2])]);
+  return out;
+}
+
 export function readDockerfile(ctx: Ctx, f: RootFacts, path: string): void {
   const content = ctx.idx.get(path) ?? "";
   const ins = instructions(content);
@@ -91,9 +122,22 @@ export function readDockerfile(ctx: Ctx, f: RootFacts, path: string): void {
     unpinnedBase: false,
   };
   const stages = new Set<string>();
+  /** ARG defaults and ENV values in scope, for resolving `EXPOSE $PORT` and `ENV PORT=$PORT`. */
+  let vars = new Map<string, string>();
+  const resolvedEnv = new Map<string, string | undefined>();
   for (const i of ins) {
     switch (i.keyword) {
+      case "ARG":
+      case "ENV":
+        for (const [name, raw] of assignments(i.keyword, i.rest)) {
+          const value = raw === undefined ? undefined : substitute(raw, vars);
+          if (value !== undefined) vars.set(name, value);
+          else if (i.keyword === "ENV") vars.delete(name);
+          if (i.keyword === "ENV") resolvedEnv.set(name, value);
+        }
+        break;
       case "FROM": {
+        vars = new Map(); // ARG and ENV values are per build stage
         const tokens = i.rest.split(/\s{1,10}/).filter((t) => t !== "" && !t.startsWith("--"));
         const ref = tokens[0];
         if (!ref) break;
@@ -110,7 +154,8 @@ export function readDockerfile(ctx: Ctx, f: RootFacts, path: string): void {
         break;
       }
       case "EXPOSE":
-        for (const tok of i.rest.split(/\s{1,10}/)) {
+        for (const raw of i.rest.split(/\s{1,10}/)) {
+          const tok = raw.includes("$") ? (substitute(raw, vars) ?? raw) : raw;
           const p = /^(\d{1,5})(?:\/(?:tcp|udp))?$/.exec(tok);
           if (p && Number(p[1]) >= 1 && Number(p[1]) <= 65535) facts.expose.push({ port: Number(p[1]), line: i.line });
         }
@@ -150,25 +195,34 @@ export function readDockerfile(ctx: Ctx, f: RootFacts, path: string): void {
     // the importer reads line by line; hand it the instructions with backslash continuations already joined
     const imported = importDockerfile(ins.map((i) => `${i.keyword} ${i.rest}`).join("\n"), "app");
     const service = imported.manifest.services[0];
-    const exactPort = imported.report.mapped.some((m) => m.source === "Dockerfile" && m.confidence === "exact");
-    if (service && exactPort && service.port !== undefined) {
-      const line = facts.expose[0]?.line;
-      f.ports.push({ port: service.port, rank: 5, source: "Dockerfile EXPOSE", evidence: ev(path, "dockerfile:EXPOSE", line) });
-    }
+    const primary = primaryExpose(facts.expose);
+    if (primary) f.ports.push({ port: primary.port, rank: 5, source: "Dockerfile EXPOSE", evidence: ev(path, "dockerfile:EXPOSE", primary.line) });
     for (const e of service?.env ?? []) {
       const line = ins.find((i) => i.keyword === "ENV" && i.rest.includes(e.key))?.line;
+      // `ENV PORT $PORT` after `ARG PORT=3000` is 3000, not the literal text "$PORT"
+      const value = e.value !== undefined && e.value.includes("$") ? resolvedEnv.get(e.key) : e.value;
       if (e.secretRef !== undefined) facts.envSecretNames.add(e.key);
-      else if (e.value !== undefined) facts.envDefaults.set(e.key, e.value);
-      addEnv(ctx, e.key, f.root.dir, "high", ev(path, "dockerfile:ENV", line), e.secretRef === undefined ? e.value : undefined);
-      if (e.key === "PORT" && e.value !== undefined && /^\d{2,5}$/.test(e.value) && Number(e.value) <= 65535) f.ports.push({ port: Number(e.value), rank: 5, source: "Dockerfile ENV PORT", evidence: ev(path, "dockerfile:ENV", line) });
+      else if (value !== undefined) facts.envDefaults.set(e.key, value);
+      addEnv(ctx, e.key, f.root.dir, "high", ev(path, "dockerfile:ENV", line), e.secretRef === undefined ? value : undefined);
+      if (e.key === "PORT" && value !== undefined && /^\d{2,5}$/.test(value) && Number(value) <= 65535) f.ports.push({ port: Number(value), rank: 5, source: "Dockerfile ENV PORT", evidence: ev(path, "dockerfile:ENV", line) });
     }
   } catch {
     ctx.unknowns.add(`${path} has no FROM instruction, so it was not read as a Dockerfile.`);
   }
-  if (facts.expose.length > 1) ctx.risks.add(`${path} exposes ${facts.expose.length} ports; a Zenith service listens on one, so the first (${facts.expose[0].port}) is used.`);
+  if (facts.expose.length > 1) {
+    const primary = primaryExpose(facts.expose)!;
+    const debug = [...new Set(facts.expose.filter((e) => e.port !== primary.port && DEBUG_PORTS.has(e.port)).map((e) => e.port))];
+    const which = primary === facts.expose[0] ? `the first (${primary.port})` : `${primary.port}`;
+    ctx.risks.add(`${path} exposes ${facts.expose.length} ports; a Zenith service listens on one, so ${which} is used.${debug.length > 0 ? ` ${debug.join(", ")} ${debug.length === 1 ? "is a debugger port" : "are debugger ports"} and ${debug.length === 1 ? "was" : "were"} not considered.` : ""}`);
+  }
   if (facts.unpinnedBase) ctx.risks.add(`${path}: the final base image is not pinned (no tag or "latest"), so builds are not reproducible.`);
   ctx.infrastructure.add(`dockerfile\u0000${path}`, { kind: "dockerfile", path }, "high", ev(path, "file:Dockerfile"));
   if (f.dockerfile.healthPath) f.healths.push({ path: f.dockerfile.healthPath.path, declared: true, evidence: ev(path, "dockerfile:HEALTHCHECK", f.dockerfile.healthPath.line) });
+}
+
+/** The application port among EXPOSEd ones: the first that is not a well-known debugger port. */
+function primaryExpose(expose: DockerfileFacts["expose"]): DockerfileFacts["expose"][number] | undefined {
+  return expose.find((e) => !DEBUG_PORTS.has(e.port)) ?? expose[0];
 }
 
 /* --------------------------------- Procfile -------------------------------- */
@@ -193,3 +247,6 @@ export const isDockerfileName = (base: string): boolean => {
   return lower === "dockerfile" || lower === "containerfile" || lower.startsWith("dockerfile.") || lower.endsWith(".dockerfile");
 };
 
+/** `Dockerfile.test`, `Dockerfile.playwright`, `e2e.Dockerfile`: images for a test run, never the deployment. */
+const TEST_DOCKERFILE = /^(?:dockerfile\.(?:test|tests|testing|spec|ci|e2e|playwright|cypress|integration)|(?:test|tests|ci|e2e|playwright|cypress|integration)\.dockerfile)$/;
+export const isTestDockerfileName = (base: string): boolean => TEST_DOCKERFILE.test(base.toLowerCase());

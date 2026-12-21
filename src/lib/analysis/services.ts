@@ -11,6 +11,7 @@
  */
 import { slugify } from "@/lib/importers/types";
 import { mergeEvidence, rootBase, rootLabel, rootWhere, type Ctx, type RootFacts } from "./model";
+import { DEBUG_PORTS } from "./dockerfile";
 import { ev } from "./record";
 import { compareStrings, confidenceRank, joinPath, portFromCommand, sanitizeInline } from "./text";
 import type { BuildPlan, Confidence, Evidence, Inference, Language, ServiceCandidate } from "./types";
@@ -64,6 +65,8 @@ function choosePort(ctx: Ctx, f: RootFacts, label: string, launch: { text: strin
     if (hit) cands.push({ port: hit[1], rank: 2, source: hit[2], evidence: launch.evidence });
   }
   if (cands.length === 0) return undefined;
+  // A debugger port (9229, 5005 …) is never the app port while an application port is known.
+  if (cands.some((c) => !DEBUG_PORTS.has(c.port))) for (let i = cands.length - 1; i >= 0; i--) if (DEBUG_PORTS.has(cands[i].port)) cands.splice(i, 1);
   cands.sort((a, b) => b.rank - a.rank || a.port - b.port);
   const top = cands[0];
   const same = cands.filter((c) => c.port === top.port);
@@ -151,6 +154,13 @@ function chooseStart(f: RootFacts, procWeb: { command: string; line: number } | 
   const cands: Cmd[] = [];
   if (procWeb && f.procfile) cands.push({ command: procWeb.command, conf: "high", evidence: ev(f.procfile.path, "procfile:web", procWeb.line) });
   const d = f.dockerfile;
+  // An ENTRYPOINT wrapper with no CMD (`entrypoint.prod.sh` ending in `exec "$@"`) runs the compose `command:`;
+  // a production compose file's command is the one that ships.
+  const composeCmds = f.starts.filter((s) => s.evidence.rule === "compose:command");
+  const composeCmd = composeCmds.find((s) => /(?:^|[.-])prod(?:uction)?\.ya?ml$/i.test(s.evidence.path)) ?? (composeCmds.length === 1 ? composeCmds[0] : undefined);
+  if (d?.entrypoint && !d.cmd && composeCmd) {
+    cands.push({ command: sanitizeInline(`${d.entrypoint.text} ${composeCmd.command}`, 300), conf: "high", evidence: composeCmd.evidence });
+  }
   if (d && (d.cmd || d.entrypoint)) {
     const text = sanitizeInline([d.entrypoint?.text, d.cmd?.text].filter(Boolean).join(" "), 300);
     cands.push({ command: text, conf: "high", evidence: ev(d.path, d.cmd ? "dockerfile:CMD" : "dockerfile:ENTRYPOINT", (d.cmd ?? d.entrypoint)!.line) });
@@ -180,7 +190,8 @@ function workerRecipe(f: RootFacts, tech: string): Cmd | undefined {
 const nameFor = (root: string, suffix: string): string => {
   const base = rootBase(root);
   const slug = slugify(suffix, "service");
-  return base === "" ? slug : slugify(`${base}-${slug}`, "service");
+  // `worker/` running a worker is "worker", not "worker-worker"
+  return base === "" || slugify(base, "service") === slug ? slug : slugify(`${base}-${slug}`, "service");
 };
 
 /** In-process workers share the web server's file; there is nothing separate to deploy. */
@@ -200,13 +211,18 @@ function draftsForRoot(ctx: Ctx, f: RootFacts): Draft[] {
   if (procWeb && f.procfile) webSigs.push({ conf: "high", evidence: ev(f.procfile.path, "procfile:web", procWeb.line) });
   const d = f.dockerfile;
   const dockerCmd = d ? `${d.entrypoint?.text ?? ""} ${d.cmd?.text ?? ""}` : "";
-  if (d && !WORKER_CMD.test(dockerCmd) && !CRON_CMD.test(dockerCmd)) webSigs.push({ conf: d.expose.length > 0 ? "high" : "medium", evidence: d.expose.length > 0 ? ev(d.path, "dockerfile:EXPOSE", d.expose[0].line) : ev(d.path, "file:Dockerfile") });
+  // Compose runs this root's image as a service with no port (the voting app's .NET worker): without an
+  // EXPOSE, the Dockerfile alone is no evidence of a web server.
+  const composeWorkerOnly = f.composeWeb.size === 0 && f.workers.some((w) => w.composeService !== undefined);
+  if (d && !WORKER_CMD.test(dockerCmd) && !CRON_CMD.test(dockerCmd) && !(composeWorkerOnly && d.expose.length === 0)) webSigs.push({ conf: d.expose.length > 0 ? "high" : "medium", evidence: d.expose.length > 0 ? ev(d.path, "dockerfile:EXPOSE", d.expose[0].line) : ev(d.path, "file:Dockerfile") });
   for (const fw of f.webFrameworks) webSigs.push({ conf: fw.confidence, evidence: fw.evidence });
   if (f.listenFiles.size > 0) webSigs.push({ conf: "medium", evidence: ev([...f.listenFiles].sort()[0], "listen-call") });
   if (f.ports.some((p) => p.source === "compose ports")) webSigs.push({ conf: "medium", evidence: f.ports.find((p) => p.source === "compose ports")!.evidence });
   // A Vite/CRA package is a site only if it has an HTML entry point; otherwise it is a library or tool.
   const hasHtmlEntry = f.fileSet.has(joinPath(dir, "index.html")) || f.fileSet.has(joinPath(dir, "public/index.html"));
   if (hasHtmlEntry) for (const s of f.staticFrameworks) staticSigs.push({ conf: s.confidence, evidence: s.evidence });
+  // A generator site (Jekyll, Hugo, Astro …) is built to files; a `start` script or framework default does not make it a server.
+  if (f.staticSite) staticSigs.push({ conf: f.staticSite.confidence === "high" ? "high" : "medium", evidence: f.staticSite.evidence });
   if (webSigs.length === 0 && staticSigs.length === 0 && f.pkg?.scripts.has("start")) webSigs.push({ conf: "low", evidence: ev(f.pkg.path, "script:start") });
   if (webSigs.length === 0 && staticSigs.length === 0 && f.root.markers.has("index.html") && dir === "" && proc.length === 0) staticSigs.push({ conf: "low", evidence: ev("index.html", "file:index.html") });
 
@@ -253,6 +269,9 @@ function draftsForRoot(ctx: Ctx, f: RootFacts): Draft[] {
       const key = `${w.tech}\u0000${w.command ?? ""}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      // A compose service with no port and no command of its own, built from a root that already is a web or
+      // static service, is that same process (published through a proxy, or given ports by an override file).
+      if (w.composeService !== undefined && ((webName && !w.command) || f.composeWeb.has(w.composeService))) continue;
       if (w.file && f.listenFiles.has(w.file) && webName) {
         ctx.unknowns.add(`The ${w.tech} worker in ${w.file} runs in the same file as the web server, so it is treated as part of ${webName}, not a separate worker service.`);
         continue;
@@ -261,6 +280,8 @@ function draftsForRoot(ctx: Ctx, f: RootFacts): Draft[] {
       const recipe = w.command ? { command: w.command, conf: w.confidence, evidence: w.evidence } : (script ?? workerRecipe(f, w.tech));
       let start: Inference<string> | undefined = recipe ? { value: recipe.command, confidence: recipe.conf, evidence: [recipe.evidence] } : undefined;
       if (!start && w.file && /\.(?:js|mjs|cjs)$/.test(w.file) && SAFE_TOKEN.test(w.file)) start = { value: `node ${w.file}`, confidence: "low", evidence: [ev(w.file, `${w.tech}-entrypoint`)] };
+      // compose runs the image as built: its CMD/ENTRYPOINT is the worker's command
+      if (!start && w.composeService !== undefined && d && (d.cmd || d.entrypoint)) start = { value: sanitizeInline(dockerCmd, 300), confidence: "high", evidence: [ev(d.path, d.cmd ? "dockerfile:CMD" : "dockerfile:ENTRYPOINT", (d.cmd ?? d.entrypoint)!.line)] };
       const dockerWorkerOnly = !primary && d && WORKER_CMD.test(dockerCmd);
       drafts.push({
         name: nameFor(dir, drafts.some((x) => x.kind === "worker") ? `worker-${w.tech}` : "worker"),
@@ -330,7 +351,7 @@ function viteOutDir(ctx: Ctx, f: RootFacts): string | undefined {
   return m?.[1];
 }
 
-function nodeInstall(f: RootFacts): { install: string; runner: string } {
+export function nodeInstall(f: RootFacts): { install: string; runner: string } {
   const has = (n: string) => f.fileSet.has(inDir(f.root.dir, n));
   if (has("pnpm-lock.yaml") || f.pkg?.packageManager?.startsWith("pnpm")) return { install: "pnpm install --frozen-lockfile", runner: "pnpm run" };
   if (has("yarn.lock") || f.pkg?.packageManager?.startsWith("yarn")) return { install: "yarn install --frozen-lockfile", runner: "yarn" };
@@ -363,6 +384,18 @@ export function buildPlanFor(ctx: Ctx, f: RootFacts, hasStatic: boolean): Infere
   const evidenceFor = (path: string, rule: string): Evidence[] => [ev(path, rule)];
   const scripts = f.pkg?.scripts;
 
+  const site = f.staticSite;
+  if (site && hasStatic) {
+    const hosted = f.hosting;
+    const buildCommand = hosted?.buildCommand ?? site.buildCommand;
+    const outputDir = hosted?.outputDir ?? site.outputDir;
+    const installCommand = hosted?.installCommand ?? site.installCommand;
+    return {
+      value: { root: dir, strategy: "static", ...(site.language ? { language: site.language } : {}), ...(installCommand ? { installCommand } : {}), buildCommand, outputDir, needsDockerfile: false, note: `${site.name} site: build with \`${buildCommand}\` and publish ${outputDir}/ as static files.` },
+      confidence: site.confidence === "low" ? "low" : "medium",
+      evidence: [site.evidence],
+    };
+  }
   if (f.pkg && hasStatic) {
     const { install, runner } = nodeInstall(f);
     const hosted = f.hosting?.outputDir;

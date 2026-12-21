@@ -13,6 +13,7 @@ import { fmtUsd } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
+import { ManagementModeBadge } from "@/components/deploy/management-mode-selector";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -97,6 +98,7 @@ export function EnvironmentCard({
         <span className="flex flex-wrap items-center gap-2.5">
           <span className="break-words">{env.name}</span>
           <Chip tone={envTone(env.class)}>{env.class}</Chip>
+          <ManagementModeBadge mode={env.managementMode} />
         </span>
       }
       subtitle={

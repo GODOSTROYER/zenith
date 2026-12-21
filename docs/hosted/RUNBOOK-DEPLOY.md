@@ -14,21 +14,64 @@ by inference — a wrong host, region or domain here becomes a wrong claim in
 
 ## 1. Target topology
 
-One process. That is not a simplification, it is the constraint:
+The replica count is decided by which authorities the process uses, not by
+preference. Two topologies are valid; nothing in between is.
 
-- `src/lib/db` keeps the whole legacy store in memory and rewrites it on save,
-  and `src/lib/data-lock` writes a pid file into the data directory. A second
-  writer against the same directory silently destroys the first one's work,
-  and across container boundaries the pid file cannot even detect it. See
-  `docs/LIMITATIONS.md`.
+| | **A. Single writer** (this section's diagram) | **B. Stateless web/API tier** |
+| --- | --- | --- |
+| Selectors | `ZENITH_STORE=file`, `ZENITH_HOSTED_STORE=sqlite` (the defaults) | `ZENITH_STORE=postgres`, `ZENITH_HOSTED_STORE=postgres`, `ZENITH_PLATFORM_DB=postgres` |
+| Authorities | JSON snapshot + `control.sqlite` on one volume | Supabase Postgres (PostgREST `public.*`, `hosted.*` over `SUPABASE_DB_URL`) + platform Postgres (`platform.*`) |
+| Instances | **exactly 1**, stop-then-start (`Recreate`), persistent volume at `/data` | **1..n**, rolling; `/data` is per-instance scratch |
+| Manifests | root `docker-compose.yml` (`app` / `full` profiles) | `deploy/self-hosted` (one replica, `scripts/deploy/installation.mjs` sets all three), `deploy/k8s` (`replicas: 2`), Vercel (§7) |
+
+Topology A is one process. That is not a simplification, it is the constraint
+— verified in code, not configuration:
+
+- `src/lib/db/file-store.ts` keeps the whole store in memory and rewrites it
+  on save, and `src/lib/data-lock.ts` writes a pid file into the data
+  directory. A second writer against the same directory silently destroys the
+  first one's work, and across container boundaries the pid file cannot even
+  detect it (its own `TODO(ceiling)`). See `docs/LIMITATIONS.md`.
 - The Revision 3 control authority (`R3-01`) is a single SQLite file opened
   once per process with WAL and `synchronous=FULL`. WAL permits many readers
   and one writer **within one host**; it is not a network database.
+- Without `ZENITH_PLATFORM_DB_URL` the platform store is PGlite under
+  `<ZENITH_DATA>/platform-pg`, which "belongs to ONE process at a time"
+  (`src/lib/controlplane/db/open.ts`).
 
-So: **`replicas: 1`, always.** Horizontal scaling is not a configuration
-change, it is a different architecture. A rolling deploy that briefly runs two
-containers against the same volume is a data-loss event; use a stop-then-start
-deployment, accepting the downtime.
+So in topology A: **`replicas: 1`, always.** A rolling deploy that briefly
+runs two containers against the same volume is a data-loss event; use a
+stop-then-start deployment, accepting the downtime.
+
+Topology B removes every per-process authority: the product store writes rows
+with per-row version checks (a conflict is a 409, never an overwrite,
+`src/lib/db/postgres-store.ts`), the hosted authority is the `hosted` schema,
+and the in-process scheduler's passes take a platform-DB lease
+(`src/lib/platform/critical-jobs.ts`), so two replicas do not double-run them.
+What stays per process — the data-dir claim on a per-pod `emptyDir`, and the
+rate limiters (the effective ceiling is per replica) — does not hold durable
+state. `deploy/k8s/zenith-api.yaml` pins the three selectors in `env` so a
+Secret cannot silently fall back to A; see `deploy/k8s/README.md`.
+
+**Both topologies** need the same three companions, none of which is the web
+process:
+
+- the **platform migration** — a one-shot run of
+  `ghcr.io/godostroyer/zenith-platform-migrate` (built from
+  `deploy/self-hosted/migrations.Dockerfile`) that must complete before the
+  API and worker roll. The application never runs DDL against Postgres: it
+  refuses a behind schema (`assertPlatformSchemaCurrent`), and `/api/readyz`
+  answers `503 platform:schema_behind` until the migration has run;
+- the **execution worker** `ghcr.io/godostroyer/zenith-execution-worker`
+  (`docker/worker.Dockerfile --target production`) — a long-running Temporal
+  worker that refuses anything but a Postgres platform store;
+- **Temporal** reachable over authenticated TLS (mTLS or an API key; the
+  worker refuses plaintext under `NODE_ENV=production`).
+
+Health endpoints for any orchestrator: `GET /api/healthz` (liveness — process
+only, no boot/DB/auth) and `GET /api/readyz` (readiness — boot, platform schema
+current, store usable; `503` with a fixed `reason`, never a host or message).
+The worker exposes `/healthz` and `/readyz` on loopback port 9464 only.
 
 ```
                     ┌──────────────────────────────────────┐
@@ -61,21 +104,46 @@ deployment, accepting the downtime.
 
 | Component | Decision | Status |
 | --- | --- | --- |
-| Host / provider | unknown | Not selected. Must not be a platform with an ephemeral filesystem — see §7. |
+| Host / provider | unknown | Not selected. Topology A must not be a platform with an ephemeral filesystem; topology B may be (§7 for Vercel). |
 | Region | unknown | Must be recorded in [DATA-LIFECYCLE.md](DATA-LIFECYCLE.md) once chosen. |
 | Runtime | Node >= 22.16, image from this repo's `Dockerfile` (`node:22-alpine` base, non-root `zenith` user, `PORT=3400`, `ZENITH_DATA=/data`, `VOLUME /data`) | Image builds in CI. It has never been launched as an authenticated hosted service. |
-| Instances | exactly 1 | Enforced by the store's single-writer rule, not by configuration. |
-| Volume | one persistent block/filesystem volume mounted at `/data` | Size unknown. Must survive container replacement, not just restart. |
+| Instances | exactly 1 (topology A); 1..n (topology B) | A: enforced by the store's single-writer rule, not by configuration. B: see §1. |
+| Volume | A: one persistent block/filesystem volume mounted at `/data`. B: none (per-instance scratch) | Size unknown. Must survive container replacement, not just restart. |
 | Reverse proxy | unknown product | Requirements in §3. |
 | Control DNS | unknown | |
 | App DNS | wildcard `*.<app-domain>` | Not registered. |
 | Backup target | unknown | `filesystem` on a *different* volume is the minimum; `s3` to an off-host bucket is the intent (`R3-11`). |
 
-The container image is **not pinned by digest** and `package.json` declares no
-`engines.node`, so nothing currently fails a deploy onto Node 22.15 or below,
-where `sqlite.backup` and `busy_timeout` are unavailable. Both are listed as
-integrator edits in the W11 handoff; until they land, the Node floor is a
-convention, not a gate.
+### Images and digest pinning
+
+The image workflows on the `deploy/execution-worker` branch
+(`.github/workflows/api-image.yml`, `worker-image.yml`) build one reviewed
+commit and push, **linux/arm64 only**, tagged `sha-<12 hex>`:
+
+| Image | Built from |
+| --- | --- |
+| `ghcr.io/godostroyer/zenith-api` | `Dockerfile` (with the `NEXT_PUBLIC_*` build arguments) |
+| `ghcr.io/godostroyer/zenith-execution-worker` | `docker/worker.Dockerfile --target production` |
+| `ghcr.io/godostroyer/zenith-platform-migrate` | `deploy/self-hosted/migrations.Dockerfile` |
+
+Each job's step summary prints the pushed reference as `image@sha256:<digest>`.
+**Deploy that digest, never the tag**, and deploy all three from the same
+source commit:
+
+- compose (root file, `full` profile): `ZENITH_API_IMAGE`, `ZENITH_WORKER_IMAGE`,
+  `ZENITH_MIGRATE_IMAGE` = the `…@sha256:` references; unset, they build
+  locally as `…:dev-local`;
+- `deploy/self-hosted`: `ZENITH_API_IMAGE`, `ZENITH_WORKER_IMAGE`,
+  `ZENITH_MIGRATION_IMAGE` (written by `scripts/deploy/installation.mjs`);
+- `deploy/k8s`: the checked-in zero-digest placeholders are rewritten by
+  `scripts/deploy/pin-digests.mjs --resolve --scope release` (see
+  `deploy/k8s/README.md`); `--check` refuses zero digests.
+
+`package.json` now declares `engines.node` `>=22.22.2 <23`, and every image
+above pins `node:22.23.3` by tag and digest, so a deploy of these images meets
+the Node floor (`sqlite.backup`, `busy_timeout`). npm only warns on `engines`
+unless `engine-strict` is set, so on a host not built from these images the
+floor is still a convention.
 
 ## 2. Environment
 
@@ -171,15 +239,22 @@ an open service. Treat the flag as a release gate, not a preference.
 
 ## 5. Backups
 
+Schedule, retention, key custody, restore and the drill for **both** the
+platform Postgres backup (`deploy/backup`: the `backup` profile of the root
+`docker-compose.yml`, `deploy/k8s/zenith-backup-cronjob.yaml`) and the hosted
+SQLite authority are in [BACKUP-RESTORE.md](BACKUP-RESTORE.md). This table only
+records what the hosted control authority's backup covers; it does not repeat
+that document.
+
 | Item | Value |
 | --- | --- |
 | What is backed up | `control.sqlite` via `sqlite.backup` (WAL-safe, online, under concurrent writes); per-app databases under `apps/`; the artifact store is content-addressed and can be re-uploaded, but is not reproducible without the source. |
 | Encryption | AES-256-GCM under `ZENITH_BACKUP_KEY`. |
-| Schedule | unknown — **proposed** every 6 hours plus one before every release activation and every restore. Not implemented as a scheduled job; `scripts/hosted/backup.ts` is W8's. |
-| Retention | unknown. Proposed 30 days, stated in [DATA-LIFECYCLE.md](DATA-LIFECYCLE.md) once agreed. |
+| Schedule | See [BACKUP-RESTORE.md](BACKUP-RESTORE.md). |
+| Retention | See [BACKUP-RESTORE.md](BACKUP-RESTORE.md); the customer-facing statement belongs in [DATA-LIFECYCLE.md](DATA-LIFECYCLE.md). |
 | Off-host | Required. A directory on the same volume protects against nothing that matters. |
 | Revocation ledger | Appended to the same target on every grant revocation, so a restore of an older snapshot can be reconciled (`R3-11`, G23). |
-| Key custody | unknown. `ZENITH_BACKUP_KEY` must be recoverable independently of the host and of `ZENITH_SECRET_KEY`. Losing it makes every backup unreadable; there is no recovery path. |
+| Key custody | See [BACKUP-RESTORE.md](BACKUP-RESTORE.md). The invariant stands: the backup key must be recoverable independently of the host and of `ZENITH_SECRET_KEY`; losing it makes every backup unreadable. |
 | Verification | unknown. A backup that has never been restored is not a backup. |
 
 ## 6. Clean-host restore (outline)
@@ -223,28 +298,69 @@ Both numbers are the plan's proposals. Neither has been measured on any
 topology, and a procedure does not establish either (`ATT-OPS-08`,
 classification `experiment/target`). Do not quote them to a customer.
 
-## 7. Vercel is not a valid host for this topology
+## 7. Vercel: the stateless web/API tier only
 
-A `.vercel/project.json` exists in this checkout (project `zenith`). It is a
-local artefact of a previous preview deployment of the *marketing and product
-UI*. It is **not** a hosted control deployment and must not become one.
+This section and row 2 of
+[DEPLOYMENT-MATRIX.md](../production-hardening/DEPLOYMENT-MATRIX.md) say the
+same thing; change them together. (They used to contradict each other: this
+section said "not a valid host", the matrix said "Supported".) The statement,
+from the code:
 
-Vercel's serverless and edge runtimes give each invocation an ephemeral
-filesystem and no shared writable volume across invocations. The control
-service needs the opposite of that:
+**Vercel can host the web/API tier of topology B (§1), and nothing else.**
+Concretely, a Vercel deployment is valid only with:
 
-- `control.sqlite` must be the same file, on the same disk, for every request
-  — WAL and `synchronous=FULL` guarantee nothing across ephemeral instances.
-- The single-writer rule requires exactly one process; a serverless platform
-  scales instances by design.
-- Publish jobs run on an unref'd ticker after the HTTP response, with leases
-  and fence tokens; a function that freezes after responding cannot run them.
-- Artifacts and per-app databases live on the volume.
+- `ZENITH_STORE=postgres` + `NEXT_PUBLIC_SUPABASE_URL` /
+  `SUPABASE_SERVICE_ROLE_KEY` (product store over PostgREST);
+- `ZENITH_HOSTED_STORE=postgres` + `SUPABASE_DB_URL` (hosted authority in
+  schema `hosted`; artifacts in the Supabase Storage bucket);
+- the platform store on Postgres (`ZENITH_PLATFORM_DB_URL`, falling back to
+  `SUPABASE_DB_URL`), **migrated before the deploy** by
+  `ghcr.io/godostroyer/zenith-platform-migrate` — the app never runs DDL;
+- `ZENITH_HOSTED_MODE=1` and the Supabase build arguments (§2);
+- an external scheduler for the tick routes: `isServerless()` disables the
+  engine ticker and the in-process scheduler (`src/lib/server/cron.ts`), so
+  `.github/workflows/tick.yml` POSTs `/api/internal/tick/*` with `CRON_SECRET`
+  every five minutes. `vercel.json`'s only cron is the daily
+  `/api/internal/keepalive`.
 
-The same objection applies to any platform whose filesystem is ephemeral or
-whose instance count is not exactly one. If the founder wants a managed
-platform, the requirement to check first is "one always-on instance with an
-attached persistent volume", not "supports Next.js".
+Everything long-running runs **off** Vercel, on always-on hosts:
+
+- the **execution worker** — a Temporal worker process with a drain window of
+  minutes; a function cannot host it;
+- **Temporal** — Temporal Cloud (`ZENITH_TEMPORAL_API_KEY`) or a self-hosted
+  cluster with mTLS; the app is only a client;
+- the platform **migration** (a release step) and the **backups**
+  (`deploy/backup`).
+
+**Not valid on Vercel**, because each instance has its own ephemeral `/tmp`
+and the platform runs many instances by design:
+
+- demo mode and `ZENITH_STORE=file` — the snapshot is per instance, and the
+  data-dir claim is deliberately skipped on serverless
+  (`src/lib/server/boot.ts`), so there is no single-writer check at all;
+- `ZENITH_HOSTED_STORE=sqlite` — `control.sqlite` must be one file on one disk;
+  WAL and `synchronous=FULL` guarantee nothing across ephemeral instances;
+- the PGlite platform store (no platform URL set) — per-instance and
+  single-process;
+- agent-control reviewed writes, and the `docker` / `recipe-local` build
+  runners.
+
+No boot guard refuses these combinations yet
+(DEPLOYMENT-MATRIX §4). `/api/readyz` reports `store:file_store_on_serverless`,
+but Vercel does not gate traffic on a readiness endpoint, so the selectors
+above are a release gate the operator checks, not a protection.
+
+Everything about topology A in §1 — one process, one persistent volume,
+stop-then-start — is unchanged and is why the A-mode objections still hold: a
+platform whose filesystem is ephemeral or whose instance count is not exactly
+one cannot host topology A, Vercel included.
+
+**Unverified:** nothing in this section has been measured on Vercel —
+instance freezing, cold-start readiness, function duration against the
+5-minute build timeout, or `tick.yml` against a live origin. `vercel.json`
+(`regions: ["bom1"]`) and `tick.yml`'s default origin
+(`https://tryzenith.cloud`) describe a Vercel deployment; whether it runs with
+the selectors above cannot be confirmed from this checkout.
 
 ## 8. What this runbook does not do
 

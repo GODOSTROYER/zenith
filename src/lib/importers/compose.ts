@@ -165,7 +165,11 @@ export function importCompose(yamlText: string, projectId?: string): ComposeImpo
       continue;
     }
 
-    const ports = portsOf(svc.ports);
+    // `expose:` publishes a port to other services only (a gunicorn app behind an nginx service):
+    // it still listens, so it is a web service, not a background worker.
+    const published = portsOf(svc.ports);
+    const exposed = published.length > 0 ? [] : exposeOf(svc.expose);
+    const ports = published.length > 0 ? published : exposed;
     const kind = ports.length > 0 ? "web" : "worker";
     const { source, sourceNote, sourceWarning } = sourceOf(svc, composeName);
     const service: Service = {
@@ -189,7 +193,9 @@ export function importCompose(yamlText: string, projectId?: string): ComposeImpo
 
       note:
         (kind === "web"
-          ? `Exposes a port, so it was imported as a web service listening on ${ports[0]}.`
+          ? exposed.length > 0
+            ? `Declares \`expose: ${ports[0]}\` (reachable by other services only), so it was imported as a web service listening on ${ports[0]}.`
+            : `Exposes a port, so it was imported as a web service listening on ${ports[0]}.`
           : "Publishes no ports, so it was imported as a background worker.") +
         ` ${sourceNote}` +
         renamed,
@@ -351,6 +357,19 @@ function portsOf(raw: unknown): number[] {
       const n = Number(entry.target);
       if (Number.isInteger(n) && n > 0) out.push(n);
     }
+  }
+  return out;
+}
+
+/** Compose `expose:` entries: `8000`, `"8000"`, `"8000/tcp"`, `"8000-8010"` (the first of a range). */
+function exposeOf(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const out: number[] = [];
+  for (const entry of raw) {
+    const text = typeof entry === "number" ? String(entry) : typeof entry === "string" ? entry : "";
+    const m = /^\s*(\d{1,5})(?:-\d{1,5})?(?:\/(?:tcp|udp))?\s*$/.exec(text);
+    const n = m ? Number(m[1]) : NaN;
+    if (Number.isInteger(n) && n > 0 && n <= 65535) out.push(n);
   }
   return out;
 }

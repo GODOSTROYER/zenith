@@ -141,7 +141,7 @@ function parse<T>(schema: z.ZodType<T, unknown>, value: unknown): T {
   const r = schema.safeParse(value);
   if (!r.success) {
     const issue = r.error.issues[0];
-    throw new AgentApiError(400, "invalid_request", `Invalid request body: ${issue.path.join(".") || "body"}: ${issue.message}`);
+    throw new AgentApiError(400, "invalid_request", `Invalid request body: ${issue.path.map(part => typeof part === "symbol" ? "[symbol]" : part).join(".") || "body"}: ${issue.message}`);
   }
   return r.data;
 }

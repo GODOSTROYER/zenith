@@ -14,6 +14,9 @@ import { z } from "zod";
 import { defineAction, type ActionContext, type ActionPlan, type ActionResult, type Role } from "@/lib/actions/core";
 import { db } from "@/lib/db/store";
 import { currentProductRoleResolver } from "@/lib/capabilities/current-product-roles";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { defaultManagedSubstrate } from "@/lib/platform/zenith-managed";
+import { ManagedSubstrateError } from "@/lib/providers/zenith/managed-port";
 import {
   abortRotation, createProviderConnection, describeConnection, HUMAN_REQUIRED_MESSAGE, LifecycleRefusal, previewRotation, promoteRotation, revokeConnection, rotateConnection, verifyAnyConnection,
   type CreateProviderInput,
@@ -36,10 +39,60 @@ async function human(ctx: ActionContext, minimum: "editor" | "admin"): Promise<b
   } catch { return false; }
 }
 
+/**
+ * Demo mode (no identity provider) acts as the local user "You". `roleOf` treats
+ * that user as admin for browsing and sandbox work, but it has no row in
+ * `members`, so `human()` refuses it by design: a connection must be made by a
+ * real, current person. This sentence says so and names the way out.
+ */
+export const DEMO_HUMAN_REQUIRED_MESSAGE =
+  "Demo mode has no signed-in person. The local demo user (\u201cYou\u201d) can browse and rehearse in the Sandbox, but it is not a recorded workspace member, and connecting a cloud or the managed platform must be done by a real, current workspace admin. Configure Supabase sign-in (NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY), sign in as a workspace admin with an MFA factor enrolled, then retry.";
+
+const isDemoActor = (ctx: ActionContext): boolean => ctx.actor.type === "user" && ctx.actor.id === "local" && !isSupabaseConfigured();
+
+/**
+ * Why `human(ctx, minimum)` refuses, in words a person can act on; undefined
+ * when it passes. Explanation only: it never grants anything, and callers still
+ * gate on `human()` itself.
+ */
+export async function humanRequirementGap(ctx: ActionContext, minimum: "editor" | "admin"): Promise<string | undefined> {
+  if (await human(ctx, minimum)) return undefined;
+  if (ctx.actor.type !== "user" || ctx.integration) return `Agents, integrations and the Navigator cannot do this. A person who is a workspace ${minimum} must do it in the browser.`;
+  if (!db().workspaces.some((w) => w.id === ctx.workspaceId)) return "This workspace no longer exists. Reload and choose a workspace.";
+  const owning = db().members.filter((m) => m.workspaceId === ctx.workspaceId && m.id === ctx.actor.id);
+  if (owning.length === 0) return isDemoActor(ctx) ? DEMO_HUMAN_REQUIRED_MESSAGE : `You are not a recorded member of this workspace. Ask a workspace admin to add you under Settings → Members as ${minimum === "admin" ? "an admin" : "an editor or admin"}.`;
+  if (owning.length > 1) return "Your membership in this workspace is recorded more than once, so your role cannot be confirmed. Ask the operator to remove the duplicate member row.";
+  const role = owning[0].role;
+  if (!(role in RANK) || RANK[role] < RANK[minimum]) return `This needs a workspace ${minimum} and you are ${role}. A workspace admin can raise your role under Settings → Members.`;
+  return "Your current workspace membership could not be confirmed just now. Reload the page and retry; if it persists, check that the workspace store is reachable.";
+}
+
+/**
+ * What this installation still lacks for the managed platform (the ZENITH_MANAGED_*
+ * settings, by name, never by value); undefined when the substrate is configured.
+ * Reads the same port `connection.createZenith` uses, so the plan and execute agree.
+ */
+export function managedPlatformSettingsGap(): string | undefined {
+  try {
+    defaultManagedSubstrate().substrate();
+    return undefined;
+  } catch (error) {
+    const why = error instanceof ManagedSubstrateError ? error.message : "The Zenith-managed platform is not configured on this installation.";
+    return `${why} The operator sets these ZENITH_MANAGED_* settings on the server and restarts Zenith; nobody in the workspace can do it from here.`;
+  }
+}
+
+/** Everything that stops `connection.createZenith` for this caller right now, or [] when nothing does. */
+export async function managedPlatformBlockers(ctx: ActionContext): Promise<string[]> {
+  return [await humanRequirementGap(ctx, "admin"), managedPlatformSettingsGap()].filter((m): m is string => !!m);
+}
+
 const refused = (summary: string, error: string): ActionResult => ({ ok: false, summary, error });
 
-async function guarded(ctx: ActionContext, minimum: "editor" | "admin", work: () => Promise<ActionResult>): Promise<ActionResult> {
-  if (!(await human(ctx, minimum))) return refused("Connection action refused.", HUMAN_REQUIRED_MESSAGE);
+async function guarded(ctx: ActionContext, minimum: "editor" | "admin", work: () => Promise<ActionResult>, demoExtra?: () => string | undefined): Promise<ActionResult> {
+  // Only the browser's demo user gets the longer sentence: platform REST callers
+  // key on HUMAN_REQUIRED_MESSAGE, and a bearer credential is never the demo user.
+  if (!(await human(ctx, minimum))) return refused("Connection action refused.", isDemoActor(ctx) ? [DEMO_HUMAN_REQUIRED_MESSAGE, demoExtra?.()].filter(Boolean).join(" ") : HUMAN_REQUIRED_MESSAGE);
   try { return await work(); }
   catch (error) {
     if (error instanceof LifecycleRefusal) return refused("Connection action refused.", error.message);
@@ -60,7 +113,7 @@ function createAction<S extends z.ZodTypeAny>(provider: "gcp" | "azure" | "oci" 
         "Only identifiers are recorded. No cloud call and no verification run at creation.",
         ...details,
         "The connection deploys nothing until Verify passes; Zenith then shows exactly what the check did and did not prove.",
-      ], !(await human(ctx, "admin")) ? { blocked: "A current human workspace admin is required." } : {});
+      ], await createBlocked(ctx, provider));
     },
     async execute(ctx, input) {
       return guarded(ctx, "admin", async () => {
@@ -68,9 +121,15 @@ function createAction<S extends z.ZodTypeAny>(provider: "gcp" | "azure" | "oci" 
         const made = await createProviderConnection(ctx, request);
         return { ok: true, summary: `${provider.toUpperCase()} connection saved; set up the trust, then verify it.`,
           data: { connectionId: made.connection.id, platformConnectionId: made.connection.id, status: made.connection.status, connection: made.connection, trust: made.trust } };
-      });
+      }, provider === "zenith" ? () => managedPlatformSettingsGap() : undefined);
     },
   });
+}
+
+/** The plan's refusal, naming what is missing (the person, and for the managed platform the operator settings). */
+async function createBlocked(ctx: ActionContext, provider: "gcp" | "azure" | "oci" | "zenith"): Promise<Partial<ActionPlan>> {
+  const reasons = provider === "zenith" ? await managedPlatformBlockers(ctx) : [await humanRequirementGap(ctx, "admin")].filter((m): m is string => !!m);
+  return reasons.length ? { blocked: reasons.join(" ") } : {};
 }
 
 createAction("gcp", "connection.createGcp", "Connect Google Cloud keylessly", CreateGcpInput, [

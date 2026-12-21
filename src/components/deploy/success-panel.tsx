@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Gauge, Globe, ScrollText } from "lucide-react";
+import { ArrowUpRight, Gauge, Globe, Receipt, ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -11,10 +11,10 @@ import { useProjectData } from "@/components/shell/project-context";
 import { useShell } from "@/components/shell/shell-context";
 import { SectionTitle } from "@/components/screens/shared";
 import { useJson } from "@/lib/client/api";
-import { monthlyCostUsd } from "@/lib/cost/pricing";
+import { CostBasisChips, isSimulatedProvider } from "@/components/cost/cost-provenance";
+import { pendingChangeCount } from "@/components/cost/running-cost-model";
 import { cx, fmtUsd } from "@/lib/format";
 import type { Deployment, Output, Revision } from "@/lib/domain/types";
-import { v1View } from "@/lib/resources/upgrade";
 import { copyTarget, isSimulated, openLabel } from "./output-link";
 
 interface HealthPayload {
@@ -142,12 +142,17 @@ export function SuccessPanel({
 
   const urls = deployment.outputs.filter((o) => o.kind === "url");
   const others = deployment.outputs.filter((o) => o.kind !== "url");
-  const liveCost = deployed ? monthlyCostUsd(v1View(deployed.revision.manifest)) : undefined;
   const pending = changesets[deployment.environmentId];
   // Only once the project payload agrees this revision is the live one; until
   // then its changeset still counts the changes this deployment just applied.
   const settled = selectedEnv?.deployedRevisionId === deployment.revisionId;
-  const pendingCount = settled ? (pending?.items.length ?? 0) : 0;
+  // The deployed revision, priced on the server for this environment's
+  // provider and region (`changeset.cost.currentMonthlyUsd`), never the
+  // flat-rate table in the browser.
+  const liveCost = settled ? pending?.cost?.currentMonthlyUsd : undefined;
+  const costSimulated = pending?.cost?.simulated ?? isSimulatedProvider(connection?.provider);
+  const runningCostHref = `/p/${project.slug}/observe?env=${encodeURIComponent(deployment.environmentId)}#running-cost`;
+  const pendingCount = settled ? pendingChangeCount(pending) : 0;
   const services = deployed?.revision.manifest.services ?? [];
 
   return (
@@ -211,12 +216,19 @@ export function SuccessPanel({
           })}
         <span className="tnum ml-auto text-right font-mono text-[12.5px] text-ink-mute">
           {liveCost === undefined ? (
-            <span className="text-ink-faint">pricing this revision…</span>
+            settled && pending && !pending.cost ? (
+              <Link href={runningCostHref} className="text-ink-faint underline decoration-line underline-offset-4 hover:text-ink">see the estimated running cost</Link>
+            ) : (
+              <span className="text-ink-faint">pricing this revision…</span>
+            )
           ) : (
-            <>
-              deployed {fmtUsd(liveCost)}
-              <span className="text-ink-faint">/mo est.</span>
-            </>
+            <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+              <span>
+                deployed {fmtUsd(liveCost)}
+                <span className="text-ink-faint">/mo est.</span>
+              </span>
+              <CostBasisChips cost={pending?.cost} simulated={costSimulated} className="font-sans" />
+            </span>
           )}
           {/* The working copy is a different system from the one that just
               went live; its cost is never folded into the number above. */}
@@ -243,6 +255,10 @@ export function SuccessPanel({
           <Link href={`/p/${project.slug}/observe`} className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] font-medium text-ink transition-colors duration-[var(--dur-fast)] hover:border-line-strong hover:bg-bg3">
             <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
             Watch the logs
+          </Link>
+          <Link href={runningCostHref} className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] font-medium text-ink transition-colors duration-[var(--dur-fast)] hover:border-line-strong hover:bg-bg3">
+            <Receipt className="h-3.5 w-3.5" aria-hidden="true" />
+            Estimated running cost
           </Link>
           <Link href={`/p/${project.slug}/settings`} className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] font-medium text-ink transition-colors duration-[var(--dur-fast)] hover:border-line-strong hover:bg-bg3">
             <Gauge className="h-3.5 w-3.5" aria-hidden="true" />

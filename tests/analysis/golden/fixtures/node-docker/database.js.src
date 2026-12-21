@@ -1,0 +1,4 @@
+const { MongoClient } = require('mongodb');
+
+const url = `mongodb://${process.env.MONGO_USERNAME}:${process.env.MONGO_PASSWORD}@${process.env.MONGO_HOSTNAME}:27017`;
+module.exports = new MongoClient(url);

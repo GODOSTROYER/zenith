@@ -10,6 +10,7 @@
  * The page itself only resolves the environment and lays the sections out —
  * each card polls what it needs and lives in its own file beside this one.
  */
+import { useMemo } from "react";
 import { useJson } from "@/lib/client/api";
 import { useProjectAlerts } from "@/lib/client/alerts";
 import type { Revision } from "@/lib/domain/types";
@@ -21,6 +22,9 @@ import { useShell } from "@/components/shell/shell-context";
 import { useSelectedEnv } from "@/components/screens/project-data";
 import { AlertBanner, AlertsCard } from "./alerts";
 import { CostCard } from "./cost-card";
+import { RunningCost } from "./running-cost";
+import { deployedCostBreakdown } from "@/components/cost/running-cost-model";
+import { isSimulatedProvider } from "@/components/cost/cost-provenance";
 import { DriftCard } from "./drift-card";
 import { HealthStrip } from "./health-strip";
 import { LogsPanel } from "./logs-panel";
@@ -45,6 +49,15 @@ export default function ObservePage() {
   const connection = boot?.connections.find((c) => c.id === env?.connectionId);
   const provider = boot?.providers.find((p) => p.id === connection?.provider);
   const providerName = provider?.displayName ?? connection?.provider ?? "this environment's provider";
+
+  /* The deployed revision, priced per resource for this environment (the
+     payload's changeset carries the server's catalog figures). */
+  const changeset = env ? data?.changesets[env.id] : undefined;
+  const breakdown = useMemo(
+    () => (running && running.id === env?.deployedRevisionId ? deployedCostBreakdown(changeset, running.manifest) : undefined),
+    [running, env?.deployedRevisionId, changeset]
+  );
+  const simulated = changeset?.cost?.simulated ?? isSimulatedProvider(connection?.provider);
 
   if (!data || !env || !manifest)
     return (
@@ -99,6 +112,9 @@ export default function ObservePage() {
         />
         <CostCard
           working={manifest}
+          changeset={changeset}
+          breakdown={breakdown}
+          simulated={simulated}
           running={running}
           revisions={data.revisions}
           budget={env.policies.budgetUsdMonthly}
@@ -108,6 +124,16 @@ export default function ObservePage() {
           runningError={deployed.error}
         />
       </div>
+
+      <RunningCost
+        environmentName={env.name}
+        deployed={!!env.deployedRevisionId}
+        revisionNumber={running?.number}
+        breakdown={breakdown}
+        loading={deployed.loading}
+        unavailable={!!deployed.error}
+        simulated={simulated}
+      />
 
       <AlertsCard
         key={`alerts-${env.id}`}

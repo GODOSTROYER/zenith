@@ -2,9 +2,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { CostDelta } from "@/components/ui/cost-delta";
 import { StatusDot } from "@/components/ui/status-dot";
 import { useProjectData } from "@/components/shell/project-context";
+import { useShellOptional } from "@/components/shell/shell-context";
+import { pendingChangeCount } from "@/components/cost/running-cost-model";
+import { FLAT_FALLBACK_LABEL, SimulatedChip, isSimulatedProvider } from "@/components/cost/cost-provenance";
 import { cx } from "@/lib/format";
 import type { DeploymentStatus } from "@/lib/domain/types";
 import { ChangesReview } from "./changes-review";
@@ -52,7 +56,9 @@ export function DeployDock({
   const userToggled = useRef(false);
 
   const changeset = changesets[selectedEnvId];
-  const pending = changeset?.items.length ?? 0;
+  const pending = pendingChangeCount(changeset);
+  const connectionProvider = useShellOptional()?.boot?.connections.find((c) => c.id === selectedEnv?.connectionId)?.provider;
+  const simulated = changeset?.cost?.simulated ?? isSimulatedProvider(connectionProvider);
 
   const open = useCallback((next: View) => {
     userToggled.current = true;
@@ -215,6 +221,10 @@ export function DeployDock({
             ·
           </span>
           <CostDelta usd={changeset?.totalCostDeltaUsd ?? 0} />
+          {simulated && <SimulatedChip />}
+          {changeset?.cost?.basis === "flat_fallback" && (
+            <Chip tone="warn" title={changeset.cost.label}>{FLAT_FALLBACK_LABEL}</Chip>
+          )}
           <span className="rounded-ctl bg-signal px-2.5 py-1 text-[12.5px] font-medium text-on-signal">
             Review
           </span>

@@ -1,0 +1,36 @@
+[
+  {
+    "phase": "noapp",
+    "step": "source page, App not configured",
+    "connectEnabled": false,
+    "callout": true,
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/01-noapp-source-not-configured.png"
+  },
+  {
+    "phase": "noapp",
+    "step": "inspect public repo without App (anonymous API)",
+    "status": 200,
+    "body": "{\"owner\":\"e2e-org\",\"repo\":\"public-app\",\"repositoryId\":900002,\"commitSha\":\"0123456789abcdef0123456789abcdef01234567\",\"viaBinding\":false,\"candidates\":[{\"root\":\"\",\"strategy\":\"dockerfile\",\"dockerfile\":\"Dockerfile\",\"needsDockerfile\":false,\"confidence\":\"high\",\"note\":\"Dockerfile builds the image; Zenith bu",
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/02-noapp-public-inspect-ok.png"
+  },
+  {
+    "phase": "noapp",
+    "step": "inspect missing public repo -> distinct not-found error",
+    "status": 404,
+    "body": "{\"error\":{\"message\":\"GitHub could not find e2e-org/does-not-exist. Check the owner and name; if the repository is private, install the Zenith GitHub App on it to connect.\",\"reason\":\"not_found\"}}",
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/03-noapp-public-not-found.png"
+  },
+  {
+    "phase": "noapp",
+    "step": "inspect private repo as public -> distinct no-access error",
+    "status": 404,
+    "body": "{\"error\":{\"message\":\"GitHub could not find e2e-org/private-app. Check the owner and name; if the repository is private, install the Zenith GitHub App on it to connect.\",\"reason\":\"not_found\"}}",
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/04-noapp-private-as-public.png"
+  },
+  {
+    "phase": "noapp",
+    "step": "non-localhost browser requests (all stubbed or aborted locally)",
+    "count": 0,
+    "hosts": []
+  }
+]

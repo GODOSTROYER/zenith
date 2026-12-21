@@ -572,7 +572,9 @@ async function main() {
   try {
     assert(fs.existsSync(".next/BUILD_ID"), "Run npm run build before the production browser gate");
     chrome = await browser();
-    const env: NodeJS.ProcessEnv = { ...process.env, ZENITH_DATA: data, ZENITH_STORE: "file", ZENITH_FAST: "1", ZENITH_AGENT_CONTROL: "0", NODE_ENV: "production",
+    // ZENITH_DEMO_MODE=1: this gate runs the keyless local demo on purpose, and
+    // since D1 a production server without keys refuses to boot without the flag.
+    const env: NodeJS.ProcessEnv = { ...process.env, ZENITH_DATA: data, ZENITH_STORE: "file", ZENITH_FAST: "1", ZENITH_AGENT_CONTROL: "0", NODE_ENV: "production", ZENITH_DEMO_MODE: "1",
       NEXT_PUBLIC_SUPABASE_URL: "", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "", NEXT_PUBLIC_SUPABASE_ANON_KEY: "", SUPABASE_SERVICE_ROLE_KEY: "" };
     delete env.ZENITH_HOSTED_STORE;
     await child(["--import", "tsx", "scripts/seed.ts"], env);

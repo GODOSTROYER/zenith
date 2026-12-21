@@ -37,7 +37,17 @@ export interface PriceEntry {
    * Free monthly allowances are never encoded here (they stay un-deducted, conservative).
    */
   tiers?: PriceTier[];
+  /**
+   * additive, `gb` unit only: the provider's published rate when it is quoted per
+   * binary GiB (2^30 bytes) rather than per decimal GB. `usd` is then that rate
+   * converted to per GB (`listed.usd / GB_PER_GIB`), so every consumer prices
+   * decimal GB; this keeps the published number and unit traceable.
+   */
+  listed?: { usd: number; per: "GiB" };
 }
+
+/** Decimal GB in one binary GiB (2^30 / 10^9). */
+export const GB_PER_GIB = 1.073741824;
 
 export interface PriceTier {
   fromGb: number;

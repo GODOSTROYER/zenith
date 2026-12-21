@@ -1,0 +1,10 @@
+{
+  "name": "next-learn",
+  "private": true,
+  "scripts": {
+    "lint": "prettier --check ."
+  },
+  "devDependencies": {
+    "prettier": "3.0.0"
+  }
+}

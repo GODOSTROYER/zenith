@@ -1,6 +1,27 @@
+# API Deployment (web/API tier) for scripts/ops/rolling-upgrade.mjs (PROD-OPS-03). Stateless by construction:
+# the env block below forces ZENITH_STORE=postgres, ZENITH_HOSTED_STORE=postgres and ZENITH_PLATFORM_DB=postgres,
+# so no replica keeps durable state on its own disk and `replicas: 2` is safe. /data is a per-pod emptyDir only
+# because boot writes its data-dir claim there (src/lib/data-lock.ts) under a read-only root. See README.md.
+# The image is a zero-digest placeholder of the image CI publishes (api-image.yml step summary); replace it with
+# the real digest (scripts/deploy/pin-digests.mjs, or kubectl set image) before applying. Never a tag.
+# Secrets/config come from the zenith-api-env Secret (api.env contents); nothing secret is in this file.
+# Apply ONLY after the platform-migrate Job has completed for this release (README.md, "Order").
 # API Deployment for scripts/ops/rolling-upgrade.mjs (PROD-OPS-03). The image below is a placeholder digest:
 # the runbook replaces it with the new digest (kubectl set image); apply this file with a real digest first.
 # Config comes from a Secret you create (api.env contents); nothing secret is in this file.
+#
+# Optional GitHub App (private repository access). Unset, the API boots and the UI reports the App as not configured.
+# To enable it, add to the zenith-api-env Secret (paths only, never secret values):
+#   ZENITH_GITHUB_APP_ID=<numeric App ID>            ZENITH_GITHUB_APP_CLIENT_ID=<OAuth client ID>
+#   ZENITH_GITHUB_APP_PRIVATE_KEY_FILE=/run/zenith-github/app/app-key.pem
+#   ZENITH_GITHUB_APP_CLIENT_SECRET_FILE=/run/zenith-github/app/client-secret
+#   ZENITH_GITHUB_APP_WEBHOOK_SECRET_FILE=/run/zenith-github/webhook/webhook-secret
+#   ZENITH_PLATFORM_ORIGIN=https://<public origin, no trailing slash>
+# and mount the key, client secret and webhook secret from a Secret named zenith-github-app. A Secret volume alone is
+# refused by the server: its files are root-owned symlinks, and the server requires regular files owned by uid 1001,
+# mode 0600, the webhook secret in a uid-1001 0700 directory. The private-copy init container that satisfies this is
+# in docs/platform/operations/GITHUB-APP-SETUP.md ("Kubernetes"); it is not inlined here because
+# scripts/deploy/pin-digests.mjs pins exactly one image per release manifest.
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: zenith-api, labels: {app.kubernetes.io/name: zenith, app.kubernetes.io/component: api}}
@@ -12,18 +33,41 @@ spec:
   template:
     metadata: {labels: {app.kubernetes.io/name: zenith, app.kubernetes.io/component: api}}
     spec:
-      securityContext: {runAsNonRoot: true, runAsUser: 1001, runAsGroup: 1001}
+      securityContext: {runAsNonRoot: true, runAsUser: 1001, runAsGroup: 1001, fsGroup: 1001}
       terminationGracePeriodSeconds: 30
       containers:
         - name: api
-          image: registry.invalid/zenith/api@sha256:0000000000000000000000000000000000000000000000000000000000000000
-          ports: [{containerPort: 3400}]
+          image: ghcr.io/godostroyer/zenith-api@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          ports: [{containerPort: 3400, name: http}]
           envFrom: [{secretRef: {name: zenith-api-env}}]
+          # `env` wins over `envFrom`: these pin the stateless topology whatever the Secret says.
+          env:
+            - {name: ZENITH_STORE, value: postgres}
+            - {name: ZENITH_HOSTED_STORE, value: postgres}
+            - {name: ZENITH_PLATFORM_DB, value: postgres}
+            - {name: ZENITH_DATA, value: /data}
+            - {name: PORT, value: "3400"}
+            - {name: HOSTNAME, value: 0.0.0.0}
           securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
-          readinessProbe: {httpGet: {path: /api/me, port: 3400}, periodSeconds: 10, failureThreshold: 3}
-          livenessProbe: {httpGet: {path: /api/me, port: 3400}, initialDelaySeconds: 45, periodSeconds: 20}
-          volumeMounts: [{name: tmp, mountPath: /tmp}, {name: next-cache, mountPath: /app/.next/cache}]
-      volumes: [{name: tmp, emptyDir: {sizeLimit: 256Mi}}, {name: next-cache, emptyDir: {sizeLimit: 512Mi}}]
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: "2", memory: 2Gi}
+          # /api/healthz: process liveness only (no boot, DB or auth), so a database outage never restarts pods.
+          startupProbe: {httpGet: {path: /api/healthz, port: http}, periodSeconds: 5, timeoutSeconds: 3, failureThreshold: 24}
+          livenessProbe: {httpGet: {path: /api/healthz, port: http}, periodSeconds: 20, timeoutSeconds: 3, failureThreshold: 3}
+          # /api/readyz: boot ok + platform schema current + product store configured (503 with a fixed reason
+          # otherwise). A replica of a release whose schema was not migrated never becomes Ready, so with
+          # maxUnavailable: 0 the rollout stalls on the old ReplicaSet instead of serving a behind schema.
+          readinessProbe: {httpGet: {path: /api/readyz, port: http}, periodSeconds: 10, timeoutSeconds: 4, failureThreshold: 3}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: next-cache, mountPath: /app/.next/cache}
+            - {name: data, mountPath: /data}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 256Mi}}
+        - {name: next-cache, emptyDir: {sizeLimit: 512Mi}}
+        # Per-pod scratch, NOT durable storage: with the env above nothing authoritative is written here.
+        - {name: data, emptyDir: {sizeLimit: 256Mi}}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

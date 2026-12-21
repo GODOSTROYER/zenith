@@ -1,7 +1,8 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import DeploysPage from "@/app/(product)/p/[slug]/deploys/page";
+// The page is a server component now; the history behaviour lives in the client workspace.
+import { DeploysWorkspace as DeploysPage } from "@/app/(product)/p/[slug]/deploys/deploys-workspace";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const mocks = vi.hoisted(() => ({ api: vi.fn(), select: vi.fn(), envCallback: vi.fn() }));
@@ -33,7 +34,8 @@ it("opens the exact scoped deployment even when it is outside the loaded history
   await act(async () => root.render(<DeploysPage />));
   expect(host.querySelector("[data-detail]")?.textContent).toBe("old");
   expect(mocks.select).toHaveBeenCalledWith("env1");
-  await act(async () => host.querySelector("button")!.click());
+  // The management-mode panel renders its own buttons above the history.
+  await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Select recent")!.click());
   mocks.envCallback = vi.fn(mocks.select);
   await act(async () => root.render(<DeploysPage />));
   expect(host.querySelector("[data-detail]")?.textContent).toBe("recent");

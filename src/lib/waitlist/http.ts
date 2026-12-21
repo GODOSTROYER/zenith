@@ -1,3 +1,4 @@
+import { configuredOriginSetting } from "@/lib/auth/public-origin";
 import { createHmac } from "node:crypto";
 import { isIP } from "node:net";
 import { type NextRequest } from "next/server";
@@ -15,7 +16,7 @@ export function sameOrigin(request: NextRequest): void {
   const origin = request.headers.get("origin");
   // Behind a port mapping or proxy, nextUrl.origin is the server's own bind address (HOSTNAME:PORT), not the public origin
   // the browser used. A configured public origin wins, as requireStepUp reads it; a malformed one refuses.
-  const configured = process.env.ZENITH_PLATFORM_ORIGIN ?? process.env.ZENITH_AGENT_ORIGIN;
+  const configured = configuredOriginSetting();
   let expected = request.nextUrl.origin;
   if (configured !== undefined) {
     try { expected = new URL(configured).origin === configured ? configured : ""; } catch { expected = ""; }

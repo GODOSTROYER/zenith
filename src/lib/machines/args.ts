@@ -248,7 +248,7 @@ export const MachineRequestSchema = z
 /** One line per problem, `path: rule`, with no attacker-controlled value echoed back. */
 export function describeIssues(error: z.ZodError): string[] {
   return error.issues.slice(0, 8).map((i) => {
-    const where = i.path.length ? i.path.join(".") : "(args)";
+    const where = i.path.length ? i.path.map(part => typeof part === "symbol" ? "[symbol]" : part).join(".") : "(args)";
     const what =
       i.code === "invalid_value"
         ? "is not one of the allowed values"

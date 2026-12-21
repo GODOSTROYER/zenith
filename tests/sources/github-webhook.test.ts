@@ -115,7 +115,7 @@ describe("GitHub webhook authentication and custody", () => {
     expect((await createGithubWebhookHandler({ db, env: {} })(request(JSON.stringify(data())))).status).toBe(503);
     expect(db).not.toHaveBeenCalled();
   });
-  it.each(["public-file", "public-parent", "hardlink", "symlink", "short", "newline"])("requires real private secret custody: %s", async kind => {
+  it.each(["public-file", "public-parent", "hardlink", "symlink", "short", "short-with-newline", "embedded-newline", "trailing-space", "only-newlines"])("requires real private secret custody: %s", async kind => {
     let configured = file; const alias = path.join(directory, "alias");
     try {
       if (kind === "public-file") await chmod(file, 0o644);
@@ -123,13 +123,32 @@ describe("GitHub webhook authentication and custody", () => {
       if (kind === "hardlink") await link(file, alias);
       if (kind === "symlink") { await symlink(file, alias); configured = alias; }
       if (kind === "short") await writeFile(file, "short");
-      if (kind === "newline") await writeFile(file, Buffer.concat([secret, Buffer.from("\n")]));
+      // Only trailing CR/LF are stripped; the stripped secret must still be 32+ printable bytes.
+      if (kind === "short-with-newline") await writeFile(file, Buffer.concat([secret.subarray(0, 31), Buffer.from("\r\n\n")]));
+      if (kind === "embedded-newline") await writeFile(file, Buffer.concat([secret.subarray(0, 32), Buffer.from("\n"), secret.subarray(32)]));
+      if (kind === "trailing-space") await writeFile(file, Buffer.concat([secret, Buffer.from(" \n")]));
+      if (kind === "only-newlines") await writeFile(file, "\n".repeat(40));
       const db = vi.fn(async (): Promise<Sql> => { throw new Error("SQL must not open"); });
       expect((await createGithubWebhookHandler({ db, env: env("42", configured) })(request(JSON.stringify(data())))).status).toBe(503);
       expect(db).not.toHaveBeenCalled();
     } finally {
       await unlink(alias).catch(() => undefined); await chmod(directory, 0o700); await chmod(file, 0o600); await writeFile(file, secret);
     }
+  });
+  it.each(["\n", "\r\n", "\n\n"])("a secret file ending in %j verifies over the secret without the line ending (204), still refuses a wrong signature (403)", async ending => {
+    try {
+      await writeFile(file, Buffer.concat([secret, Buffer.from(ending)]));
+      const db = vi.fn(async (): Promise<Sql> => { throw new Error("SQL must not open"); });
+      const handler = createGithubWebhookHandler({ db, env: env() });
+      // `request()` signs with the secret bytes without the newline, as GitHub does.
+      expect((await handler(request(JSON.stringify(data("created"))))).status).toBe(204);
+      expect((await handler(request(JSON.stringify(data("created")), { headers: { "x-hub-signature-256": "sha256=" + "0".repeat(64) } }))).status).toBe(403);
+      const withNewline = Buffer.concat([secret, Buffer.from(ending)]);
+      const body = JSON.stringify(data("created"));
+      expect((await handler(request(body, { headers: { "x-hub-signature-256": "sha256=" + createHmac("sha256", withNewline).update(body).digest("hex") } }))).status).toBe(403);
+      expect(await authenticateGithubWebhook(request(JSON.stringify(data())), env())).toMatchObject({ action: "deleted", installationId: 7 });
+      expect(db).not.toHaveBeenCalled();
+    } finally { await writeFile(file, secret); }
   });
   it.each(["created", "unsuspend", "new_permissions_accepted", "added", "ping"])("authenticated %s never grants, rebinds or opens SQL", async action => {
     const db = vi.fn(async (): Promise<Sql> => { throw new Error("SQL must not open"); });

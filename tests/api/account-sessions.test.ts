@@ -41,8 +41,20 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
+// The caller's verified session, and the revocation it must leave behind: GoTrue
+// deleting the refresh tokens does not end access tokens already issued.
+vi.mock("@/lib/supabase/route", () => ({
+  sessionFromRequest: async () =>
+    state.user ? { user: state.user, claims: { sub: state.user.id, session_id: "s-1", iat: 1, exp: 2 } } : null,
+}));
+vi.mock("@/lib/auth/session-revocation", () => ({
+  recordSignOut: async (claims: { session_id: string }, options: { everySession: boolean }) => {
+    state.order.push(`revoke:${claims.session_id}:${options.everySession ? "every-session" : "one"}`);
+  },
+}));
+
 const { DELETE } = await import("@/app/api/account/sessions/route");
-const run = () => (DELETE as unknown as () => Promise<{ appSessionsEnded: number }>)();
+const run = () => (DELETE as unknown as (req: unknown) => Promise<{ appSessionsEnded: number }>)({});
 
 beforeEach(() => {
   state.user = { id: "u-me", email: "me@example.com", name: "Mika" };
@@ -55,7 +67,8 @@ beforeEach(() => {
 describe("sign out everywhere", () => {
   it("ends the hosted app sessions before the identity, and globally", async () => {
     expect(await run()).toEqual({ appSessionsEnded: 2 });
-    expect(state.order).toEqual(["sessions:u-me:signed_out", "signOut"]);
+    // Revoked after GoTrue answers, so a token refreshed meanwhile is covered too.
+    expect(state.order).toEqual(["sessions:u-me:signed_out", "signOut", "revoke:s-1:every-session"]);
     expect(state.signOutScope).toBe("global");
   });
 
@@ -65,6 +78,8 @@ describe("sign out everywhere", () => {
       status: 502,
       message: "Your other sessions were not all ended: network down",
     });
+    // The local refusal is still recorded: it is the part this server can guarantee.
+    expect(state.order).toContain("revoke:s-1:every-session");
   });
 
   it("refuses a caller with no account", async () => {

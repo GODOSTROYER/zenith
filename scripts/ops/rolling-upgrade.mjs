@@ -216,8 +216,10 @@ const quote = (argv) => argv.map((a) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(a) ? a 
 /** The migration Job manifest with its placeholder digest image replaced by the new migration image. */
 export function manifestWithImage({ file, image }) {
   const text = readFileSync(file, "utf8");
-  const replaced = text.replace(/registry\.invalid\/zenith\/migrate@sha256:0{64}/, image);
-  if (replaced === text) throw new UsageError(`${file} has no placeholder migration image (registry.invalid/zenith/migrate@sha256:000...) to substitute`);
+  // The checked-in Job carries the published image name with a zero placeholder digest
+  // (deploy/k8s/platform-migrate-job.yaml); older checkouts used registry.invalid/zenith/migrate.
+  const replaced = text.replace(/(?:ghcr\.io\/godostroyer\/zenith-platform-migrate|registry\.invalid\/zenith\/migrate)@sha256:0{64}/, image);
+  if (replaced === text) throw new UsageError(`${file} has no placeholder migration image (ghcr.io/godostroyer/zenith-platform-migrate@sha256:000...) to substitute`);
   return replaced;
 }
 

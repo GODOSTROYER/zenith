@@ -44,7 +44,7 @@ import {
   type StepStatus,
 } from "@/lib/domain/types";
 import { v1View, v2OnlySections } from "@/lib/resources/upgrade";
-import { monthlyCostUsd } from "@/lib/cost/pricing";
+import { estimateForEnvironment } from "@/lib/cost/environment";
 import { env } from "@/lib/env";
 import { isServerless } from "@/lib/serverless";
 import {
@@ -917,8 +917,8 @@ async function rollback(
     : undefined;
   const costDelta =
     Math.round(
-      (monthlyCostUsd(v1View(target.manifest)) -
-        (current ? monthlyCostUsd(v1View(current.manifest)) : 0)) *
+      (estimateForEnvironment(env, target.manifest).totalUsd -
+        (current ? estimateForEnvironment(env, current.manifest).totalUsd : 0)) *
         100
     ) / 100;
 

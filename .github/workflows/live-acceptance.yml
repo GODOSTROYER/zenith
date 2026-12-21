@@ -181,7 +181,7 @@ jobs:
       ZENITH_LIVE_AWS_LANE: ${{ inputs.lane || 'live' }}
 
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -270,7 +270,7 @@ jobs:
               ;;
           esac
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: hashFiles('scripts/acceptance/aws-live.ts') != ''
         with:
           node-version: '22.23.3'
@@ -409,7 +409,7 @@ jobs:
 
       - name: Assume the sandbox role through GitHub OIDC
         if: hashFiles('scripts/acceptance/aws-live.ts') != ''
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ vars.LIVE_SANDBOX_AWS_ROLE_ARN }}
           aws-region: ${{ vars.LIVE_SANDBOX_AWS_REGION || 'ap-south-1' }}
@@ -453,7 +453,7 @@ jobs:
       # teardown-01 and mix-rehearsal only: the session above has expired by now; recovery below needs a live one.
       - name: Refresh the sandbox session after a long scenario
         if: always() && hashFiles('scripts/acceptance/aws-live.ts') != '' && contains(fromJSON('["teardown-01","mix-rehearsal"]'), inputs.scenario)
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ vars.LIVE_SANDBOX_AWS_ROLE_ARN }}
           aws-region: ${{ vars.LIVE_SANDBOX_AWS_REGION || 'ap-south-1' }}
@@ -479,7 +479,7 @@ jobs:
 
       - name: Publish sanitized AWS evidence and recovery journal
         if: hashFiles('scripts/acceptance/aws-live.ts') != '' && inputs.scenario != 'rel-04'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: aws-live-${{ github.run_id }}
           path: ${{ runner.temp }}/zenith-aws-production/${{ inputs.run_id }}/*.json
@@ -529,7 +529,7 @@ jobs:
 
       - name: Publish PROD-REL-04 drill journals, evidence and receipt
         if: hashFiles('scripts/acceptance/aws-live.ts') != '' && inputs.scenario == 'rel-04'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: aws-live-rel04-${{ github.run_id }}
           # The .txt files are the recorded resume commands (names and paths only, the same text kill-checkpoint.json carries),

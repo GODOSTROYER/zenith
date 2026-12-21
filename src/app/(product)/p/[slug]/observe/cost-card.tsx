@@ -2,13 +2,17 @@
 /**
  * What this environment costs: what is running now, what the working copy
  * would make it, where the money goes, and the budget it is measured against.
- * Every number is an estimate from the price table and says so.
+ *
+ * Every figure is a list-price estimate for this environment's provider and
+ * region, priced on the server (the project payload's `changeset.cost`). The
+ * flat-rate table appears only as a labelled fallback, and Sandbox and
+ * LocalStack figures carry the "Simulated: not billed" chip.
  */
 import { useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
 import { v1View } from "@/lib/resources/upgrade";
-import { monthlyCostUsd, nodeMonthlyCostUsd } from "@/lib/cost/pricing";
-import type { AnyManifest, Revision } from "@/lib/domain/types";
+import { monthlyCostUsd } from "@/lib/cost/pricing";
+import type { AnyManifest, Changeset, Revision } from "@/lib/domain/types";
 import { fmtUsd } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -16,12 +20,19 @@ import { Meter } from "@/components/ui/meter";
 import { Sparkline } from "@/components/ui/sparkline";
 import { Chip } from "@/components/ui/chip";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CostBasisChips, CostProvenance, FLAT_FALLBACK_LABEL } from "@/components/cost/cost-provenance";
+import type { RunningCostBreakdown } from "@/components/cost/running-cost-model";
 import type { RevisionMeta } from "@/components/screens/project-data";
 import { ErrorNote } from "@/components/screens/shared";
 import { useAsync } from "@/components/screens/use-async";
 
 export interface CostCardProps {
+  /** the working copy, for names when nothing is deployed yet */
   working: AnyManifest;
+  /** this environment's changeset from the project payload (deployed → working, priced for the environment) */
+  changeset: Changeset | undefined;
+  /** the deployed revision, per resource; `undefined` until it is loaded or when nothing is deployed */
+  breakdown: RunningCostBreakdown | undefined;
   running: Revision | undefined;
   revisions: RevisionMeta[];
   budget: number | undefined;
@@ -29,10 +40,14 @@ export interface CostCardProps {
   deployed: boolean;
   runningLoading: boolean;
   runningError?: unknown;
+  /** Sandbox or LocalStack, when the payload has not priced the environment yet */
+  simulated?: boolean;
 }
 
 export function CostCard({
   working,
+  changeset,
+  breakdown,
   running,
   revisions,
   budget,
@@ -40,38 +55,45 @@ export function CostCard({
   deployed,
   runningLoading,
   runningError,
+  simulated,
 }: CostCardProps) {
-  const total = monthlyCostUsd(v1View(working));
-  const deployedTotal = running ? monthlyCostUsd(v1View(running.manifest)) : undefined;
-  const delta = deployedTotal === undefined ? 0 : Math.round((total - deployedTotal) * 100) / 100;
+  const cost = changeset?.cost;
+  /** the working copy once deployed here */
+  const total = changeset?.projectedMonthlyUsd ?? Number.NaN;
+  /** what this environment runs now — the server's figure for the deployed revision */
+  const deployedTotal = deployed ? (cost?.currentMonthlyUsd ?? (changeset ? total - changeset.totalCostDeltaUsd : undefined)) : undefined;
+  const delta = changeset?.totalCostDeltaUsd ?? 0;
 
+  // "Largest costs" answers "where does the money go now", so it reads the
+  // DEPLOYED revision. Before the first deploy there is nothing running and
+  // it shows the working copy instead, and says so.
   const top = useMemo(() => {
-    const costView = v1View(working);
-    const nodes = [
-      ...working.services.map((s) => ({ id: s.id, name: s.name, kind: s.kind })),
-      ...working.resources.map((r) => ({ id: r.id, name: r.name, kind: r.kind })),
-    ];
-    return nodes
-      .map((n) => ({ ...n, usd: nodeMonthlyCostUsd(costView, n.id) }))
+    if (deployed) return (breakdown?.rows ?? []).slice(0, 5);
+    if (!cost) return [];
+    const m = v1View(working);
+    const names = new Map<string, { name: string; kind: string }>([
+      ...m.services.map((n) => [n.id, { name: n.name, kind: `service · ${n.kind}` }] as const),
+      ...m.resources.map((n) => [n.id, { name: n.name, kind: `resource · ${n.kind}` }] as const),
+      ...m.routes.map((n) => [n.id, { name: n.host, kind: "route" }] as const),
+    ]);
+    return Object.entries(cost.perNodeMonthlyUsd)
+      .filter(([, usd]) => usd >= 0.005)
+      .map(([id, usd]) => ({ id, name: names.get(id)?.name ?? id, kind: names.get(id)?.kind ?? "", usd }))
       .sort((a, b) => b.usd - a.usd)
       .slice(0, 5);
-  }, [working]);
+  }, [deployed, breakdown, cost, working]);
 
-  const pct = budget ? Math.round((total / budget) * 100) : 0;
+  const pct = budget && Number.isFinite(total) ? Math.round((total / budget) * 100) : 0;
   const tone = !budget ? "signal" : pct > 100 ? "err" : pct > 80 ? "warn" : "ok";
 
   return (
     <Card
       title="Cost & budget"
-      subtitle="Monthly estimates from the price table."
-      actions={<Chip tone="neutral">Estimate</Chip>}
+      subtitle={cost ? "List-price estimates for this environment's provider and region." : "Monthly estimates."}
+      actions={<CostBasisChips cost={cost} simulated={simulated} />}
     >
-      {deployed && !running ? (
-        <div className="space-y-2">
-          {runningLoading ? <Skeleton height={36} width="65%" /> : <p className="text-[14px] text-ink">Deployed cost unavailable</p>}
-          {!!runningError && <p className="text-[12px] text-warn">The deployed revision could not be read. Retry it above to compare costs.</p>}
-          <p className="text-[13px] text-ink-mute">Working copy: <span className="tnum font-mono text-ink">{fmtUsd(total)}</span> / month estimated.</p>
-        </div>
+      {!changeset ? (
+        <Skeleton height={36} width="65%" />
       ) : deployedTotal === undefined ? (
         <>
           <p className="tnum break-all font-mono text-[28px] leading-tight tracking-[-0.04em] text-ink">{fmtUsd(total)}</p>
@@ -85,22 +107,29 @@ export function CostCard({
             {fmtUsd(deployedTotal)}
           </p>
           <p className="mt-1 text-[12.5px] text-ink-faint">
-            est. per month running now — r{running?.number} in {environmentName}
+            est. per month running now{running ? ` — r${running.number}` : ""} in {environmentName}
           </p>
           <p className="mt-3 border-l-2 border-signal pl-3 text-[13px] text-ink-mute">
-            {delta === 0
+            {Math.abs(delta) < 0.005
               ? "The working copy has the same estimated monthly cost."
-              : `The working copy would make it an estimated ${fmtUsd(total)} —${delta > 0 ? "+" : "−"}${fmtUsd(Math.abs(delta))}/month once deployed.`}
+              : `The working copy would make it an estimated ${fmtUsd(total)} — ${fmtUsd(delta, { sign: true })}/month once deployed.`}
           </p>
         </>
       )}
+      <CostProvenance cost={cost} className="mt-2" />
 
       <div className="mt-5 space-y-3">
         <h4 className="text-[13px] font-medium text-ink">
-          Largest costs · working copy
+          Largest costs · {deployed ? (running ? `deployed r${running.number}` : "deployed revision") : "working copy (not deployed)"}
         </h4>
-        {top.length === 0 ? (
-          <p className="text-[13px] text-ink-mute">Nothing in the system yet.</p>
+        {deployed && !breakdown ? (
+          runningLoading ? <Skeleton height={36} /> : (
+            <p className="text-[13px] text-ink-mute">
+              {runningError ? "The deployed revision could not be read. Retry it above to see where the money goes." : "Per-resource costs are not available yet."}
+            </p>
+          )
+        ) : top.length === 0 ? (
+          <p className="text-[13px] text-ink-mute">Nothing with a list price yet.</p>
         ) : (
           top.map((n) => (
             <Meter
@@ -108,10 +137,13 @@ export function CostCard({
               value={n.usd}
               max={top[0].usd || 1}
               tone="signal"
-              label={`${n.name} · ${n.kind}`}
+              label={n.kind ? `${n.name} · ${n.kind}` : n.name}
               hint={`${fmtUsd(n.usd)}/mo est.`}
             />
           ))
+        )}
+        {deployed && breakdown && breakdown.sharedUsd > 0 && (
+          <p className="text-[12px] text-ink-faint">Plus {fmtUsd(breakdown.sharedUsd)}/mo shared networking. <a href="#running-cost" className="underline decoration-line underline-offset-4 hover:text-ink">Full breakdown</a></p>
         )}
       </div>
 
@@ -124,7 +156,7 @@ export function CostCard({
             {/* The bar saturates at 100% — the percentage and the overage below
                 it are what stay true at 150% and at 400%. */}
             <Meter
-              value={total}
+              value={Number.isFinite(total) ? total : 0}
               max={budget}
               tone={tone}
               label={`${environmentName} budget`}
@@ -182,7 +214,10 @@ function RevisionCostTrend({ revisions }: { revisions: RevisionMeta[] }) {
   return (
     <div className="mt-6 border-t border-line pt-4">
       <div className="flex items-center justify-between gap-3">
-        <h4 className="text-[13px] font-medium text-ink">Across revisions</h4>
+        <h4 className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink">
+          Across revisions
+          <Chip tone="warn" title="Revisions are priced in the browser with Zenith's flat-rate table, which is not provider-specific.">{FLAT_FALLBACK_LABEL}</Chip>
+        </h4>
         {!series && (
           <Button size="sm" variant="quiet" busy={busy} onClick={load}>
             Price the last {recent.length}
@@ -203,8 +238,9 @@ function RevisionCostTrend({ revisions }: { revisions: RevisionMeta[] }) {
             </span>
           </div>
           <p className="text-[11.5px] leading-relaxed text-ink-faint">
-            r{series[0].number}–r{series[series.length - 1].number}, each priced with today&apos;s
-            estimate table — not what anything was billed at the time.
+            r{series[0].number}–r{series[series.length - 1].number}, each priced with Zenith&apos;s
+            flat-rate table (not provider list prices, and well below them). Read it for the
+            direction of change, not the amount; nothing here is what was billed.
           </p>
         </div>
       )}

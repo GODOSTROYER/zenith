@@ -53,12 +53,16 @@ const SCOPE_HELP: Record<(typeof SCOPES)[number], string> = {
 };
 
 /**
- * What a fresh screen starts with. `read` is locked on because the credential
- * format requires it; `plan` and `write` are on because preparing a change and
- * dispatching one you approved is what a coding agent is for; `logs`, `export`
- * and `publish` are separate decisions and start off.
+ * What the screen starts with: exactly what the program asked for, plus
+ * `read`, which the credential format requires. It used to pre-tick a fixed
+ * read,plan,write, so a terminal that asked for read,plan was issued write
+ * (auth audit M2). The person may untick, never add: a scope the program did
+ * not request is shown but disabled, and the server refuses it too.
  */
-const DEFAULT_SCOPES = ["read", "plan", "write"];
+export function requestedScopeSet(requested: readonly string[]): string[] {
+  const asked = new Set(["read", ...requested]);
+  return SCOPES.filter((scope) => asked.has(scope));
+}
 
 /** Offered lifetimes. The server refuses anything above `maxDays` regardless. */
 const DAY_CHOICES = [1, 7, 30];
@@ -90,7 +94,7 @@ export default function LinkApproval() {
   const [projectIds, setProjectIds] = useState<string[]>([]);
   const [narrowEnvironments, setNarrowEnvironments] = useState(false);
   const [environmentIds, setEnvironmentIds] = useState<string[]>([]);
-  const [scopes, setScopes] = useState<string[]>(DEFAULT_SCOPES);
+  const [scopes, setScopes] = useState<string[]>(["read"]);
   const [days, setDays] = useState(30);
   const [label, setLabel] = useState("");
   const outcomeRef = useRef<HTMLDivElement>(null);
@@ -107,6 +111,7 @@ export default function LinkApproval() {
       setRequest(data);
       // The server puts the workspace this browser is already looking at first.
       setWorkspaceId(data.workspaces[0]?.id ?? "");
+      setScopes(requestedScopeSet(data.requestedScopes));
       setLabel(data.client.label ?? "");
       setDays(Math.min(30, data.maxDays));
     } catch (e) {
@@ -381,13 +386,15 @@ export default function LinkApproval() {
               <fieldset className="min-w-0">
                 <legend className="text-[13px] font-medium text-ink">Permitted operations</legend>
                 <p className="mt-0.5 mb-2 text-[12px] text-ink-faint">
-                  Read is always included. Approving a proposal is still a separate act by a
-                  person, whatever is ticked here.
+                  Starts as exactly what the program asked for; you can untick, not add. Read is
+                  always included. Approving a proposal is still a separate act by a person,
+                  whatever is ticked here.
                 </p>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {SCOPES.map((scope) => {
                     const locked = scope === "read";
                     const roleBlocked = viewer && (scope === "write" || scope === "publish");
+                    const notRequested = !requestedScopeSet(request.requestedScopes).includes(scope);
                     return (
                       <Checkbox
                         key={scope}
@@ -395,14 +402,18 @@ export default function LinkApproval() {
                         help={
                           roleBlocked
                             ? `${SCOPE_HELP[scope]} Your role in this workspace is viewer, so you cannot grant it.`
-                            : SCOPE_HELP[scope]
+                            : notRequested
+                              ? `${SCOPE_HELP[scope]} The program did not ask for this.`
+                              : SCOPE_HELP[scope]
                         }
-                        checked={!roleBlocked && scopes.includes(scope)}
-                        disabled={locked || roleBlocked}
+                        checked={!roleBlocked && !notRequested && scopes.includes(scope)}
+                        disabled={locked || roleBlocked || notRequested}
                         disabledReason={
                           locked
                             ? "Read is the minimum any agent needs and cannot be removed."
-                            : "Only an editor or admin can grant write or publish."
+                            : roleBlocked
+                              ? "Only an editor or admin can grant write or publish."
+                              : "You can grant less than the program asked for, never more. Run zenith login again with the scopes it needs."
                         }
                         onChange={(on) =>
                           setScopes((values) =>

@@ -1,0 +1,10 @@
+$ tar -tzvf zenith-integration-mxgj98b8-sandbox.tar.gz
+drwxr-xr-x zenith/zenith     0 2026-12-09 19:42 zenith-integration-mxgj98b8-sandbox/
+-rw-r--r-- zenith/zenith  8242 2026-12-09 19:42 zenith-integration-mxgj98b8-sandbox/README.md
+-rw-r--r-- zenith/zenith   109 2026-12-09 19:42 zenith-integration-mxgj98b8-sandbox/backend.tf.json
+-rw-r--r-- zenith/zenith 46800 2026-12-09 19:42 zenith-integration-mxgj98b8-sandbox/main.tf.json
+-rw-r--r-- zenith/zenith   311 2026-12-09 19:42 zenith-integration-mxgj98b8-sandbox/providers.tf.json
+-rw-r--r-- zenith/zenith   277 2026-12-09 19:42 zenith-integration-mxgj98b8-sandbox/versions.tf.json
+-rw-r--r-- zenith/zenith  4241 2026-12-09 19:42 zenith-integration-mxgj98b8-sandbox/.terraform.lock.hcl
+-rw-r--r-- zenith/zenith   145 2026-12-09 19:42 zenith-integration-mxgj98b8-sandbox/.gitignore
+-rw-r--r-- zenith/zenith  4939 2026-12-09 19:42 zenith-integration-mxgj98b8-sandbox/zenith-workspace.json

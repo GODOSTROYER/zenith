@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Boxes } from "lucide-react";
 import { db, readAuditPageAsync, runInStoreScope } from "@/lib/db/store";
-import { v1View } from "@/lib/resources/upgrade";
-import { monthlyCostUsd } from "@/lib/cost/pricing";
+import { environmentPricer } from "@/lib/cost/environment";
+import { estimateManifestCost } from "@/lib/cost/estimate";
 import { diffManifests } from "@/lib/domain/graph";
 import { emptyManifest, type Deployment, type AnyManifest } from "@/lib/domain/types";
 import { fmtUsd } from "@/lib/format";
@@ -11,6 +11,9 @@ import { currentWorkspace } from "@/lib/server/context";
 import { EmptyState } from "@/components/ui/empty-state";
 import { TimeAgo } from "@/components/ui/time-ago";
 import { ActorDot } from "@/components/screens/shared";
+import { FLAT_FALLBACK_LABEL, SimulatedChip } from "@/components/cost/cost-provenance";
+import { pendingChangeCount } from "@/components/cost/running-cost-model";
+import { Chip } from "@/components/ui/chip";
 import { Greeting } from "./greeting";
 import { LiveRefresh } from "./live-refresh";
 import { ProjectGrid } from "./project-grid";
@@ -82,10 +85,17 @@ async function renderOverview() {
       lastSuccess.set(dep.environmentId, dep);
   }
 
+  /** deployed cost that runs on Sandbox or LocalStack: estimated, never billed */
+  let simulatedDeployedUsd = 0;
+  /** reasons any figure on this screen fell back to the flat-rate table */
+  const fallbacks = new Set<string>();
+
   const rows: ProjectRow[] = projects.map((p) => {
     const envs = data.environments.filter((e) => e.projectId === p.id);
-    const working = monthlyCostUsd(v1View(p.workingManifest));
     let deployedUsd = 0;
+    /** the working copy priced for one of its environments (production first) */
+    let working: number | undefined;
+    let workingFromProd = false;
     let lastDeployedAt: string | undefined;
 
     const environments: EnvRow[] = envs.map((e) => {
@@ -97,9 +107,19 @@ async function renderOverview() {
       const deployed: AnyManifest | undefined = e.deployedRevisionId
         ? revisions.get(e.deployedRevisionId)?.manifest
         : undefined;
-      if (deployed) deployedUsd += monthlyCostUsd(v1View(deployed));
-      // The same diff the project screen shows, against what this env runs.
-      const changeset = diffManifests(deployed ?? emptyManifest(), p.workingManifest);
+      // The same diff the project screen shows, against what this env runs,
+      // priced from the dated catalog for this environment's provider/region.
+      const changeset = diffManifests(deployed ?? emptyManifest(), p.workingManifest, environmentPricer(e));
+      if (changeset.cost?.basis === "flat_fallback") fallbacks.add(changeset.cost.label);
+      if (deployed) {
+        const usd = changeset.cost?.currentMonthlyUsd ?? 0;
+        deployedUsd += usd;
+        if (changeset.cost?.simulated) simulatedDeployedUsd += usd;
+      }
+      if (working === undefined || (!workingFromProd && e.class === "production")) {
+        working = changeset.projectedMonthlyUsd;
+        workingFromProd = e.class === "production";
+      }
       const done = lastSuccess.get(e.id);
       const at = done?.endedAt ?? done?.createdAt;
       if (at && (!lastDeployedAt || lastDeployedAt < at)) lastDeployedAt = at;
@@ -114,7 +134,7 @@ async function renderOverview() {
         providerLabel,
         ...envStatus(e, latestDeploy.get(e.id)),
         revision,
-        pending: changeset.items.length,
+        pending: pendingChangeCount(changeset),
         lastDeployedAt: at,
         projectedUsd: changeset.projectedMonthlyUsd,
         budgetUsd: e.policies.budgetUsdMonthly,
@@ -125,7 +145,8 @@ async function renderOverview() {
       id: p.id,
       name: p.name,
       slug: p.slug,
-      workingUsd: working,
+      // No environment yet: the AWS us-east-1 list price, the catalog's default.
+      workingUsd: working ?? estimateManifestCost(p.workingManifest, { provider: "aws", region: "us-east-1", simulated: false }).totalUsd,
       deployedUsd: Math.round(deployedUsd * 100) / 100,
       openFindings: data.findings.filter((f) => f.projectId === p.id && f.status === "open").length,
       pending: environments.reduce((n, e) => Math.max(n, e.pending), 0),
@@ -163,18 +184,29 @@ async function renderOverview() {
           <div className="flex flex-wrap gap-x-8 gap-y-3">
             <p
               className="tnum font-mono text-[18px] text-ink"
-              title="Estimated monthly cost of every project's working system definition, at list prices."
+              title="Estimated monthly cost of every project's working system definition, at list prices for its production environment (or its first environment)."
             >
               {fmtUsd(workspaceWorking)}
               <span className="mt-1 block font-sans text-[12px] text-ink-faint">Working / month · estimate</span>
             </p>
             <p
               className="tnum font-mono text-[18px] text-ink"
-              title="Estimated monthly cost of what this workspace is actually running now."
+              title="Estimated monthly cost of what this workspace is actually running now, at list prices for each environment's provider and region."
             >
               {fmtUsd(workspaceDeployed)}
               <span className="mt-1 block font-sans text-[12px] text-ink-faint">Deployed / month · estimate</span>
+              {simulatedDeployedUsd > 0 && (
+                <span className="mt-1 flex flex-wrap items-center gap-1.5 font-sans text-[12px] text-ink-faint">
+                  <SimulatedChip />
+                  {fmtUsd(Math.round(simulatedDeployedUsd * 100) / 100)} of it
+                </span>
+              )}
             </p>
+            {fallbacks.size > 0 && (
+              <span className="self-start">
+                <Chip tone="warn" title={[...fallbacks].join(" ")}>{FLAT_FALLBACK_LABEL}</Chip>
+              </span>
+            )}
           </div>
         )}
       </header>

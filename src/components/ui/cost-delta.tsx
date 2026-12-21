@@ -19,6 +19,15 @@ export interface CostDeltaProps {
  * and pick up a warn tint past $25/mo. Always an estimate, so the default unit says so.
  */
 export function CostDelta({ usd, suffix = "/mo est.", bare = false, className }: CostDeltaProps) {
+  if (!Number.isFinite(usd)) {
+    return (
+      <span title="This change could not be priced." className={cx("tnum inline-flex items-baseline gap-0.5 font-mono text-[12.5px] text-ink-faint", className)}>
+        {fmtUsd(usd)}
+        {!bare && <span>{suffix}</span>}
+        <span className="sr-only"> (cost unknown)</span>
+      </span>
+    );
+  }
   const zero = Math.abs(usd) < 0.005;
   const saving = usd < 0 && !zero;
   const notable = usd > NOTABLE_INCREASE_USD;

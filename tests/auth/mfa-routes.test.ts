@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({ claims: vi.fn(), user: vi.fn(), approve: vi.fn
 vi.mock("@/lib/controlplane/db/open", async (original) => ({ ...await original<typeof import("@/lib/controlplane/db/open")>(), platformDb: async () => ({}) }));
 vi.mock("@/lib/controlplane/db/repos/workspace-mfa-controls", () => ({ getWorkspaceMfaControls: mocks.controls, putWorkspaceMfaControls: vi.fn() }));
 vi.mock("@supabase/ssr", () => ({ createServerClient: () => ({ auth: { getClaims: mocks.claims, getUser: mocks.user } }) }));
-vi.mock("@/lib/supabase/env", () => ({ SUPABASE_URL: "http://auth.test", SUPABASE_PUBLIC_KEY: "", isSupabaseConfigured: () => mocks.configured }));
+vi.mock("@/lib/supabase/env", () => ({ SUPABASE_URL: "http://auth.test", SUPABASE_PUBLIC_KEY: "", isSupabaseConfigured: () => mocks.configured, isDemoMode: () => true }));
 vi.mock("@/lib/supabase/route", () => ({ sessionUserFromRequest: async () => mocks.configured ? { id: mocks.id, email: `${mocks.id}@example.test`, name: mocks.id } : null }));
 vi.mock("@/lib/server/boot", () => ({ ensureBoot: async () => undefined }));
 vi.mock("@/lib/waitlist/enforcement", () => ({ requireProductRequestAccess: async () => undefined }));
@@ -74,7 +74,8 @@ const privileged = [
   ["/api/platform/v1/standing-grants", "POST"], ["/api/platform/v1/standing-grants/grant/revoke", "POST"], ["/api/platform/v1/mixed-output-preauthorizations", "POST"], ["/api/platform/v1/mixed-output-preauthorizations/preauth/revoke", "POST"],
   ["/api/platform/v1/runners/tokens", "POST"], ["/api/platform/v1/runners/runner/revoke", "POST"], ["/api/platform/v1/machines/machine/revoke", "POST"],
   ["/api/platform/v1/coding-agent/runs", "POST"], ["/api/platform/v1/coding-agent/runs/run/adopt", "POST"], ["/api/platform/v1/coding-agent/runs/run/cancel", "POST"], ["/api/platform/v1/coding-agent/runs/run/resume", "POST"],
-  ["/api/platform/v1/github/binding", "POST"], ["/api/platform/v1/github/binding/unbind", "POST"], ["/api/platform/v1/github/callback", "GET"],
+  ["/api/platform/v1/coding-agent/runs/run", "DELETE"],
+  ["/api/platform/v1/github/binding", "POST"], ["/api/platform/v1/github/binding/unbind", "POST"], ["/api/platform/v1/github/binding/sync", "POST"], ["/api/platform/v1/github/callback", "GET"], ["/api/platform/v1/github/discovery", "POST"], ["/api/platform/v1/github/project-source", "POST"], ["/api/platform/v1/coding-agent/runs/run/handoff", "POST"],
   ["/api/integrations/plugins", "POST"], ["/api/integrations/plugins/review", "POST"], ["/api/integrations/plugins/revoke", "POST"], ["/api/integrations/plugins/tokens", "POST"], ["/api/integrations/plugins/tokens/revoke", "POST"],
   ["/api/integrations/agent/review", "POST"], ["/api/integrations/agent/grants", "POST"], ["/api/integrations/agent/link/approve", "POST"], ["/api/integrations/agent/link/revoke", "POST"],
   ["/api/workspace/ownership", "POST"], ["/api/workspace/members/member", "PATCH"], ["/api/workspace/members/member", "DELETE"], ["/api/workspace/invites", "POST"], ["/api/workspace/invites/invite/resend", "POST"], ["/api/workspace/invites/invite", "DELETE"],
@@ -168,8 +169,23 @@ describe("concrete approval, action and MFA routes", () => {
     expect(mocks.action).toHaveBeenCalledOnce();
   });
   it("does not mistake a bogus Authorization header for verified machine transport", async () => {
+    // With agent control off, D4 refuses a `za_` bearer inside this guard with
+    // 401. Turn it on so the test proves the credential check itself refuses.
+    vi.stubEnv("ZENITH_AGENT_CONTROL", "1");
     mocks.claims.mockResolvedValue(answer("aal1"));
     expect((await actionRoute(request("/api/actions/deploy.cancel", { mode: "execute" }, "POST", { authorization: "Bearer invalid" }), ctx)).status).toBe(403);
+    expect(mocks.action).not.toHaveBeenCalled();
+  });
+  it("applies the agent kill switch (D4) to za_ bearers only", async () => {
+    vi.stubEnv("ZENITH_AGENT_CONTROL", "0");
+    mocks.claims.mockResolvedValue(answer("aal1"));
+    const za = await actionRoute(request("/api/actions/deploy.cancel", { mode: "execute" }, "POST", { authorization: "Bearer za_disabled" }), ctx);
+    expect(za.status).toBe(401);
+    expect(JSON.stringify(await za.json())).toContain("ZENITH_AGENT_CONTROL");
+    // Any other bearer kind (e.g. a workspace API key) is not governed by the
+    // agent switch: it falls through to ordinary credential verification.
+    const other = await actionRoute(request("/api/actions/deploy.cancel", { mode: "execute" }, "POST", { authorization: "Bearer zk_other" }), ctx);
+    expect(other.status).toBe(403);
     expect(mocks.action).not.toHaveBeenCalled();
   });
   it("only the server-confirmed AAL2 session completes the MFA flow", async () => {

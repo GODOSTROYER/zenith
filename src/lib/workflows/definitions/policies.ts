@@ -104,7 +104,7 @@ export const NON_RETRYABLE_TYPES: string[] = [
   FAILURE_TYPES.notImplemented,
 ];
 
-const backoff = (maximumAttempts: number, maximumInterval: string): RetryPolicy => ({
+const backoff = (maximumAttempts: number, maximumInterval: NonNullable<RetryPolicy["maximumInterval"]>): RetryPolicy => ({
   initialInterval: "1s",
   backoffCoefficient: 2,
   maximumInterval,
@@ -132,9 +132,9 @@ const TERMINAL_WRITE_RETRY: RetryPolicy = {
 
 const HEARTBEAT = "60s";
 
-const read = (startToCloseTimeout: string): ActivityOptions => ({ startToCloseTimeout, retry: READ_RETRY });
+const read = (startToCloseTimeout: NonNullable<ActivityOptions["startToCloseTimeout"]>): ActivityOptions => ({ startToCloseTimeout, retry: READ_RETRY });
 
-const mutating = (startToCloseTimeout: string): ActivityOptions => ({
+const mutating = (startToCloseTimeout: NonNullable<ActivityOptions["startToCloseTimeout"]>): ActivityOptions => ({
   startToCloseTimeout,
   heartbeatTimeout: HEARTBEAT,
   retry: MUTATING_RETRY,

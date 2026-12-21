@@ -37,7 +37,8 @@ export const metadata: Metadata = {
   },
 };
 /**
- * Static. The front door is the same page for everyone, so it is built once.
+ * Same content for everyone. It was built once (static) until the nonce CSP;
+ * see the note on `dynamic` below.
  *
  * What used to make it dynamic was the CTA: it needed the session
  * (`getSessionUser`, which reads cookies) and the workspace count (`db()`).
@@ -61,8 +62,15 @@ export const metadata: Metadata = {
  * That is the trade: `"error"` would refuse the build instead of handing back
  * an empty cookie jar. Worth switching to if this page ever grows a reason to
  * read a request at all.
+ *
+ * It grew one: the nonce Content-Security-Policy (src/lib/security/csp.ts).
+ * A prerendered page carries no per-request nonce, so under that policy every
+ * framework script on it would be blocked. Now `force-dynamic`, declared for
+ * the same reason as above: visible in the build output (ƒ, not ○). The page
+ * still reads nothing per request itself; the render is cheap (ensureEngine()
+ * is idempotent), and the root layout supplies the nonce.
  */
-export const dynamic = "force-static";
+export const dynamic = "force-dynamic";
 
 /** Gimbal's panel sits above the keyboard on phones instead of behind it. */
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#08090d", interactiveWidget: "resizes-content" };

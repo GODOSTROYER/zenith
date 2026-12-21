@@ -2,6 +2,7 @@ import { AuthInvalidJwtError, AuthRetryableFetchError } from "@supabase/supabase
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { updateSession } from "@/lib/supabase/middleware";
+import { SESSION_COOKIE_MAX_AGE } from "@/lib/supabase/cookies";
 
 const mocks = vi.hoisted(() => ({ getClaims: vi.fn() }));
 type CookieWrite = {
@@ -123,7 +124,9 @@ describe("session middleware", () => {
     const actualLocation = response.headers.get("location");
     expect(actualLocation ? new URL(actualLocation).pathname : null).toBe(location);
     expect(response.cookies.get(refreshedCookie.name)).toMatchObject({
-      name: refreshedCookie.name, value: refreshedCookie.value, ...refreshedCookie.options,
+      // Flags pass through; the lifetime is the app's 7-day sliding max-age,
+      // never what the library asked for (it always asks 400 days — C2).
+      name: refreshedCookie.name, value: refreshedCookie.value, ...refreshedCookie.options, maxAge: SESSION_COOKIE_MAX_AGE,
     });
     expect(request.cookies.get(refreshedCookie.name)?.value).toBe(refreshedCookie.value);
     if (status === 401) expect(response.headers.get("cache-control")).toBe("no-store");

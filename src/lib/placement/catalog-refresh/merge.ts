@@ -19,10 +19,15 @@
 import { SKU_ROLE_MAP } from "@/lib/placement/capabilities";
 import { allExtendedSkus, costDimensionCoverage, type DimensionCoverage } from "@/lib/placement/extended-costs";
 import { parseCatalog, PlacementCatalogError } from "@/lib/placement/pricebook";
-import type { CatalogSnapshotRecord, PriceCatalog, PriceEntry } from "@/lib/placement/types";
+import { GB_PER_GIB, type CatalogSnapshotRecord, type PriceCatalog, type PriceEntry } from "@/lib/placement/types";
 import { RefreshError, type PriceObservation, type SnapshotEntry } from "@/lib/placement/catalog-refresh/types";
 
 export const DEFAULT_MAX_CHANGE_RATIO = 0.5;
+
+/** A per-GiB price (and GiB tier boundaries) restated per decimal GB. */
+export function perGbFromPerGib<T extends { usd: number; tiers?: { fromGb: number; usd: number }[] }>(o: T): Pick<T, "usd" | "tiers"> {
+  return { usd: o.usd / GB_PER_GIB, ...(o.tiers ? { tiers: o.tiers.map((t) => ({ fromGb: t.fromGb * GB_PER_GIB, usd: t.usd / GB_PER_GIB })) } : {}) } as Pick<T, "usd" | "tiers">;
+}
 
 export interface RefreshOptions {
   base: PriceCatalog;
@@ -150,6 +155,10 @@ export function applyRefresh(options: RefreshOptions): { catalog: PriceCatalog; 
       continue;
     }
     touched.add(k);
+    // The catalog records that this SKU is published per GiB (GCP quotes GiBy):
+    // keep the published figure in `listed` and store per decimal GB.
+    const listed = old.listed?.per === "GiB" ? { usd: o.usd, per: "GiB" as const } : undefined;
+    if (listed) Object.assign(o, perGbFromPerGib(o));
     const ratio = old.usd > 0 ? (o.usd - old.usd) / old.usd : undefined;
     const large = (ratio !== undefined && Math.abs(ratio) > maxRatio) || (old.usd > 0 && o.usd === 0);
     const change: PriceChange = { provider: o.provider, region: o.region, sku: o.sku, from: old.usd, to: o.usd, ...(ratio !== undefined ? { ratio: Math.round(ratio * 1e4) / 1e4 } : {}), applied: true };
@@ -163,12 +172,12 @@ export function applyRefresh(options: RefreshOptions): { catalog: PriceCatalog; 
     const sameTiers = JSON.stringify(old.tiers ?? null) === JSON.stringify(o.tiers ?? null);
     if (old.usd === o.usd && sameTiers && old.verification === "official_api") {
       report.unchangedCount += 1;
-      entries[at] = { ...old, note };
+      entries[at] = { ...old, note, ...(listed ? { listed } : {}) };
       continue;
     }
     if (old.usd !== o.usd || !sameTiers) report.updated.push(change);
     else report.unchangedCount += 1;
-    const next: PriceEntry = { ...old, usd: o.usd, verification: "official_api", note };
+    const next: PriceEntry = { ...old, usd: o.usd, verification: "official_api", note, ...(listed ? { listed } : {}) };
     if (o.tiers) next.tiers = o.tiers;
     else delete next.tiers;
     entries[at] = next;

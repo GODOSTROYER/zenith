@@ -64,6 +64,7 @@ const attacks: Attack[] = [
   { file: "api/environments/[id]/deployments/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/environments/${a}/deployments`, handler: A(() => import("@/app/api/environments/[id]/deployments/route") as never, "GET") },
   { file: "api/environments/[id]/drift/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/environments/${a}/drift`, handler: A(() => import("@/app/api/environments/[id]/drift/route") as never, "GET") },
   { file: "api/environments/[id]/export/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/environments/${a}/export`, handler: A(() => import("@/app/api/environments/[id]/export/route") as never, "GET") },
+  { file: "api/environments/[id]/workspace/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/environments/${a}/workspace`, handler: A(() => import("@/app/api/environments/[id]/workspace/route") as never, "GET") },
   { file: "api/environments/[id]/plan-steps/route.ts", method: "POST", params: ["id"], url: ([a]) => `/api/environments/${a}/plan-steps`, handler: A(() => import("@/app/api/environments/[id]/plan-steps/route") as never, "POST"), body: {} },
   { file: "api/health/[envId]/route.ts", method: "GET", params: ["envId"], url: ([a]) => `/api/health/${a}`, handler: A(() => import("@/app/api/health/[envId]/route") as never, "GET") },
   { file: "api/logs/[envId]/[serviceId]/route.ts", method: "GET", params: ["envId", "serviceId"], url: ([a, b]) => `/api/logs/${a}/${b}`, handler: A(() => import("@/app/api/logs/[envId]/[serviceId]/route") as never, "GET") },

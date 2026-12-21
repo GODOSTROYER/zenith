@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { WAVE6, commandsForRequirement, wave6Manifest } from "../../scripts/ci/wave6-gates.mjs";
 import { manifestFor } from "../../scripts/ci/gate-manifest.mjs";
+import { namePatternFor } from "../../scripts/ci/wave6-manifest.mjs";
 import { reportFailures } from "./assert-lane-report.mjs";
 import { CHECKS as J2_CHECKS } from "../e2e/default/receipt.mjs";
 import { UX_IDS } from "../e2e/default/ux-receipt.mjs";
@@ -18,6 +19,14 @@ describe("closed Wave 6 integration registry", () => {
       expect(plan.status).toBe("implementation_complete_verification_pending");
       expect(plan.commands.length, row.id).toBeGreaterThan(0);
     }
+  });
+  it("selects each gated case by the \" > \"-joined title path Vitest 5 matches --testNamePattern against", () => {
+    for (const item of WAVE6.gatedCases) {
+      const titles = [item.ancestorSuite, item.suite, item.test].filter(Boolean);
+      if (titles.join(" ") !== item.fullName) continue; // an intermediate describe is not recorded separately
+      expect(new RegExp(namePatternFor(item.fullName)).test(titles.join(" > ")), item.id).toBe(true);
+    }
+    expect(new RegExp(namePatternFor("a.b c")).test("axb > c")).toBe(false);
   });
   it("exposes owner-run lanes through the canonical manifest without enabling credentials or gates", () => {
     for (const lane of new Set(WAVE6.gatedCases.map((item: { lane: string }) => item.lane))) {

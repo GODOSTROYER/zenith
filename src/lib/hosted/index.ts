@@ -53,10 +53,12 @@ export function assertHostedPreconditions(): void {
         "Fix: set SUPABASE_DB_URL to the Supavisor transaction-mode pooler URI (port 6543) from the Supabase dashboard, or set ZENITH_HOSTED_STORE=sqlite for the embedded control authority."
     );
   if (!hostedMode()) return;
+  // ZENITH_DEMO_MODE=1 does not excuse this: hosted mode serves private apps
+  // to other people, and the auth-off demo makes every visitor an admin.
   if (!isSupabaseConfigured())
     throw new Error(
       "ZENITH_HOSTED_MODE=1 needs an identity provider, and no Supabase keys are set. " +
-        "Fix: set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in .env.local, or unset ZENITH_HOSTED_MODE for local demo mode."
+        "Fix: set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in .env.local, or unset ZENITH_HOSTED_MODE and set ZENITH_DEMO_MODE=1 for the local, auth-off demo."
     );
   if (!nodeMeetsFloor())
     throw new Error(

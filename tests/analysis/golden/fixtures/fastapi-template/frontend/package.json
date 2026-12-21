@@ -1,0 +1,19 @@
+{
+  "name": "frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.build.json && vite build",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "@tanstack/react-router": "1.19.1"
+  },
+  "devDependencies": {
+    "vite": "^5.4.14",
+    "@playwright/test": "^1.45.2"
+  }
+}

@@ -64,6 +64,8 @@ export interface TableProps<T> {
   onSelectRow?: (row: T) => void;
   selectedKey?: string;
   rowClassName?: (row: T) => string | undefined;
+  /** extra `data-*` attributes per row, e.g. test hooks */
+  rowData?: (row: T) => Record<`data-${string}`, string | undefined>;
   /** default true; needs a scroll container to have anything to stick to */
   stickyHeader?: boolean;
   /** vertical scroll cap for the wrapper; a number is px */
@@ -106,6 +108,7 @@ export function Table<T>({
   onSelectRow,
   selectedKey,
   rowClassName,
+  rowData,
   stickyHeader = true,
   maxHeight,
   empty,
@@ -236,6 +239,7 @@ export function Table<T>({
               const current = selectedKey !== undefined && key === selectedKey;
               return (
                 <tr
+                  {...rowData?.(row)}
                   key={key}
                   aria-current={current ? "true" : undefined}
                   tabIndex={selectable ? (key === tabRow ? 0 : -1) : undefined}

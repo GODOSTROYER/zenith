@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
   // in docs/RUNNING.md keeps working.
   output: "standalone",
 
+  // Next 16 `next dev` otherwise writes AGENTS.md/CLAUDE.md agent instructions
+  // into the repository root; keep dev and CI checkouts unchanged.
+  agentRules: false,
+
   // The broker reads its committed wasm and sibling hash manifest at runtime.
   // Product actions and older agent routes can reach it through the action
   // bridge too, so include the bundle for every API route, not just REST/MCP v3.
@@ -63,9 +67,54 @@ const nextConfig: NextConfig = {
   // builds here; .data is still copied. It applies normally on Linux, which is
   // where Docker and CI build, and the image is protected either way because
   // .dockerignore keeps .data out of the build context entirely.
+  //
+  // Next 16 builds with Turbopack, whose tracer cannot bound the runtime data
+  // paths in the file stores (src/lib/hosted/data/open.ts, tofu/runner.ts,
+  // hosted/build/recipe.ts, secrets/file-backend.ts, compute-catalog/store.ts,
+  // ...) and so matches the whole repository. That put ~280 MB into 256 of
+  // the 305 server functions, over Vercel's 250 MB function limit, and the
+  // production deploy failed. Nothing at run time reads docs/, tests/ or go/
+  // (supabase/migrations, fixtures/, workers/ and deploy/ ARE read, so they
+  // stay traced), and the TypeScript build cache is never needed.
   outputFileTracingExcludes: {
-    "**": [".data/**", ".data-smoke/**", ".data-shots/**"],
+    "**": [
+      ".data/**", ".data-smoke/**", ".data-shots/**",
+      "docs/**", "tests/**", "go/**", "tsconfig.tsbuildinfo",
+    ],
+  },
+
+  // One headers config for the whole app (see docs/fixes/2026-12-09/auth-hardening.md).
+  //  - BASELINE on every path: anti-framing, nosniff and a restrictive
+  //    Permissions-Policy. Values are exactly the hosted gateway's
+  //    (src/lib/hosted/gateway/guard.ts), so a rewritten hosted-app response
+  //    can never carry two disagreeing values.
+  //  - SENSITIVE pages (sign-in, agent-credential consent, invites, MFA,
+  //    account/admin): additionally `frame-ancestors 'none'` and a referrer
+  //    policy. A framed /agent/link "Approve" is a one-click credential grant.
+  async headers() {
+    return [
+      { source: "/:path*", headers: BASELINE_SECURITY_HEADERS },
+      ...SENSITIVE_PAGES.map((source) => ({ source, headers: ANTI_FRAMING_HEADERS })),
+    ];
   },
 };
+
+export const BASELINE_SECURITY_HEADERS = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+];
+
+export const SENSITIVE_PAGES = [
+  "/login", "/signup", "/forgot-password", "/reset-password",
+  "/agent/link", "/invite", "/integrations", "/workspace",
+  "/account", "/account/:path*", "/admin", "/admin/:path*", "/onboarding",
+];
+export const ANTI_FRAMING_HEADERS = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+];
 
 export default nextConfig;

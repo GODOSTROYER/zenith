@@ -31,6 +31,9 @@ export const NEEDS: Record<string, Role> = {
   "env.setBudget": "admin",
   "env.setConnection": "admin",
   "env.updatePolicies": "admin",
+  // D3: how Zenith runs an environment, and which cloud/region it targets.
+  "env.setManagementMode": "editor",
+  "env.setTarget": "editor",
   "connection.check": "editor",
   "connection.create": "admin",
   "connection.disconnect": "admin",

@@ -1,5 +1,5 @@
 /** Real broker/OPA and PGlite SQL. Session and bearer identity are explicit test fakes; no cloud is contacted. */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -85,8 +85,10 @@ function resetProductScope() {
     environments: [{ id: h.ids.envAProd, projectId: h.ids.projA, name: "Production", class: "production" }, { id: h.ids.envBProd, projectId: h.ids.projB, name: "Foreign", class: "production" }] as Environment[],
   });
 }
+afterEach(() => { vi.unstubAllEnvs(); });
 beforeEach(async () => {
   vi.restoreAllMocks();
+  vi.stubEnv("ZENITH_AGENT_CONTROL", "1"); // D4 kill switch: za_ bearers authenticate only when agent control is on
   stepUp.aal = "aal2"; stepUp.policyAvailable = true;
   credential.token = `za_${randomUUID()}`;
   credential.verify.mockReset().mockImplementation(async (authorization: string) => {

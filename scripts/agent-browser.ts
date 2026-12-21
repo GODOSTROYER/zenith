@@ -103,14 +103,18 @@ const PAGE = {
   approved: /return to your terminal|you can go back to your terminal/i,
 } as const;
 
-/** The six scopes, and what the screen must do with each by default. */
+/**
+ * The six scopes, and what the screen must do with each by default. The screen starts with exactly what the
+ * terminal requested (this gate requests read, plan, write and logs; see `requestedScopes` below) plus `read`.
+ * A scope the program did not request is shown but disabled: the person can untick, never add (auth audit M2).
+ */
 const SCOPES = [
   { name: "read", checked: true, locked: true },
   { name: "plan", checked: true, locked: false },
   { name: "write", checked: true, locked: false },
-  { name: "logs", checked: false, locked: false },
-  { name: "export", checked: false, locked: false },
-  { name: "publish", checked: false, locked: false },
+  { name: "logs", checked: true, locked: false },
+  { name: "export", checked: false, locked: true },
+  { name: "publish", checked: false, locked: true },
 ] as const;
 
 /**
@@ -424,6 +428,15 @@ async function main(): Promise<number> {
         await context.addCookies([
           ...cookie.map(([name, value]) => ({ name, value, domain: "localhost", path: "/" })),
         ]);
+        // Compile the POST-only module before measuring the browser interaction.
+        // Next dev can take longer than the 20s consent wait on its first route
+        // compilation. GET cannot issue a credential; require its real 405
+        // response, with the normal session middleware, before proceeding.
+        const approvalReady = await context.request.get(`${origin}${APPROVAL_ROUTE}`, { timeout: 60_000, maxRedirects: 0 });
+        try {
+          if (!record(label, "the approval endpoint rejects GET before consent", approvalReady.status() === 405,
+            `HTTP ${approvalReady.status()}; the POST-only route is ready`)) continue;
+        } finally { await approvalReady.dispose(); }
         const page = await context.newPage();
         const approvalRequests = new WeakMap<Request, number>();
         let approvalDiagnosticEvents = 0;
@@ -737,6 +750,9 @@ function fetchCauseCode(error: unknown): string {
   return "unknown";
 }
 
+/** The exit code Next 16's start-server uses after a completed graceful TERM shutdown. */
+const NEXT_GRACEFUL_TERM_EXIT_CODE = 143;
+
 interface DevServer {
   stop: () => Promise<void>;
   diagnosticState: () => { exitCode: number | null; signalCode: NodeJS.Signals | null; directChildReaped: boolean; listenerClosed: boolean; stopRequested: boolean; termDelivered: boolean; unexpectedExit: boolean; forcedStop: boolean; nodeOomObserved: boolean; devMemoryRestartCount: number };
@@ -765,7 +781,19 @@ async function startDevServer(port: number): Promise<DevServer | null> {
     '.then(() => process.send({ type: "zenith-next-ready", port }))',
     '.catch(() => process.exit(1));',
   ].join("\n");
-  const serverEnv: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: "development", NEXT_RUNTIME: "nodejs" };
+  // `__NEXT_DEV_SERVER` is what `next dev` sets on its forked server worker
+  // (and `next({ dev: true }).prepare()` sets for a custom server). Since Next
+  // 16 route modules read it, not NODE_ENV, to decide they are in dev; without
+  // it every route handler loads the production-only
+  // `.next/dev/required-server-files.json` and answers 500 with ENOENT.
+  //
+  // `TURBOPACK=1` is what `next dev --turbopack` (`npm run dev`) exports, and
+  // Turbopack is Next 16's `next dev` default. Under Next 16's webpack HMR
+  // client an open page reloads itself whenever another tab connects after a
+  // rebuild (it mistakes the new SYNC hash for a server restart), which would
+  // reload the already-approved page mid-journey; the developer's bundler
+  // does not do that.
+  const serverEnv: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: "development", NEXT_RUNTIME: "nodejs", __NEXT_DEV_SERVER: "1", TURBOPACK: "1" };
   delete serverEnv.NEXT_PRIVATE_WORKER;
   delete serverEnv.NEXT_MANUAL_SIG_HANDLE;
   const child: ChildProcess = spawn(
@@ -824,7 +852,14 @@ async function startDevServer(port: number): Promise<DevServer | null> {
         if (!(await waitForStop(5_000))) throw new Error("Owned Next child or loopback listener remained after bounded shutdown.");
       }
       if (forcedStop) throw new Error("Owned Next child required forced termination; acceptance is refused.");
-      if (unexpectedExit || child.exitCode !== 0 || child.signalCode !== null) {
+      // Next 16's start-server handles TERM itself: it closes the listener,
+      // finishes in-flight requests, closes the dev server and its cleanup
+      // listeners, and only then calls `process.exit(143)` (128 + SIGTERM) by
+      // design. That exit code is the proof the graceful handler ran to the
+      // end (Next 15 exited 0 at the same point). An unhandled TERM would
+      // instead leave `signalCode === "SIGTERM"`, and a startup failure or the
+      // IPC-disconnect watchdog exits 1. Nothing else is accepted.
+      if (unexpectedExit || child.exitCode !== NEXT_GRACEFUL_TERM_EXIT_CODE || child.signalCode !== null) {
         throw new Error("Owned Next shutdown did not exit cleanly after TERM; acceptance is refused.");
       }
     })();

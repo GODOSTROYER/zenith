@@ -1,0 +1,11 @@
+[project]
+name = "app"
+version = "0.1.0"
+requires-python = ">=3.10,<4.0"
+dependencies = [
+    "fastapi[standard]<1.0.0,>=0.114.2",
+    "alembic<2.0.0,>=1.12.1",
+    "sqlmodel<1.0.0,>=0.0.21",
+    "psycopg[binary]<4.0.0,>=3.1.13",
+    "emails<1.0,>=0.6",
+]

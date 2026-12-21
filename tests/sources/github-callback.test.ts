@@ -8,6 +8,7 @@ import type { Member, Workspace } from "@/lib/domain/types";
 import type { PlatformDb } from "@/lib/controlplane/types";
 import { tempDataDir } from "../_support/data-dir";
 import { api, INSTALL_TOKEN, USER_TOKEN, json, keys } from "./fixtures";
+import { BASIC, githubApi, REVOKE_URL, revokeCalls } from "./github-d6-fixtures";
 
 tempDataDir("zenith-github-callback-", { fast: true });
 process.env.ZENITH_STORE = "file";
@@ -32,6 +33,7 @@ const { createGithubSourceStore } = await import("@/lib/sources/github/store");
 const { digest } = await import("@/lib/sources/github/store");
 const { captureGithubWebhookFence } = await import("@/lib/sources/github/webhook-store");
 const { GET, POST } = await import("@/app/api/platform/v1/github/callback/route");
+const { GET: DISCOVERY_GET, POST: DISCOVERY_POST } = await import("@/app/api/platform/v1/github/discovery/route");
 const ROOT = "https://zenith.test/api/platform/v1/github/callback";
 const AGENT_HEADERS: Record<string, string>[] = [{ authorization: "Bearer synthetic-agent-canary" }, { authorization: "" }, { "x-zenith-actor": "navigator" }, { "x-zenith-actor-key": "synthetic-navigator-canary" }];
 const CROSS_SITE_HEADERS: Record<string, string>[] = [{ origin: "https://evil.test" }, { origin: "null" }, { origin: "" }, { "sec-fetch-site": "cross-site" }];
@@ -44,7 +46,7 @@ beforeEach(async () => {
   vi.stubEnv("ZENITH_PLATFORM_ORIGIN", "https://zenith.test"); vi.stubEnv("ZENITH_HOSTED_MODE", "0");
   vi.stubEnv("ZENITH_GITHUB_APP_ID", "42"); vi.stubEnv("ZENITH_GITHUB_APP_PRIVATE_KEY_FILE", material.config.privateKeyFile);
   vi.stubEnv("ZENITH_GITHUB_APP_CLIENT_ID", "Iv1.synthetic"); vi.stubEnv("ZENITH_GITHUB_APP_CLIENT_SECRET_FILE", material.config.clientSecretFile!);
-  fetchImpl = api(); vi.stubGlobal("fetch", fetchImpl); state.verified = true; state.identityGate = undefined;
+  fetchImpl = githubApi(); vi.stubGlobal("fetch", fetchImpl); state.verified = true; state.identityGate = undefined;
   state.user = { id: "human", email: "human@zenith.test", name: "Human" };
   state.mfaClaims.mockImplementation(async () => ({ data: { claims: { sub: state.user?.id ?? "", aal: "aal2", exp: Date.now() / 1000 + 600,
     amr: [{ method: "totp", timestamp: Date.now() / 1000 }] } }, error: null }));
@@ -54,7 +56,7 @@ beforeEach(async () => {
     { id: "human", workspaceId: "ws-a", email: "human@zenith.test", name: "Human", role: "admin" },
     { id: "editor", workspaceId: "ws-a", email: "editor@zenith.test", name: "Editor", role: "editor" },
   ] as Member[] });
-  for (const table of ["github_binding_events", "github_install_intents", "github_source_bindings"]) await state.db!.query(`delete from platform.${table} where workspace_id = $1`, ["ws-a"]);
+  for (const table of ["github_discovery_sessions", "github_binding_events", "github_install_intents", "github_source_bindings"]) await state.db!.query(`delete from platform.${table} where workspace_id = $1`, ["ws-a"]);
 });
 async function call(method: "GET" | "POST", query = "", opts: { cookie?: string; body?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}) {
   return (method === "GET" ? GET : POST)(new NextRequest(ROOT + query, {
@@ -166,8 +168,55 @@ describe("GitHub browser install callback", () => {
     expect((await call("POST", "", { body: "action=revoke&version=1" })).status).toBe(409);
     expect(fetchImpl).not.toHaveBeenCalled();
   });
-  it.each(["action=revoke&version=1&version=1", "action=revoke&action=revoke&version=1", "action=revoke&version=1&repository=acme%2Fapp", "action=revoke&version=0", "action=revoke&version=-1", "action=delete&version=1"])("rejects ambiguous revoke input: %s", async (body) => {
+  it.each(["action=revoke&version=1&version=1", "action=revoke&version=1&bindingId=a&bindingId=a", "action=revoke&version=1&bindingId=", "action=revoke&version=1&bindingId=%3Cscript%3E", "action=revoke&action=revoke&version=1", "action=revoke&version=1&repository=acme%2Fapp", "action=revoke&version=0", "action=revoke&version=-1", "action=delete&version=1"])("rejects ambiguous revoke input: %s", async (body) => {
     expect((await call("POST", "", { body })).status).toBe(400); expect(fetchImpl).not.toHaveBeenCalled();
+  });
+  it("legacy form with 0 bindings shows no revoke form", async () => {
+    const page = await (await call("GET")).text();
+    expect(page).toContain("No repository connected."); expect(page).not.toContain('name="action" value="revoke"');
+  });
+  it("legacy form with 1 binding shows one revoke form carrying its bindingId; POST works with or without bindingId", async () => {
+    const store = createGithubSourceStore(state.db!);
+    const fence = await captureGithubWebhookFence(state.db!, "42", 7);
+    await store.bind({ workspaceId: "ws-a", actorId: "human", appId: "42", installationId: 7, repositoryId: 99, owner: "acme", repo: "app", expectedVersion: 0, installationGeneration: fence.generation });
+    const current = (await store.getState("ws-a"))!;
+    const page = await (await call("GET")).text();
+    expect(page.match(/name="action" value="revoke"/g)).toHaveLength(1);
+    expect(page).toContain(`name="bindingId" value="${current.bindingId}"`); expect(page).toContain("Revoke source access for acme/app");
+    expect((await call("POST", "", { body: `action=revoke&bindingId=${current.bindingId}&version=1` })).status).toBe(200);
+    expect(await store.getState("ws-a")).toMatchObject({ revoked: true, binding: { version: 2 } });
+    expect(await (await call("GET")).text()).not.toContain('name="action" value="revoke"');
+    // A single binding keeps the original form contract (no bindingId).
+    await store.bind({ workspaceId: "ws-a", actorId: "human", appId: "42", installationId: 7, repositoryId: 99, owner: "acme", repo: "app", expectedVersion: 2, installationGeneration: fence.generation });
+    expect((await call("POST", "", { body: "action=revoke&version=3" })).status).toBe(200);
+    expect(await store.getState("ws-a")).toMatchObject({ revoked: true, binding: { version: 4 } });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+  it("legacy form with 2+ bindings shows one revoke form per active binding and POST requires bindingId", async () => {
+    const store = createGithubSourceStore(state.db!);
+    const fence = await captureGithubWebhookFence(state.db!, "42", 7);
+    for (const [repo, repositoryId] of [["alpha", 101], ["beta", 102], ["gamma", 103]] as const)
+      await store.bind({ workspaceId: "ws-a", actorId: "human", appId: "42", installationId: 7, repositoryId, owner: "acme", repo, expectedVersion: 0, installationGeneration: fence.generation });
+    const states = await store.listStates("ws-a");
+    await store.revoke({ workspaceId: "ws-a", actorId: "human", bindingId: states[2].bindingId, expectedVersion: 1 });
+    const page = await (await call("GET")).text();
+    expect(page.match(/name="action" value="revoke"/g)).toHaveLength(2);
+    for (const current of states.slice(0, 2)) expect(page).toContain(`name="bindingId" value="${current.bindingId}"`);
+    expect(page).not.toContain(`name="bindingId" value="${states[2].bindingId}"`);
+    expect(page).toContain("acme/gamma. Source access revoked.");
+    // Without bindingId the POST is refused with a clear message and changes nothing.
+    const ambiguous = await call("POST", "", { body: "action=revoke&version=1" });
+    expect(ambiguous.status).toBe(400);
+    expect(JSON.stringify(await ambiguous.json())).toContain("Choose which repository connection to revoke");
+    expect((await store.listStates("ws-a")).map(row => row.revoked)).toEqual([false, false, true]);
+    // Cross-site and agent callers stay refused with a bindingId too.
+    for (const headers of [...AGENT_HEADERS, ...CROSS_SITE_HEADERS]) expect((await call("POST", "", { body: `action=revoke&bindingId=${states[0].bindingId}&version=1`, headers })).status).toBe(403);
+    expect((await call("POST", "", { body: `action=revoke&bindingId=${states[0].bindingId}&version=2` })).status).toBe(409);
+    expect((await call("POST", "", { body: `action=revoke&bindingId=${states[1].bindingId}&version=1` })).status).toBe(200);
+    expect((await store.listStates("ws-a")).map(row => ({ repo: row.binding.repo, revoked: row.revoked }))).toEqual([
+      { repo: "alpha", revoked: false }, { repo: "beta", revoked: true }, { repo: "gamma", revoked: true }]);
+    expect((await call("POST", "", { body: "unknown=1&action=revoke&version=1" })).status).toBe(400);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
   it("serves a browser form and redirects installation with protected expiring proof cookies", async () => {
     const form = await call("GET"); expect(form.status).toBe(200); expect(await form.text()).toContain("Install and bind repository");
@@ -191,6 +240,19 @@ describe("GitHub browser install callback", () => {
     const output = body + JSON.stringify(binding) + [...response.headers.values()].join(" ");
     expect(output.includes(INSTALL_TOKEN) || output.includes(USER_TOKEN) || output.includes("synthetic-code")).toBe(false);
     expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+    // The proof-only user OAuth token is revoked with the App's client credentials.
+    expect(revokeCalls(fetchImpl)).toHaveLength(1);
+    expect(revokeCalls(fetchImpl)[0][1]).toMatchObject({ method: "DELETE", headers: { Authorization: BASIC } });
+    expect(JSON.parse(String(revokeCalls(fetchImpl)[0][1]?.body))).toEqual({ access_token: USER_TOKEN });
+  });
+  it("still binds when revoking the user OAuth token fails", async () => {
+    const delegate = fetchImpl.getMockImplementation()!;
+    fetchImpl.mockImplementation(async (url, init) => String(url) === REVOKE_URL ? new Response("{}", { status: 500 }) : delegate(url, init));
+    const started = await start(); await authorize(started);
+    const response = await call("GET", `?code=synthetic-code&state=${started.state}`, { cookie: started.cookie });
+    expect(response.status).toBe(200);
+    expect(await createGithubSourceStore(state.db!).getBinding("ws-a")).toMatchObject({ repositoryId: 99 });
+    expect(revokeCalls(fetchImpl)).toHaveLength(1);
   });
   it.each(AGENT_HEADERS)("rejects agent headers for form/start/callback: %j", async (headers) => {
     for (const method of ["GET", "POST"] as const) expect((await call(method, "", { headers })).status).toBe(403);
@@ -241,5 +303,46 @@ describe("GitHub browser install callback", () => {
   it("refuses duplicate parameters and direct callbacks without install state", async () => {
     const started = await start(); expect((await call("GET", `?installation_id=7&state=${started.state}&state=${started.state}`, { cookie: started.cookie })).status).toBe(400);
     expect((await call("GET", "?installation_id=7")).status).toBe(400);
+  });
+});
+
+
+describe("GitHub authorized repository discovery", () => {
+  const discovery = (method: "GET" | "POST", body?: unknown, query = "") => (method === "GET" ? DISCOVERY_GET : DISCOVERY_POST)(new NextRequest(`https://zenith.test/api/platform/v1/github/discovery${query}`, {
+    method, headers: { cookie: "zenith-workspace=ws-a", ...(method === "POST" ? { origin: "https://zenith.test", "content-type": "application/json" } : {}) },
+    ...(method === "POST" ? { body: JSON.stringify(body ?? {}) } : {}),
+  }), { params: Promise.resolve({}) });
+
+  it("discovers metadata, then reauthorizes an exact selected repository before binding", async () => {
+    const begun = await discovery("POST", {}); expect(begun.status).toBe(200);
+    const installUrl = new URL((await begun.json()).installUrl);
+    const pending = { state: installUrl.searchParams.get("state")!, cookie: begun.headers.get("set-cookie")!.split(";")[0] };
+    expect((await authorize(pending)).status).toBe(303);
+    const discovered = await call("GET", `?code=discovery-code&state=${pending.state}`, { cookie: pending.cookie });
+    expect(discovered.status).toBe(303);
+    const session = new URL(discovered.headers.get("location")!, "https://zenith.test").searchParams.get("discovery")!;
+    expect(session).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const listed = await discovery("GET", undefined, `?session=${session}&q=acme`);
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toMatchObject({ repositories: [{ repositoryId: 99, owner: "acme", repo: "app", private: true }], nextCursor: null });
+    expect(await createGithubSourceStore(state.db!).getState("ws-a")).toBeUndefined();
+    const selected = await discovery("POST", { session, repositoryId: 99 }); expect(selected.status).toBe(200);
+    const authorization = new URL((await selected.json()).authorizeUrl);
+    expect(authorization.origin).toBe("https://github.com"); expect(authorization.pathname).toBe("/login/oauth/authorize");
+    const completed = await call("GET", `?code=selected-code&state=${authorization.searchParams.get("state")}`, { cookie: selected.headers.get("set-cookie")!.split(";")[0] });
+    expect(completed.status).toBe(303); expect(completed.headers.get("location")).toBe("/platform/source");
+    expect(await createGithubSourceStore(state.db!).getBinding("ws-a", { repositoryId: 99 })).toMatchObject({ owner: "acme", repo: "app" });
+    const stored = JSON.stringify(await state.db!.query("select * from platform.github_discovery_sessions"));
+    expect(stored).not.toContain(USER_TOKEN); expect(stored).not.toContain(session);
+  });
+
+  it("rejects foreign session selection and external return destinations before beginning OAuth", async () => {
+    expect((await discovery("POST", { session: "a".repeat(43), repositoryId: 99 })).status).toBe(403);
+    const fence = await captureGithubWebhookFence(state.db!, "42", 7);
+    const session = await createGithubSourceStore(state.db!).saveDiscovery({ workspaceId: "ws-a", actorId: "human", appId: "42", installationId: 7, installationGeneration: fence.generation,
+      repositories: [{ owner: "acme", repo: "app", repositoryId: 99, private: true, defaultBranch: "main" }], truncated: false });
+    expect((await discovery("POST", { session, repositoryId: 100 })).status).toBe(403);
+    expect((await discovery("POST", { session, repositoryId: 99, returnTo: "https://evil.test" })).status).toBe(400);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

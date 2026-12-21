@@ -1,0 +1,3 @@
+{"provider":"aws","reason":"scope_approval_expired"}
+{"provider":"gcp","reason":"scope_approval_expired"}
+{"provider":"azure","reason":"scope_approval_expired"}

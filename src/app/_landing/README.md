@@ -1,7 +1,7 @@
 # app/_landing — Zenith's marketing surface
 
 `landing.tsx` composes the page over one shared presentation state and keeps
-Gimbal in the corner. The server page stays force-static and derives provider
+Gimbal in the corner. The server page is force-dynamic (for the per-request CSP nonce) and derives provider
 availability from the registry after `ensureEngine()`; Oracle remains an
 explicit roadmap-only row.
 

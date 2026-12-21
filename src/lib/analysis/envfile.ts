@@ -7,7 +7,7 @@
  * `parseEnvFile` reads either that redacted form or a raw file a caller built
  * by hand, and reports only the name, the line and two booleans.
  */
-import { isEnvName, lines, looksLikeSecretValue } from "./text";
+import { isEnvName, isPlaceholderValue, lines, looksLikeSecretValue } from "./text";
 
 /** Replaces a non-empty value in a redacted file. */
 export const ENV_SET = "<set>";
@@ -42,7 +42,12 @@ function closingQuote(s: string, quote: string, from: number): number {
   return -1;
 }
 
-export function parseEnvFile(content: string): EnvAssignment[] {
+/**
+ * `example`: the file is a committed template (`.env.example`), where stand-ins such as
+ * `your-api-token`, `<token>` or `postgres://user:password@localhost/db` are expected and are not
+ * credentials. A real `.env` gets no such allowance: anything secret-shaped stays secret-like.
+ */
+export function parseEnvFile(content: string, opts: { example?: boolean } = {}): EnvAssignment[] {
   const out: EnvAssignment[] = [];
   // A quoted value may run over several lines (a PEM key, a JSON blob). Its continuation lines are
   // part of the value: they are skipped so that no fragment of it can be mistaken for a name.
@@ -67,7 +72,8 @@ export function parseEnvFile(content: string): EnvAssignment[] {
       name: m[1],
       line: n,
       hasValue: value !== "",
-      secretLike: marker || (value !== ENV_SET && looksLikeSecretValue(value)),
+      // A stand-in (`your-api-token`, `<token>`, `gpt-4o`) is not a credential, whatever its shape.
+      secretLike: marker || (value !== ENV_SET && looksLikeSecretValue(value) && !(opts.example === true && isPlaceholderValue(value))),
     });
   }
   return out;
@@ -77,8 +83,8 @@ export function parseEnvFile(content: string): EnvAssignment[] {
  * Same number of lines, but every value is replaced by a marker. Comments and
  * anything that is not an assignment become empty lines.
  */
-export function redactEnvFile(content: string): string {
-  const parsed = new Map(parseEnvFile(content).map((a) => [a.line, a] as const));
+export function redactEnvFile(content: string, opts: { example?: boolean } = {}): string {
+  const parsed = new Map(parseEnvFile(content, opts).map((a) => [a.line, a] as const));
   const out: string[] = [];
   const all = lines(content);
   for (const { n } of all) {

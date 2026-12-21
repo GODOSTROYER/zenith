@@ -46,12 +46,20 @@ the loss window in prose; there is no test that measures it.
 
 ---
 
-## 2. Supported hosted production — Vercel + Supabase Postgres + Supabase Storage
+## 2. Hosted production on Vercel — the stateless web/API tier only
+
+This row and [RUNBOOK-DEPLOY.md §7](../hosted/RUNBOOK-DEPLOY.md#7-vercel-the-stateless-webapi-tier-only)
+make the same statement; change them together. Vercel hosts **only** the web/API tier, and only with every
+authority on Postgres. The execution worker, Temporal, the platform migration and backups run on always-on
+hosts off Vercel. Demo mode, the file store, the hosted SQLite authority and the PGlite platform store are
+**not valid** on Vercel (row 4).
 
 | Dimension | Value |
 |---|---|
-| Selectors | `ZENITH_STORE=postgres`, `ZENITH_HOSTED_STORE=postgres`, `ZENITH_HOSTED_MODE=1` |
-| Host | Vercel serverless (`vercel.json`, `regions: ["bom1"]`); `isServerless()` true (`src/lib/serverless.ts:19`) |
+| Selectors | `ZENITH_STORE=postgres`, `ZENITH_HOSTED_STORE=postgres`, `ZENITH_HOSTED_MODE=1`, platform store on Postgres (`ZENITH_PLATFORM_DB_URL`, else `SUPABASE_DB_URL`) |
+| Host | Vercel serverless (`vercel.json`, `regions: ["bom1"]`) for the web/API tier only; `isServerless()` true (`src/lib/serverless.ts:19`) |
+| Platform store | `platform.*` on Postgres; migrated **before** each deploy by `ghcr.io/godostroyer/zenith-platform-migrate` (the app only checks, `assertPlatformSchemaCurrent`, and never runs DDL). The PGlite default is per instance and invalid here |
+| Execution | **off Vercel**: the execution worker (`ghcr.io/godostroyer/zenith-execution-worker`) on an always-on host, and Temporal Cloud (`ZENITH_TEMPORAL_API_KEY`) or a self-hosted cluster over mTLS; the Vercel app is only a Temporal client |
 | Product store | PostgREST as the service role, `public.*` (19 tables), migration `0001` |
 | Hosted authority | `hosted.*` over a direct pooled Postgres connection (Supavisor transaction mode, port 6543), migrations `0002`–`0005` (`docs/HOSTED-POSTGRES.md`) |
 | Agent authority | `agent.*` over the **same** pooled client (`pgAuthorityClient()` is a singleton, so the connection budget is unchanged), migrations `0006`–`0007` (`docs/HOSTED-POSTGRES.md` §9). Not exposed to PostgREST |
@@ -61,7 +69,7 @@ the loss window in prose; there is no test that measures it.
 | Agent link | `POST /api/agent/link/{start,token}` and the `/agent/link` approval screen. Needs `ZENITH_SECRET_KEY` (the link code's ciphertext) and `ZENITH_AGENT_ORIGIN=https://tryzenith.cloud`; without the key every link answers `503 link_unavailable` rather than storing a token in the clear (`docs/AGENT-LINK.md`) |
 | Agent reconciliation | a fifth `tick.yml` curl to `/api/internal/tick/agent`, every five minutes: expired leases → `uncertain`, unreviewed proposals → `expired`, link codes swept, uploads deleted. Bounded and idempotent |
 | Account deletion | **unavailable** — refused before any side effect (`src/app/api/account/route.ts:69-77`) |
-| Status | **Supported target**, with two open correctness blockers (below) |
+| Status | **Supported target for the web/API tier only**, with the open correctness blocker below; nothing on Vercel has been measured |
 
 **Open blockers that must close before this row can be called supported**
 - **ARCH-1b (High).** React Server Components read the file store instead of Postgres
@@ -99,7 +107,10 @@ the loss window in prose; there is no test that measures it.
 9. Backup taken, restored to a clean target, `reopen` gate passes, post-restore revocations
    re-applied; measured RPO/RTO recorded.
 10. Readiness endpoint reports, per authority: reachable, migration version, selector,
-    serverless.
+    serverless. **Partly met:** `GET /api/readyz` answers 503 with a fixed reason for a failed boot, an
+    unreachable/behind/tampered platform schema, an unconfigured Postgres product store, or the file store on
+    serverless (`store:file_store_on_serverless`); it does not yet probe the `hosted`/`agent` schemas. Vercel
+    does not gate traffic on it.
 11. Migrations `0006`–`0007` applied and verified by the queries in
     `docs/HOSTED-POSTGRES.md` §9.1 — the ledger by exact string, the ten named indexes,
     `service_role` USAGE, and row level security on every table in `agent`.
@@ -119,12 +130,12 @@ Supabase, and anything measuring Vercel instance behaviour. The product-store co
 speak PostgREST, so a bare Postgres container may not satisfy them; F1 must say so rather than
 fake it.
 
-**Known truth-in-advertising conflict to resolve:**
-`docs/hosted/RUNBOOK-DEPLOY.md:226` is titled "Vercel is not a valid host for this topology",
-while `vercel.json` and `tick.yml` (default `base_url` `https://tryzenith.cloud`) describe a
-live Vercel deployment. One of the two is wrong. Nothing in CI or config encodes a split
-between the control service and the main app. Packet F2/F3 must reconcile this in writing
-before this row is signed off.
+**Truth-in-advertising conflict — resolved (2026-12-09).** `docs/hosted/RUNBOOK-DEPLOY.md` §7 used to be
+titled "Vercel is not a valid host for this topology" while this row said "Supported". Both were half right:
+the runbook's objections are about the single-writer topology (file store + `control.sqlite` on one volume),
+which Vercel can never host; this row's topology has no per-instance authority. Both documents now say:
+Vercel hosts the stateless web/API tier with every authority on Postgres, and nothing else. `vercel.json`
+needed no change (its only cron is the daily keepalive; the five-minute passes are `tick.yml`'s).
 
 ---
 
@@ -168,7 +179,7 @@ one observed deployment reaching `succeeded` with **no** external scheduler runn
 | Combination | Why | Current behaviour | Required |
 |---|---|---|---|
 | `ZENITH_HOSTED_STORE=sqlite` on serverless | the control authority's SQLite file and per-app files live on a per-instance ephemeral `/tmp`; acknowledged hosted state (grants, sessions, jobs, outbox) vanishes per instance — a direct durability-invariant violation | **No guard.** `assertHostedPreconditions()` (`src/lib/hosted/index.ts:42-63`) checks `SUPABASE_DB_URL` for the postgres case and Supabase keys + the Node floor for hosted mode, and never looks at `isServerless()`. `grep -rn "isServerless\|VERCEL" src/lib/hosted/` hits only `release/runner.ts:66`. | a boot refusal with a `Fix:` sentence (ADR D-11) |
-| `ZENITH_STORE=file` on serverless | per-instance `/tmp` product state, and the PID claim is **deliberately skipped** (`src/lib/server/boot.ts:60`, `src/lib/serverless.ts:11-17`) so there is no single-writer claim at all | no guard | a boot refusal |
+| `ZENITH_STORE=file` on serverless | per-instance `/tmp` product state, and the PID claim is **deliberately skipped** (`src/lib/server/boot.ts:60`, `src/lib/serverless.ts:11-17`) so there is no single-writer claim at all | no boot guard; `GET /api/readyz` answers 503 `store:file_store_on_serverless`, which Vercel does not consult | a boot refusal |
 | Agent-control reviewed writes with `ZENITH_STORE=postgres` | request-isolated snapshots are not protected by the process mutation gate; no coordinated transaction exists | **correctly refused** (`src/lib/agent-access/control/runtime.ts:29`) | keep. ADR D-8 lists the six proofs required to lift it |
 | Agent control on serverless | control assumes a long-lived single-writer host | **correctly refused** (`runtime.ts:23`) | keep |
 | Self-service account deletion with `ZENITH_STORE=postgres` | Supabase identity deletion and product-state deletion cannot commit together | **correctly refused before any side effect** (`src/app/api/account/route.ts:69-77`) | keep until a durable cross-authority workflow exists |

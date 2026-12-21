@@ -16,8 +16,10 @@ import { spawnSync } from "node:child_process";
 import { decodeSecretKey, SECRET_KEY_FIX, SMTP_FIX } from "../src/lib/env";
 import { isSupabaseConfigured, SUPABASE_URL } from "../src/lib/supabase/env";
 import { nodeIsSupported, SUPPORTED_NODE_RANGE } from "../src/lib/node-runtime";
+import { githubAppCheck } from "./doctor-github";
 
-type Status = "ok" | "warn" | "fail";
+/** `info` is a fact about an optional feature that is deliberately off; it is never a problem. */
+type Status = "ok" | "info" | "warn" | "fail";
 
 interface Check {
   label: string;
@@ -27,7 +29,7 @@ interface Check {
   fix?: string;
 }
 
-const MARK: Record<Status, string> = { ok: "✓", warn: "!", fail: "✗" };
+const MARK: Record<Status, string> = { ok: "✓", info: "·", warn: "!", fail: "✗" };
 
 /** `.env.local` is loaded by the npm script's --env-file-if-exists flag. */
 const val = (key: string): string => (process.env[key] ?? "").trim();
@@ -144,11 +146,19 @@ function supabase(): Check {
       status: "ok",
       detail: `configured (${SUPABASE_URL})${val("SUPABASE_SERVICE_ROLE_KEY") ? ", service-role key present" : ""}.`,
     };
+  // D1: without keys the server fails closed unless demo mode was asked for.
+  if (val("ZENITH_DEMO_MODE") === "1")
+    return {
+      label: "Supabase auth",
+      status: "warn",
+      detail: "not configured; ZENITH_DEMO_MODE=1, so Zenith runs the local demo: no sign-in, every visitor is an admin.",
+      fix: "Fine on your own machine. For anything others can reach, put NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in .env.local and unset ZENITH_DEMO_MODE.",
+    };
   return {
     label: "Supabase auth",
     status: "warn",
-    detail: "not configured — Zenith runs in local demo mode as a single admin user.",
-    fix: "Optional. Put NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in .env.local (see .env.local.example), then restart the dev server.",
+    detail: "not configured, and ZENITH_DEMO_MODE is not 1, so every page and API answers 503 (a production server refuses to start).",
+    fix: "Put NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in .env.local (see .env.local.example), or run the auth-off local demo with `npm run dev:demo` (or ZENITH_DEMO_MODE=1 in .env.local).",
   };
 }
 
@@ -288,6 +298,8 @@ async function main() {
   checks.push(docker(), await localstack(endpoint), supabase(), secretKey(), smtp(), dataDir(data));
   const oauth = await agentOAuth();
   if (oauth) checks.push(oauth);
+  // Metadata only: never reads the key, client secret or webhook secret bytes.
+  checks.push(githubAppCheck());
 
   const width = Math.max(...checks.map((c) => c.label.length));
   console.log("\nZenith doctor\n");

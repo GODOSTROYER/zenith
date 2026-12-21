@@ -1,0 +1,15 @@
+const express = require('express');
+const mongoose = require('mongoose');
+
+const app = express();
+
+mongoose.connect(process.env.MONGODB_URI);
+
+app.set('host', process.env.HOST || '0.0.0.0');
+app.set('port', process.env.PORT || process.env.OPENSHIFT_NODEJS_PORT || 8080);
+
+app.listen(app.get('port'), () => {
+  console.log(`App is running on http://localhost:${app.get('port')}`);
+});
+
+module.exports = app;

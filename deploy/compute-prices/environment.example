@@ -1,0 +1,17 @@
+ZENITH_PRICE_WORKSPACE_ID=replace-with-workspace-id
+ZENITH_PRICE_ENVIRONMENT_ID=replace-with-environment-id
+ZENITH_COMPUTE_CATALOG_PATH=/var/lib/zenith/compute-catalog/catalog.sqlite
+ZENITH_COMPUTE_PRICE_BOOK_DIR=/var/lib/zenith/price-books
+ZENITH_PRICE_SOURCES="aws gcp azure"
+ZENITH_PRICE_OPTION_PROVIDERS="aws gcp azure"
+ZENITH_PRICE_AWS_SPOT_REGIONS=us-east-1
+ZENITH_PRICE_GCP_PROJECT=replace-with-approved-project
+ZENITH_PRICE_GCP_TOKEN_FILE=/run/zenith/gcp-access-token
+# Set the two live flags and approved manifest only after the required grants exist.
+# ZENITH_LIVE_SERVICE_PRICES=1
+# ZENITH_LIVE_CATALOG_REFRESH=1
+# ZENITH_LIVE_SCOPE_FILE=/etc/zenith/approved-live-scope.json
+# ZENITH_PRICE_AWS_SERVICE=all
+# ZENITH_PRICE_BINDINGS=/etc/zenith/compute-prices/example-bindings.json
+# ZENITH_PRICE_PRIVATE_OPTIONS=/etc/zenith/compute-prices/example-private-options.json
+# ZENITH_PRICE_CHARGES=/etc/zenith/compute-prices/example-charges.json

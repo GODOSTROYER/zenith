@@ -6,7 +6,7 @@
  * rehearsal in docs/platform/operations/ROLLING-UPGRADES.md.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GATE_SUITES, UsageError, buildPlan, main, parseArgs } from "../../scripts/ops/rolling-upgrade.mjs";
+import { GATE_SUITES, UsageError, buildPlan, main, manifestWithImage, parseArgs } from "../../scripts/ops/rolling-upgrade.mjs";
 
 const digest = (c: string) => `registry.example/zenith/app@sha256:${c.repeat(64)}`;
 const base = ["--topology", "compose", "--api-image", digest("a"), "--worker-image", digest("b"), "--migration-image", digest("c")];
@@ -128,5 +128,14 @@ describe("dry run end to end", () => {
     vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true; });
     expect(await main(["upgrade", ...base, "--previous-api-image", digest("1"), "--previous-worker-image", digest("2")])).toBe(0);
     expect(written.join("")).toContain("dry run");
+  });
+});
+
+describe("migration Job image substitution", () => {
+  it("replaces the checked-in zenith-platform-migrate placeholder digest with the release image", () => {
+    const image = `ghcr.io/godostroyer/zenith-platform-migrate@sha256:${"a".repeat(64)}`;
+    const out = manifestWithImage({ file: "deploy/k8s/platform-migrate-job.yaml", image });
+    expect(out).toContain(`image: ${image}`);
+    expect(out).not.toMatch(/@sha256:0{64}/);
   });
 });

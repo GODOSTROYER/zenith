@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { validateNative, validateWindows, validateGo, validateProcess, createWindowsPrerequisiteStages, windowsFixtureFailureMessage, windowsPrerequisiteEnvironment, windowsPrerequisiteFailureMessage, failureDiagnostics, cleanupScratch, WINDOWS_NAME, WINDOWS_EXCLUDED, GO_NAME, GO_PACKAGE } from '../../scripts/ci/skipped-platforms.mjs';
+import { validateNative, validateWindows, validateGo, validateProcess, createWindowsPrerequisiteStages, windowsFixtureFailureMessage, windowsPrerequisiteEnvironment, windowsPrerequisiteFailureMessage, failureDiagnostics, cleanupScratch, WINDOWS_NAME, WINDOWS_PATTERN, WINDOWS_EXCLUDED, GO_NAME, GO_PACKAGE } from '../../scripts/ci/skipped-platforms.mjs';
 const sha = 'a'.repeat(40);
 const native = (kind: string) => ({ arch: 'x64', platform: kind === 'windows' ? 'win32' : 'linux', runnerOS: kind === 'windows' ? 'Windows' : 'Linux', hosted: true, node: '22.23.3', commit: sha, head: sha, dirty: false, go: 'go version go1.27.1 linux/amd64', init: 'systemd', journald: 'active' });
 const windows = () => {
@@ -19,6 +19,12 @@ describe('native skipped platform admission', () => {
   it.each([{ go: 'go version go1.27.0 linux/amd64' }, { init: 'bash' }, { journald: 'inactive' }])('refuses missing actual Linux system tools %j', change => { expect(() => validateNative({ ...native('systemd'), ...change }, 'systemd')).toThrow(); });
   it('accepts only the exact ACL pass and explicitly accounts for excluded siblings', () => { const result = validateWindows(windows(), { ...native('windows'), childExitCode: 0 }); expect(result).toMatchObject({ passed: 1, failed: 0, skipped: 0, excludedSiblingCount: 15 }); expect(JSON.stringify(result)).not.toContain('checkout'); });
   it.each(['pending', 'skipped', 'failed'])('refuses ACL %s even with aggregate success', status => { const report = windows(); report.testResults[0].assertionResults[0].status = status; expect(() => validateWindows(report, { ...native('windows'), childExitCode: 0 })).toThrow(); });
+  it('selects only the ACL leaf by the " > "-joined title path Vitest 5 matches --testNamePattern against', () => {
+    const pattern = new RegExp(WINDOWS_PATTERN);
+    expect(pattern.test('private login config > Windows refuses inherited ACLs that grant other identities access')).toBe(true);
+    expect(WINDOWS_PATTERN.replace(/^\^|\$$/g, '').replace(' > ', ' ')).toBe(WINDOWS_NAME);
+    for (const sibling of Object.keys(WINDOWS_EXCLUDED)) expect(pattern.test(sibling.replace(/^private login config /, 'private login config > '))).toBe(false);
+  });
   it('refuses a renamed ACL leaf, extra executed sibling and injected unknown sibling', () => {
     for (const change of ['rename', 'executed', 'unknown']) { const report = windows(); if (change === 'rename') report.testResults[0].assertionResults[0].fullName += ' sibling'; if (change === 'executed') report.testResults[0].assertionResults[1].status = 'passed'; if (change === 'unknown') report.testResults[0].assertionResults[1].fullName = 'private login config unknown'; expect(() => validateWindows(report, { ...native('windows'), childExitCode: 0 })).toThrow(); }
   });

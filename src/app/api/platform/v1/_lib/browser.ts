@@ -28,7 +28,7 @@ import { BrokerError, notFound } from "@/lib/capabilities/errors";
 import type { BrowserSessionProof } from "@/lib/capabilities/types";
 import { hostedMode } from "@/lib/hosted/config";
 import { verifyRequestIdentity } from "@/lib/hosted/access/identity";
-import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { AUTH_NOT_CONFIGURED_FIX, AUTH_NOT_CONFIGURED_MESSAGE, isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
 import { currentRequest } from "@/lib/server/request";
 import { requireWorkspace } from "@/lib/server/workspace";
 import { HostedError } from "@/lib/hosted/contracts";
@@ -103,6 +103,8 @@ export async function assertBrowserSession(req: NextRequest, options: { mutation
   }
 
   if (hostedMode()) throw new BrokerError("policy_unavailable", "This deployment has no identity provider configured, so approvals and settings changes are refused.");
+  // No keys and no ZENITH_DEMO_MODE=1: fail closed rather than mint the local admin (D1).
+  if (!isDemoMode()) throw new BrokerError("policy_unavailable", AUTH_NOT_CONFIGURED_MESSAGE, AUTH_NOT_CONFIGURED_FIX);
   // Local demo mode: one local user. Same-origin was still required above.
   return {
     principal: { kind: "user", id: "local", name: "You" },

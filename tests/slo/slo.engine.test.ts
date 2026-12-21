@@ -20,7 +20,8 @@ import { TARGET_LABEL } from "@/lib/slo/definitions";
 import { reportCapacityTest, reportRecoveryRehearsal, reportRestoreCompletion } from "@/lib/slo/recovery";
 import { flushSloSamples, managedRuntimeTally, recordManagedRuntimeHealth, reportExternalProbe, resetSloRecorderForTests, SLI_EXTERNAL_PROBE, SLI_MANAGED_RUNTIME, SLI_MANAGED_RUNTIME_UNKNOWN, type RuntimeObservationInput } from "@/lib/slo/recorder";
 import { buildSloReport, lowerOfSources, PROBE_NOT_REPORTING_NOTICE } from "@/lib/slo/report";
-import { addSamples, dispatchLatencyWindows, listMeasurements, recordMeasurement, sampleWindows, workflowCompletionWindows } from "@/lib/slo/store";
+import { addSamples, dispatchLatencyWindows, listMeasurements, recordMeasurement, sampleWindows, workflowCompletionWindows, type WindowKey } from "@/lib/slo/store";
+import type { GoodTotal } from "@/lib/slo/sli";
 import { LANES, newWorkspace, openLane, seedApprovedOperation } from "../controlplane/_support/harness";
 
 const OPERATOR = "0b9d4e1c-1111-4222-8333-444455556666";
@@ -150,18 +151,34 @@ describe.each(LANES)("service objectives [$name]", (lane) => {
       }
     });
 
+    /**
+     * What `seed` adds to each dispatch latency window, exactly, on every lane. dispatchLatencyWindows counts every
+     * operation in the store over windows that slide with the clock, so two readings taken at different instants also
+     * differ by operations crossing a window edge in between (on the shared CI PostgreSQL other suites' operations
+     * leave the 5 minute window all the time: the "expected -1 to be >= 2" flake) and by concurrent writers. Both
+     * readings are therefore evaluated at ONE database instant captured before seeding, inside one REPEATABLE READ
+     * transaction (one snapshot plus this test's own writes). The seeded ages stay relative to the insert time, which
+     * is after that instant by far less than any threshold below.
+     */
+    async function dispatchDelta(seed: () => Promise<void>): Promise<Record<WindowKey, GoodTotal>> {
+      return db().tx(async (sql) => {
+        await sql.query("set transaction isolation level repeatable read");
+        const [{ ms }] = await sql.query<{ ms: string }>("select (extract(epoch from clock_timestamp()) * 1000)::text as ms");
+        const at = new Date(Math.floor(Number(ms)));
+        const before = await dispatchLatencyWindows(sql, 30, 30, at);
+        await seed();
+        const after = await dispatchLatencyWindows(sql, 30, 30, at);
+        return Object.fromEntries((Object.keys(after) as WindowKey[]).map((k) => [k, { good: after[k].good - before[k].good, total: after[k].total - before[k].total }])) as Record<WindowKey, GoodTotal>;
+      });
+    }
+
     it("dispatch latency counts operations that needed no approval and started within the threshold, and ignores human waits with no recorded approval", async () => {
-      const before = await dispatchLatencyWindows(db(), 30, 30);
-      await finished("succeeded", { startedAfterSeconds: 2 });     // fast
-      await finished("succeeded", { startedAfterSeconds: 120 });   // slow
-      await finished("succeeded", { startedAfterSeconds: 600, approvalRequired: true }); // human wait: excluded
-      const after = await dispatchLatencyWindows(db(), 30, 30);
-      expect(after.budget.total - before.budget.total).toBeGreaterThanOrEqual(2);
-      expect(after.budget.good - before.budget.good).toBeGreaterThanOrEqual(1);
-      if (lane.name === "pglite") {
-        expect(after.budget.total - before.budget.total).toBe(2);
-        expect(after.budget.good - before.budget.good).toBe(1);
-      }
+      const delta = await dispatchDelta(async () => {
+        await finished("succeeded", { startedAfterSeconds: 2 });     // fast
+        await finished("succeeded", { startedAfterSeconds: 120 });   // slow
+        await finished("succeeded", { startedAfterSeconds: 600, approvalRequired: true }); // human wait: excluded
+      });
+      expect(delta.budget).toEqual({ good: 1, total: 2 });
       await expect(dispatchLatencyWindows(db(), 0, 30)).rejects.toMatchObject({ code: "invalid_input" });
     });
 
@@ -185,36 +202,31 @@ describe.each(LANES)("service objectives [$name]", (lane) => {
     }
 
     it("dispatch latency starts the clock at the LAST required approval, not at creation", async () => {
-      const before = await dispatchLatencyWindows(db(), 30, 30);
-      // created 10 minutes ago, approvals 300 s and 100 s ago, started 90 s ago: 10 s after the last approval (good; it would be a miss from creation)
-      await dispatchOp({ status: "succeeded", approvalRequired: true, createdAgo: 600, approvalsAgo: [300, 100], startedAgo: 90 });
-      // approved 200 s ago, started 100 s ago: waited 100 s after approval (miss)
-      await dispatchOp({ status: "succeeded", approvalRequired: true, createdAgo: 600, approvalsAgo: [200], startedAgo: 100 });
-      // an operation that needed approval but has no recorded approval has no eligibility instant: not counted
-      await dispatchOp({ status: "succeeded", approvalRequired: true, createdAgo: 600, startedAgo: 100 });
-      // no approval needed, created 40 s ago, started 5 s ago: 35 s (miss)
-      await dispatchOp({ status: "succeeded", approvalRequired: false, createdAgo: 40, startedAgo: 5 });
-      const after = await dispatchLatencyWindows(db(), 30, 30);
-      expect(after.budget.total - before.budget.total).toBeGreaterThanOrEqual(3);
-      expect(after.budget.good - before.budget.good).toBeGreaterThanOrEqual(1);
-      if (lane.name === "pglite") {
-        expect(after.budget.total - before.budget.total).toBe(3);
-        expect(after.budget.good - before.budget.good).toBe(1);
-      }
+      const delta = await dispatchDelta(async () => {
+        // created 10 minutes ago, approvals 300 s and 100 s ago, started 90 s ago: 10 s after the last approval (good; it would be a miss from creation)
+        await dispatchOp({ status: "succeeded", approvalRequired: true, createdAgo: 600, approvalsAgo: [300, 100], startedAgo: 90 });
+        // approved 200 s ago, started 100 s ago: waited 100 s after approval (miss)
+        await dispatchOp({ status: "succeeded", approvalRequired: true, createdAgo: 600, approvalsAgo: [200], startedAgo: 100 });
+        // an operation that needed approval but has no recorded approval has no eligibility instant: not counted
+        await dispatchOp({ status: "succeeded", approvalRequired: true, createdAgo: 600, startedAgo: 100 });
+        // no approval needed, created 40 s ago, started 5 s ago: 35 s (miss)
+        await dispatchOp({ status: "succeeded", approvalRequired: false, createdAgo: 40, startedAgo: 5 });
+      });
+      expect(delta.budget).toEqual({ good: 1, total: 3 });
     });
 
     it("dispatch latency counts an approved or queued operation as a miss once it has waited past the threshold since eligibility, and only then", async () => {
-      const before = await dispatchLatencyWindows(db(), 30, 30);
-      await dispatchOp({ status: "queued", approvalRequired: true, createdAgo: 900, approvalsAgo: [120] });      // waiting 120 s after approval: miss
-      await dispatchOp({ status: "approved", approvalRequired: false, createdAgo: 200 });                       // waiting 200 s since creation: miss
-      await dispatchOp({ status: "queued", approvalRequired: true, createdAgo: 900, approvalsAgo: [5] });        // 5 s after approval: not late yet
-      await dispatchOp({ status: "approved", approvalRequired: true, createdAgo: 900 });                        // no approval recorded: not counted
-      await dispatchOp({ status: "cancelled", approvalRequired: false, createdAgo: 900 });                      // never started: not counted
-      const after = await dispatchLatencyWindows(db(), 30, 30);
-      expect(after.budget.total - before.budget.total).toBeGreaterThanOrEqual(2);
-      if (lane.name === "pglite") { expect(after.budget.good - before.budget.good).toBe(0); expect(after.budget.total - before.budget.total).toBe(2); }
-      // the miss is dated when it became late (eligible + 30 s): 120 s approval age -> 90 s ago, so it is inside the 5 minute window but not twice
-      expect(after["5m"].total - before["5m"].total).toBeGreaterThanOrEqual(2);
+      const delta = await dispatchDelta(async () => {
+        await dispatchOp({ status: "queued", approvalRequired: true, createdAgo: 900, approvalsAgo: [120] });      // waiting 120 s after approval: miss
+        await dispatchOp({ status: "approved", approvalRequired: false, createdAgo: 200 });                       // waiting 200 s since creation: miss
+        await dispatchOp({ status: "queued", approvalRequired: true, createdAgo: 900, approvalsAgo: [5] });        // 5 s after approval: not late yet
+        await dispatchOp({ status: "approved", approvalRequired: true, createdAgo: 900 });                        // no approval recorded: not counted
+        await dispatchOp({ status: "cancelled", approvalRequired: false, createdAgo: 900 });                      // never started: not counted
+      });
+      expect(delta.budget).toEqual({ good: 0, total: 2 });
+      // the miss is dated when it became late (eligible + 30 s): 120 s approval age -> 90 s ago, 200 s creation age ->
+      // 170 s ago, so both are inside the 5 minute window, and neither is counted twice
+      expect(delta["5m"]).toEqual({ good: 0, total: 2 });
     });
   });
 

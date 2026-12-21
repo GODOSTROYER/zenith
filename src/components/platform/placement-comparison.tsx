@@ -23,6 +23,7 @@ import { Card } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SurfaceGate, type AsyncSurfaceProps } from "./async-gate";
+import { SimulatedChip } from "@/components/cost/cost-provenance";
 import { Disclosure } from "./badges";
 import { CostEstimateBody } from "./cost-estimate-card";
 import { PROVIDER_LABEL } from "./labels";
@@ -42,7 +43,13 @@ export interface PlacementComparisonProps extends AsyncSurfaceProps {
   title?: string;
   /** why nothing fits, when nothing does: binding blockers, the nearest budget miss and what to change */
   feasibility?: FeasibilityReport;
+  /** the environment these options are for runs on Sandbox or LocalStack: every figure is what it WOULD cost */
+  simulated?: boolean;
 }
+
+/** "2026-10-05": the date the catalog's prices were retrieved (the estimate's `computedAt`). */
+export const priceDateOf = (c: Pick<PlacementCandidate["cost"], "computedAt">): string | undefined =>
+  /^\d{4}-\d{2}-\d{2}/.test(c.computedAt ?? "") ? c.computedAt.slice(0, 10) : undefined;
 
 const TOPOLOGY: Record<NonNullable<ComparedCandidate["topology"]>, string> = {
   single_region: "One region",
@@ -73,7 +80,7 @@ function Latency({ c }: { c: PlacementCandidate }) {
   );
 }
 
-export function PlacementComparison({ result, title = "Placement options", loading, error, onRetry, feasibility }: PlacementComparisonProps) {
+export function PlacementComparison({ result, title = "Placement options", loading, error, onRetry, feasibility, simulated = false }: PlacementComparisonProps) {
   const candidates: { candidate: ComparedCandidate; chosen: boolean }[] = result
     ? [
         ...(result.chosen ? [{ candidate: result.chosen, chosen: true }] : []),
@@ -109,6 +116,7 @@ export function PlacementComparison({ result, title = "Placement options", loadi
                 )}
                 {feasibility?.budget?.cheapestOtherwiseFeasibleUsdMonthly !== undefined && (
                   <p className="mt-2">
+                    {simulated && <SimulatedChip className="mr-1" />}
                     The cheapest option that meets everything else is estimated at {fmtUsd(feasibility.budget.cheapestOtherwiseFeasibleUsdMonthly)} a month, {fmtUsd(feasibility.budget.shortfallUsdMonthly ?? 0)} over
                     your {fmtUsd(feasibility.budget.limitUsdMonthly)} budget. {feasibility.budget.notice}
                   </p>
@@ -143,7 +151,11 @@ export function PlacementComparison({ result, title = "Placement options", loadi
                         return (
                           <td key={candidate.id} className="py-2.5 pr-4">
                             <div className="tnum font-mono text-[14px] text-ink">{fmtUsd(candidate.cost.monthlyUsd)}</div>
-                            <div className="text-[12px] text-ink-faint">estimate · catalog {candidate.cost.catalogVersion}</div>
+                            <div className="text-[12px] text-ink-faint">
+                              estimate · catalog {candidate.cost.catalogVersion}
+                              {priceDateOf(candidate.cost) ? ` · prices as of ${priceDateOf(candidate.cost)}` : ""}
+                            </div>
+                            {simulated && <SimulatedChip className="mt-1" />}
                             {weak.weak > 0 && (
                               <Chip tone="warn" className="mt-1" title="Some prices behind this estimate were not read from a price feed.">
                                 {plural(weak.weak, "weak price")}
@@ -201,7 +213,7 @@ export function PlacementComparison({ result, title = "Placement options", loadi
                                     {x.from} → {x.to}
                                   </span>
                                   <div className="tnum text-ink-mute">
-                                    {x.kind === "cross_cloud" ? "Across clouds" : "Across regions"} · {fmtUsd(x.egressUsdMonthly)}/mo estimate · +
+                                    {x.kind === "cross_cloud" ? "Across clouds" : "Across regions"} · {fmtUsd(x.egressUsdMonthly)}/mo estimate{simulated ? " (simulated: not billed)" : ""} · +
                                     {Math.round(x.addedLatencyMs)} ms
                                   </div>
                                 </li>
@@ -261,7 +273,7 @@ export function PlacementComparison({ result, title = "Placement options", loadi
                 <h4 className="text-[13px] font-medium text-ink-mute">Estimate details per option</h4>
                 {candidates.map(({ candidate, chosen }) => (
                   <Disclosure key={candidate.id} summary={`${candidateLabel(candidate)}${chosen ? " (chosen)" : ""}: price lines`}>
-                    <CostEstimateBody estimate={candidate.cost} />
+                    <CostEstimateBody estimate={candidate.cost} simulated={simulated} />
                   </Disclosure>
                 ))}
               </section>

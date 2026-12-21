@@ -37,8 +37,14 @@ COPY . .
 
 # NEXT_PUBLIC_* are inlined into the client bundle at BUILD time, not read at
 # run time — passing them only via env_file leaves the browser with an
-# unconfigured Supabase client and the app silently in local demo mode. So they
-# are build args. Empty is a valid choice: it builds demo mode on purpose.
+# unconfigured Supabase client. So they are build args.
+#
+# Empty still BUILDS, but since D1 an image without keys does not SERVE: the
+# server refuses to start (src/instrumentation.ts → src/lib/server/auth-boot.ts)
+# unless it is run with ZENITH_DEMO_MODE=1, the explicit auth-off demo where
+# every visitor is an admin. That flag is read at RUN time (`docker run -e
+# ZENITH_DEMO_MODE=1 …`), never baked in here, so no image ships as an open
+# admin console by default.
 ARG NEXT_PUBLIC_SUPABASE_URL=""
 ARG NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=""
 ARG NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS=""
@@ -58,6 +64,8 @@ RUN mkdir -p public && npm run build
 # ---------------------------------- runner ----------------------------------
 FROM node:22.23.3-alpine@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS runner
 WORKDIR /app
+# No ZENITH_DEMO_MODE here on purpose (D1): a keyless image must be opted into
+# demo mode by whoever runs it, and then logs a loud warning and shows a banner.
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3400 \
@@ -65,6 +73,19 @@ ENV NODE_ENV=production \
     ZENITH_DATA=/data
 
 RUN addgroup -S -g 1001 nodejs && adduser -S -u 1001 -G nodejs zenith
+
+# Optional GitHub App (private repository access) is configured at RUN time and
+# never baked in. Unset, the app boots and shows the GitHub App as not
+# configured. The secrets are files, the environment holds only their absolute
+# paths, and each file must be owned by uid 1001 (this `zenith` user), mode 0600:
+#   ZENITH_GITHUB_APP_ID                   numeric App ID (web and worker)
+#   ZENITH_GITHUB_APP_PRIVATE_KEY_FILE     App private key PEM (web and worker)
+#   ZENITH_GITHUB_APP_CLIENT_ID            OAuth client ID (web)
+#   ZENITH_GITHUB_APP_CLIENT_SECRET_FILE   OAuth client secret file (web)
+#   ZENITH_GITHUB_APP_WEBHOOK_SECRET_FILE  webhook secret file in a 0700 directory (web)
+#   ZENITH_PLATFORM_ORIGIN                 exact public https origin, no trailing slash (web)
+# Mount the files (for example a uid-1001-owned 0700 directory at
+# /run/zenith-github); see docs/platform/operations/GITHUB-APP-SETUP.md.
 
 # standalone/ carries server.js and the traced node_modules; static/ and
 # public/ are NOT traced into it and must be copied alongside by hand.
@@ -120,7 +141,8 @@ USER zenith
 EXPOSE 3400
 
 # node is guaranteed present; curl and wget are not worth an apk layer.
+# /api/healthz is liveness only (no boot, no store, no auth); readiness is /api/readyz.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
-  CMD node -e "fetch('http://127.0.0.1:3400/api/me').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3400)+'/api/healthz',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 CMD ["node", "server.js"]

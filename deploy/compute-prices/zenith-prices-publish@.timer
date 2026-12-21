@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh short-lived compute prices for %i every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00 UTC
+AccuracySec=10s
+RandomizedDelaySec=10s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

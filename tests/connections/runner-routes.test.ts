@@ -84,6 +84,7 @@ function suite(native: boolean) {
       auth.credentialWorkspace = workspaceId; auth.credentialSubject = "admin";
       vi.stubEnv("ZENITH_OIDC_ISSUER", "");
       vi.stubEnv("ZENITH_PLATFORM_ORIGIN", origin);
+      vi.stubEnv("ZENITH_AGENT_CONTROL", "1"); // D4 kill switch: za_ bearers authenticate only when agent control is on
       setBridgeDepsForTests({ connectionSql: async () => sql, providerBroker: async () => { throw new Error("Runner readiness must not open a cloud broker"); }, credentialBroker: async () => { throw new Error("Runner readiness must not open an AWS broker"); } });
       plane = await createPlane("real", {}, createPlatformRunnerStore(sql));
     });

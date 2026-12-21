@@ -21,12 +21,18 @@ interface FmtUsdOptions {
   sign?: boolean;
 }
 
+/** What a cost that could not be computed renders as: never a silent `$0.00`. */
+export const UNKNOWN_USD = "—";
+
 /**
  * USD, always 2dp, thin-space thousands: `$1 240.00`, `−$12.50`, `+$3.00`.
  * Values under half a cent render as `$0.00` (never `−$0.00`).
+ * A non-finite value (NaN from an unpriced size, ±Infinity) renders as
+ * {@link UNKNOWN_USD}: an unknown cost must not read as a free one.
  */
 export function fmtUsd(n: number, opts: FmtUsdOptions = {}): string {
-  const safe = Number.isFinite(n) ? n : 0;
+  if (typeof n !== "number" || !Number.isFinite(n)) return UNKNOWN_USD;
+  const safe = n;
   const zero = Math.abs(safe) < 0.005;
   const [int, frac] = Math.abs(safe).toFixed(2).split(".");
   const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, THIN);

@@ -185,6 +185,43 @@ export function looksLikeSecretValue(v: string): boolean {
   return false;
 }
 
+const PLACEHOLDER_WORD = /^(?:x{3,}|\*{3,}|\.{3,}|-{3,}|_{3,}|changeme|change[-_]?me|replace[-_]?me|example|placeholder|dummy|test|testing|todo|tbd|fixme|secret|password|pass|token|key|value|none|null|undefined|empty|foo|bar|foobar|abc|abc123|123|1234|12345|123456)$/i;
+/** Lowercase model-ish or slug-ish ids: `claude-sonnet-5-5`, `gpt-4o`, `@cf/baai/bge-large-en-v1.5`, `meta-llama/llama-4-scout-17b-16e-instruct`. */
+const SEGMENTED_ID = /^@?[A-Za-z0-9]{1,16}(?:[-_.:/][A-Za-z0-9]{1,16}){1,12}$/;
+const isWordSegment = (seg: string): boolean => /^[a-z]{1,16}$/i.test(seg) && (seg === seg.toLowerCase() || seg === seg.toUpperCase() || /^[A-Z][a-z]+$/.test(seg));
+
+/**
+ * A value that is obviously a stand-in, not a credential: `your-api-token`, `<token>`, `[your-shop].myshopify.com`,
+ * `{{SECRET}}`, `xxx`, `changeme`, `***`, or a model / slug identifier made of words and short version numbers.
+ * Checked before the credential heuristic for EXAMPLE env files only; a recognised key format (`sk_live_…`,
+ * `AKIA…`, a JWT) is never a placeholder.
+ */
+export function isPlaceholderValue(raw: string): boolean {
+  const v = raw.trim();
+  if (v === "") return true;
+  if (SECRET_PREFIXES.test(v) || v.includes("-----BEGIN")) return false;
+  const userinfo = /:\/\/([^\s/@:]{1,64}):([^\s/@]{1,128})@([^\s/:?#]{1,253})/.exec(v);
+  if (userinfo) {
+    // `postgres://postgres:postgres@db:5432/app`: a local or placeholder host, or a placeholder password
+    const [, user, pass, host] = userinfo;
+    const localHost = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|host\.docker\.internal)$|\.(?:local|localhost|example|invalid|test|internal)$|^[^.]+$/i.test(host);
+    return localHost || pass === user || isPlaceholderValue(pass) || /your|example|[<[{]/i.test(host);
+  }
+  if (/^<[^<>]{0,200}>$/.test(v) || /^\[[^[\]]{0,200}\]$/.test(v) || /^\{\{[^{}]{0,200}\}\}$/.test(v) || /^\$\{[^{}]{0,200}\}$/.test(v) || /^%[A-Za-z_]{1,100}%$/.test(v)) return true;
+  // a bracketed or templated part anywhere (`https://[your-shop].myshopify.com`, `<user>:<pass>@host`)
+  if (/[<[{]\s{0,2}(?:your|my|the|insert|enter|replace|put|add)?[-_ ]?[A-Za-z0-9_. -]{1,60}\s{0,2}[>\]}]/.test(v) && /[<>[\]{}]/.test(v)) return true;
+  if (/your|example|placeholder|changeme|change[-_]me|replace[-_]?me|dummy|insert[-_]|xxxx|\*\*\*/i.test(v)) return true;
+  if (PLACEHOLDER_WORD.test(v)) return true;
+  if (/^(.)\1{5,}$/.test(v)) return true; // `000000`, `aaaaaaaa`
+  if (SEGMENTED_ID.test(v)) {
+    const segs = v.replace(/^@/, "").split(/[-_.:/]/);
+    // every part a word or a short version token (`4o`, `70b`, `v1`, `5`), with at least one real word
+    const shortVersion = (seg: string): boolean => /^(?:v?\d{1,4}[a-z]{0,2}|\d{1,3}[a-z]\d{0,2})$/i.test(seg);
+    if (segs.every((seg) => isWordSegment(seg) || shortVersion(seg)) && segs.some((seg) => isWordSegment(seg) && seg.length >= 3)) return true;
+  }
+  return false;
+}
+
 /** A literal default that is safe to carry into a manifest as a plain value. */
 export function isPlainDefault(v: string): boolean {
   if (v.length === 0 || v.length > 100) return false;

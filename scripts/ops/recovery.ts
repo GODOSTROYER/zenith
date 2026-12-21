@@ -17,6 +17,9 @@
  * Database URLs come from the environment (backup: ZENITH_PLATFORM_DB_URL or SUPABASE_DB_URL, a DIRECT connection;
  * restore: the variable NAMED by --target-url-env) and are never accepted on the command line, printed, logged or
  * recorded. Output is ids, counts, digests and step results. Exit 0 ok, 1 refused or failed, 2 usage.
+ * The dump is encrypted to ZENITH_BACKUP_AGE_RECIPIENTS / ZENITH_BACKUP_AGE_RECIPIENTS_FILE (age public keys) and a
+ * restore of an encrypted dump reads ZENITH_BACKUP_AGE_IDENTITY_FILE; with NODE_ENV=production an unencrypted dump is
+ * refused unless ZENITH_BACKUP_ALLOW_UNENCRYPTED=1 (docs/hosted/BACKUP-RESTORE.md).
  * `continue ... resume|abandon|keep` is the operator's break-glass path with database credentials; the same
  * decisions are available to a signed-in admin in the browser (POST /api/platform/v1/recovery/items/:id/decide).
  */
@@ -29,6 +32,7 @@ import type { PlatformDb } from "@/lib/controlplane/types";
 import { KeyRing } from "@/lib/keycustody/registry";
 import { captureBackup, type HostedSource, type ProductSource } from "@/lib/ops/recovery/backup";
 import { COMPONENT_IDS, verifyBackupDirectory, type ComponentId, type KeyRequirement } from "@/lib/ops/recovery/manifest";
+import { encryptionPolicyFromEnv } from "@/lib/ops/recovery/encryption";
 import { RecoveryToolError, execRunner, temporalTlsFromEnv, toolsFromEnv } from "@/lib/ops/recovery/process";
 
 /** The authenticated Temporal client settings the worker uses, when configured. */
@@ -138,6 +142,8 @@ export async function recoveryMain(
           ...(one(p, "--artifact-dir") ? { artifacts: { dir: path.resolve(one(p, "--artifact-dir")!), includeFiles: p.bools.has("--include-artifact-files") } } : {}),
           ...(namespace ? { temporal: { namespace, ...(one(p, "--temporal-address") ? { address: one(p, "--temporal-address") } : {}), ...temporalTls(env), ...(one(p, "--temporal-db-file") ? { dbFile: path.resolve(one(p, "--temporal-db-file")!) } : {}), required: p.bools.has("--require-temporal") } } : {}),
           keys: keyRequirements(env),
+          // ZENITH_BACKUP_AGE_RECIPIENTS[_FILE] encrypt the dump; production refuses a plaintext dump without ZENITH_BACKUP_ALLOW_UNENCRYPTED=1.
+          ...encryptionPolicyFromEnv(env),
         });
         output(`Backup ${manifest.backupId} written to ${path.resolve(out)}; snapshot ${manifest.platform.snapshotAt}, schema ${manifest.platform.schemaVersion}, epoch ${manifest.platform.recoveryEpoch}.`);
         for (const c of manifest.components) output(`  ${c.id.padEnd(15)} ${c.status}${c.note ? ` - ${c.note}` : ""}`);

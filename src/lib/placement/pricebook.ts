@@ -29,7 +29,7 @@
  * its source.
  */
 import { z } from "zod";
-import type { PriceCatalog, PriceEntry, PriceVerification } from "@/lib/placement/types";
+import { GB_PER_GIB, type PriceCatalog, type PriceEntry, type PriceVerification } from "@/lib/placement/types";
 import rawCatalog from "@/lib/placement/catalog/2026-10.json";
 
 const VERIFICATIONS = [
@@ -72,6 +72,7 @@ const EntrySchema = z
     verification: z.enum(VERIFICATIONS),
     note: z.string().min(1).optional(),
     tiers: z.array(TierSchema).min(2).optional(),
+    listed: z.object({ usd: z.number().finite().nonnegative(), per: z.literal("GiB") }).strict().optional(),
   })
   .strict();
 
@@ -153,6 +154,12 @@ export function parseCatalog(input: unknown): PriceCatalog {
       issues.push(`ratio entry ${e.sku} must be a *_multiplier of at least 1`);
     }
     if (e.unit !== "ratio" && e.sku.endsWith("_multiplier")) issues.push(`multiplier ${e.sku} must use unit "ratio"`);
+    if (e.listed) {
+      // A per-GiB list price must be stored converted, or GB quantities are overpriced by ~7.4%.
+      const want = e.listed.usd / GB_PER_GIB;
+      if (e.unit !== "gb") issues.push(`listed per-GiB price on ${e.provider}/${e.region}/${e.sku} requires unit "gb"`);
+      else if (Math.abs(e.usd - want) > 1e-12) issues.push(`entry ${e.provider}/${e.region}/${e.sku} lists USD ${e.listed.usd} per GiB, so usd must be ${want} per GB, not ${e.usd}`);
+    }
     if (e.tiers) {
       const id2 = `${e.provider}/${e.region}/${e.sku}`;
       if (e.unit !== "gb") issues.push(`tiers on ${id2} require unit "gb"`);

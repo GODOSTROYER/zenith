@@ -122,7 +122,7 @@ export {
 /** Kinds that are free or bundled and produce no line. */
 const FREE_KINDS = new Set<string>(["network", "subnet", "firewall", "identity", "dns_record", "log_group"]);
 /** Managed kinds without a modeled price refuse a whole-graph estimate. */
-const UNPRICED_KINDS: Record<string, string> = {
+export const UNPRICED_KINDS: Readonly<Record<string, string>> = {
   function: "serverless functions",
   static_site: "static site hosting and CDN",
   container_registry: "container registry storage and pulls",

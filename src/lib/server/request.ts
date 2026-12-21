@@ -96,8 +96,8 @@ async function flushMutation(req: NextRequest): Promise<void> {
  * Load this request's store snapshot before the handler runs.
  *
  * Only on Postgres, and only once per request. The prefetch is the caller's
- * workspace slice in three rounds — members (by id **or** lower(email), which
- * is how an invited user is found before they have ever signed in), then the
+ * workspace slice in three rounds — members (by user id only; an invited user
+ * is found through the invites table until they accept, D5), then the
  * workspaces those rows name, then everything keyed by those workspace ids —
  * plus the install-global settings row and the change-feed versions. Handlers
  * then read entirely from memory.
@@ -121,12 +121,46 @@ async function prefetch(req: NextRequest, integration?: IntegrationRequestAccess
   // capacity). Only the auth-off demo and the in-process Navigator act without a session over the whole store.
   let nobody = false;
   if (!user) {
-    const { isSupabaseConfigured } = await import("@/lib/supabase/env");
+    const { isDemoMode, isSupabaseConfigured } = await import("@/lib/supabase/env");
     const { isNavigator } = await import("@/lib/server/actor");
-    nobody = isSupabaseConfigured() && !isNavigator(req);
+    // Auth off WITHOUT the demo flag is refused by resolveActor (D1, fail
+    // closed); it must not cost a full-store read on the way to that 503.
+    nobody = (isSupabaseConfigured() || !isDemoMode()) && !isNavigator(req);
   }
   const { loadSnapshot, pgClient } = await import("@/lib/db/postgres-store");
   return loadSnapshot(pgClient(), user ? { id: user.id, email: user.email } : nobody ? { id: "", email: "" } : null);
+}
+
+/**
+ * Before a privileged call or any /api mutation runs, ask GoTrue whether the
+ * caller's session still exists (auth.md §3 H4).
+ *
+ * The caller was resolved from a signature-verified JWT that the revocation
+ * store has not seen signed out — but a session can end where this app never
+ * hears of it (dashboard sign-out, password reset, admin `signOut`, deleted
+ * user), and a store miss is cached for a few seconds per instance. One GoTrue
+ * round trip settles it, so a replayed pre-sign-out cookie is refused for
+ * everything that changes state. Reads skip it (they rely on the revocation
+ * store, see `src/lib/auth/session-revocation.ts`), as does anything without a
+ * cookie session: demo mode (no Supabase, nothing to ask), a verified bearer
+ * integration and the in-process Navigator (`state.user` is null for both),
+ * and signed-out public endpoints.
+ */
+async function confirmLiveSession(req: NextRequest, state: RequestState): Promise<void> {
+  if (!state.user) return;
+  const { isSupabaseConfigured } = await import("@/lib/supabase/env");
+  if (!isSupabaseConfigured()) return;
+  const { needsLiveSession, requireLiveSession } = await import("@/lib/auth/session-revocation");
+  const pathname = req.nextUrl.pathname;
+  // Every /api mutation is checked anyway; the privileged inventory is only
+  // consulted for the rest (privileged reads such as the GitHub OAuth
+  // callback, non-/api privileged paths). Lazy, because mfa-routes imports
+  // this module back (currentRequest).
+  if (!needsLiveSession(pathname, req.method, false)) {
+    const { privilegedRoute } = await import("@/lib/auth/mfa-routes");
+    if (privilegedRoute(pathname, req.method) === undefined) return;
+  }
+  await requireLiveSession(req, state.user.id);
 }
 
 /** The permission a route needs, stated once instead of re-typed per handler. */
@@ -249,6 +283,7 @@ export function route<P extends Record<string, string> = Record<string, string>>
                 ? await routeGrant(req, options.workspaceRole)
                 : (undefined as unknown as RouteGrant);
               return scope!.run(async () => {
+                await confirmLiveSession(req, state);
                 await (await import("@/lib/auth/mfa-routes")).guardPrivilegedRoute(req, options.workspaceRole === "admin", !!access);
                 return handler(req, params, grant);
               });

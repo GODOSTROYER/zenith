@@ -6,7 +6,7 @@
 import { db, runInStoreScope } from "@/lib/db/store";
 import { currentWorkspace } from "@/lib/server/workspace";
 import { getSessionUser } from "@/lib/auth/session";
-import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { AUTH_NOT_CONFIGURED_FIX, AUTH_NOT_CONFIGURED_MESSAGE, isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
 import { platformBroker, type Broker } from "@/lib/capabilities/platform";
 import { BrokerError, notFound } from "@/lib/capabilities/errors";
 import type { OperationStatus, PlatformEvent, Principal } from "@/lib/controlplane/types";
@@ -31,6 +31,8 @@ export async function loadPage<T>(read: (context: PageContext, broker: Broker) =
     return await runInStoreScope(async () => {
       const user = await getSessionUser();
       if (!user && isSupabaseConfigured()) throw new BrokerError("unauthenticated", "Sign in to view the platform.");
+      // D1: the "local" principal below is the demo admin, so it needs the explicit flag.
+      if (!user && !isDemoMode()) throw new BrokerError("policy_unavailable", AUTH_NOT_CONFIGURED_MESSAGE, AUTH_NOT_CONFIGURED_FIX);
       const workspace = await currentWorkspace();
       if (!workspace) return { error: "No workspace yet. Complete onboarding to use the platform.", missing: true };
       const principal = { kind: "user" as const, id: user?.id ?? "local", name: user?.name ?? "You" };

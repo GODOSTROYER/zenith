@@ -53,6 +53,10 @@ export function safeNextPath(next: string | null | undefined): string | undefine
   const base = "https://zenith.invalid";
   const resolved = new URL(value, base);
   if (resolved.origin !== base || underPrefix(resolved.pathname, AUTH_PAGES)) return undefined;
+  // Dot-segment normalization can manufacture a protocol-relative path from a
+  // safe-looking one ("/.//evil.com" → "//evil.com"); the browser would then
+  // leave the origin. Check the normalized path, not only the input.
+  if (resolved.pathname.startsWith("//")) return undefined;
   return `${resolved.pathname}${resolved.search}${resolved.hash}`;
 }
 

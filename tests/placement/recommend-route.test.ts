@@ -26,6 +26,7 @@ const { POST } = await import("@/app/api/platform/v1/environments/[id]/placement
 const { BrokerError } = await import("@/lib/capabilities/errors");
 
 beforeEach(() => {
+  vi.stubEnv("ZENITH_AGENT_CONTROL", "1"); // D4 kill switch: za_ bearers authenticate only when agent control is on
   auth.verify.mockResolvedValue({ id: "int-a", label: "Test", subject: "bob", workspaceId: "ws-a" });
   auth.authorize.mockResolvedValue({ decision: { outcome: "allow" }, claims: {} });
   auth.configured.mockReturnValue(true); auth.session.mockReturnValue({ user: { id: "bob", name: "Bob" } });
@@ -34,7 +35,7 @@ beforeEach(() => {
     environments: ["a", "b"].map((suffix) => ({ id: `env-${suffix}`, projectId: `proj-${suffix}`, name: "Staging", class: "staging", connectionId: `conn-${suffix}`, region: "ap-south-1", baseDomain: "example.test", createdAt: "2026-09-30T00:00:00Z", policies: { approvalRequired: false, allowStatefulDeletion: false } })) });
   vi.spyOn(placementReads, "connections").mockResolvedValue([{ workspaceId: "ws-a", provider: "aws", verified: true }]);
 });
-afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllEnvs(); });
 const request = (id = "env-a", body: unknown = {}, headers: Record<string, string> = {}) => POST(new NextRequest(`http://localhost/api/platform/v1/environments/${id}/placement`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
 
 describe("placement REST read", () => {

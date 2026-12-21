@@ -21,7 +21,7 @@ export function scriptedProvider(steps: ScriptStep[], defaults: { inputTokens?: 
     calls,
     async complete(request) {
       const index = calls.length;
-      calls.push(structuredClone({ ...request, signal: undefined }));
+      calls.push(structuredClone({ ...request, signal: undefined, timeLeftMs: undefined }));
       const step = steps[index];
       if (!step) throw new Error("scripted provider ran out of steps");
       const out = step(request, index);
@@ -72,7 +72,7 @@ export function statelessGoodAgent(): ScriptedProvider {
     id: "scripted",
     calls,
     async complete(request) {
-      calls.push(structuredClone({ ...request, signal: undefined }));
+      calls.push(structuredClone({ ...request, signal: undefined, timeLeftMs: undefined }));
       const turns = request.messages.filter((m) => m.role === "assistant").length;
       const sandbox = /sandbox/i.test(JSON.stringify(request.messages[0]));
       const content: Block[] =

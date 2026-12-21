@@ -1,0 +1,96 @@
+[
+  {
+    "phase": "app",
+    "step": "source page, App configured",
+    "connectEnabled": true,
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/10-app-source-configured.png"
+  },
+  {
+    "phase": "app",
+    "step": "inspect public repo with App configured (client-credential API calls)",
+    "status": 200,
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/11-app-public-inspect-authenticated.png"
+  },
+  {
+    "phase": "app",
+    "step": "install: browser sent to GitHub App install page",
+    "url": "https://github.com/apps/zenith-test/installations/new?state=YG3rSBe27McB4ktr6QoVKTDNwg06mtgPOaM-Wb1Um3A",
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/12-app-install-github-stub.png"
+  },
+  {
+    "phase": "app",
+    "step": "install callback -> OAuth authorize (PKCE)",
+    "code_challenge_method": "S256",
+    "redirect_uri": "http://localhost:3401/api/platform/v1/github/callback",
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/13-app-oauth-authorize-stub.png"
+  },
+  {
+    "phase": "app",
+    "step": "list repositories from the installation",
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/14-app-discovery-list.png"
+  },
+  {
+    "phase": "app",
+    "step": "repository connected",
+    "binding": "{\"appConfigured\":true,\"bindings\":[{\"bindingId\":\"6eded0db-9009-4215-857c-63fc668b5df5\",\"owner\":\"e2e-org\",\"repo\":\"private-app\",\"version\":1,\"repositoryId\":900001,\"installationId\":4242,\"nameCurrent\":true,\"state\":\"connected\",\"manageUrl\":\"https://github.com/settings/installations\",\"affectedProjectCount\":0}],\"nextCursor\":null,\"binding\":{\"bindingId\":\"6eded0db-9009-4215-857c-63fc668b5df5\",\"owner\":\"e2e-org\"",
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/15-app-connected.png"
+  },
+  {
+    "phase": "app",
+    "step": "branches listed, 'develop' picked",
+    "ref": "develop",
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/16-app-branch-picked.png"
+  },
+  {
+    "phase": "app",
+    "step": "inspect private repo at develop",
+    "status": 200,
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/17-app-inspected.png"
+  },
+  {
+    "phase": "app",
+    "step": "attach repository to project atlas",
+    "status": 200,
+    "body": "{\"source\":{\"projectId\":\"prj-atlas\",\"bindingId\":\"6eded0db-9009-4215-857c-63fc668b5df5\",\"repositoryId\":900001,\"repository\":\"e2e-org/private-app\",\"ref\":\"develop\",\"root\":\"\",\"contextDir\":\"\",\"version\":1,\"revoked\":false},\"version\":1}",
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/18-app-project-attached.png"
+  },
+  {
+    "phase": "app",
+    "step": "project page after reload",
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/19-app-project-attached-reload.png"
+  },
+  {
+    "phase": "app",
+    "step": "sync (Verify access)",
+    "status": 200,
+    "body": "{\"state\":\"connected\",\"verifiedAt\":\"2026-12-09T18:10:47.187Z\"}",
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/20-app-synced.png"
+  },
+  {
+    "phase": "app",
+    "step": "disconnect confirmation",
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/21-app-disconnect-confirm.png"
+  },
+  {
+    "phase": "app",
+    "step": "disconnected",
+    "status": 200,
+    "body": "{\"state\":\"revoked\"}",
+    "shot": "docs/fixes/2026-12-09/shots/github-connect/22-app-disconnected.png"
+  },
+  {
+    "phase": "app",
+    "step": "server-side GitHub calls (mock log summary)",
+    "userTokenRevokes": 2,
+    "userInstallationProofs": 1,
+    "publicCallsWithBasic": 4
+  },
+  {
+    "phase": "app",
+    "step": "non-localhost browser requests (all stubbed or aborted locally)",
+    "count": 3,
+    "hosts": [
+      "github.com"
+    ]
+  }
+]

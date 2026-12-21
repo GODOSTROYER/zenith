@@ -22,6 +22,12 @@ const MARKERS = new Set([
   "cargo.toml",
   "composer.json",
   "procfile",
+  // Hugo sites have no package manifest; their config file is the project marker.
+  "hugo.toml",
+  "hugo.yaml",
+  "hugo.yml",
+  "hugo.json",
+  "mkdocs.yml",
 ]);
 
 /** Directories that hold a Dockerfile for the project next to them, not a project of their own. */

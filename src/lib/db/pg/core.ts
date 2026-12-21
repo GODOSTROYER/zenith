@@ -41,23 +41,25 @@ const ownWorkspace = (row: { workspaceId?: string }, ctx: TenantContext): string
   String(ctx.row?.workspace_id ?? row.workspaceId ?? tenantOf(row));
 
 /**
- * A member row is found by id **or** by lower(email): an invite names an address
- * and the id only exists once that person signs in, so matching on id alone
- * would refuse the very first request of every invited user.
+ * A member row is found by user id **only** (D5, auth audit §3 H2). It used to
+ * be id-or-lower(email), which loaded a workspace's whole tenant slice for any
+ * account that held the address a row named — after an email change and
+ * re-registration, or an account deletion, that is a different person. Invites
+ * are how an address becomes a member now: they live in their own table, are
+ * read by address (`pgPendingInvitations`) and accepted under the workspace
+ * lock, which binds the new row to the accepting user's id. Legacy rows that
+ * were never bound were converted to such invites by migration 0028.
  */
 async function memberRowsFor(ctx: PrefetchContext): Promise<PgRow[]> {
   const user = ctx.user as { id: string; email: string };
-  const email = (user.email ?? "").toLowerCase();
   // The anonymous caller (request.ts prefetch) is nobody: no membership to look up.
-  if (!user.id && !email) return [];
+  if (!user.id) return [];
   const { data, error } = await ctx.client
     .from("members")
     .select("*")
-    .or(`id.eq.${JSON.stringify(user.id)},email_normalized.eq.${JSON.stringify(email)}`);
+    .eq("id", user.id);
   if (error) throw storeError("members", "read", error.message);
-  const mine = ((data ?? []) as PgRow[]).filter(
-    (r) => r.id === user.id || String(r.email ?? "").toLowerCase() === email
-  );
+  const mine = ((data ?? []) as PgRow[]).filter((r) => r.id === user.id);
   const workspaceIds = [...new Set(mine.map((r) => String(r.workspace_id)))];
   if (!workspaceIds.length) return [];
   // Discover membership before loading peers. A member list must contain the

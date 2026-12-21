@@ -10,6 +10,7 @@ import { ErrorNote } from "@/components/screens/action-confirm";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { WorkspaceKeysCard } from "./workspace-api-keys";
 
 export function WorkspaceAccessPage({ requestedWorkspaceId }: { requestedWorkspaceId?: string }) {
   const { boot, error: bootError, refresh } = useShell();
@@ -48,7 +49,7 @@ export function WorkspaceAccessPage({ requestedWorkspaceId }: { requestedWorkspa
       : switchError ? <div className="space-y-3"><ErrorNote error={switchError} /><Button onClick={() => setRetry((value) => value + 1)}>Retry selecting workspace</Button></div>
       : needsSwitch ? <div role="status" aria-label="Selecting workspace"><Skeleton height={240} /></div>
       : bootError ? <div className="space-y-3"><ErrorNote error={bootError} /><Link href="/invite" className="text-sm text-signal underline">View your invitations</Link><Button onClick={refresh}>Retry loading workspace</Button></div>
-      : <WorkspaceSharing boot={boot} refresh={refresh} />}
+      : <><WorkspaceSharing boot={boot} refresh={refresh} />{boot?.role === "admin" && <WorkspaceKeysCard key={boot.workspace.id} currentUserId={boot.user?.id} />}</>}
     <p className="text-sm text-ink-mute">Invited to another team? <Link href="/invite" className="text-signal underline">View your invitations</Link>.</p>
   </div></div>;
 }

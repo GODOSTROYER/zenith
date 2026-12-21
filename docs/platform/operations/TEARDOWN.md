@@ -5,8 +5,11 @@ Updated for WS-DESTROY-REVIEW on `ws/destroy-review`, based on `69d96fd` (2026-1
 
 Teardown is an explicit, human-approved operation. It is never rollback or
 automatic compensation after a failed deploy. The action and workflow are
-implemented with contract evidence; no live cloud or cluster teardown was
-verified in this sync.
+implemented with contract evidence. After a deploy through the AWS OpenTofu path
+(`aws_assume_role` or `oidc_web_identity` connection) it has passed live on the AWS
+sandbox for one S3 bucket per run, about 80 minutes after the deploy; direct
+Kubernetes and Zenith-managed teardown is still refused after deploy. See
+`docs/LIMITATIONS.md`, "Teardown after deploy".
 
 ## Review and request
 
@@ -69,7 +72,7 @@ service requiring at least one browser admin approval. It grants no mutation
 authority to the requester. Plan-bound browser approval stays disabled without
 an authorized readable matching PlanView artifact and exact plan digest.
 The dedicated Temporal workflow has a disposable test-server check with fake
-cloud ports; live cloud/cluster planning and deletion remain unverified.
+cloud ports; live cloud planning and deletion is verified only for the S3 case above, and cluster teardown remains unverified.
 Unavailable dispatch fails closed. Do not
 synthesize evidence, inject SQL rows or bypass a refusal.
 Managed Zenith teardown opens its tenant-scoped session through the composed managed

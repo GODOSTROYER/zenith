@@ -194,13 +194,21 @@ describe("Navigator server action workspace admission", () => {
     expect(db().navigatorRuns[1].status).toBe(status);
   });
 
-  it("normalizes the selected workspace's existing email membership", async () => {
+  // D5 (fix/auth-hardening, audit H2): membership binds by user id only. A never-bound row that merely shares the
+  // signed-in email no longer becomes this user's seat; it is converted into a pending invite to accept explicitly.
+  // (This test asserted the removed email rebind; it was not in auth-hardening's regression set.)
+  it("does not bind the selected workspace's email-only membership to the signed-in user (D5)", async () => {
     db().members.push({ ...ada, id: "pending-subject", workspaceId: "ws-b", role: "viewer" });
     session.workspaceId = "ws-b";
     const reply = await createRunAction("p-b", "add a redis cache");
-    expect(reply.error).toBeUndefined();
-    expect(reply.run?.projectId).toBe("p-b");
-    expect(db().members.find((member) => member.workspaceId === "ws-b" && member.email === ada.email)?.id).toBe(ada.id);
+    expect(reply.error).toBeDefined();
+    expect(reply.run).toBeUndefined();
+    expect(db().members.some((member) => member.workspaceId === "ws-b" && member.id === ada.id)).toBe(false);
+    // The unbound row is either still unbound or became a pending (unaccepted, unrevoked) invite; never ada's seat.
+    const { readInvites } = await import("@/lib/server/membership");
+    const stillUnbound = db().members.some((member) => member.workspaceId === "ws-b" && member.id === "pending-subject");
+    const offered = readInvites().some((invite) => invite.workspaceId === "ws-b" && invite.email === ada.email && !invite.acceptedAt && !invite.revokedAt);
+    expect(stillUnbound || offered).toBe(true);
   });
 
   it("keeps autonomy changes bound to the selected workspace's role", async () => {

@@ -88,9 +88,10 @@ describe("inspectCriticalMaintenanceSchedule", () => {
 
 
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { chmod, lstat, mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
+import { createServer, type Server } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -100,14 +101,44 @@ import { Worker } from "@temporalio/worker";
 import type { CriticalMaintenanceActivities, CriticalMaintenanceActivityInput, CriticalMaintenanceResult, criticalMaintenanceWorkflow } from "@/lib/workflows/definitions/criticalMaintenance";
 import { waitFor, workflowBundlePath } from "./support";
 
-async function criticalFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const socket = createServer(); socket.once("error", reject);
-    socket.listen(0, "127.0.0.1", () => {
-      const port = (socket.address() as { port: number }).port;
-      socket.close(error => error ? reject(error) : resolve(port));
-    });
-  });
+const CRITICAL_DEFAULT_PORTS: readonly number[] = [7233, 8233, 8000, 9000, 9090];
+/** The kernel's ephemeral range (what `listen(0)` and `connect()` hand out): Linux exposes it, other POSIX hosts use IANA's. */
+function criticalEphemeralRange(): readonly [number, number] {
+  try {
+    const [low, high] = readFileSync("/proc/sys/net/ipv4/ip_local_port_range", "utf8").trim().split(/\s+/).map(Number);
+    if (Number.isInteger(low) && Number.isInteger(high) && low > 0 && high >= low) return [low, high];
+  } catch { /* not Linux */ }
+  return [49152, 65535];
+}
+/**
+ * Reserve `count` distinct loopback ports for one Temporal launch. The ports are passed to another process, so they
+ * cannot stay bound here; two properties keep them exclusive until the CLI binds them:
+ *  - every chosen port stays bound until the whole set is chosen (releasing each before choosing the next let the
+ *    kernel hand the frontend port back as the HTTP or metrics port), and the frontend port already owned across a
+ *    restart is excluded;
+ *  - they lie OUTSIDE the ephemeral range. `temporal server start-dev` picks its internal service ports with
+ *    `listen(0)` after it starts, and every other process allocates from that range too, so a port from it that was
+ *    just released here can be taken before the CLI binds it ("bind: address already in use").
+ */
+async function criticalFreePorts(count: number, exclude: readonly number[] = []): Promise<number[]> {
+  const [ephemeralLow, ephemeralHigh] = criticalEphemeralRange();
+  const held: Server[] = [], chosen: number[] = [];
+  try {
+    for (let attempts = 0; chosen.length < count; attempts++) {
+      if (attempts >= 512) throw new Error("Owned Temporal could not reserve exclusive non-ephemeral loopback ports.");
+      const port = randomInt(10_000, 65_536);
+      if ((port >= ephemeralLow && port <= ephemeralHigh) || exclude.includes(port) || chosen.includes(port) || CRITICAL_DEFAULT_PORTS.includes(port)) continue;
+      const socket = createServer();
+      const bound = await new Promise<boolean>((resolve, reject) => {
+        socket.once("error", (error: NodeJS.ErrnoException) => error.code === "EADDRINUSE" || error.code === "EACCES" ? resolve(false) : reject(error));
+        socket.listen(port, "127.0.0.1", () => resolve(true));
+      });
+      if (bound) { held.push(socket); chosen.push(port); }
+    }
+    return chosen;
+  } finally {
+    await Promise.all(held.map(socket => new Promise<void>((resolve, reject) => socket.close(error => error ? reject(error) : resolve()))));
+  }
 }
 async function criticalDeadline<T>(value: Promise<T>, label: string, milliseconds: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -170,8 +201,8 @@ class CriticalDurableServer {
     await this.assertDirectory();
     if (this.sqlite) await this.assertSqlite();
     else await expect(lstat(path.join(this.directory, "owned-temporal.sqlite"))).rejects.toMatchObject({ code: "ENOENT" });
-    const http = await criticalFreePort(), metrics = await criticalFreePort();
-    if (new Set([this.port, http, metrics]).size !== 3 || [this.port, http, metrics].some(port => [7233, 8233, 8000, 9000, 9090].includes(port))) throw new Error("Owned Temporal ports must be exclusive and nondefault.");
+    const [http, metrics] = await criticalFreePorts(2, [this.port]);
+    if (new Set([this.port, http, metrics]).size !== 3 || [this.port, http, metrics].some(port => CRITICAL_DEFAULT_PORTS.includes(port))) throw new Error("Owned Temporal ports must be exclusive and nondefault.");
     this.childClosed = false; this.launchFailed = false;
     this.startupStderr = Buffer.alloc(0); this.startupStderrTruncated = false;
     const child = spawn(this.cli, ["--disable-config-env", "--disable-config-file", "server", "start-dev", "--headless", "--ip", "127.0.0.1", "--port", String(this.port), "--http-port", String(http), "--metrics-port", String(metrics), "--db-filename", path.join(this.directory, "owned-temporal.sqlite"), "--search-attribute", `${this.ownershipAttribute}=Keyword`], {
@@ -314,7 +345,7 @@ describe("critical maintenance schedule on an actual owned durable Temporal serv
     await chmod(root, 0o700);
     const identity = await lstat(root);
     if (!identity.isDirectory() || identity.uid !== process.getuid() || (identity.mode & 0o777) !== 0o700) throw new Error("Owned critical directory capture failed.");
-    server = new CriticalDurableServer(cli, root, await criticalFreePort(), { device: identity.dev, inode: identity.ino, uid: identity.uid });
+    server = new CriticalDurableServer(cli, root, (await criticalFreePorts(1))[0], { device: identity.dev, inode: identity.ino, uid: identity.uid });
     await server.start();
     bundle = await workflowBundlePath(path.resolve(__dirname, "../../src/lib/workflows/definitions/criticalMaintenance.ts"), "actual-owned-critical-schedule-v1");
   }, 180_000);

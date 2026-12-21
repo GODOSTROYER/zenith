@@ -5,7 +5,7 @@ import type { ResolvedAccess } from "@/lib/capabilities/ports";
 import { currentProductRoleResolver } from "@/lib/capabilities/current-product-roles";
 
 const model = vi.hoisted(() => ({
-  postgres: true, configured: true, emptyAdmin: false,
+  postgres: true, configured: true, demo: true, emptyAdmin: false,
   snapshot: { workspaces: [{ id: "ws_owned" }], members: [] as { id: string; workspaceId: string; role: string }[] },
   response: { data: null as unknown, error: null as unknown },
   read: undefined as undefined | (() => Promise<{ data: unknown; error: unknown }>),
@@ -18,7 +18,7 @@ const model = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/db/store", () => ({ isPostgres: () => model.postgres, db: () => model.snapshot as unknown as Database }));
 vi.mock("@/lib/auth/policy", () => ({ membershipPolicy: () => ({ emptyWorkspaceGrantsAdmin: model.emptyAdmin }) }));
-vi.mock("@/lib/supabase/env", () => ({ isSupabaseConfigured: () => model.configured }));
+vi.mock("@/lib/supabase/env", () => ({ isSupabaseConfigured: () => model.configured, isDemoMode: () => model.demo }));
 vi.mock("@/lib/capabilities/product-adapters", () => ({ productRoleResolver: () => ({ resolve: model.canonical }) }));
 vi.mock("@/lib/db/postgres-store", () => ({ pgClient: model.client }));
 // The credential directory is modeled; currentIntegrationGrant validates its
@@ -34,7 +34,7 @@ function defer<T>() { let resolve!: (value: T) => void; const promise = new Prom
 describe("current product roles (modeled read contracts)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    model.postgres = true; model.configured = true; model.emptyAdmin = false;
+    model.postgres = true; model.configured = true; model.demo = true; model.emptyAdmin = false;
     model.snapshot = { workspaces: [{ id: "ws_owned" }], members: [] };
     model.response = { data: member(), error: null }; model.read = undefined;
     model.signal = undefined; model.filters = [];
@@ -169,6 +169,10 @@ describe("current product roles (modeled read contracts)", () => {
   it("keeps explicit file demo/bootstrap rules and refuses a hosted empty workspace", async () => {
     model.postgres = false; model.configured = false;
     expect(await currentProductRoleResolver().resolve({ ...user, id: "local" }, "ws_owned")).toEqual({ role: "admin" });
+    // D1: with auth unconfigured, `local` is admin only under ZENITH_DEMO_MODE=1.
+    model.demo = false;
+    expect(await currentProductRoleResolver().resolve({ ...user, id: "local" }, "ws_owned")).toEqual({ role: "none" });
+    model.demo = true;
     model.configured = true; model.emptyAdmin = true;
     expect(await currentProductRoleResolver().resolve(user, "ws_owned")).toEqual({ role: "admin" });
     model.emptyAdmin = false;

@@ -1,0 +1,11 @@
+   ▲ Next.js 15.5.29
+   - Local:        http://localhost:3400
+   - Network:      http://192.0.2.2:3400
+
+ ✓ Starting...
+ ⚠ "next start" does not work with "output: standalone" configuration. Use "node .next/standalone/server.js" instead.
+ ✓ Ready in 1085ms
+(node:11642) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+{"level":"info","ts":"2026-12-09T19:21:38.362Z","msg":"in-process scheduler started","requestId":"e88df8c9","scope":"cron","reason":"ZENITH_STORE=postgres on a long-lived host: no engine ticker, no boot catch-up","everyMs":20000,"passes":["engine","alerts+outbox+platform housekeeping every 1"]}
+{"level":"info","ts":"2026-12-09T19:21:38.364Z","msg":"durable catch-up deferred to the scheduler","requestId":"e88df8c9","scope":"boot","reason":"ZENITH_STORE=postgres; boot holds no store snapshot","scheduler":"in-process","passes":["/api/internal/tick/engine","/api/internal/tick/alerts","/api/internal/tick/outbox"]}

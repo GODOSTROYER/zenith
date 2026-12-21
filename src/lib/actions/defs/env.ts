@@ -12,6 +12,7 @@ import { monthlyCostUsd } from "@/lib/cost/pricing";
 import { db, q, save } from "@/lib/db/store";
 import {
   EnvironmentClass,
+  ManagementMode,
   id,
   type CloudConnection,
   type Deployment,
@@ -21,6 +22,7 @@ import {
 import { providerRegistry } from "@/lib/providers/types";
 import { slugify, uniqueName } from "@/lib/importers/types";
 import { fmtUsd } from "@/lib/format";
+import { MANAGEMENT_MODES } from "@/lib/domain/management-modes";
 import { requireConnection, requireEnvironment, requireProject } from "./_shared";
 
 /* ------------------------------- connections ------------------------------ */
@@ -144,6 +146,8 @@ const CreateEnv = z.object({
   region: z.string().optional(),
   approvalRequired: z.boolean().optional(),
   budgetUsdMonthly: z.number().positive().optional(),
+  /** D3: how Zenith runs it (manual, Zenith-managed, fully managed); unset = not chosen yet */
+  managementMode: ManagementMode.optional(),
 });
 type CreateEnv = z.infer<typeof CreateEnv>;
 
@@ -188,6 +192,7 @@ export function buildEnvironment(
       },
       baseDomain: baseDomainFor(project, name, klass),
       createdAt: new Date().toISOString(),
+      ...(input.managementMode ? { managementMode: input.managementMode } : {}),
     },
   };
 }
@@ -218,9 +223,15 @@ defineAction<CreateEnv>({
   plan(ctx, input) {
     const project = requireProject(ctx, input.projectId);
     const { env, connection } = buildEnvironment(project, input, ctx, false);
+    const mode = env.managementMode ? MANAGEMENT_MODES[env.managementMode] : undefined;
     return {
       summary: `Create the "${env.name}" environment for ${project.name}.`,
-      details: envPlanDetails(project, env, connection),
+      details: [
+        ...envPlanDetails(project, env, connection),
+        mode
+          ? `Runs as ${mode.title}: ${mode.onDeploy} Needs: ${mode.prerequisites.join(" ")}`
+          : "Management mode not chosen yet: pick Manual, Zenith-managed or Fully Zenith-managed on its Deploys page.",
+      ],
       costDeltaUsd: 0,
       risk: "low",
       warnings: [],
@@ -235,7 +246,7 @@ defineAction<CreateEnv>({
     return {
       ok: true,
       summary: `Created environment "${env.name}" (${env.class}). Nothing is deployed to it yet.`,
-      data: { environmentId: env.id, name: env.name, baseDomain: env.baseDomain },
+      data: { environmentId: env.id, name: env.name, baseDomain: env.baseDomain, ...(env.managementMode ? { managementMode: env.managementMode } : {}) },
     };
   },
 });

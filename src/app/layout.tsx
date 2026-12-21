@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { ThemeSync } from "@/components/ui/theme-sync";
+import { CspClientSetup } from "@/components/security/csp-client-setup";
+import { DemoModeBanner } from "@/components/auth/demo-mode-banner";
 import { THEME_BOOTSTRAP_SCRIPT } from "@/lib/theme";
+import { nonceFromPolicy } from "@/lib/security/csp";
 import "./fonts.css";
 import "./globals.css";
 
@@ -10,9 +14,13 @@ export const metadata: Metadata = {
     "Your stack, clearly in view. Map your application and review each change with Zenith. LocalStack execution and AWS Terraform export are supported.",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  // Reading request headers makes every page render per request, which the
+  // nonce CSP needs (src/middleware.ts): a prerendered page would carry no
+  // nonce and its scripts would be blocked. The theme script gets the nonce.
+  const nonce = nonceFromPolicy((await headers()).get("content-security-policy"));
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -22,14 +30,20 @@ export default function RootLayout({
           Apply the saved theme before paint. The landing defaults to porcelain;
           product routes retain their dark default. "system" follows the device.
         */}
+        {/* Browsers hide a parsed nonce attribute from the DOM, so the client always sees "": not a real mismatch. */}
         <script
+          nonce={nonce}
+          suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: THEME_BOOTSTRAP_SCRIPT,
           }}
         />
       </head>
       <body>
+        <CspClientSetup />
         <ThemeSync />
+        {/* D1: says so on every page whenever sign-in is off (ZENITH_DEMO_MODE=1). */}
+        <DemoModeBanner />
         <template dangerouslySetInnerHTML={{ __html: `<!--
 Landing direction contract / your cloud, in full view
 THESIS: One system, seen before, during and after the change, with Gimbal as the guide who lives in the corner.

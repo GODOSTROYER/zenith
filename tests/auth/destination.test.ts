@@ -15,6 +15,12 @@ import { destinationAfterSignIn, ONBOARDING, OVERVIEW, postAuthDestination, safe
 import { tempDataDir } from "../_support/data-dir";
 
 describe("safeNextPath", () => {
+  it("refuses dot segments that normalize into another origin", () => {
+    for (const bad of ["/.//evil.com", "/a/..//evil.com", "/%2e//evil.com", "/%2e%2e//evil.com", "/onboarding/..//evil.com", "/././/evil.com/x?y=1"]) {
+      expect(safeNextPath(bad), bad).toBeUndefined();
+      expect(postAuthDestination({ hasWorkspace: true, next: bad }), bad).not.toMatch(/^\/\//);
+    }
+  });
   it("takes a same-origin path, with its query", () => {
     expect(safeNextPath("/p/atlas/activity")).toBe("/p/atlas/activity");
     expect(safeNextPath("/apps/accept?token=abc")).toBe("/apps/accept?token=abc");

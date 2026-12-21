@@ -15,12 +15,11 @@
  * the code expired rather than handed a duplicate.
  */
 import { controlOrigin, failure, json } from "@/lib/agent-access/control/boundary";
-import { linkRateLimit, requireLinkAuthority } from "@/lib/agent-access/authority";
+import { requireLinkAuthority } from "@/lib/agent-access/authority";
+import { pollRule, throttleLink } from "@/lib/agent-access/link/throttle";
 import { requireAgentWaitlistAccess } from "@/lib/agent-access/waitlist";
 import {
-  clientAddress,
   hashDeviceCode,
-  limitKey,
   linkJson,
   parseTokenRequest,
 } from "@/lib/agent-access/link/protocol";
@@ -32,14 +31,16 @@ export const maxDuration = 30;
 export async function POST(request: Request): Promise<Response> {
   try {
     const authority = await requireLinkAuthority();
-    await linkRateLimit("link.poll", limitKey(clientAddress(request)), {
-      limit: 30,
-      windowMs: 60_000,
-    });
-
+    // The body is read first because the device code is the poll's own
+    // bucket: per trusted address *and* per code, so one terminal polling too
+    // fast cannot spend another's budget, and nobody can spend a code's budget
+    // without holding the code. A malformed body is a 400 that touches no store.
     const deviceCode = parseTokenRequest(await linkJson(request, 1024));
+    const deviceCodeHash = hashDeviceCode(deviceCode);
+    await throttleLink(request, pollRule(deviceCodeHash));
+
     const result = await authority.exchange(
-      hashDeviceCode(deviceCode),
+      deviceCodeHash,
       undefined,
       requireAgentWaitlistAccess
     );

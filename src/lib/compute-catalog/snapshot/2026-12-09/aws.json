@@ -1,0 +1,852 @@
+{
+  "schemaVersion": 1,
+  "provider": "aws",
+  "capturedOn": "2026-12-09",
+  "retrievedAt": "2026-12-09T16:46:08Z",
+  "currency": "USD",
+  "sources": [
+    {
+      "id": "s1",
+      "url": "https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/US%20East%20%28N.%20Virginia%29/Linux/index.json",
+      "retrievedAt": "2026-12-09T16:46:08Z",
+      "sha256": "6c44c0c8f5b4bd2950f52472bd5264248bff8b641cb08e0713c365bfd7c838ad",
+      "description": "AWS public price list (meteredUnitMaps) for EC2 on-demand, Linux, shared tenancy, US East (N. Virginia). Body is served as gzip bytes (no Content-Encoding header); sha256 is of the raw bytes as served."
+    },
+    {
+      "id": "s2",
+      "url": "https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/US%20West%20%28Oregon%29/Linux/index.json",
+      "retrievedAt": "2026-12-09T16:46:08Z",
+      "sha256": "d667dc325f0aefb8d3b88a7a05c995989c26b821c4f15bb9b57c9b51918d7d92",
+      "description": "AWS public price list (meteredUnitMaps) for EC2 on-demand, Linux, shared tenancy, US West (Oregon). Body is served as gzip bytes (no Content-Encoding header); sha256 is of the raw bytes as served."
+    },
+    {
+      "id": "s3",
+      "url": "https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/EU%20%28Ireland%29/Linux/index.json",
+      "retrievedAt": "2026-12-09T16:46:09Z",
+      "sha256": "9496249b36257f9c68add59f16863da1a474fdc781bab96b0071ddd73007de10",
+      "description": "AWS public price list (meteredUnitMaps) for EC2 on-demand, Linux, shared tenancy, EU (Ireland). Body is served as gzip bytes (no Content-Encoding header); sha256 is of the raw bytes as served."
+    },
+    {
+      "id": "s4",
+      "url": "https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/EU%20%28Frankfurt%29/Linux/index.json",
+      "retrievedAt": "2026-12-09T16:46:09Z",
+      "sha256": "a361a753a542302b8c172a49b988b5c9fbeb6b2e54ac0561355e81aeb8e154b1",
+      "description": "AWS public price list (meteredUnitMaps) for EC2 on-demand, Linux, shared tenancy, EU (Frankfurt). Body is served as gzip bytes (no Content-Encoding header); sha256 is of the raw bytes as served."
+    },
+    {
+      "id": "s5",
+      "url": "https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/Asia%20Pacific%20%28Mumbai%29/Linux/index.json",
+      "retrievedAt": "2026-12-09T16:46:10Z",
+      "sha256": "b4f5138a36227fe303d3423a6ca25d9b32a9be9d4571fc38d3ef35d99d21e26f",
+      "description": "AWS public price list (meteredUnitMaps) for EC2 on-demand, Linux, shared tenancy, Asia Pacific (Mumbai). Body is served as gzip bytes (no Content-Encoding header); sha256 is of the raw bytes as served."
+    },
+    {
+      "id": "s6",
+      "url": "https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/Asia%20Pacific%20%28Singapore%29/Linux/index.json",
+      "retrievedAt": "2026-12-09T16:46:10Z",
+      "sha256": "228315a9c7014ede0a7df596dc0524bd73b2f3cb12d6f5603d26ff92b9f9721a",
+      "description": "AWS public price list (meteredUnitMaps) for EC2 on-demand, Linux, shared tenancy, Asia Pacific (Singapore). Body is served as gzip bytes (no Content-Encoding header); sha256 is of the raw bytes as served."
+    },
+    {
+      "id": "s7",
+      "url": "https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/Asia%20Pacific%20%28Tokyo%29/Linux/index.json",
+      "retrievedAt": "2026-12-09T16:46:10Z",
+      "sha256": "6b85d3e931ec25bf8d864d34c55e15ba83ba228baf8865b6c95638afff550416",
+      "description": "AWS public price list (meteredUnitMaps) for EC2 on-demand, Linux, shared tenancy, Asia Pacific (Tokyo). Body is served as gzip bytes (no Content-Encoding header); sha256 is of the raw bytes as served."
+    },
+    {
+      "id": "s8",
+      "url": "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html",
+      "retrievedAt": "2026-12-09T16:46:42Z",
+      "sha256": "7f2d76a291e1a22bed0429da93049f3705aeaeec5046dd1d672c96a400260287",
+      "description": "AWS EC2 general purpose instance specifications (processor: AWS Graviton for t4g/m7g -> arm64)."
+    },
+    {
+      "id": "s9",
+      "url": "https://docs.aws.amazon.com/ec2/latest/instancetypes/ac.html",
+      "retrievedAt": "2026-12-09T16:46:41Z",
+      "sha256": "d6da61e95ce5d86e226c27c21a62d149e6e793e578563285d17576bef7743355",
+      "description": "AWS EC2 accelerated computing instance specifications (g5.xlarge: 1 x NVIDIA A10G GPU)."
+    },
+    {
+      "id": "s10",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json",
+      "retrievedAt": "2026-12-09T16:47:08Z",
+      "sha256": "9aa0b3a20d90efca1001ca17bb08b7fec950a618e8819d769eafa6d62c34845e",
+      "description": "AWS Price List bulk offer AWSDataTransfer, us-east-1: 'AWS Outbound' DataTransfer-Out-Bytes to External, first tier $0.09 per GB (0-10240 GB) 'beyond the global free tier'."
+    },
+    {
+      "id": "s11",
+      "url": "https://aws.amazon.com/ec2/pricing/on-demand/",
+      "retrievedAt": "2026-12-09T16:46:42Z",
+      "sha256": "6aea256712f081a3b30e0701896cdb28613e9bfdd469de6b43f29aa2f8d43256",
+      "description": "AWS EC2 On-Demand pricing page: '100 GB of data transfer out to the internet free each month, aggregated across all AWS Services and Regions (except China and GovCloud)'."
+    },
+    {
+      "id": "s12",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/us-east-1/index.json",
+      "retrievedAt": "2026-12-09T16:46:53Z",
+      "sha256": "b5a2e7cdbbe980a89419eede873c3b88ff4bb292fe5bba6f46548cb3d7cebe65",
+      "description": "AWS Price List bulk offer AmazonEC2 us-east-1 (~485 MB, streamed; not stored). Used only for spot-checks by rateCode."
+    },
+    {
+      "id": "s13",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/ap-south-1/index.json",
+      "retrievedAt": "2026-12-09T16:46:41Z",
+      "sha256": "e77f228a32478217b3f74aa994a9fb11b59997072498805890240e0ab5ab523d",
+      "description": "AWS Price List bulk offer AmazonEC2 ap-south-1 (~315 MB, streamed; not stored). Used only for spot-checks by rateCode."
+    }
+  ],
+  "fx": null,
+  "egress": {
+    "includedGiBPerMonth": 93.1323,
+    "overageUsdPerGiB": "0.09663676416",
+    "publishedUnit": "GB",
+    "publishedRate": "0.09",
+    "pooled": true,
+    "notes": "Internet data transfer out, first paid tier only (0-10 TB/month at $0.09/GB in us-east-1 offer); 100 GB/month free aggregated account-wide across all AWS services and regions (except China/GovCloud); volume tiers and per-region differences ignored. Converted GB->GiB with 1 GiB = 1.073741824 GB.",
+    "sourceId": "s10"
+  },
+  "regions": [
+    {
+      "id": "us-east-1",
+      "name": "US East (N. Virginia)",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 39.0,
+      "lon": -77.5
+    },
+    {
+      "id": "us-west-2",
+      "name": "US West (Oregon)",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 45.8,
+      "lon": -119.7
+    },
+    {
+      "id": "eu-west-1",
+      "name": "EU (Ireland)",
+      "country": "IE",
+      "continent": "europe",
+      "lat": 53.3,
+      "lon": -6.3
+    },
+    {
+      "id": "eu-central-1",
+      "name": "EU (Frankfurt)",
+      "country": "DE",
+      "continent": "europe",
+      "lat": 50.1,
+      "lon": 8.7
+    },
+    {
+      "id": "ap-south-1",
+      "name": "Asia Pacific (Mumbai)",
+      "country": "IN",
+      "continent": "asia",
+      "lat": 19.1,
+      "lon": 72.9
+    },
+    {
+      "id": "ap-southeast-1",
+      "name": "Asia Pacific (Singapore)",
+      "country": "SG",
+      "continent": "asia",
+      "lat": 1.35,
+      "lon": 103.8
+    },
+    {
+      "id": "ap-northeast-1",
+      "name": "Asia Pacific (Tokyo)",
+      "country": "JP",
+      "continent": "asia",
+      "lat": 35.7,
+      "lon": 139.7
+    }
+  ],
+  "offers": [
+    {
+      "instanceType": "t3.micro",
+      "vcpus": 2,
+      "memoryMiB": 1024,
+      "architecture": "x86_64",
+      "cpuMode": "burstable",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-east-1": {
+          "hourlyUsd": "0.0104000000",
+          "monthlyUsd": null
+        },
+        "us-west-2": {
+          "hourlyUsd": "0.0104000000",
+          "monthlyUsd": null
+        },
+        "eu-west-1": {
+          "hourlyUsd": "0.0114000000",
+          "monthlyUsd": null
+        },
+        "eu-central-1": {
+          "hourlyUsd": "0.0120000000",
+          "monthlyUsd": null
+        },
+        "ap-south-1": {
+          "hourlyUsd": "0.0112000000",
+          "monthlyUsd": null
+        },
+        "ap-southeast-1": {
+          "hourlyUsd": "0.0132000000",
+          "monthlyUsd": null
+        },
+        "ap-northeast-1": {
+          "hourlyUsd": "0.0136000000",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "t3.micro"
+    },
+    {
+      "instanceType": "t3.small",
+      "vcpus": 2,
+      "memoryMiB": 2048,
+      "architecture": "x86_64",
+      "cpuMode": "burstable",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-east-1": {
+          "hourlyUsd": "0.0208000000",
+          "monthlyUsd": null
+        },
+        "us-west-2": {
+          "hourlyUsd": "0.0208000000",
+          "monthlyUsd": null
+        },
+        "eu-west-1": {
+          "hourlyUsd": "0.0228000000",
+          "monthlyUsd": null
+        },
+        "eu-central-1": {
+          "hourlyUsd": "0.0240000000",
+          "monthlyUsd": null
+        },
+        "ap-south-1": {
+          "hourlyUsd": "0.0224000000",
+          "monthlyUsd": null
+        },
+        "ap-southeast-1": {
+          "hourlyUsd": "0.0264000000",
+          "monthlyUsd": null
+        },
+        "ap-northeast-1": {
+          "hourlyUsd": "0.0272000000",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "t3.small"
+    },
+    {
+      "instanceType": "t3.medium",
+      "vcpus": 2,
+      "memoryMiB": 4096,
+      "architecture": "x86_64",
+      "cpuMode": "burstable",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-east-1": {
+          "hourlyUsd": "0.0416000000",
+          "monthlyUsd": null
+        },
+        "us-west-2": {
+          "hourlyUsd": "0.0416000000",
+          "monthlyUsd": null
+        },
+        "eu-west-1": {
+          "hourlyUsd": "0.0456000000",
+          "monthlyUsd": null
+        },
+        "eu-central-1": {
+          "hourlyUsd": "0.0480000000",
+          "monthlyUsd": null
+        },
+        "ap-south-1": {
+          "hourlyUsd": "0.0448000000",
+          "monthlyUsd": null
+        },
+        "ap-southeast-1": {
+          "hourlyUsd": "0.0528000000",
+          "monthlyUsd": null
+        },
+        "ap-northeast-1": {
+          "hourlyUsd": "0.0544000000",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "t3.medium"
+    },
+    {
+      "instanceType": "t3.large",
+      "vcpus": 2,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "burstable",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-east-1": {
+          "hourlyUsd": "0.0832000000",
+          "monthlyUsd": null
+        },
+        "us-west-2": {
+          "hourlyUsd": "0.0832000000",
+          "monthlyUsd": null
+        },
+        "eu-west-1": {
+          "hourlyUsd": "0.0912000000",
+          "monthlyUsd": null
+        },
+        "eu-central-1": {
+          "hourlyUsd": "0.0960000000",
+          "monthlyUsd": null
+        },
+        "ap-south-1": {
+          "hourlyUsd": "0.0896000000",
+          "monthlyUsd": null
+        },
+        "ap-southeast-1": {
+          "hourlyUsd": "0.1056000000",
+          "monthlyUsd": null
+        },
+        "ap-northeast-1": {
+          "hourlyUsd": "0.1088000000",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "t3.large"
+    },
+    {
+      "instanceType": "t4g.medium",
+      "vcpus": 2,
+      "memoryMiB": 4096,
+      "architecture": "arm64",
+      "cpuMode": "burstable",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-east-1": {
+          "hourlyUsd": "0.0336000000",
+          "monthlyUsd": null
+        },
+        "us-west-2": {
+          "hourlyUsd": "0.0336000000",
+          "monthlyUsd": null
+        },
+        "eu-west-1": {
+          "hourlyUsd": "0.0368000000",
+          "monthlyUsd": null
+        },
+        "eu-central-1": {
+          "hourlyUsd": "0.0384000000",
+          "monthlyUsd": null
+        },
+        "ap-south-1": {
+          "hourlyUsd": "0.0224000000",
+          "monthlyUsd": null
+        },
+        "ap-southeast-1": {
+          "hourlyUsd": "0.0424000000",
+          "monthlyUsd": null
+        },
+        "ap-northeast-1": {
+          "hourlyUsd": "0.0432000000",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "t4g.medium"
+    },
+    {
+      "instanceType": "m6i.large",
+      "vcpus": 2,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-east-1": {
+          "hourlyUsd": "0.0960000000",
+          "monthlyUsd": null
+        },
+        "us-west-2": {
+          "hourlyUsd": "0.0960000000",
+          "monthlyUsd": null
+        },
+        "eu-west-1": {
+          "hourlyUsd": "0.1070000000",
+          "monthlyUsd": null
+        },
+        "eu-central-1": {
+          "hourlyUsd": "0.1150000000",
+          "monthlyUsd": null
+        },
+        "ap-south-1": {
+          "hourlyUsd": "0.1010000000",
+          "monthlyUsd": null
+        },
+        "ap-southeast-1": {
+          "hourlyUsd": "0.1200000000",
+          "monthlyUsd": null
+        },
+        "ap-northeast-1": {
+          "hourlyUsd": "0.1240000000",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "m6i.large"
+    },
+    {
+      "instanceType": "m6i.xlarge",
+      "vcpus": 4,
+      "memoryMiB": 16384,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-east-1": {
+          "hourlyUsd": "0.1920000000",
+          "monthlyUsd": null
+        },
+        "us-west-2": {
+          "hourlyUsd": "0.1920000000",
+          "monthlyUsd": null
+        },
+        "eu-west-1": {
+          "hourlyUsd": "0.2140000000",
+          "monthlyUsd": null
+        },
+        "eu-central-1": {
+          "hourlyUsd": "0.2300000000",
+          "monthlyUsd": null
+        },
+        "ap-south-1": {
+          "hourlyUsd": "0.2020000000",
+          "monthlyUsd": null
+        },
+        "ap-southeast-1": {
+          "hourlyUsd": "0.2400000000",
+          "monthlyUsd": null
+        },
+        "ap-northeast-1": {
+          "hourlyUsd": "0.2480000000",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "m6i.xlarge"
+    },
+    {
+      "instanceType": "m6i.2xlarge",
+      "vcpus": 8,
+      "memoryMiB": 32768,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-east-1": {
+          "hourlyUsd": "0.3840000000",
+          "monthlyUsd": null
+        },
+        "us-west-2": {
+          "hourlyUsd": "0.3840000000",
+          "monthlyUsd": null
+        },
+        "eu-west-1": {
+          "hourlyUsd": "0.4280000000",
+          "monthlyUsd": null
+        },
+        "eu-central-1": {
+          "hourlyUsd": "0.4600000000",
+          "monthlyUsd": null
+        },
+        "ap-south-1": {
+          "hourlyUsd": "0.4040000000",
+          "monthlyUsd": null
+        },
+        "ap-southeast-1": {
+          "hourlyUsd": "0.4800000000",
+          "monthlyUsd": null
+        },
+        "ap-northeast-1": {
+          "hourlyUsd": "0.4960000000",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "m6i.2xlarge"
+    },
+    {
+      "instanceType": "m7g.large",
+      "vcpus": 2,
+      "memoryMiB": 8192,
+      "architecture": "arm64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-east-1": {
+          "hourlyUsd": "0.0816000000",
+          "monthlyUsd": null
+        },
+        "us-west-2": {
+          "hourlyUsd": "0.0816000000",
+          "monthlyUsd": null
+        },
+        "eu-west-1": {
+          "hourlyUsd": "0.0910000000",
+          "monthlyUsd": null
+        },
+        "eu-central-1": {
+          "hourlyUsd": "0.0978000000",
+          "monthlyUsd": null
+        },
+        "ap-south-1": {
+          "hourlyUsd": "0.0583000000",
+          "monthlyUsd": null
+        },
+        "ap-southeast-1": {
+          "hourlyUsd": "0.1020000000",
+          "monthlyUsd": null
+        },
+        "ap-northeast-1": {
+          "hourlyUsd": "0.1054000000",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "m7g.large"
+    },
+    {
+      "instanceType": "c6i.large",
+      "vcpus": 2,
+      "memoryMiB": 4096,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-east-1": {
+          "hourlyUsd": "0.0850000000",
+          "monthlyUsd": null
+        },
+        "us-west-2": {
+          "hourlyUsd": "0.0850000000",
+          "monthlyUsd": null
+        },
+        "eu-west-1": {
+          "hourlyUsd": "0.0912000000",
+          "monthlyUsd": null
+        },
+        "eu-central-1": {
+          "hourlyUsd": "0.0970000000",
+          "monthlyUsd": null
+        },
+        "ap-south-1": {
+          "hourlyUsd": "0.0850000000",
+          "monthlyUsd": null
+        },
+        "ap-southeast-1": {
+          "hourlyUsd": "0.0980000000",
+          "monthlyUsd": null
+        },
+        "ap-northeast-1": {
+          "hourlyUsd": "0.1070000000",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "c6i.large"
+    },
+    {
+      "instanceType": "c6i.xlarge",
+      "vcpus": 4,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-east-1": {
+          "hourlyUsd": "0.1700000000",
+          "monthlyUsd": null
+        },
+        "us-west-2": {
+          "hourlyUsd": "0.1700000000",
+          "monthlyUsd": null
+        },
+        "eu-west-1": {
+          "hourlyUsd": "0.1824000000",
+          "monthlyUsd": null
+        },
+        "eu-central-1": {
+          "hourlyUsd": "0.1940000000",
+          "monthlyUsd": null
+        },
+        "ap-south-1": {
+          "hourlyUsd": "0.1700000000",
+          "monthlyUsd": null
+        },
+        "ap-southeast-1": {
+          "hourlyUsd": "0.1960000000",
+          "monthlyUsd": null
+        },
+        "ap-northeast-1": {
+          "hourlyUsd": "0.2140000000",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "c6i.xlarge"
+    },
+    {
+      "instanceType": "r6i.large",
+      "vcpus": 2,
+      "memoryMiB": 16384,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-east-1": {
+          "hourlyUsd": "0.1260000000",
+          "monthlyUsd": null
+        },
+        "us-west-2": {
+          "hourlyUsd": "0.1260000000",
+          "monthlyUsd": null
+        },
+        "eu-west-1": {
+          "hourlyUsd": "0.1410000000",
+          "monthlyUsd": null
+        },
+        "eu-central-1": {
+          "hourlyUsd": "0.1520000000",
+          "monthlyUsd": null
+        },
+        "ap-south-1": {
+          "hourlyUsd": "0.1300000000",
+          "monthlyUsd": null
+        },
+        "ap-southeast-1": {
+          "hourlyUsd": "0.1520000000",
+          "monthlyUsd": null
+        },
+        "ap-northeast-1": {
+          "hourlyUsd": "0.1520000000",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "r6i.large"
+    },
+    {
+      "instanceType": "g5.xlarge",
+      "vcpus": 4,
+      "memoryMiB": 16384,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 1,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-east-1": {
+          "hourlyUsd": "1.0060000000",
+          "monthlyUsd": null
+        },
+        "us-west-2": {
+          "hourlyUsd": "1.0060000000",
+          "monthlyUsd": null
+        },
+        "eu-west-1": {
+          "hourlyUsd": "1.1230000000",
+          "monthlyUsd": null
+        },
+        "eu-central-1": {
+          "hourlyUsd": "1.2580000000",
+          "monthlyUsd": null
+        },
+        "ap-south-1": {
+          "hourlyUsd": "1.2080000000",
+          "monthlyUsd": null
+        },
+        "ap-northeast-1": {
+          "hourlyUsd": "1.4590000000",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "g5.xlarge"
+    }
+  ],
+  "spotChecks": [
+    {
+      "item": "AWS t3.micro us-east-1 Linux on-demand",
+      "snapshotValue": "0.0104000000",
+      "officialValue": "0.0104000000",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/us-east-1/index.json",
+      "checkedAt": "2026-12-09T16:46:53Z",
+      "verdict": "MATCH",
+      "notes": "Matched by rateCode CRAJUW7BTXFMT2UJ.JRTCKXETXF.6YS6EN2CT7 in the bulk Price List (OnDemand pricePerUnit USD)."
+    },
+    {
+      "item": "AWS m6i.large us-east-1 Linux on-demand",
+      "snapshotValue": "0.0960000000",
+      "officialValue": "0.0960000000",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/us-east-1/index.json",
+      "checkedAt": "2026-12-09T16:46:53Z",
+      "verdict": "MATCH",
+      "notes": "Matched by rateCode B8JJ44GS8MG4RPR4.JRTCKXETXF.6YS6EN2CT7 in the bulk Price List (OnDemand pricePerUnit USD)."
+    },
+    {
+      "item": "AWS m7g.large us-east-1 Linux on-demand",
+      "snapshotValue": "0.0816000000",
+      "officialValue": "0.0816000000",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/us-east-1/index.json",
+      "checkedAt": "2026-12-09T16:46:53Z",
+      "verdict": "MATCH",
+      "notes": "Matched by rateCode Y4JWUCG93UEP6MPT.JRTCKXETXF.6YS6EN2CT7 in the bulk Price List (OnDemand pricePerUnit USD)."
+    },
+    {
+      "item": "AWS c6i.xlarge us-east-1 Linux on-demand",
+      "snapshotValue": "0.1700000000",
+      "officialValue": "0.1700000000",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/us-east-1/index.json",
+      "checkedAt": "2026-12-09T16:46:53Z",
+      "verdict": "MATCH",
+      "notes": "Matched by rateCode JPN4K2NQVRWGTQGS.JRTCKXETXF.6YS6EN2CT7 in the bulk Price List (OnDemand pricePerUnit USD)."
+    },
+    {
+      "item": "AWS t4g.medium us-east-1 Linux on-demand",
+      "snapshotValue": "0.0336000000",
+      "officialValue": "0.0336000000",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/us-east-1/index.json",
+      "checkedAt": "2026-12-09T16:46:53Z",
+      "verdict": "MATCH",
+      "notes": "Matched by rateCode E2KFUE6DHVS3HDJM.JRTCKXETXF.6YS6EN2CT7 in the bulk Price List (OnDemand pricePerUnit USD)."
+    },
+    {
+      "item": "AWS g5.xlarge us-east-1 Linux on-demand",
+      "snapshotValue": "1.0060000000",
+      "officialValue": "1.0060000000",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/us-east-1/index.json",
+      "checkedAt": "2026-12-09T16:46:53Z",
+      "verdict": "MATCH",
+      "notes": "Matched by rateCode 79BRGEEZC6TARVWJ.JRTCKXETXF.6YS6EN2CT7 in the bulk Price List (OnDemand pricePerUnit USD)."
+    },
+    {
+      "item": "AWS t3.micro ap-south-1 Linux on-demand",
+      "snapshotValue": "0.0112000000",
+      "officialValue": "0.0112000000",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/ap-south-1/index.json",
+      "checkedAt": "2026-12-09T16:46:41Z",
+      "verdict": "MATCH",
+      "notes": "Matched by rateCode 9NX7BP9ZGC9GB8AX.JRTCKXETXF.6YS6EN2CT7 in the bulk Price List (OnDemand pricePerUnit USD)."
+    },
+    {
+      "item": "AWS m6i.large ap-south-1 Linux on-demand",
+      "snapshotValue": "0.1010000000",
+      "officialValue": "0.1010000000",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/ap-south-1/index.json",
+      "checkedAt": "2026-12-09T16:46:41Z",
+      "verdict": "MATCH",
+      "notes": "Matched by rateCode 94RESZ9HYKGA3SM6.JRTCKXETXF.6YS6EN2CT7 in the bulk Price List (OnDemand pricePerUnit USD)."
+    },
+    {
+      "item": "AWS m7g.large ap-south-1 Linux on-demand",
+      "snapshotValue": "0.0583000000",
+      "officialValue": "0.0583000000",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/ap-south-1/index.json",
+      "checkedAt": "2026-12-09T16:46:41Z",
+      "verdict": "MATCH",
+      "notes": "Matched by rateCode 5XB6ZWDG5BRA8V8F.JRTCKXETXF.6YS6EN2CT7 in the bulk Price List (OnDemand pricePerUnit USD)."
+    },
+    {
+      "item": "AWS t4g.medium ap-south-1 Linux on-demand",
+      "snapshotValue": "0.0224000000",
+      "officialValue": "0.0224000000",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/ap-south-1/index.json",
+      "checkedAt": "2026-12-09T16:46:41Z",
+      "verdict": "MATCH",
+      "notes": "Matched by rateCode CZCTHCVW44E95CJ5.JRTCKXETXF.6YS6EN2CT7 in the bulk Price List (OnDemand pricePerUnit USD)."
+    },
+    {
+      "item": "AWS c6i.xlarge ap-south-1 Linux on-demand",
+      "snapshotValue": "0.1700000000",
+      "officialValue": "0.1700000000",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/ap-south-1/index.json",
+      "checkedAt": "2026-12-09T16:46:41Z",
+      "verdict": "MATCH",
+      "notes": "Matched by rateCode E7A24EDSDE4NZZPE.JRTCKXETXF.6YS6EN2CT7 in the bulk Price List (OnDemand pricePerUnit USD)."
+    },
+    {
+      "item": "AWS g5.xlarge ap-south-1 Linux on-demand",
+      "snapshotValue": "1.2080000000",
+      "officialValue": "1.2080000000",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/ap-south-1/index.json",
+      "checkedAt": "2026-12-09T16:46:41Z",
+      "verdict": "MATCH",
+      "notes": "Matched by rateCode JRSA88BXM3KNDEGZ.JRTCKXETXF.6YS6EN2CT7 in the bulk Price List (OnDemand pricePerUnit USD)."
+    },
+    {
+      "item": "AWS internet egress first tier (us-east-1)",
+      "snapshotValue": "0.09",
+      "officialValue": "0.09",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-1/index.json",
+      "checkedAt": "2026-12-09T16:47:08Z",
+      "verdict": "MATCH",
+      "notes": "Published per GB: 0.0900000000 USD for 0-10240 GB beyond the global 100 GB free tier; free tier wording confirmed on https://aws.amazon.com/ec2/pricing/on-demand/."
+    }
+  ],
+  "notes": [
+    "Hourly prices are AWS on-demand Linux, shared tenancy, no pre-installed software, as published (string kept verbatim, including trailing zeros) in the per-region meteredUnitMaps files; offer.sourceId points at the us-east-1 file, and each region's price comes from that region's file (s1..s7, same URL pattern).",
+    "vCPU and memory are from the vCPU/Memory attributes in the same price files; architecture (Graviton => arm64) from s8; GPU count for g5.xlarge from s9.",
+    "Prices exclude EBS root volume, public IPv4 address charges and data transfer.",
+    "Burstable t3/t4g prices exclude any Unlimited-mode CPU-credit surcharges.",
+    "Omitted (not offered in the published price file): g5.xlarge ap-southeast-1.",
+    "Region lat/lon are approximate coordinates of the region's metro area (not published by AWS in these sources)."
+  ]
+}

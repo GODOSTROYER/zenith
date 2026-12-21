@@ -123,8 +123,8 @@ export const browserLinkGet=route(async(req)=>{
  *
  * The one recheck that is not in this function is the code's own state: it is
  * the guarded `UPDATE … WHERE state='pending'` inside `approveLink`, so a
- * double-click issues one credential rather than two. Doing it here as well
- * would spend the row's bounded lookup budget on the approval path.
+ * double-click issues one credential rather than two. The scope ceiling (the
+ * program's own requested scopes) does read the row here, once; see below.
  */
 export const browserLinkApprove=route(async(req)=>{
   try{
@@ -144,6 +144,22 @@ export const browserLinkApprove=route(async(req)=>{
       throw new ControlError('scope_denied','Select environments belonging to the selected projects.',403);
     if(!input.scopes.includes('read')||member.role==='viewer'&&input.scopes.some(s=>['write','publish'].includes(s)))
       throw new ControlError('scope_denied','Choose read, and only operations allowed by your current role.',403);
+    // Grant only what the program asked for (auth audit M2). The person may
+    // narrow the request, never widen it: a terminal that asked for read,plan
+    // must not walk away with write because a checkbox, or a hand-written body,
+    // said so. `read` is always allowed because every credential carries it.
+    // This costs one bounded lookup on the approval path (the row's budget is
+    // LINK_MAX_FAILED_LOOKUPS), the price of checking against the STORED request
+    // rather than anything the page echoes back. A row that is no longer
+    // pending is left to approveLink, so its exact refusal (404 / 409) passes
+    // through unchanged; it can issue nothing either way. A pending row's
+    // requestedScopes never change, so there is no check-then-use gap.
+    const waiting=await authority.linkByUserCode(userCodeHash);
+    if(waiting?.state==='pending'){
+      const requested=new Set(['read',...waiting.requestedScopes]);
+      const widened=input.scopes.filter(s=>!requested.has(s));
+      if(widened.length)throw new ControlError('scope_denied',`The program did not ask for ${widened.join(', ')}. You can grant less than it asked for, never more; run \`zenith login\` again with the scopes it needs.`,403);
+    }
     const issued=await authority.approveLink({userCodeHash,subject:identity.subject,workspaceId:input.workspaceId,
       projectIds:input.projectIds,...(input.environmentIds?{environmentIds:input.environmentIds}:{}),
       scopes:input.scopes as LinkedCredential['scopes'],days:input.days,...(input.label?{label:input.label}:{})});

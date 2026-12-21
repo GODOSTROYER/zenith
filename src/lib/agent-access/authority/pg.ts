@@ -572,17 +572,32 @@ export const createPgCredentialAuthority = (sql: () => Sql): PgCredentialAuthori
 
 /**
  * The link surface's rate limiter on this store: one fixed window per
- * `(scope, key)`, the same shape `DurableRateLimiter` keeps on the file store,
- * and stale buckets deleted on every check exactly as `rate-limit.ts:57` does.
+ * `(scope, key)` in the shared `agent.agent_rate_limits` table, so every
+ * instance counts against the same row.
+ *
+ * Two things differ from `DurableRateLimiter`, both because this table holds
+ * windows of different lengths side by side (`link.start` is a minute,
+ * `link.start.hour` an hour, and `PgRateLimiter` in `control/rate-limit.ts`
+ * writes its own minute buckets here too):
+ *
+ *  - `bucket` is the window's *start in epoch milliseconds*, not the window
+ *    index. A minute index (~29M) is always larger than an hour index (~490K),
+ *    so the old unscoped `delete … where bucket < index - 1` run by any minute
+ *    check wiped every hourly row and the hourly limit never held. Millisecond
+ *    starts are far above any window index, so the control plane's own unscoped
+ *    sweep cannot reach these rows either.
+ *  - the sweep is scoped to this `scope`, which is one window length, and keeps
+ *    the previous window as before. It walks the primary key's leading column.
  */
 export async function pgRateLimit(
   scope: string,
   key: string,
-  options: { limit: number; windowMs: number }
+  options: { limit: number; windowMs: number },
+  sql: Sql = pgAuthorityClient(),
+  now = Date.now()
 ): Promise<void> {
-  const sql = pgAuthorityClient();
-  const bucket = Math.floor(Date.now() / options.windowMs);
-  await sql`delete from agent.agent_rate_limits where bucket < ${bucket - 1}`;
+  const bucket = Math.floor(now / options.windowMs) * options.windowMs;
+  await sql`delete from agent.agent_rate_limits where scope = ${scope} and bucket < ${bucket - options.windowMs}`;
   const rows = (await sql`
     insert into agent.agent_rate_limits (scope, key, bucket, count)
     values (${scope}, ${key}, ${bucket}, 1)

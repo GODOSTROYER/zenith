@@ -1,0 +1,631 @@
+{
+  "schemaVersion": 1,
+  "provider": "gcp",
+  "capturedOn": "2026-12-09",
+  "retrievedAt": "2026-12-09T16:49:29Z",
+  "currency": "USD",
+  "sources": [
+    {
+      "id": "s1",
+      "url": "https://cloud.google.com/products/compute/pricing/general-purpose",
+      "retrievedAt": "2026-12-09T16:49:29Z",
+      "sha256": "01450fbfe0f44f52abea65170d3d95ee864a3b9a00a432ccadc8e4bff498ddb9",
+      "description": "Google Compute Engine general-purpose machine type pricing (E2, N2, Tau T2A): per-machine-type on-demand ('Default') hourly prices per region, embedded in the page's region-selector table data. https://cloud.google.com/compute/vm-instance-pricing and /compute/all-pricing redirect to the overview page that links here."
+    },
+    {
+      "id": "s2",
+      "url": "https://cloud.google.com/products/compute/pricing/accelerator-optimized",
+      "retrievedAt": "2026-12-09T16:49:29Z",
+      "sha256": "75ab8877473bd799c713af6253ea3abcebbaf6bee654d90899493819bcefdf17",
+      "description": "Google Compute Engine accelerator-optimized pricing: G2 'Price (USD)' column is the total for the machine type including its attached GPU ('billed for their attached GPUs, predefined vCPU, memory...')."
+    },
+    {
+      "id": "s3",
+      "url": "https://cloud.google.com/vpc/network-pricing",
+      "retrievedAt": "2026-12-09T16:49:17Z",
+      "sha256": "3052a6d50e331af947cba77336bf6449b681aeb0c04db0e94b3b89d1ab331573",
+      "description": "Google Cloud network pricing, Premium Tier internet data transfer out: $0.12 per GiB for 1-1,024 GiB to North America/Europe/Asia (excl. Korea, Indonesia)."
+    },
+    {
+      "id": "s4",
+      "url": "https://docs.cloud.google.com/compute/docs/general-purpose-machines",
+      "retrievedAt": "2026-12-09T16:52:56Z",
+      "sha256": "aef2468ec31652099220fecae1e33243d9c40dd209fc6a0c8f3aca6fe9901fd8",
+      "description": "Compute Engine general-purpose machine family docs: 'The Tau T2A machine series runs on the Ampere Altra Arm processor' (arm64)."
+    },
+    {
+      "id": "s5",
+      "url": "https://cloud.google.com/products/compute/pricing/general-purpose?hl=ja",
+      "retrievedAt": "2026-12-09T16:51:37Z",
+      "sha256": "4a6c7c7267030782aff438658f369d8fb5ae40c9f4b56b43c9db0141363b917f",
+      "description": "Japanese-locale render of the general-purpose pricing page (separate fetch, used only for spot-checks)."
+    },
+    {
+      "id": "s6",
+      "url": "https://cloud.google.com/products/compute/pricing/accelerator-optimized?hl=de",
+      "retrievedAt": "2026-12-09T16:51:38Z",
+      "sha256": "3c1b5e85a585ab4c680f14429e0a12217fbe103f3feb43ef4730be13304b750a",
+      "description": "German-locale render of the accelerator-optimized pricing page (separate fetch, used only for spot-checks)."
+    }
+  ],
+  "fx": null,
+  "egress": {
+    "includedGiBPerMonth": null,
+    "overageUsdPerGiB": "0.12",
+    "publishedUnit": "GiB",
+    "publishedRate": "0.12",
+    "pooled": false,
+    "notes": "Premium Tier internet data transfer out, first paid tier (1-1,024 GiB/month) to North America/Europe/Asia (excl. Korea, Indonesia) from the six snapshot regions; volume tiers and pricier destinations (Australia, South America, China, Middle East/Africa) ignored. The us-central1 rendering also shows the first 1 GiB/month/account free; not modelled.",
+    "sourceId": "s3"
+  },
+  "regions": [
+    {
+      "id": "us-central1",
+      "name": "Iowa (us-central1)",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 41.3,
+      "lon": -95.9
+    },
+    {
+      "id": "us-east1",
+      "name": "South Carolina (us-east1)",
+      "country": "US",
+      "continent": "north_america",
+      "lat": 33.2,
+      "lon": -80.0
+    },
+    {
+      "id": "europe-west1",
+      "name": "Belgium (europe-west1)",
+      "country": "BE",
+      "continent": "europe",
+      "lat": 50.4,
+      "lon": 3.8
+    },
+    {
+      "id": "europe-west3",
+      "name": "Frankfurt (europe-west3)",
+      "country": "DE",
+      "continent": "europe",
+      "lat": 50.1,
+      "lon": 8.7
+    },
+    {
+      "id": "asia-south1",
+      "name": "Mumbai (asia-south1)",
+      "country": "IN",
+      "continent": "asia",
+      "lat": 19.1,
+      "lon": 72.9
+    },
+    {
+      "id": "asia-southeast1",
+      "name": "Singapore (asia-southeast1)",
+      "country": "SG",
+      "continent": "asia",
+      "lat": 1.35,
+      "lon": 103.8
+    }
+  ],
+  "offers": [
+    {
+      "instanceType": "e2-micro",
+      "vcpus": 2,
+      "memoryMiB": 1024,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-central1": {
+          "hourlyUsd": "0.008376428",
+          "monthlyUsd": null
+        },
+        "us-east1": {
+          "hourlyUsd": "0.008376428",
+          "monthlyUsd": null
+        },
+        "europe-west1": {
+          "hourlyUsd": "0.009214433",
+          "monthlyUsd": null
+        },
+        "europe-west3": {
+          "hourlyUsd": "0.010791945",
+          "monthlyUsd": null
+        },
+        "asia-south1": {
+          "hourlyUsd": "0.010060545",
+          "monthlyUsd": null
+        },
+        "asia-southeast1": {
+          "hourlyUsd": "0.010333268",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "e2-micro"
+    },
+    {
+      "instanceType": "e2-small",
+      "vcpus": 2,
+      "memoryMiB": 2048,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-central1": {
+          "hourlyUsd": "0.016752855",
+          "monthlyUsd": null
+        },
+        "us-east1": {
+          "hourlyUsd": "0.016752855",
+          "monthlyUsd": null
+        },
+        "europe-west1": {
+          "hourlyUsd": "0.018428865",
+          "monthlyUsd": null
+        },
+        "europe-west3": {
+          "hourlyUsd": "0.02158389",
+          "monthlyUsd": null
+        },
+        "asia-south1": {
+          "hourlyUsd": "0.02012109",
+          "monthlyUsd": null
+        },
+        "asia-southeast1": {
+          "hourlyUsd": "0.020666535",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "e2-small"
+    },
+    {
+      "instanceType": "e2-medium",
+      "vcpus": 2,
+      "memoryMiB": 4096,
+      "architecture": "x86_64",
+      "cpuMode": "shared",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-central1": {
+          "hourlyUsd": "0.03350571",
+          "monthlyUsd": null
+        },
+        "us-east1": {
+          "hourlyUsd": "0.03350571",
+          "monthlyUsd": null
+        },
+        "europe-west1": {
+          "hourlyUsd": "0.03685773",
+          "monthlyUsd": null
+        },
+        "europe-west3": {
+          "hourlyUsd": "0.04316778",
+          "monthlyUsd": null
+        },
+        "asia-south1": {
+          "hourlyUsd": "0.04024218",
+          "monthlyUsd": null
+        },
+        "asia-southeast1": {
+          "hourlyUsd": "0.04133307",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "e2-medium"
+    },
+    {
+      "instanceType": "e2-standard-2",
+      "vcpus": 2,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-central1": {
+          "hourlyUsd": "0.06701142",
+          "monthlyUsd": null
+        },
+        "us-east1": {
+          "hourlyUsd": "0.06701142",
+          "monthlyUsd": null
+        },
+        "europe-west1": {
+          "hourlyUsd": "0.07371546",
+          "monthlyUsd": null
+        },
+        "europe-west3": {
+          "hourlyUsd": "0.08633556",
+          "monthlyUsd": null
+        },
+        "asia-south1": {
+          "hourlyUsd": "0.08048436",
+          "monthlyUsd": null
+        },
+        "asia-southeast1": {
+          "hourlyUsd": "0.08266614",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "e2-standard-2"
+    },
+    {
+      "instanceType": "e2-standard-4",
+      "vcpus": 4,
+      "memoryMiB": 16384,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-central1": {
+          "hourlyUsd": "0.13402284",
+          "monthlyUsd": null
+        },
+        "us-east1": {
+          "hourlyUsd": "0.13402284",
+          "monthlyUsd": null
+        },
+        "europe-west1": {
+          "hourlyUsd": "0.14743092",
+          "monthlyUsd": null
+        },
+        "europe-west3": {
+          "hourlyUsd": "0.17267112",
+          "monthlyUsd": null
+        },
+        "asia-south1": {
+          "hourlyUsd": "0.16096872",
+          "monthlyUsd": null
+        },
+        "asia-southeast1": {
+          "hourlyUsd": "0.16533228",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "e2-standard-4"
+    },
+    {
+      "instanceType": "e2-standard-8",
+      "vcpus": 8,
+      "memoryMiB": 32768,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-central1": {
+          "hourlyUsd": "0.26804568",
+          "monthlyUsd": null
+        },
+        "us-east1": {
+          "hourlyUsd": "0.26804568",
+          "monthlyUsd": null
+        },
+        "europe-west1": {
+          "hourlyUsd": "0.29486184",
+          "monthlyUsd": null
+        },
+        "europe-west3": {
+          "hourlyUsd": "0.34534224",
+          "monthlyUsd": null
+        },
+        "asia-south1": {
+          "hourlyUsd": "0.32193744",
+          "monthlyUsd": null
+        },
+        "asia-southeast1": {
+          "hourlyUsd": "0.33066456",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "e2-standard-8"
+    },
+    {
+      "instanceType": "n2-standard-2",
+      "vcpus": 2,
+      "memoryMiB": 8192,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-central1": {
+          "hourlyUsd": "0.097118",
+          "monthlyUsd": null
+        },
+        "us-east1": {
+          "hourlyUsd": "0.097118",
+          "monthlyUsd": null
+        },
+        "europe-west1": {
+          "hourlyUsd": "0.106834",
+          "monthlyUsd": null
+        },
+        "europe-west3": {
+          "hourlyUsd": "0.125124",
+          "monthlyUsd": null
+        },
+        "asia-south1": {
+          "hourlyUsd": "0.116644",
+          "monthlyUsd": null
+        },
+        "asia-southeast1": {
+          "hourlyUsd": "0.119806",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "n2-standard-2"
+    },
+    {
+      "instanceType": "n2-standard-4",
+      "vcpus": 4,
+      "memoryMiB": 16384,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-central1": {
+          "hourlyUsd": "0.194236",
+          "monthlyUsd": null
+        },
+        "us-east1": {
+          "hourlyUsd": "0.194236",
+          "monthlyUsd": null
+        },
+        "europe-west1": {
+          "hourlyUsd": "0.213668",
+          "monthlyUsd": null
+        },
+        "europe-west3": {
+          "hourlyUsd": "0.250248",
+          "monthlyUsd": null
+        },
+        "asia-south1": {
+          "hourlyUsd": "0.233288",
+          "monthlyUsd": null
+        },
+        "asia-southeast1": {
+          "hourlyUsd": "0.239612",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "n2-standard-4"
+    },
+    {
+      "instanceType": "n2-standard-8",
+      "vcpus": 8,
+      "memoryMiB": 32768,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-central1": {
+          "hourlyUsd": "0.388472",
+          "monthlyUsd": null
+        },
+        "us-east1": {
+          "hourlyUsd": "0.388472",
+          "monthlyUsd": null
+        },
+        "europe-west1": {
+          "hourlyUsd": "0.427336",
+          "monthlyUsd": null
+        },
+        "europe-west3": {
+          "hourlyUsd": "0.500496",
+          "monthlyUsd": null
+        },
+        "asia-south1": {
+          "hourlyUsd": "0.466576",
+          "monthlyUsd": null
+        },
+        "asia-southeast1": {
+          "hourlyUsd": "0.479224",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "n2-standard-8"
+    },
+    {
+      "instanceType": "t2a-standard-2",
+      "vcpus": 2,
+      "memoryMiB": 8192,
+      "architecture": "arm64",
+      "cpuMode": "sustained",
+      "gpus": 0,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-central1": {
+          "hourlyUsd": "0.077",
+          "monthlyUsd": null
+        },
+        "us-east1": {
+          "hourlyUsd": "0.077",
+          "monthlyUsd": null
+        },
+        "asia-southeast1": {
+          "hourlyUsd": "0.09496",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s1",
+      "nativeSku": "t2a-standard-2"
+    },
+    {
+      "instanceType": "g2-standard-4",
+      "vcpus": 4,
+      "memoryMiB": 16384,
+      "architecture": "x86_64",
+      "cpuMode": "sustained",
+      "gpus": 1,
+      "disk": null,
+      "egress": null,
+      "prices": {
+        "us-central1": {
+          "hourlyUsd": "0.706832276",
+          "monthlyUsd": null
+        },
+        "us-east1": {
+          "hourlyUsd": "0.706832276",
+          "monthlyUsd": null
+        },
+        "europe-west1": {
+          "hourlyUsd": "0.778293004",
+          "monthlyUsd": null
+        },
+        "europe-west3": {
+          "hourlyUsd": "0.83302753",
+          "monthlyUsd": null
+        },
+        "asia-south1": {
+          "hourlyUsd": "0.735779379",
+          "monthlyUsd": null
+        },
+        "asia-southeast1": {
+          "hourlyUsd": "0.872018928",
+          "monthlyUsd": null
+        }
+      },
+      "priceBasis": "published_hourly",
+      "sourceId": "s2",
+      "nativeSku": "g2-standard-4"
+    }
+  ],
+  "spotChecks": [
+    {
+      "item": "GCP e2-standard-2 us-central1 on-demand",
+      "snapshotValue": "0.06701142",
+      "officialValue": "0.06701142",
+      "url": "https://cloud.google.com/products/compute/pricing/general-purpose?hl=ja",
+      "checkedAt": "2026-12-09T16:51:37Z",
+      "verdict": "MATCH",
+      "notes": "Independent fetch of the Japanese-locale page (same publisher; Google exposes no credential-free per-SKU price API). Also equals the audit-verified $0.06701142/h."
+    },
+    {
+      "item": "GCP e2-micro asia-south1 on-demand",
+      "snapshotValue": "0.010060545",
+      "officialValue": "0.010060545",
+      "url": "https://cloud.google.com/products/compute/pricing/general-purpose?hl=ja",
+      "checkedAt": "2026-12-09T16:51:37Z",
+      "verdict": "MATCH",
+      "notes": "Independent fetch of the Japanese-locale page (same publisher; Google exposes no credential-free per-SKU price API)."
+    },
+    {
+      "item": "GCP e2-medium us-east1 on-demand",
+      "snapshotValue": "0.03350571",
+      "officialValue": "0.03350571",
+      "url": "https://cloud.google.com/products/compute/pricing/general-purpose?hl=ja",
+      "checkedAt": "2026-12-09T16:51:37Z",
+      "verdict": "MATCH",
+      "notes": "Independent fetch of the Japanese-locale page (same publisher; Google exposes no credential-free per-SKU price API)."
+    },
+    {
+      "item": "GCP e2-standard-8 europe-west1 on-demand",
+      "snapshotValue": "0.29486184",
+      "officialValue": "0.29486184",
+      "url": "https://cloud.google.com/products/compute/pricing/general-purpose?hl=ja",
+      "checkedAt": "2026-12-09T16:51:37Z",
+      "verdict": "MATCH",
+      "notes": "Independent fetch of the Japanese-locale page (same publisher; Google exposes no credential-free per-SKU price API)."
+    },
+    {
+      "item": "GCP n2-standard-4 europe-west3 on-demand",
+      "snapshotValue": "0.250248",
+      "officialValue": "0.250248",
+      "url": "https://cloud.google.com/products/compute/pricing/general-purpose?hl=ja",
+      "checkedAt": "2026-12-09T16:51:37Z",
+      "verdict": "MATCH",
+      "notes": "Independent fetch of the Japanese-locale page (same publisher; Google exposes no credential-free per-SKU price API)."
+    },
+    {
+      "item": "GCP n2-standard-2 asia-southeast1 on-demand",
+      "snapshotValue": "0.119806",
+      "officialValue": "0.119806",
+      "url": "https://cloud.google.com/products/compute/pricing/general-purpose?hl=ja",
+      "checkedAt": "2026-12-09T16:51:37Z",
+      "verdict": "MATCH",
+      "notes": "Independent fetch of the Japanese-locale page (same publisher; Google exposes no credential-free per-SKU price API)."
+    },
+    {
+      "item": "GCP t2a-standard-2 asia-southeast1 on-demand",
+      "snapshotValue": "0.09496",
+      "officialValue": "0.09496",
+      "url": "https://cloud.google.com/products/compute/pricing/general-purpose?hl=ja",
+      "checkedAt": "2026-12-09T16:51:37Z",
+      "verdict": "MATCH",
+      "notes": "Independent fetch of the Japanese-locale page (same publisher; Google exposes no credential-free per-SKU price API)."
+    },
+    {
+      "item": "GCP g2-standard-4 us-central1 on-demand (incl. 1x L4)",
+      "snapshotValue": "0.706832276",
+      "officialValue": "0.706832276",
+      "url": "https://cloud.google.com/products/compute/pricing/accelerator-optimized?hl=de",
+      "checkedAt": "2026-12-09T16:51:38Z",
+      "verdict": "MATCH",
+      "notes": "German-locale page prints decimal comma; compared numerically."
+    },
+    {
+      "item": "GCP g2-standard-4 europe-west3 on-demand (incl. 1x L4)",
+      "snapshotValue": "0.83302753",
+      "officialValue": "0.83302753",
+      "url": "https://cloud.google.com/products/compute/pricing/accelerator-optimized?hl=de",
+      "checkedAt": "2026-12-09T16:51:38Z",
+      "verdict": "MATCH",
+      "notes": "German-locale page prints decimal comma; compared numerically."
+    },
+    {
+      "item": "GCP g2-standard-4 asia-south1 on-demand (incl. 1x L4)",
+      "snapshotValue": "0.735779379",
+      "officialValue": "0.735779379",
+      "url": "https://cloud.google.com/products/compute/pricing/accelerator-optimized?hl=de",
+      "checkedAt": "2026-12-09T16:51:38Z",
+      "verdict": "MATCH",
+      "notes": "German-locale page prints decimal comma; compared numerically."
+    }
+  ],
+  "notes": [
+    "Hourly prices are the published per-machine-type on-demand ('Default' / 'Price (USD)') hourly prices, copied verbatim; no derivation from per-vCPU/per-GiB components was needed (priceBasis published_hourly).",
+    "Prices exclude boot persistent disk, external IPv4 address and network egress; sustained-use discounts (N2) are not applied.",
+    "e2-micro/e2-small/e2-medium are shared-core: the page lists 2 vCPUs but they receive fractional vCPU time (0.25 / 0.5 / 1 vCPU) and can burst; cpuMode is 'shared'.",
+    "g2-standard-4 price includes its 1x NVIDIA L4 GPU: Google bills accelerator-optimized machine types as a whole and the published table shows the total per machine type.",
+    "Omitted: t2a-standard-2 europe-west1, t2a-standard-2 europe-west3, t2a-standard-2 asia-south1 (Tau T2A is only offered in us-central1, us-east1, us-west1, asia-southeast1 and europe-west4 per the page's region selector).",
+    "Spot-checks use a second, locale-specific fetch of the same Google pricing pages; the Cloud Billing Catalog API needs an API key and was not used.",
+    "Region lat/lon are approximate coordinates of the region's metro area (not published by Google in these sources)."
+  ]
+}

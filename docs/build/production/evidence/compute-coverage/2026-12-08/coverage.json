@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "state": "blocked",
+  "startedAt": "2026-12-07T22:36:27.894Z",
+  "assessedAt": "2026-12-07T22:36:27.906Z",
+  "maxAgeHours": 24,
+  "catalog": null,
+  "catalogExclusion": "catalog_missing",
+  "providers": [
+    {
+      "provider": "aws",
+      "accountId": null,
+      "directory": null,
+      "directoryRegions": null,
+      "exclusions": {
+        "scope_approval_expired": 1
+      },
+      "regions": []
+    },
+    {
+      "provider": "gcp",
+      "accountId": null,
+      "directory": null,
+      "directoryRegions": null,
+      "exclusions": {
+        "scope_approval_expired": 1
+      },
+      "regions": []
+    },
+    {
+      "provider": "azure",
+      "accountId": null,
+      "directory": null,
+      "directoryRegions": null,
+      "exclusions": {
+        "scope_approval_expired": 1
+      },
+      "regions": []
+    }
+  ],
+  "priceBasis": "public_on_demand_by_platform",
+  "admissions": {
+    "file": "admissions.ndjson",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "rows": 0
+  },
+  "exclusions": {
+    "file": "exclusions.ndjson",
+    "sha256": "da4ef3da023f86c097ee6398de75e281aeeb76094f828485701b27a85917bcb5",
+    "rows": 3
+  }
+}

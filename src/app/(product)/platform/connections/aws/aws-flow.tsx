@@ -267,7 +267,7 @@ function ConnectionSetup({ workspaceId, viewerRole, mode, principalArn }: { work
     <Button onClick={() => void create()} busy={pending} disabled={Boolean(blocked)} disabledReason={blocked}>{saved ? "Save new connection identifiers" : "Save connection identifiers"}</Button>
     {blocked && <p className="text-[12px] text-ink-mute">{blocked}</p>}
     {error && <Callout tone="err">{error}</Callout>}
-    {saved && <Callout tone="info">Saved connection {saved.id}. Verify it below after setting up the roles in AWS.</Callout>}
+    {saved && <Callout tone="info">Saved connection {saved.id}. Verify it below after setting up the roles in AWS. Saving checks nothing in AWS: role identities, deploy-role permissions and worker health remain unverified.</Callout>}
     <AwsConnectionSetup trust={saved?.trust} verifyDisabledReason={pending ? "Wait for the connection to finish saving." : verifyBlocked} onConfigChange={(config) => { setDraft(config); key.current = undefined; }} onVerify={async (config) => {
       if (!saved || !sameConfig(saved.config, config) || verifyBlocked) return { ok: false, detail: verifyBlocked ?? "Save this configuration before verifying." };
       try {

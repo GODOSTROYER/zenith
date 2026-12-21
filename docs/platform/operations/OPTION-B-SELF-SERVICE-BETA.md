@@ -1,5 +1,7 @@
 # Option B: Zenith invite-only self-service AWS beta
 
+Written against branch `review/zenith-dashboard-stubs`, guide input at `821f5873a07ecdc36fe4aaa06065d52058af3367`. Source documentation only; deployment and recovery acceptance remain separately recorded.
+
 **Decision:** Build a real GitHub-to-HTTPS experience. The guided AWS canary remains a prerequisite for engineering, not a workflow customers must use. This plan authorizes no AWS access, charges, deployment, merge, or invitation. Local verification is not cloud evidence.
 
 **December 19 scope update:** Customer-owned AWS and Zenith Managed AWS are both required for the invite-only release. Each must pass its own authorization, build, routing, rollback and cleanup gates. This scope change does not enable either path or authorize a live action.

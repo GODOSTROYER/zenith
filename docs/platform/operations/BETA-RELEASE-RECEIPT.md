@@ -1,5 +1,7 @@
 # Guided AWS beta: operator release receipt
 
+Written against branch `review/zenith-dashboard-stubs`, guide input at `821f5873a07ecdc36fe4aaa06065d52058af3367`. Source documentation only; deployment and recovery acceptance remain separately recorded.
+
 **Question answered:** do the local records from one *actual, separately authorized* private-beta release drill agree about what was built, migrated, served and rolled back? This is an offline consistency check of the Zenith control plane, not permission to run the drill or a claim that a tenant's site is live.
 
 ## Run the local check

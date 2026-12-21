@@ -135,7 +135,9 @@ export type SecretRefResolver = (ref: string) => Promise<string | null | undefin
  * family the Kubernetes provider uses for generated credentials, so one
  * resolver convention covers both.
  */
-export const managedDatabaseConnectionRef = (environmentId: string, address: string): string => `vault:generated/${environmentId}/${address}/connection-uri`;
+// Defined in the pure resources module (which expansion uses) and re-exported here.
+import { managedDatabaseConnectionRef } from "@/lib/resources/expand-support";
+export { managedDatabaseConnectionRef };
 
 /**
  * The provider-side name of the database for a tuple: stable, unique per

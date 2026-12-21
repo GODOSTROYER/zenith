@@ -1,5 +1,7 @@
 # Zenith private beta handoff
 
+Written against branch `review/zenith-dashboard-stubs`, guide input at `821f5873a07ecdc36fe4aaa06065d52058af3367`. Source documentation only; deployment and recovery acceptance remain separately recorded.
+
 **Branch:** `review/zenith-dashboard-stubs` in `GODOSTROYER/zenith`. Do not merge to `master`. **Release decision: not ready for customer deployments.** Bringing the dashboard online is a separate milestone from enabling deployments.
 
 ## Product scope

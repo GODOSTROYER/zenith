@@ -107,6 +107,7 @@ export const PLATFORM_PATHS: readonly {
   { path: new RegExp(`^${ROOT}/github/binding$`), methods: { GET: "browser-only", POST: "browser-only" } },
   { path: new RegExp(`^${ROOT}/github/binding/(?:unbind|sync)$`), methods: { POST: "browser-only" } },
   { path: new RegExp(`^${ROOT}/github/(?:discovery|project-source)$`), methods: { GET: "browser-only", POST: "browser-only" } },
+  { path: new RegExp(`^${ROOT}/github/build-draft$`), methods: { GET: "browser-only", POST: "browser-only" } },
   { path: new RegExp(`^${ROOT}/github/branches$`), methods: { GET: "browser-only" } },
   { path: new RegExp(`^${ROOT}/github/inspect$`), methods: { GET: "browser-only" } },
   { path: new RegExp(`^${ROOT}/github/webhook$`), methods: { POST: "webhook-signed" } },

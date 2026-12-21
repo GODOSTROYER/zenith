@@ -1153,6 +1153,9 @@ Managed configuration additions (all external references, never inline credentia
 | `ZENITH_MANAGED_BUILD_NAMESPACE` | `zenith-build` in the injected build adapter; shared builds are unavailable in default composition. |
 | `ZENITH_MANAGED_BUILD_PUSH_SECRET` | Optional existing dockerconfigjson Secret name in that build namespace; no secret material is accepted here. |
 | `ZENITH_MANAGED_BUILD_REGISTRY_INSECURE` | `0`; `1` is only for a disposable loopback kind registry, never production. |
+| `ZENITH_MANAGED_PUBLIC_PROBE_IPS` | Absent: the public custom-domain probe reports not configured. Comma-separated list of at most 8 public IPv4 addresses (128 characters at most) of the operator's dedicated gateway. A domain's DNS answers must all be in this list, and the probe connects only to a listed literal, never to the tenant's own address. |
+| `ZENITH_STAGING_DOMAIN_CNAME` | Absent: no CNAME instruction is shown. Optional JSON (2048 characters at most) naming one staging pilot: `workspaceId`, `environmentId`, `hostname`, `zone` and `target`. It only describes the record to create for a verified claim in that one `zenith`-provider staging environment; it is not an observed DNS answer. |
+| `ZENITH_DASHBOARD_TELEMETRY_REPLAY` | Unset. `1` enables a local fixture replay of dashboard telemetry, and only when `NODE_ENV` is development or test, demo mode is on, no Supabase variable is set, the install is not serverless and the file store is used. Never set it on a hosted installation. |
 
 ## Final integration configuration (verification pending)
 

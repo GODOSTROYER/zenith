@@ -318,6 +318,8 @@ const REVIEWED: Record<string, Review> = {
   "src/lib/billing/stripe.ts": "provider-api",
   "src/lib/managed-serving/domains.ts": "dns-query",
   "src/lib/managed-serving/readiness.ts": "operator-config",
+  // Tenant hostname is resolved, but the socket only gets an IPv4 literal that is public (classifyAddress) and in the operator gateway allowlist.
+  "src/lib/managed-serving/public-probe.ts": "guarded",
   "src/lib/platform/zenith-managed.ts": "operator-config",
   "src/lib/alerts/deliver.ts": "guarded",
   "src/lib/alerts/webhook-policy.ts": "guarded",
@@ -345,6 +347,8 @@ const REVIEWED: Record<string, Review> = {
   "src/lib/hosted/runtime/cloudflare.ts": "provider-api",
   "src/lib/hosted/runtime/cloudflare-worker-module.ts": "provider-api",
   "src/lib/client/api.ts": "relative-or-in-process",
+  // Browser EventSource on the app's own relative /api/logs path; the browser never gets a tenant-chosen origin.
+  "src/lib/client/project-views-logs.ts": "relative-or-in-process",
   "src/lib/auth/destination.ts": "relative-or-in-process",
   "src/lib/agent-access/control/http.ts": "relative-or-in-process",
   "src/lib/agent-access/v3/server.ts": "relative-or-in-process",

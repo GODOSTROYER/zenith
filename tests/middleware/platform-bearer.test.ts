@@ -193,7 +193,7 @@ describe("platform route inventory", () => {
     // master 119; +8 PR #74 (fix/github-connect); +3 fix/api-keys; +1 PR #67 compute-recommendations.
     expect(seen).toContain(`GET ${ROOT}/environments/x/domains/status`);
     expect(seen).toContain(`POST ${ROOT}/environments/x/domains/probe`);
-    expect(seen.size).toBe(133); // +2 managed domain status and probe
+    expect(seen.size).toBe(135); // +2 managed domain status and probe, +2 github build-draft GET/POST
     for (const entry of PLATFORM_PATHS) {
       expect(entry.path.source.startsWith("^")).toBe(true);
       expect(entry.path.source.endsWith("$")).toBe(true);

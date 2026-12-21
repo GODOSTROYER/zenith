@@ -1,5 +1,7 @@
 # AWS hosting preflight for the private beta
 
+Written against branch `review/zenith-dashboard-stubs`, guide input at `821f5873a07ecdc36fe4aaa06065d52058af3367`. Source documentation only; deployment and recovery acceptance remain separately recorded.
+
 **Status: HOLD for live AWS and self-service.** This is an offline operator checklist for the review branch, checked against `37d226e6fc0071cd682bc5d67357107b06fda85a`. Preparing a candidate does not authorize AWS access, registry publication, charges, deployment, invitations, a merge, or production changes. Keep the [reviewed-deployment hold](../../GUIDED-DEPLOY-CONTRACT.md#aws-release-gate-unchanged) in place.
 
 ## Name the target before preparing it
@@ -22,7 +24,7 @@ node scripts/deploy/pin-digests.mjs --check
 node scripts/ops/beta-cost-plan.mjs scripts/ops/fixtures/beta-mumbai-small.estimate.json
 ```
 
-- **Pins:** at the baseline, the checker refuses the three all-zero API, worker and migrator references in [deploy/k8s](../../../deploy/k8s/README.md). `--todo` shows pending items. Do not apply those files, publish them as a staging render, replace a zero with an invented hash, or treat offline syntax as registry evidence. `--resolve` contacts the registry and rewrites files; it is not part of these checks.
+- **Pins:** at the baseline, the checker refuses the three all-zero API, worker and migrator references in [deploy/k8s](../../../deploy/k8s/README.md). Its listing mode prints the pending items. Do not apply those files, publish them as a staging render, replace a zero with an invented hash, or treat offline syntax as registry evidence. `--resolve` contacts the registry and rewrites files; it is not part of these checks.
 - **Cost:** the five-app Mumbai example reports `over-ceiling` (exit 2): **$408.90 estimated including $50 reserve** vs a hypothetical $400 ceiling. The estimator only checks entered assumptions. Reprice the exact window and full fixed baseline, including auth/DB/Temporal, ingress, private endpoints, storage/logs, transfer, rollback overlap and teardown. The small one-task incremental estimate is not the price of a fresh AWS install. Keep a quota and reserve before dispatch; AWS Budgets is a delayed alert, not a hard cap. See [Option B's cost and enforcement](OPTION-B-SELF-SERVICE-BETA.md#reference-aws-cost-and-enforcement).
 
 These commands only exercise synthetic records or print schemas. None migrates a database, talks to a registry or contacts AWS:

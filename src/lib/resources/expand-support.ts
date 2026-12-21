@@ -8,6 +8,9 @@ import type { PortableKind, ProviderKey, ResourceEdge, ResourceGraph, ResourceNo
 import { resolveNativeType, unsupportedNativeType } from "./native-types";
 import type { AnyManifest } from "./manifest-v2";
 
+/** The vault reference of a managed database's connection URI (same `vault:generated/…` family the Kubernetes provider uses). */
+export const managedDatabaseConnectionRef = (environmentId: string, address: string): string => `vault:generated/${environmentId}/${address}/connection-uri`;
+
 export class ManifestExpansionError extends Error {
   constructor(message: string) {
     super(message);

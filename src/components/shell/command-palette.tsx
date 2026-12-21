@@ -174,7 +174,16 @@ export const PALETTE_LIMIT = 40;
 
 export function filterRows(rows: PaletteRow[], query: string): PaletteRow[] {
   const q = query.trim().toLowerCase();
-  return (q ? rows.filter((r) => r.search.includes(q)) : rows).slice(0, PALETTE_LIMIT);
+  if (q) return rows.filter((r) => r.search.includes(q)).slice(0, PALETTE_LIMIT);
+  // With no query, screens alone would fill the list (every project adds a
+  // dozen) and hide every action. Give each group half, and let one group use
+  // what the other does not need.
+  const screens = rows.filter((r) => r.group === "Screens");
+  const actions = rows.filter((r) => r.group === "Actions");
+  const half = Math.ceil(PALETTE_LIMIT / 2);
+  const actionCount = Math.min(actions.length, Math.max(half, PALETTE_LIMIT - screens.length));
+  const screenCount = Math.min(screens.length, PALETTE_LIMIT - actionCount);
+  return [...screens.slice(0, screenCount), ...actions.slice(0, actionCount)];
 }
 
 /** Window event that opens the palette from anywhere (the avatar menu, a page). */

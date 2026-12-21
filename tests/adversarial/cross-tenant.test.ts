@@ -60,6 +60,8 @@ const A = <T extends Record<string, Handler>>(load: () => Promise<T>, method: st
 const attacks: Attack[] = [
   { file: "api/connections/[id]/discover/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/connections/${a}/discover`, handler: A(() => import("@/app/api/connections/[id]/discover/route") as never, "GET") },
   { file: "api/deployments/[id]/events/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/deployments/${a}/events`, handler: A(() => import("@/app/api/deployments/[id]/events/route") as never, "GET") },
+  { file: "api/deployments/[id]/logs/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/deployments/${a}/logs`, handler: A(() => import("@/app/api/deployments/[id]/logs/route") as never, "GET") },
+  { file: "api/deployments/[id]/rollback-baseline/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/deployments/${a}/rollback-baseline`, handler: A(() => import("@/app/api/deployments/[id]/rollback-baseline/route") as never, "GET") },
   { file: "api/deployments/[id]/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/deployments/${a}`, handler: A(() => import("@/app/api/deployments/[id]/route") as never, "GET") },
   { file: "api/environments/[id]/dashboard-observability/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/environments/${a}/dashboard-observability?kind=metrics`, handler: A(() => import("@/app/api/environments/[id]/dashboard-observability/route") as never, "GET") },
   { file: "api/environments/[id]/deployments/route.ts", method: "GET", params: ["id"], url: ([a]) => `/api/environments/${a}/deployments`, handler: A(() => import("@/app/api/environments/[id]/deployments/route") as never, "GET") },

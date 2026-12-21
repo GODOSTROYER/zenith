@@ -1,5 +1,7 @@
 # Local deployment queue rehearsal
 
+Written against branch `review/zenith-dashboard-stubs`, guide input at `821f5873a07ecdc36fe4aaa06065d52058af3367`. Source documentation only; deployment and recovery acceptance remain separately recorded.
+
 Run from the review checkout:
 
 ```sh

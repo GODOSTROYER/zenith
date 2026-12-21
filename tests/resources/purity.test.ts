@@ -14,7 +14,13 @@ const source = (f: string) => fs.readFileSync(path.join(DIR, f), "utf8");
 const importsOf = (text: string): string[] =>
   [...text.matchAll(/(?:import|export)\s[^;]*?from\s+["']([^"']+)["']/g)].map((m) => m[1]);
 
-const ALLOWED_EXTERNAL = new Set(["zod", "@/lib/domain/types", "@/lib/cost/pricing", "@/lib/controlplane/digest"]);
+const ALLOWED_EXTERNAL = new Set(["zod", "@/lib/domain/types", "@/lib/cost/pricing", "@/lib/controlplane/digest", "@/lib/domain/binding-alias", "@/lib/providers/kubernetes/naming"]);
+
+/**
+ * `binding-alias` is allowed because it is itself pure: its only import is a
+ * type-only one from ./types (erased at compile time), so it adds no runtime
+ * dependency and cannot import resources back (no cycle).
+ */
 
 describe("resources module purity", () => {
   it("has the files the barrel promises", () => {
@@ -28,6 +34,23 @@ describe("resources module purity", () => {
         const ok = spec.startsWith("./") || ALLOWED_EXTERNAL.has(spec);
         expect(ok, `${f} imports ${spec}`).toBe(true);
       }
+  });
+
+  it("keeps the allowed binding-alias module pure: type-only imports of domain types, nothing else", () => {
+    const text = fs.readFileSync(path.join(process.cwd(), "src", "lib", "domain", "binding-alias.ts"), "utf8");
+    const imports = [...text.matchAll(/^import\s[^;]*?from\s+["']([^"']+)["']/gm)];
+    expect(imports.map((m) => m[1])).toEqual(["./types"]);
+    expect(imports.every((m) => m[0].startsWith("import type"))).toBe(true);
+    expect(/^export\s[^;]*?from\s/m.test(text)).toBe(false);
+    expect(/process\.env|["']node:|fetch\(|Math\.random|Date\.now/.test(text)).toBe(false);
+  });
+
+  it("keeps the allowed kubernetes naming module pure: only the digest rule and a type-only resources import", () => {
+    const text = fs.readFileSync(path.join(process.cwd(), "src", "lib", "providers", "kubernetes", "naming.ts"), "utf8");
+    const imports = [...text.matchAll(/^import\s[^;]*?from\s+["']([^"']+)["']/gm)];
+    expect(imports.map((m) => m[1]).sort()).toEqual(["@/lib/controlplane/digest", "@/lib/resources/types"]);
+    expect(imports.find((m) => m[1] === "@/lib/resources/types")![0].startsWith("import type")).toBe(true);
+    expect(/process\.env|["']node:|fetch\(|Math\.random|Date\.now/.test(text)).toBe(false);
   });
 
   it("never touches fs, env, processes, the network or randomness", () => {

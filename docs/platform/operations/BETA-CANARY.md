@@ -1,5 +1,7 @@
 # Guided AWS private beta: first disposable canary
 
+Written against branch `review/zenith-dashboard-stubs`, guide input at `821f5873a07ecdc36fe4aaa06065d52058af3367`. Source documentation only; deployment and recovery acceptance remain separately recorded.
+
 **Current decision: HOLD for live use.** This is a plan and an offline evidence checker for **one** approved, disposable, invite-only environment, one service with one application instance, synthetic data, and one real HTTPS origin. Nothing here creates an account, contacts AWS, changes maintenance, or deploys. Do not include confidential approval/evidence files in Git or public status pages.
 
 A passing result is a narrow statement: a reviewer’s pinned records are complete, consistent with the approved scope, and fresh. It is **not** AWS authentication or a decision to merge, invite customers, use production, or incur charges.

@@ -60,6 +60,13 @@ const SOURCE_SNAPSHOTS: Record<string, { branch: string; commit: string }> = {
   "MIXED-RECOVERY.md": { branch: "prod/compose", commit: "443bfeaf537dd5d5324d33c84fc544ede0baa632" },
   "RESTORE-RUNBOOK.md": { branch: "prod/compose", commit: "443bfeaf537dd5d5324d33c84fc544ede0baa632" },
   "SUPPLY-CHAIN.md": { branch: "prod/compose", commit: "443bfeaf537dd5d5324d33c84fc544ede0baa632" },
+  "AWS-HOSTING-PREFLIGHT.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
+  "BETA-CANARY.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
+  "BETA-RELEASE-RECEIPT.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
+  "GUIDED-ROLLBACK-BASELINE.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
+  "LOCAL-DEPLOYMENT-REHEARSAL.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
+  "OPTION-B-SELF-SERVICE-BETA.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
+  "REVIEW-BRANCH-HANDOFF.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
   "COMPUTE-CATALOG.md": { branch: "prepan", commit: "8d35cff37e30322795d2897f219184e434996b1c" },
 };
 

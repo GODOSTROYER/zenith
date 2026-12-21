@@ -1,5 +1,7 @@
 # Guided AWS: prior release evidence
 
+Written against branch `review/zenith-dashboard-stubs`, guide input at `821f5873a07ecdc36fe4aaa06065d52058af3367`. Source documentation only; deployment and recovery acceptance remain separately recorded.
+
 The detailed release view can show **previous release evidence**. This is a
 read-only match across the product and platform ledgers, not a rollback action
 or a claim that a site is currently serving.

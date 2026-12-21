@@ -57,7 +57,7 @@ export const DOC_PATH = path.join(ROOT, "docs", "ops", "ENV-INVENTORY.md");
 
 /** Directories / files scanned. tests/, docs/, fixtures and *.test.* are excluded. */
 export const SCAN_ROOTS = ["src", "workers", "scripts", "deploy", "policy", "go", "docker", "next.config.ts", "Dockerfile"];
-const SELF = path.join("scripts", "ops", "env-inventory.mjs");
+const SELF = path.posix.join("scripts", "ops", "env-inventory.mjs");
 const CODE_EXT = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs"]);
 const SKIP_DIR = new Set(["node_modules", ".next", "dist", "fixtures", "__tests__", "testdata", ".terraform"]);
 const isTestFile = (rel) => /\.(test|spec|live\.test)\.[cm]?[jt]sx?$/.test(rel) || /_test\.go$/.test(rel);
@@ -90,7 +90,7 @@ function walk(rel, out) {
   if (st.isDirectory()) {
     for (const e of fs.readdirSync(abs)) {
       if (SKIP_DIR.has(e) || e.startsWith(".")) continue;
-      walk(path.join(rel, e), out);
+      walk(path.posix.join(rel, e), out);
     }
     return;
   }
@@ -220,13 +220,13 @@ const IMPORT_RE = /(?:\bimport\s+(?:type\s+)?(?:[\w*{}\s,$]+\s+from\s+)?|\bexpor
 
 function resolveImport(fromRel, spec, fileSet) {
   let base;
-  if (spec.startsWith("@/")) base = path.join("src", spec.slice(2));
-  else if (spec.startsWith(".")) base = path.join(path.dirname(fromRel), spec);
+  if (spec.startsWith("@/")) base = path.posix.join("src", spec.slice(2));
+  else if (spec.startsWith(".")) base = path.posix.join(path.posix.dirname(fromRel), spec);
   else return undefined;
-  base = path.normalize(base);
+  base = path.posix.normalize(base);
   const stripped = base.replace(/\.(m?js|cjs)$/, "");
   const cands = [base, `${stripped}.ts`, `${stripped}.tsx`, `${stripped}.mts`, `${stripped}.mjs`, `${stripped}.js`, `${stripped}.cjs`,
-    path.join(base, "index.ts"), path.join(base, "index.tsx"), path.join(base, "index.mjs"), path.join(base, "index.js")];
+    path.posix.join(base, "index.ts"), path.posix.join(base, "index.tsx"), path.posix.join(base, "index.mjs"), path.posix.join(base, "index.js")];
   return cands.find((c) => fileSet.has(c));
 }
 

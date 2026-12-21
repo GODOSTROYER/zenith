@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import ProjectRepositoryPage from "@/app/(product)/p/[slug]/repository/page";
 import { button, click, flush, mount, rerender, text } from "../screens/platform/render";
 
-const context = vi.hoisted(() => ({ role: "admin", project: { id: "project_one", workspaceId: "ws_one", slug: "web" }, selectedEnvId: "env_one" }));
+const context = vi.hoisted(() => ({ role: "admin", project: { id: "project_one", workspaceId: "ws_one", slug: "web", workingManifest: { services: [] } }, selectedEnvId: "env_one" }));
 vi.mock("@/components/shell/project-context", () => ({ useProjectData: () => context }));
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ boot: { role: context.role, auth: { configured: true } } }) }));
 const fetchMock = vi.fn<typeof fetch>();
@@ -14,7 +14,7 @@ const reply = (data: unknown) => new Response(JSON.stringify(data), { status: 20
 const writes = () => fetchMock.mock.calls.filter(([, init]) => init?.method === "POST").map(([url, init]) => ({ url: String(url), body: JSON.parse(String(init?.body)) }));
 async function settle() { await flush(); await flush(); }
 beforeEach(() => {
-  context.project = { id: "project_one", workspaceId: "ws_one", slug: "web" }; context.selectedEnvId = "env_one";
+  context.project = { id: "project_one", workspaceId: "ws_one", slug: "web", workingManifest: { services: [] } }; context.selectedEnvId = "env_one";
   context.role = "admin"; fetchMock.mockReset(); vi.stubGlobal("fetch", fetchMock);
   fetchMock.mockImplementation(async (url, init) => {
     if (String(url).includes("/project-source")) {
@@ -81,7 +81,7 @@ describe("project repository attachment", () => {
       click(button(el, "Remove from project")); click(button(el, "Confirm remove from project"));
     }
     expect(writes()).toHaveLength(1);
-    context.project = { id: "project_two", workspaceId: action === "detach" ? "ws_two" : "ws_one", slug: "teacher" };
+    context.project = { id: "project_two", workspaceId: action === "detach" ? "ws_two" : "ws_one", slug: "teacher", workingManifest: { services: [] } };
     context.selectedEnvId = "env_two";
     rerender(el, <ProjectRepositoryPage />); await settle();
     expect(text(el)).toContain("acme/teacher");

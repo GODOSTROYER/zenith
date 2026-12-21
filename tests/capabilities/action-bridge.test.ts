@@ -94,6 +94,12 @@ describe("the mapping table", () => {
         "placement.apply",
         "project.delete",
         "workspace.setAutonomy",
+        // Each of these refuses a non-user or integration actor in its own code and requires a human to review the exact change in the product.
+        "deploy.requestApproval", // parks a Sandbox revision for human approval; requestBlocked() refuses agents
+        "deploy.retry", // immutable Sandbox rerun; sandboxRetryRefusal() requires a direct editor
+        "env.setLifetime", // metadata-only review deadline, declared human-only in its definition
+        "project.editReviewedDraft", // scoped draft edit; execute() refuses non-user actors
+        "system.setBindingEnvAlias", // draft edit; build() blocks unless a signed-in member acts directly
       ].sort()
     );
   });

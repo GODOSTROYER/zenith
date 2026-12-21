@@ -71,7 +71,7 @@ const action = (id: string, category = "operations", requiredRole: ActionEntry["
 describe("paletteRows", () => {
   it("offers every screen of every project, plus the workspace entries", () => {
     const rows = paletteRows([], projects, "admin");
-    expect(find(rows, "screen:overview")?.href).toBe("/overview");
+    expect(find(rows, "screen:projects")?.href).toBe("/overview");
     expect(find(rows, "screen:atlas:")?.href).toBe("/p/atlas");
     expect(find(rows, "screen:atlas:deploys")?.href).toBe("/p/atlas/deploys");
   });
@@ -118,7 +118,7 @@ describe("paletteRows", () => {
   it.each(["alerts.createChannel", "alerts.updateChannel", "alerts.deleteChannel", "alerts.testChannel"])("opens alert delivery settings for %s", (id) => {
     const row = find(paletteRows([action(id)], projects, "admin"), `action:${id}`);
     expect(row?.href).toBe("/p/atlas/settings#alerts");
-    expect(row?.where).toBe("Atlas — Settings — Alert delivery");
+    expect(row?.where).toBe("Atlas — Project settings — Alert delivery");
   });
 
   it("separates security and investigation from graph operations despite their shared category", () => {
@@ -130,8 +130,8 @@ describe("paletteRows", () => {
 
   it("routes project creation to onboarding while existing-project imports and blueprints open System", () => {
     const rows = paletteRows([action("project.create", "project"), action("project.applyBlueprint", "project"), action("project.importCompose", "project"), action("project.importResources", "project"), action("project.updateManifest", "system")], projects, "editor");
-    expect(find(rows, "action:project.create")?.href).toBe("/onboarding?step=3");
-    expect(find(rows, "action:project.create")?.where).toBe("Onboarding — Create project");
+    expect(find(rows, "action:project.create")?.href).toBe("/projects/new");
+    expect(find(rows, "action:project.create")?.where).toBe("New project");
     for (const id of ["applyBlueprint", "importCompose", "importResources"]) expect(find(rows, `action:project.${id}`)?.href).toBe("/p/atlas");
     expect(find(rows, "action:project.updateManifest")?.href).toBe("/p/atlas/source");
   });
@@ -140,7 +140,7 @@ describe("paletteRows", () => {
     const catalog = [action("project.create", "project"), action("project.applyBlueprint", "project"), action("project.importCompose", "project"), action("connection.create", "connection", "admin")];
     const admin = paletteRows(catalog, [], "admin");
     for (const row of admin.filter((row) => row.group === "Actions")) expect(row.blocked).toBeUndefined();
-    expect(find(admin, "action:project.create")?.href).toBe("/onboarding?step=3");
+    expect(find(admin, "action:project.create")?.href).toBe("/projects/new");
     expect(find(admin, "action:connection.create")?.href).toBe("/onboarding?step=2");
     const editor = paletteRows(catalog, [], "editor");
     expect(find(editor, "action:connection.create")?.blocked).toBe("Needs the admin role. You are editor in this workspace.");
@@ -150,7 +150,7 @@ describe("paletteRows", () => {
   it.each(["connection.create", "connection.check", "connection.disconnect"])("opens existing connection management for %s", (id) => {
     const row = find(paletteRows([action(id, "connection")], projects, "admin"), `action:${id}`);
     expect(row?.href).toBe("/p/atlas/settings#connections");
-    expect(row?.where).toBe("Atlas — Settings — Connections");
+    expect(row?.where).toBe("Atlas — Project settings — Connections");
     if (id !== "connection.create") expect(find(paletteRows([action(id, "connection")], [], "admin"), `action:${id}`)?.blocked).toContain("No project");
   });
 });

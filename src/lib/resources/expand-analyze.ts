@@ -5,12 +5,10 @@
  * built once with everything they need. No node is created here.
  */
 import type { Binding } from "@/lib/domain/types";
-import { bindingAliasKind, validBindingAlias } from "@/lib/domain/binding-alias";
-import { bindingAliasCollision } from "@/lib/domain/graph";
+import { bindingAliasCollision, bindingAliasKind, validBindingAlias } from "@/lib/domain/binding-alias";
 import { objectName } from "@/lib/providers/kubernetes/naming";
-import { managedDatabaseConnectionRef } from "@/lib/providers/zenith/database";
 import type { Ctx, ResInfo, SvcInfo } from "./expand-context";
-import { cmp, ManifestExpansionError, secretAddress, type Place } from "./expand-support";
+import { cmp, managedDatabaseConnectionRef, ManifestExpansionError, secretAddress, type Place } from "./expand-support";
 import { looksSecretKey, urlHasCredentials } from "./secrets";
 
 export const LB_ADDRESS = "load_balancer/public";

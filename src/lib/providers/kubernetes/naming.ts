@@ -8,7 +8,7 @@
  * different inputs can never collapse to the same name (`a.b` → `a-b-<hash>`,
  * `a-b` → `a-b`). Pure; no clock, no randomness.
  */
-import { createHash } from "node:crypto";
+import { sha256Hex } from "@/lib/controlplane/digest";
 import type { ResourceNode } from "@/lib/resources/types";
 
 export function fnv1a(input: string): string {
@@ -83,7 +83,7 @@ export function secretObjectName(secretRef: string): string {
       .replace(/^-+|-+$/g, "")
       .slice(0, 40)
       .replace(/-+$/g, "") || "secret";
-  const h = createHash("sha256").update(secretRef).digest("hex").slice(0, 10);
+  const h = sha256Hex(secretRef).slice(0, 10);
   return `zs-${tail}-${h}`;
 }
 

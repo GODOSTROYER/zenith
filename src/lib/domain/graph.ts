@@ -6,30 +6,20 @@
  * diff drive an action plan, the Changes drawer and the API.
  */
 import {
-  type Binding,
   type AnyManifest,
   type ChangeItem,
   type Changeset,
   type ChangesetCost,
   type Manifest,
-  type Resource,
-  type Service,
 } from "./types";
-import { bindingAliasKind, validBindingAlias } from "./binding-alias";
+import { bindingAliasCollision, bindingAliasKind, bindingEnv, findNode, validBindingAlias, type NodeRef } from "./binding-alias";
+
+// These live in ./binding-alias so the pure resources module can use them
+// without importing the graph; re-exported so existing callers are unchanged.
+export { bindingAliasCollision, bindingEnv, findNode };
+export type { NodeRef };
 import { monthlyCostUsd, nodeMonthlyCostUsd } from "@/lib/cost/pricing";
 import { v1View, v2OnlySections } from "@/lib/resources/upgrade";
-
-export type NodeRef =
-  | { type: "service"; node: Service }
-  | { type: "resource"; node: Resource };
-
-export function findNode(m: AnyManifest, nodeId: string): NodeRef | undefined {
-  const s = m.services.find((s) => s.id === nodeId);
-  if (s) return { type: "service", node: s };
-  const r = m.resources.find((r) => r.id === nodeId);
-  if (r) return { type: "resource", node: r };
-  return undefined;
-}
 
 export function nodeName(m: AnyManifest, nodeId: string): string {
   return (
@@ -37,49 +27,6 @@ export function nodeName(m: AnyManifest, nodeId: string): string {
     m.routes.find((r) => r.id === nodeId)?.host ??
     nodeId
   );
-}
-
-/** Env vars a binding injects into its `from` service. Deterministic. */
-export function bindingEnv(m: AnyManifest, b: Binding): { key: string; from: string }[] {
-  const target = findNode(m, b.to);
-  if (!target) return [];
-  const P = target.node.name.replace(/-/g, "_").toUpperCase();
-  const key = (field: string) => field === "URL" && b.envAlias ? b.envAlias : `${P}_${field}`;
-  switch (b.capability) {
-    case "sql":
-      return ["URL", "HOST", "PORT", "USER", "PASSWORD", "DATABASE"].map((k) => ({
-        key: key(k),
-        from: target.node.name,
-      }));
-    case "cache":
-      return [{ key: key("URL"), from: target.node.name }];
-    case "blob":
-      return ["BUCKET", "ENDPOINT", "ACCESS_KEY", "SECRET_KEY"].map((k) => ({
-        key: key(k),
-        from: target.node.name,
-      }));
-    case "queue_publish":
-    case "queue_consume":
-      return [{ key: key("URL"), from: target.node.name }];
-    case "smtp":
-      return ["HOST", "PORT", "USER", "PASSWORD"].map((k) => ({
-        key: key(k),
-        from: target.node.name,
-      }));
-    case "http":
-      return [{ key: key("URL"), from: target.node.name }];
-  }
-}
-
-/** Guard a planned alias or the canonical name restored on clear. Includes
- * both secret/plain keys and names reserved by any sibling binding. */
-export function bindingAliasCollision(m: AnyManifest, binding: Binding, alias: string): string | undefined {
-  const service = m.services.find(s=>s.id===binding.from);
-  if (service?.env.some(e=>e.key===alias)) return "A variable or secret on this service already uses that name.";
-  const otherKeys = m.bindings.filter(b=>b.id!==binding.id && b.from===binding.from).flatMap(b=>bindingEnv(m,b).map(e=>e.key));
-  const ownNonUrl = bindingEnv(m, {...binding, envAlias:undefined}).some(e=>!e.key.endsWith("_URL") && e.key===alias);
-  if (otherKeys.includes(alias) || ownNonUrl) return "This service already receives that name from a connection.";
-  return undefined;
 }
 
 export interface ValidationIssue {

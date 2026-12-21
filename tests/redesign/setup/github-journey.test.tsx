@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { ConnectGithub } from "@/app/(product)/p/[slug]/setup/github/connect-github";
+import type { SourcePlan } from "@/lib/analysis/summary";
 import { FirstProject } from "@/app/(product)/overview/first-project";
 import { ProjectsHome } from "@/app/(product)/overview/projects-home";
 
@@ -15,6 +16,13 @@ vi.mock("@/components/shell/use-project-href", () => ({ useProjectHref: () => (s
 vi.mock("@/components/screens/use-run-action", () => ({ useRunAction: () => ({ run }) }));
 
 const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+const infraPlan = {
+  multiApp: false, needsAppChoice: false, apps: [], builds: [],
+  services: [{ name: "web", root: "", kind: "web", port: 8080, startCommand: "SECRET-COMMAND-CANARY", confidence: "medium" }],
+  datastores: [{ kind: "postgres", root: "", supportedInV1: true }, { kind: "mongodb", root: "", supportedInV1: false }],
+  envVars: [{ name: "DATABASE_URL", classification: "secret", roots: [""] }],
+  migrations: [{ root: "", tool: "prisma", command: "SECRET-MIGRATION-CANARY" }], risks: [], unknowns: ["Confirm the database owner."],
+} satisfies SourcePlan;
 let cleanup: (() => void) | undefined;
 function render(el: React.ReactNode) {
   const host = document.createElement("div");
@@ -60,6 +68,7 @@ describe("GitHub import from the user's entry point", () => {
         expect(u.searchParams.get("ref")).toBe("production");
         return json({ owner: "acme", repo: "web", viaBinding: true, repositoryId: 7, bindingId: "binding", commitSha: commit,
           candidates: [{ root: "", strategy: "dockerfile", dockerfile: "Dockerfile", confidence: "high", note: "" }], monorepo: false, truncated: false, unknowns: [],
+          plan: infraPlan,
           buildSource: { repo: "acme/web", ref: commit, dockerfile: "Dockerfile", contextDir: "", contextDigest: digest } });
       }
       if (u.pathname.endsWith("/project-source")) {
@@ -80,16 +89,135 @@ describe("GitHub import from the user's entry point", () => {
     await click(button(el, "Load more repositories"));
     expect(el.querySelector("h1")?.textContent).toBe("Choose a repository");
     expect(el.textContent).toContain("production · default");
+    const rec = el.querySelector<HTMLElement>('[aria-label="Infrastructure recommendation"]')!;
+    expect(rec).not.toBeNull();
+    expect(rec.querySelector("dl")?.textContent).toContain("Web service");
+    expect(rec.querySelector("dl")?.textContent).toContain("PostgreSQL, MongoDB (keep external)");
+    expect(rec.textContent).toContain("No database is provisioned and nothing deploys");
+    expect(rec.textContent).toContain("defaults to port 3000");
+    expect(el.textContent).toContain("Dockerfile detected");
+    expect(el.textContent).not.toContain("Ready to build");
+    const details = rec.querySelector("details")!;
+    const baselineReads = [...observed];
+    await act(async () => { details.querySelector("summary")!.click(); });
+    expect(details.open).toBe(true);
+    expect(details.textContent).toContain("port 8080");
+    expect(details.textContent).not.toContain("SECRET-COMMAND-CANARY");
+    expect(details.textContent).not.toContain("SECRET-MIGRATION-CANARY");
+    expect(details.textContent).toContain("DATABASE_URL");
+    expect(details.textContent).toContain("1 unknown");
+    expect(observed).toEqual(baselineReads);
+    expect(run).not.toHaveBeenCalled();
     await click(button(el, "Load more branches"));
     expect(el.querySelectorAll("select")[1].value).toBe("production");
     expect(el.textContent).toContain("feature");
+    const portChoice = el.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(portChoice.checked).toBe(false);
+    expect(portChoice.parentElement?.textContent).toContain("Use detected port 8080");
+    await act(async () => { portChoice.click(); });
+    expect(portChoice.checked).toBe(true);
     await click(button(el, "Continue"));
     expect(el.textContent).toContain("The source is attached.");
     await click(button(el, "Continue"));
     expect(run).toHaveBeenCalledTimes(2);
     expect(run.mock.calls[0][1]).toEqual(run.mock.calls[1][1]);
     expect(run.mock.calls[1][1].input).toMatchObject({ ref: commit, dockerfile: "Dockerfile", githubImport: { bindingId: "binding", branch: "production", proof: { contextDigest: digest } } });
+    expect(run.mock.calls[1][1].input.port).toBe(8080);
     expect(observed.filter(p => p.startsWith("POST "))).toEqual(["POST /api/platform/v1/github/project-source"]);
     expect(push).toHaveBeenCalledWith("/p/portfolio/setup/review");
   });
+  it("does not present cross-app infrastructure for an unchosen folder and discards the old plan after switching branches", async () => {
+    const commit = "a".repeat(40);
+    const candidates = [{ root: "", strategy: "dockerfile", dockerfile: "Dockerfile", confidence: "high", note: "" }];
+    const inspected: URL[] = [];
+    let releaseSlow: (() => void) | undefined;
+    const apps = ["", "examples/web", "examples/api"].map(root => ({ root, name: root || "root", serviceCount: 1, datastores: [] }));
+    const mocked = vi.fn(async (raw: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.method ?? "GET").toBe("GET");
+      const u = new URL(String(raw), "http://localhost");
+      if (u.pathname.endsWith("/binding")) return json({ appConfigured: true, nextCursor: null, bindings:
+        [{ bindingId: "binding", owner: "acme", repo: "web", repositoryId: 7, version: 1, state: "connected" }] });
+      if (u.pathname.endsWith("/branches")) return json({ branches: ["main", "slow", "older"].map(name => ({ name, protected: false, commitSha: commit })), defaultBranch: "main", nextCursor: null });
+      if (u.pathname.endsWith("/project-source")) return json({ source: null, version: 0 });
+      if (u.pathname.endsWith("/inspect")) {
+        inspected.push(u);
+        if (u.searchParams.get("ref") === "slow")
+          await new Promise<void>(resolve => { releaseSlow = resolve; }); // ignores abort deliberately
+        const selectedRoot = u.searchParams.get("root");
+        return json({ owner: "acme", repo: "web", viaBinding: true, bindingId: "binding", repositoryId: 7,
+          commitSha: commit, candidates: selectedRoot ? [{ ...candidates[0], root: selectedRoot }] : candidates, selected: selectedRoot ? { ...candidates[0], root: selectedRoot } : candidates[0], truncated: false, unknowns: [],
+          ...(u.searchParams.get("ref") === "older" ? {} : { plan: selectedRoot ? { ...infraPlan, multiApp: true, apps, root: selectedRoot,
+            services: selectedRoot === "examples/api" ? [{ ...infraPlan.services[0], root: selectedRoot }, { ...infraPlan.services[0], name: "other", root: selectedRoot, port: 8081 }] :
+              [{ ...infraPlan.services[0], root: selectedRoot }] } :
+            { ...infraPlan, multiApp: true, needsAppChoice: true, apps } }) });
+      }
+      throw Error("Unexpected request");
+    });
+    vi.stubGlobal("fetch", mocked);
+    const el = render(<ConnectGithub/>);
+    await act(async () => {});
+    expect(el.textContent).toContain("Choose an app folder");
+    expect(el.textContent).not.toContain("MongoDB");
+    expect(button(el, "Continue").disabled).toBe(true);
+    const change = async (select: HTMLSelectElement, value: string) => act(async () => {
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await change(el.querySelectorAll("select")[2], "examples/web");
+    expect(inspected.at(-1)?.searchParams.get("ref")).toBe(commit);
+    expect(inspected.at(-1)?.searchParams.get("root")).toBe("examples/web");
+    expect(el.textContent).toContain("MongoDB (keep external)");
+    const optIn = el.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => { optIn.click(); });
+    expect(optIn.checked).toBe(true);
+    await change(el.querySelectorAll("select")[2], "examples/api");
+    expect(el.querySelector('input[type="checkbox"]')).toBeNull();
+    await change(el.querySelectorAll("select")[2], "examples/web");
+    expect(el.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false);
+    await change(el.querySelectorAll("select")[2], "examples/api");
+    expect(inspected.at(-1)?.searchParams.get("ref")).toBe(commit);
+    expect(inspected.at(-1)?.searchParams.get("root")).toBe("examples/api");
+    expect(el.textContent).toContain("App folder: examples/api");
+    await change(el.querySelectorAll("select")[1], "slow");
+    expect(typeof releaseSlow).toBe("function");
+    expect(el.textContent).not.toContain("MongoDB");
+    await change(el.querySelectorAll("select")[1], "older");
+    await act(async () => { releaseSlow!(); });
+    expect(el.textContent).toContain("No infrastructure recommendation was returned");
+    expect(el.textContent).not.toContain("MongoDB");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each(["commit", "grant"])("refuses to attach when nested Dockerfile proof changes %s", async (change) => {
+    const reviewed = "a".repeat(40);
+    let posts = 0;
+    const read = vi.fn(async (raw: RequestInfo | URL, init?: RequestInit) => {
+      const u = new URL(String(raw), "http://localhost");
+      if (init?.method === "POST") posts++;
+      if (u.pathname.endsWith("/binding")) return json({ appConfigured: true, nextCursor: null, bindings:
+        [{ bindingId: "binding", owner: "acme", repo: "web", repositoryId: 7, version: 1, state: "connected" }] });
+      if (u.pathname.endsWith("/branches")) return json({ branches: [{ name: "main", commitSha: reviewed }], defaultBranch: "main", nextCursor: null });
+      if (u.pathname.endsWith("/project-source")) return json({ source: null, version: 0 });
+      if (u.pathname.endsWith("/inspect")) {
+        const hasRoot = Boolean(u.searchParams.get("root"));
+        if (hasRoot) expect(u.searchParams.get("ref")).toBe(reviewed);
+        const candidate = { root: "apps/web", strategy: "dockerfile", dockerfile: "apps/web/Dockerfile", confidence: "high", note: "" };
+        const commit = hasRoot && change === "commit" ? "b".repeat(40) : reviewed;
+        return json({
+          owner: "acme", repo: "web", viaBinding: true, bindingId: "binding", bindingVersion: hasRoot && change === "grant" ? 2 : 1, repositoryId: 7,
+          commitSha: commit, candidates: [candidate], selected: candidate, monorepo: true, truncated: false, unknowns: [],
+          ...(hasRoot ? { buildSource: { repo: "acme/web", ref: commit, dockerfile: candidate.dockerfile, contextDir: candidate.root, contextDigest: "1".repeat(64) } } : {}),
+        });
+      }
+      throw Error("Unexpected request");
+    });
+    vi.stubGlobal("fetch", read);
+    const el = render(<ConnectGithub/>);
+    await act(async () => {});
+    await click(button(el, "Continue"));
+    expect(el.textContent).toContain("The inspected revision or repository grant changed");
+    expect(posts).toBe(0);
+    expect(run).not.toHaveBeenCalled();
+  });
+
 });

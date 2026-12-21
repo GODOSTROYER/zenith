@@ -45,9 +45,11 @@ it("connects with only the account ID, opens the prefilled AWS page and checks t
   expect(mutation).toHaveBeenLastCalledWith("ws-test", "/platform/connections/aws/action", { actionId: "connection.verifyAws", input: { connectionId: "conn-quick" } });
   expect(text(el)).toContain("check 1 of");
 
-  mutation.mockResolvedValueOnce({ result: { ok: true, summary: "Observe-role identity verified." } });
+  mutation.mockResolvedValueOnce({ result: { ok: true, summary: "Observe and deploy role identities verified." } });
   await act(async () => { await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS); });
   expect(text(el)).toContain("AWS connected");
+  expect(text(el)).toContain("observe and deploy role identities");
+  expect(text(el)).toContain("does not test deploy permissions or worker health");
   const calls = mutation.mock.calls.length;
   await act(async () => { await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS * 3); });
   expect(mutation.mock.calls.length).toBe(calls); // stops once connected
@@ -115,6 +117,32 @@ it("manual setup: saves the submitted suffix and requires saving changed suffixe
   await flush();
   expect(mutation).toHaveBeenLastCalledWith("ws-test", "/platform/connections/aws/action", expect.objectContaining({ input: expect.objectContaining({ bootstrapNameSuffix: "-team-b" }) }));
   expect(button(el, "Verify connection").disabled).toBe(false);
+});
+
+it("manual verification requires both role identities without asserting deploy readiness", async () => {
+  mutation.mockResolvedValueOnce({ result: { ok: true, data: { connectionId: "conn-test", subject: "zenith:ws:ws-test:conn:conn-test", issuerHost: "example.com/api/oidc" } } });
+  const el = manual(mount(<AwsConnectionFlow workspaceId="ws-test" viewerRole="admin" />));
+  typeInto(field(el, "AWS account ID"), "123456789012");
+  typeInto(field(el, "Region"), "us-east-1");
+  typeInto(field(el, "Observe role ARN"), "arn:aws:iam::123456789012:role/ZenithObserve");
+  typeInto(field(el, "Deploy role ARN"), "arn:aws:iam::123456789012:role/ZenithDeploy");
+  click(button(el, "Save connection identifiers"));
+  await flush();
+
+  const verification = el.querySelector('[aria-label="Verify the connection"]')!;
+  mutation.mockResolvedValueOnce({ result: { ok: false, summary: "AWS verification failed.", error: "Deploy role: Identity check refused." } });
+  click(button(el, "Verify connection"));
+  await flush();
+  expect(mutation).toHaveBeenLastCalledWith("ws-test", "/platform/connections/aws/action", { actionId: "connection.verifyAws", input: { connectionId: "conn-test" } });
+  expect(text(verification)).toContain("AWS role identity verification failed.");
+  expect(text(verification)).not.toContain("Connection verified");
+
+  mutation.mockResolvedValueOnce({ result: { ok: true, summary: "Observe and deploy role identities verified." } });
+  click(button(el, "Verify connection"));
+  await flush();
+  expect(text(verification)).toContain("Connection verified");
+  expect(text(verification)).toContain("observe and deploy role identities");
+  expect(text(verification)).toContain("does not test deploy permissions or worker health");
 });
 
 it("manual setup: sends the secret writer role only when one is entered", async () => {

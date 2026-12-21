@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { load } from 'js-yaml';
+import { z } from 'zod';
 import { stagedComposition, stagingArguments } from './private-staging.mjs';
 
 /** @typedef {{mode:'production'|'disposable', apiPort:number, images:{api:string,worker:string,migration:string}, environment:Record<string,string>}} InstallationInput */
@@ -12,6 +13,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const compose = path.join(root, 'deploy/self-hosted/compose.yml');
 const overlay = path.join(root, 'deploy/self-hosted/compose.disposable.yml');
 const fields = new Set([
+  'ZENITH_BETA_PROFILE', 'ZENITH_HOSTED_MODE', 'ZENITH_WAITLIST_ADMIN_IDS', 'ZENITH_WAITLIST_GATE_ENABLED',
   'SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
   'NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS', 'NEXT_PUBLIC_SITE_URL', 'SUPABASE_SERVICE_ROLE_KEY',
   'SUPABASE_DB_URL', 'ZENITH_PLATFORM_DB_URL', 'ZENITH_PLATFORM_MIGRATION_URL',
@@ -126,6 +128,25 @@ function trustedPublishers(value) {
   }
 }
 
+const operatorId = z.guid();
+
+/** @param {InstallationInput['mode']} mode @param {Record<string,string>} env */
+function assertPrivateBetaInput(mode, env) {
+  const profile = env.ZENITH_BETA_PROFILE;
+  const { ZENITH_HOSTED_MODE: hosted, ZENITH_WAITLIST_ADMIN_IDS: admins, ZENITH_WAITLIST_GATE_ENABLED: gate } = env;
+  if (profile !== undefined && profile !== 'off' && profile !== 'aws-private') refuse('ZENITH_BETA_PROFILE');
+  if (profile !== 'aws-private') {
+    if ([hosted, admins, gate].some(value => value !== undefined)) refuse('private-beta-profile-required');
+    return;
+  }
+  if (mode !== 'production') refuse('private-beta-requires-production-installation');
+  if (hosted !== '1') refuse('ZENITH_HOSTED_MODE');
+  if (gate !== undefined && gate !== '1') refuse('ZENITH_WAITLIST_GATE_ENABLED');
+  // Supabase UUIDs are looked up by their canonical lowercase spelling.
+  if (!admins || !admins.split(',').every(id => id.trim() === id.trim().toLowerCase() && operatorId.safeParse(id.trim()).success))
+    refuse('ZENITH_WAITLIST_ADMIN_IDS');
+}
+
 /** Structural preflight only: no assertion of network, identity or tool readiness.
  * @param {InstallationInput|PreparedInstallation} input @param {boolean} prepared @returns {InstallationInput|PreparedInstallation} */
 export function validateInput(input, prepared = false) {
@@ -146,6 +167,7 @@ export function validateInput(input, prepared = false) {
     else if (prepared && generated.has(key)) preparedKey(env[key], key);
     else refuse('unknown-environment-field');
   }
+  assertPrivateBetaInput(input.mode, env);
   if (env.ZENITH_PLUGIN_TRUSTED_PUBLISHERS !== undefined) trustedPublishers(env.ZENITH_PLUGIN_TRUSTED_PUBLISHERS);
   const site = webUrl(env.NEXT_PUBLIC_SITE_URL, 'NEXT_PUBLIC_SITE_URL', input.mode === 'production');
   if (site.pathname !== '/' || site.origin !== env.NEXT_PUBLIC_SITE_URL) refuse('NEXT_PUBLIC_SITE_URL');
@@ -306,13 +328,18 @@ function assertTemporalTls(dir, names) {
 
 /** @param {PreparedInstallation} config @param {string} dir @returns {Record<string,Record<string,string>>} */
 export function environmentsFor(config, dir) {
-  const { ZENITH_PLATFORM_MIGRATION_URL: migrationUrl, ZENITH_PLAN_ARTIFACT_KEY: artifactKey, ZENITH_PLAN_ARTIFACT_PREVIOUS_KEYS: artifactPrevious, ZENITH_PLUGIN_TRUSTED_PUBLISHERS: publishers, ...runtime } = config.environment;
+  const { ZENITH_PLATFORM_MIGRATION_URL: migrationUrl, ZENITH_PLAN_ARTIFACT_KEY: artifactKey, ZENITH_PLAN_ARTIFACT_PREVIOUS_KEYS: artifactPrevious, ZENITH_PLUGIN_TRUSTED_PUBLISHERS: publishers,
+    ZENITH_WAITLIST_ADMIN_IDS: admins, ZENITH_WAITLIST_GATE_ENABLED: _gate, ...runtime } = config.environment;
+  // Browser admission settings belong only to the web process. The profile
+  // and hosted intent remain in the shared environment used by both tiers.
+  const admission = runtime.ZENITH_BETA_PROFILE === 'aws-private'
+    ? { ZENITH_WAITLIST_GATE_ENABLED: '1', ZENITH_WAITLIST_ADMIN_IDS: admins } : {};
   const common = { ...runtime, NODE_ENV: 'production', ZENITH_STORE: 'postgres', ZENITH_HOSTED_STORE: 'postgres', ZENITH_PLATFORM_DB: 'postgres', ZENITH_PLATFORM_DB_MAX: '5',
     ZENITH_AGENT_CONTROL: '1', ZENITH_AGENT_ORIGIN: runtime.NEXT_PUBLIC_SITE_URL, ZENITH_OIDC_ISSUER: `${runtime.NEXT_PUBLIC_SITE_URL}/api/oidc`,
     ...(config.mode === 'disposable' ? disposableTemporalClient : {}) };
   return {
     // Plugin publisher trust is a web-app setting; the worker never registers plugins.
-    'api.env': { ...common, PORT: '3400', HOSTNAME: '0.0.0.0', ZENITH_DATA: '/data', ...(publishers ? { ZENITH_PLUGIN_TRUSTED_PUBLISHERS: publishers } : {}) },
+    'api.env': { ...common, ...admission, PORT: '3400', HOSTNAME: '0.0.0.0', ZENITH_DATA: '/data', ...(publishers ? { ZENITH_PLUGIN_TRUSTED_PUBLISHERS: publishers } : {}) },
     'worker.env': { ...common, ZENITH_PLAN_ARTIFACT_KEY: artifactKey, ...(artifactPrevious ? { ZENITH_PLAN_ARTIFACT_PREVIOUS_KEYS: artifactPrevious } : {}), ZENITH_DATA: '/var/lib/zenith', HOME: '/var/lib/zenith', ZENITH_WORKER_PLAN_DIR: '/var/lib/zenith/plans', ZENITH_WORKER_HEALTH_PORT: '9464', ZENITH_WORKER_TASK_QUEUE: 'zenith-execution',
       // A disposable installation owns its whole engine and namespace; production keeps the operator's observe default.
       ...(config.mode === 'disposable' ? { ZENITH_WORKER_RECONCILE_SCHEDULE_MODE: 'provision' } : {}) },

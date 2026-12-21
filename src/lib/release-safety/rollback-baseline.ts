@@ -62,7 +62,12 @@ export function chooseRollbackBaseline(
   if (!previous || previous.executor !== "workflow" || !previous.operationId || previous.operationId === current.operationId
     || !validSpan(timestamp(previous.createdAt), timestamp(previous.endedAt)) || timestamp(previous.endedAt) > created)
     return { reason: "previous_run_unknown" };
-  if (siblings.some(d => d.id !== previous.id && d.status === "succeeded" && timestamp(d.endedAt) >= timestamp(previous.endedAt)))
+  const otherSuccesses = siblings.filter(d => d.id !== previous.id && d.status === "succeeded");
+  // A malformed successful row can hide the true predecessor. Missing or
+  // inconsistent timestamps are not evidence that it served earlier.
+  if (otherSuccesses.some(d => !validSpan(timestamp(d.createdAt), timestamp(d.endedAt))))
+    return { reason: "history_unavailable" };
+  if (otherSuccesses.some(d => timestamp(d.endedAt) >= timestamp(previous.endedAt)))
     return { reason: "previous_run_ambiguous" };
   return { previous };
 }
@@ -136,10 +141,12 @@ export function verifyRollbackBaseline(input: {
   // newest-digest lookup which can borrow an image from a different deploy of the same revision.
   const runs = input.releases.filter(r => r.workspaceId === workspaceId && r.operationId === op.id);
   const run = runs[0];
+  // A provider observation before apply cannot prove the resulting configuration served that image.
+  const appliedAt = timestamp(applied[0].createdAt);
   if (runs.length !== 1 || !run || run.projectId !== projectId || run.environmentId !== environmentId || run.revisionId !== revisionId
     || run.serviceAddress !== address || run.kind !== (op.capability === "deployment.rollback" ? "rollback" : "deploy")
     || !["readback_verified", "rolled_back"].includes(run.state) || run.rollout?.percent !== 100 || run.readback?.status !== "verified"
-    || !IMAGE_DIGEST.test(run.imageDigest) || run.readback.observedDigest !== run.imageDigest || !inRange(run.readback.at, start, end)
+    || !IMAGE_DIGEST.test(run.imageDigest) || run.readback.observedDigest !== run.imageDigest || !inRange(run.readback.at, appliedAt, end)
     || typeof run.imageUri !== "string" || !run.imageUri.endsWith(`@${run.imageDigest}`) || !/^[a-zA-Z0-9_./:-]+@sha256:[0-9a-f]{64}$/.test(run.imageUri)
     || !["pinned_digest", "build_record", "attested"].includes(run.provenance?.level)
     || (revision.manifest.services[0]?.source.type === "git" && run.provenance.level !== "attested"))

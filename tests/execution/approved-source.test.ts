@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorld, type World } from "./fakes/world";
 import { builtManifest, OP, CANARY_SECRET } from "./fakes/fixtures";
-import { sourceSnapshotSetDigest, immutableSourceSnapshot } from "@/lib/execution/source-snapshot";
+import { sourceSnapshotSetDigest, immutableSourceSnapshot, type ApprovedSourceSnapshot } from "@/lib/execution/source-snapshot";
 import { normalizePlan } from "@/lib/tofu/plan";
 import { TOFU_VERSION } from "@/lib/tofu/types";
 import { createApprovedSourceSnapshotStore, createIsolatedApprovedSourceStoreForTests } from "@/lib/controlplane/db/repos/approved-source-snapshots";
@@ -61,6 +61,37 @@ describe("approved executable source semantics [isolated ports]",()=>{
     const w=world(),{lease}=await planned(w),prepare=w.sourceBundle.prepare.bind(w.sourceBundle);
     w.sourceBundle.prepare=async(...args)=>{const result=await prepare(...args);w.broker.approval={approved:false,rejected:false};return result;};
     await expect(w.activities.buildArtifacts({operationId:OP,lease})).rejects.toThrow("Current policy or human approval changed");expect(w.sourceBundle.calls).toHaveLength(1);expect(w.build.started).toHaveLength(0);
+  });
+  it.each(["revoked", "reconnected"] as const)("refuses a pinned private GitHub grant %s during source custody before StartBuild",async(change)=>{
+    const w=world(),manifest=builtManifest(),commit=w.sourceBundle.commit;
+    manifest.services[0].source={type:"git",repo:"https://github.com/acme/api",ref:commit,dockerfile:"Dockerfile"};
+    w.product.setManifest(manifest);
+    const ledger=w.deps.sourceSnapshots!,capture=w.sourceBundle.capture.bind(w.sourceBundle);
+    const reviewedBinding={appId:"42",installationId:7,repositoryId:101,version:1};
+    w.sourceBundle.capture=async input=>immutableSourceSnapshot({...await capture(input),githubBinding:reviewedBinding});
+    let currentVersion:number|undefined=reviewedBinding.version;
+    const assertCurrent=vi.fn(async(snapshot:ApprovedSourceSnapshot)=>{
+      await ledger.assertCurrent(snapshot);
+      if(currentVersion===undefined || snapshot.githubBinding?.version!==currentVersion)
+        throw new Error("Private GitHub grant no longer matches the reviewed version.");
+    });
+    w.deps.sourceSnapshots=createIsolatedApprovedSourceStoreForTests({...ledger,assertCurrent});
+    const {lease}=await planned(w);
+    const prepare=w.sourceBundle.prepare.bind(w.sourceBundle);
+    let checksBeforeChange=0;
+    w.sourceBundle.prepare=async(...args)=>{
+      const bundle=await prepare(...args);
+      checksBeforeChange=assertCurrent.mock.calls.length;
+      currentVersion=change==="revoked"?undefined:reviewedBinding.version+1;
+      return bundle;
+    };
+    await expect(w.activities.buildArtifacts({operationId:OP,lease})).rejects.toThrow("Private GitHub grant no longer matches the reviewed version");
+    expect(w.broker.approval.approved).toBe(true);
+    expect(checksBeforeChange).toBeGreaterThan(0);
+    expect(assertCurrent.mock.calls.length).toBeGreaterThan(checksBeforeChange);
+    expect(assertCurrent).toHaveBeenLastCalledWith(expect.objectContaining({requestedRef:commit,commitSha:commit,githubBinding:reviewedBinding}));
+    expect(w.sourceBundle.captures).toHaveLength(1);expect(w.sourceBundle.calls).toHaveLength(1);
+    expect(w.build.started).toHaveLength(0);expect(w.evidence.ofKind("build")).toHaveLength(0);expect(w.workloads.deployed).toHaveLength(0);
   });
   it("a plan evidence with another source set refuses before provider/tool access",async()=>{
     const w=world(),{lease}=await planned(w);w.evidence.ofKind("tofu_plan")[0].summary.executableSourceDigest="f".repeat(64);

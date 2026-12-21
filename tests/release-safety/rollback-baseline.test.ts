@@ -90,6 +90,13 @@ describe("previous successful workflow identity", () => {
     const drifted = { ...previous, id: "later-run", revisionId: "other", endedAt: "2026-12-17T13:00:00.000Z" };
     expect(chooseRollbackBaseline(current, env, [previous, drifted])).toEqual({ reason: "previous_run_ambiguous" });
   });
+  it.each([undefined, "invalid", "2026-12-17T11:59:00.000Z"] as const)(
+    "holds if a successful sibling's invalid end time (%s) hides its ordering",
+    endedAt => {
+      const sibling = { ...previous, id: "sibling", revisionId: "other", endedAt };
+      expect(chooseRollbackBaseline(current, env, [previous, sibling])).toEqual({ reason: "history_unavailable" });
+    },
+  );
   it("holds when an environment is active or the current revision pointer moved", () => {
     expect(chooseRollbackBaseline(current, { ...env, activeDeploymentId: "active" }, [previous])).toEqual({ reason: "another_deployment" });
     expect(chooseRollbackBaseline(current, { ...env, deployedRevisionId: R1 }, [previous])).toEqual({ reason: "not_current" });
@@ -170,6 +177,12 @@ describe("durable rollback baseline evidence", () => {
       [{ ...release, rollout: { ...release.rollout, percent: 5 } }],
       [release, { ...release, id: "duplicate" }],
     ]) expect(verifyRollbackBaseline({ ...fixture, releases })).toMatchObject({ reason: "image_unverified" });
+  });
+  it("does not combine a pre-apply serving-image observation with a later successful apply", () => {
+    const fixture = evidenceForPrior();
+    const [release] = fixture.releases;
+    release.readback = { ...release.readback!, at: "2026-12-17T12:00:55.000Z" };
+    expect(verifyRollbackBaseline(fixture)).toEqual({ state: "held", reason: "image_unverified" });
   });
   it("does not infer image completeness for a two-service manifest", () => {
     const fixture = evidenceForPrior();

@@ -14,6 +14,7 @@ import { DetailCard } from "@/components/flow/detail-card";
 import { FlowActions, FocusedFlow } from "@/components/flow/focused-flow";
 import { useRunAction } from "@/components/screens/use-run-action";
 import { useProjectData } from "@/components/shell/project-context";
+import { confidenceLabel, datastoreLabel, serviceKindLabel, toolLabel } from "@/components/sources/analysis-labels";
 import { sourceError } from "@/components/sources/repository-picker";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -82,6 +83,7 @@ export function ChooseStep({
   const [source, setSource] = useState<Loaded<{ source: ProjectSourceView | null; version: number }>>({ status: "loading" });
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
+  const [confirmedPortSelection, setConfirmedPortSelection] = useState<string>();
   const inFlight = useRef(false);
 
   const repository = model.repositories.find((r) => r.bindingId === bindingId);
@@ -165,6 +167,17 @@ export function ChooseStep({
   }, [workspaceId, bindingId, branch, root, attempt]);
 
   const check: BuildCheck | undefined = inspection.status === "ready" ? buildCheck(inspection.data) : undefined;
+  // Apply a static hint only after explicit confirmation for this exact source.
+  const plan = inspection.status === "ready" ? inspection.data.plan : undefined;
+  const candidateRoot = check?.candidate?.root;
+  const web = plan?.services.filter(service => service.kind === "web" && service.root === candidateRoot);
+  const observedPort = check?.candidate?.dockerfile && web?.length === 1 && plan && !plan.needsAppChoice
+    && inspection.status === "ready" && !inspection.data.truncated ? web[0].port : undefined;
+  const suggestedPort = typeof observedPort === "number" && Number.isInteger(observedPort) && observedPort > 0 && observedPort <= 65535 ? observedPort : undefined;
+  const portSelection = suggestedPort !== undefined && inspection.status === "ready"
+    ? JSON.stringify([workspaceId, project.id, bindingId, branch, root, candidateRoot, attempt, inspection.data.bindingVersion, inspection.data.commitSha, suggestedPort])
+    : undefined;
+  const useSuggestedPort = portSelection !== undefined && portSelection === confirmedPortSelection;
   const blocked =
     continueBlockedReason({ bindingId: repository && !repository.disabled ? bindingId : undefined, branch, check, checking: inspection.status === "loading" }) ??
     (source.status === "loading" ? "Reading this project's source…" : source.status === "error" ? "Retry reading this project's source first." : undefined);
@@ -184,8 +197,12 @@ export function ChooseStep({
     let attached = false;
     try {
       let checked = inspection.data;
-      if (candidate.dockerfile && !checked.buildSource && candidate.root)
-        checked = await inspectRepository(workspaceId, { repository: repository.fullName, ref: branch, commit: checked.commitSha, root: candidate.root });
+      if (candidate.dockerfile && !checked.buildSource && candidate.root) {
+        const before = checked;
+        checked = await inspectRepository(workspaceId, { repository: repository.fullName, ref: branch, commit: before.commitSha, root: candidate.root });
+        if (checked.commitSha !== before.commitSha || checked.bindingVersion !== before.bindingVersion)
+          throw new ImportReviewError("The inspected revision or repository grant changed. Refresh and review before continuing.");
+      }
       if (!checked.viaBinding || checked.bindingId !== bindingId || `${checked.owner}/${checked.repo}`.toLowerCase() !== repository.fullName.toLowerCase())
         throw new ImportReviewError("The repository connection changed during inspection. Refresh and review the source again.");
       const proof = checked.buildSource;
@@ -200,6 +217,7 @@ export function ChooseStep({
           projectId: project.id, name: serviceNameFor(checked.repo, candidate.root), kind: "web",
           repo: `https://github.com/${repository.fullName}`, ref: proof?.ref ?? branch,
           ...(candidate.dockerfile ? { dockerfile: candidate.dockerfile } : {}),
+          ...(useSuggestedPort && suggestedPort !== undefined ? { port: suggestedPort } : {}),
           githubImport: { bindingId, branch, root: candidate.root, ...(proof ? { proof: { contextDir: proof.contextDir, contextDigest: proof.contextDigest } } : {}) },
         },
         scope: { projectId: project.id },
@@ -270,7 +288,7 @@ export function ChooseStep({
                 placeholder="Choose a repository"
                 disabled={busy}
                 options={model.repositories.map((r) => ({ value: r.bindingId, label: r.note ? `${r.fullName} · ${r.note}` : r.fullName, disabled: r.disabled }))}
-                onChange={(event) => { selectionTouched.current = true; setBranch(undefined); setInspection({ status: "idle" }); setRoot(undefined); setFailure(undefined); setBindingId(event.target.value); }}
+                onChange={(event) => { selectionTouched.current = true; setBranch(undefined); setInspection({ status: "idle" }); setRoot(undefined); setFailure(undefined); setConfirmedPortSelection(undefined); setBindingId(event.target.value); }}
               />
             </Field>
             {pagination}
@@ -284,7 +302,7 @@ export function ChooseStep({
                   disabled={busy || branches.status !== "ready" || branchOptions.length === 0}
                   options={branchOptions}
                   onChange={(event) => {
-                    setRoot(undefined); setInspection({ status: "idle" }); setFailure(undefined);
+                    setRoot(undefined); setInspection({ status: "idle" }); setFailure(undefined); setConfirmedPortSelection(undefined);
                     setBranch(event.target.value);
                   }}
                 />
@@ -302,9 +320,16 @@ export function ChooseStep({
               check={check}
               root={root}
               disabled={busy}
-              onRoot={(value) => { setRoot(value); setFailure(undefined); }}
+              onRoot={(value) => { setRoot(value); setFailure(undefined); setConfirmedPortSelection(undefined); }}
               onRetry={retry}
             />
+            {suggestedPort !== undefined && (
+              <label className="flex items-start gap-2 rounded-ctl border border-line p-3 text-[13px] text-ink">
+                <input type="checkbox" className="mt-0.5" checked={useSuggestedPort} disabled={busy}
+                  onChange={event => setConfirmedPortSelection(event.target.checked ? portSelection : undefined)} />
+                <span>Use detected port {suggestedPort} in the draft. Select this only if the app listens on that port.</span>
+              </label>
+            )}
             {current && (
               <p className="text-[13px] text-ink-mute [overflow-wrap:anywhere]">
                 Attached now: {current.repository} ({current.ref}).{" "}
@@ -338,7 +363,7 @@ function BuildResult({
   if (inspection.status === "loading")
     return (
       <p role="status" className="rounded-ctl bg-inset px-3 py-2.5 text-[13px] text-ink-mute">
-        Checking how Zenith will build this branch. Repository code is not run.
+        Inspecting this branch’s build files. Repository code is not run.
       </p>
     );
   if (inspection.status === "error")
@@ -349,7 +374,12 @@ function BuildResult({
     );
   if (!check) return null;
   const Icon = CHECK_ICON[check.tone];
-  const candidates = inspection.data.candidates;
+  const result = inspection.data;
+  // A source plan can advertise app roots beyond the build candidates (for example, services without a Dockerfile).
+  const folders = new Map<string, string>();
+  for (const c of result.candidates) folders.set(c.root, `${c.root || "Repository root"}${c.language ? ` · ${c.language}` : ""}`);
+  if (result.plan?.multiApp) for (const app of result.plan.apps)
+    if (!folders.has(app.root)) folders.set(app.root, app.root || "Repository root");
   return (
     <section aria-label="Build check" className="space-y-3 rounded-ctl bg-inset px-3 py-3">
       <div className="flex items-start gap-2.5">
@@ -359,24 +389,62 @@ function BuildResult({
           <p className="mt-0.5 text-[13px] text-ink-mute [overflow-wrap:anywhere]">{check.detail}</p>
         </div>
       </div>
-      {candidates.length > 1 && (
+      {(folders.size > 1 || (result.plan?.needsAppChoice && folders.size > 0)) && (
         <Field label="App folder">
           <Select
-            value={root ?? (inspection.data.selected ? inspection.data.selected.root || "." : "")}
+            value={root ?? (!result.plan?.needsAppChoice && result.selected ? result.selected.root || "." : "")}
             placeholder="Choose an app folder"
             disabled={disabled}
-            options={candidates.map((c) => ({
-              // "." stands for the repository root: an empty value is the placeholder
-              value: c.root || ".",
-              label: `${c.root || "Repository root"}${c.language ? ` · ${c.language}` : ""}`,
-            }))}
+            options={[...folders].map(([folder, label]) => ({ value: folder || ".", label }))}
             onChange={(event) => onRoot(event.target.value)}
           />
         </Field>
       )}
+      <InfrastructureReview result={result} />
       {inspection.data.truncated && (
         <p className="text-[12px] text-warn">The repository exceeded an analysis limit; some folders were not checked.</p>
       )}
     </section>
   );
+}
+
+/** A static, commit-scoped read. Opening the details does not start an AI run or apply the plan. */
+function InfrastructureReview({ result }: { result: GithubInspection }) {
+  const plan = result.plan;
+  if (!plan) return <p className="text-[13px] text-ink-mute">No infrastructure recommendation was returned for this commit. Only the build files were checked.</p>;
+  if (plan.needsAppChoice) return null; // The folder picker explains the next step, not a guessed system.
+  const unique = (values: string[]) => [...new Set(values)].join(", ");
+  const services = unique(plan.services.map(s => serviceKindLabel(s.kind)));
+  const count = (n: number, label: string) => `${n} ${label}${n === 1 ? "" : "s"}`;
+  const stores = unique(plan.datastores.map(d => `${datastoreLabel(d.kind)}${d.supportedInV1 ? "" : " (keep external)"}`));
+  return <section aria-label="Infrastructure recommendation" className="space-y-2 border-t border-line pt-3 text-[13px]">
+    <h3 className="font-semibold text-ink">Infrastructure recommendation</h3>
+    <p className="break-words text-ink-mute">{plan.root === undefined ? "Repository-wide" : plan.root === "" ? "Root app" : `App folder: ${plan.root}`} · commit <code>{result.commitSha.slice(0, 12)}</code></p>
+    <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[max-content_1fr]">
+      <dt className="text-ink-mute">Runtime signals</dt><dd className="text-ink">{services || "None identified. Confirm how the app runs."}</dd>
+      <dt className="text-ink-mute">Data dependencies</dt><dd className="text-ink">{stores || "None identified. Confirm whether the app stores data."}</dd>
+    </dl>
+    <p className="text-ink-mute">Continue imports one web service into your draft. No database is provisioned and nothing deploys. A new web service defaults to port 3000 unless you confirm the detected port. Check the health path separately in the draft.</p>
+    <details key={`${result.commitSha}:${plan.root ?? ""}`}>
+      <summary className="cursor-pointer font-medium text-signal-text">Review services, configuration and open decisions</summary>
+      <div className="mt-3 space-y-3">
+        {plan.services.length > 0 && <section><h4 className="font-medium">Detected services</h4>
+          <ul className="list-disc pl-5">{plan.services.map(s =>
+            <li key={`${s.root}:${s.name}`}>{s.name} · {serviceKindLabel(s.kind)} · {confidenceLabel(s.confidence)}
+              {s.kind === "web" && ` · ${s.port ? `port ${s.port}` : "port not determined"} · health check ${s.healthPath ? "detected; verify in draft" : "not determined"}`}</li>
+          )}</ul></section>}
+        <section><h4 className="font-medium">Configuration to supply</h4>
+          {plan.envVars.length ? <ul className="list-disc pl-5">{plan.envVars.map(v =>
+            <li key={v.name}><code>{v.name}</code>{v.classification === "secret" ? " · secret" : " · configuration"}</li>
+          )}</ul> : <p>No variable names detected. Confirm the app configuration before deployment.</p>}
+          {plan.datastores.length > 0 && <p>For every data dependency, confirm where it runs and supply its connection separately.</p>}
+          {plan.migrations.length > 0 && <p>Migration tools detected: {unique(plan.migrations.map(m => toolLabel(m.tool)))}. Review migrations separately; none run during import.</p>}
+        </section>
+        <section><h4 className="font-medium">Open decisions</h4>
+          <p>{count(plan.risks.length, "risk flag")} · {count(new Set([...plan.unknowns, ...result.unknowns]).size, "unknown")} · {plan.proposal ? count(plan.proposal.unresolved.length, "proposed-plan decision") : "no proposed manifest"}.</p>
+          <p>Check dependencies and configuration against the app. Static inspection cannot verify credentials, AWS capacity, or deployment health.</p>
+        </section>
+      </div>
+    </details>
+  </section>;
 }

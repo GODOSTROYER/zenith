@@ -264,10 +264,13 @@ describe("verifyApplication", () => {
     expect(w.product.outputs).toEqual([{ key: "url:app.atlas.zenith.test", label: "app.atlas.zenith.test", value: "https://app.atlas.zenith.test/", kind: "url", targetId: "dns_record/app.atlas.zenith.test", simulated: false }]);
   });
 
-  it("records beta HTTPS reachability as diagnostic evidence, never a website link or a serving revision", async () => {
+  it.each([200, 302])("keeps beta HTTPS %d reachability out of the workflow URL and linkable outputs", async status => {
     vi.stubEnv("ZENITH_BETA_PROFILE", "aws-private");
     const w = world();
-    expect(await w.activities.verifyApplication({ operationId: OP })).toMatchObject({ status: "passed", checks: 1 });
+    w.prober.responses.set("app.atlas.zenith.test", { host: "app.atlas.zenith.test", path: "/healthz", outcome: "responded", status });
+    const result = await w.activities.verifyApplication({ operationId: OP });
+    expect(result).toMatchObject({ status: "passed", checks: 1 });
+    expect(result).not.toHaveProperty("url");
     const [row] = w.evidence.ofKind("http_probe");
     expect(row.summary).toMatchObject({
       scope: "https-reachability-only", environmentId: ENV, deploymentId: DEPLOYMENT, intendedRevisionId: REVISION,

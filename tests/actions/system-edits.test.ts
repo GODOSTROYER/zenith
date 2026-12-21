@@ -41,7 +41,7 @@ beforeAll(async () => {
 describe("system.updateService", () => {
   it("keeps exactly one reviewed import across retries, protects edits and leaves deployment untouched", async () => {
     const options = { name: "portfolio", kind: "web", repo: "https://github.com/acme/portfolio", ref: "a".repeat(40),
-      dockerfile: "Dockerfile", githubImport: { bindingId: "git-a", root: "", branch: "production", proof: { contextDir: "", contextDigest: "1".repeat(64) } } };
+      dockerfile: "Dockerfile", port: 8080, githubImport: { bindingId: "git-a", root: "", branch: "production", proof: { contextDir: "", contextDigest: "1".repeat(64) } } };
     const revision = q.environmentsOf(projectId)[0]?.deployedRevisionId;
     const one = await exec("system.addService", options);
     const two = await exec("system.addService", options);
@@ -49,6 +49,11 @@ describe("system.updateService", () => {
     expect(two.data).toMatchObject({ ...(one.data as object), alreadyImported: true });
     expect(manifest().services.filter(s => s.name.startsWith("portfolio"))).toHaveLength(1);
     expect(service("portfolio").source).toMatchObject({ ref: options.ref, contextDigest: "1".repeat(64) });
+    expect(service("portfolio").port).toBe(8080);
+    const conflictingPort = await exec("system.addService", { ...options, port: 3001 });
+    expect(conflictingPort.ok).toBe(false);
+    expect(conflictingPort.error).toContain("different source or build settings");
+    expect(service("portfolio").port).toBe(8080);
     const conflict = await exec("system.addService", { ...options, ref: "b".repeat(40) });
     expect(conflict.ok).toBe(false); expect(conflict.error).toContain("different source or build settings");
     expect(service("portfolio").source).toMatchObject({ ref: options.ref });

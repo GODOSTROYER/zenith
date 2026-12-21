@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
+import type { SourceInspection } from "@/components/sources/repository-picker";
 import type { GithubBindingRead, GithubBindingSummary } from "@/lib/view/setup-github";
 
 const BASE = "/api/platform/v1/github";
@@ -42,22 +43,8 @@ export function readBranches(
   return api(`${BASE}/branches?${query}`, init(workspaceId, { signal }));
 }
 
-/** The inspection fields this screen reads (`SourceInspection` in repository-picker has the rest). */
-export interface GithubInspection {
-  owner: string;
-  repo: string;
-  repositoryId: number;
-  bindingId?: string;
-  bindingVersion?: number;
-  viaBinding: boolean;
-  commitSha: string;
-  candidates: { root: string; strategy: string; dockerfile?: string; language?: string; needsDockerfile?: boolean; confidence: string; note: string }[];
-  buildSource?: { repo: string; ref: string; dockerfile: string; contextDir: string; contextDigest: string };
-  selected?: GithubInspection["candidates"][number];
-  monorepo: boolean;
-  truncated: boolean;
-  unknowns: string[];
-}
+/** Use the same browser-safe result (including the optional infrastructure plan) as Source. */
+export type GithubInspection = SourceInspection;
 
 /** Static build detection on a connected repository at a ref (nothing is executed). */
 export function inspectRepository(

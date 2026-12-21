@@ -94,6 +94,12 @@ beforeEach(async () => {
     values ('beta', 'demo-ws', 'portfolio', 'staging', 'linked-aws',
     '{"name":"Beta","managementMode":"zenith_managed","policies":{"approvalRequired":true,"allowStatefulDeletion":false},"region":"us-east-1","baseDomain":"example.test"}')`);
 });
+async function addOtherTargets() {
+  await pg.exec(`insert into public.connections (id, workspace_id, provider, status, data) values
+    ('alternate-aws', 'demo-ws', 'aws', 'healthy', '{"platformConnectionId":"alternate-link","label":"Another AWS account","region":"us-east-1"}'),
+    ('managed-target', 'demo-ws', 'zenith', 'healthy', '{"label":"Zenith Managed","region":"us-east-1"}')`);
+}
+
 const tableCounts = async () => (await rows<{ revisions: number; manifests: number; runs: number; outbox: number }>(
   `select (select count(*)::int from public.revisions) as revisions, (select count(*)::int from public.revision_manifests) as manifests,
           (select count(*)::int from public.deployments) as runs, (select count(*)::int from public.reviewed_deployment_outbox) as outbox`
@@ -127,6 +133,42 @@ describe("product reviewed deployment transaction (held)", () => {
       {state:"held",requires_approval:true,requested_by:"editor",platform_connection_id:"local-link"},
     ]);
     expect(await rows("select version::int, touched_projects from public.workspace_versions")).toEqual([{version:1,touched_projects:["portfolio"]}]);
+  });
+
+  it("does not substitute another AWS or Zenith Managed connection for the reviewed customer target", async () => {
+    await addOtherTargets();
+    const witness = request().witness!;
+
+    for (const connectionId of ["alternate-aws", "managed-target"]) {
+      expect(await reserve(request({ witness: { ...witness, connectionId } }))).toEqual({ outcome: "stale_review" });
+    }
+
+    // Even a fresh review of the same selected connection must stop when it is
+    // disconnected. The other targets are healthy in the same workspace and region.
+    await pg.exec("update public.connections set status='disconnected', version=2 where id='linked-aws'");
+    expect(await reserve(request({ witness: { ...witness, connectionVersion: 2 } }))).toEqual({ outcome: "target_unavailable" });
+    expect(await tableCounts()).toEqual({ revisions: 0, manifests: 0, runs: 0, outbox: 0 });
+    expect(await rows("select connection_id, active_deployment_id from public.environments")).toEqual([
+      { connection_id: "linked-aws", active_deployment_id: null },
+    ]);
+  });
+
+  it("replays the original held receipt without moving it to a newly selected connection", async () => {
+    await addOtherTargets();
+    const original = await reserve();
+    expect(original).toMatchObject({ outcome: "held", replayed: false });
+
+    // Simulate changed product state, not a request to dispatch or move a workload.
+    await pg.exec("update public.environments set connection_id='alternate-aws', version=version+1 where id='beta'");
+    expect(await reserve(request({ witness: null }))).toEqual({ ...original, replayed: true });
+    expect(await reserve(request({ reviewedToken: "c".repeat(64), witness: {
+      ...request().witness!, connectionId: "alternate-aws", environmentVersion: 3,
+    } }))).toEqual({ outcome: "environment_busy" });
+
+    expect(await rows("select state, connection_id, platform_connection_id from public.reviewed_deployment_outbox")).toEqual([
+      { state: "held", connection_id: "linked-aws", platform_connection_id: "local-link" },
+    ]);
+    expect(await tableCounts()).toEqual({ revisions: 1, manifests: 1, runs: 1, outbox: 1 });
   });
 
   it("converges on one receipt for concurrent duplicate confirmations", async () => {

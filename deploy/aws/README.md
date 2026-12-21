@@ -106,10 +106,11 @@ the CloudFormation parameters (`snake_case`).
 
 ## Finish in Zenith
 
-Give Zenith the outputs: **account id, region, observe role ARN, deploy role ARN,
-state bucket name**. Zenith verifies the connection by assuming the observe role
-and calling `sts:GetCallerIdentity`; it must return your account id. Until that
-check passes the connection stays `pending_verification` and nothing runs.
+After the stack completes, select **Verify connection** (or **Check now** in the
+quick setup). Zenith assumes the observe and deploy roles in turn and checks that
+`sts:GetCallerIdentity` returns your account ID for both. A new connection is not
+usable until verified. This check does not verify deploy permissions or worker
+health, and it does not deploy an app.
 
 ## Conventions Zenith relies on
 

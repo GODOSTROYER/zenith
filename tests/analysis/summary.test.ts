@@ -64,6 +64,29 @@ describe("summarizeForSource", () => {
     expect(plan.apps.length).toBeGreaterThanOrEqual(3);
   });
 
+  it("distinguishes an explicit root app from the whole repository and excludes dependencies of nested apps", () => {
+    const files = {
+      ...course,
+      "package.json": JSON.stringify({ name: "root-web", scripts: { start: "next start" }, dependencies: { next: "14.2.0" } }),
+      "app/page.tsx": "export default function Page() { return null; }",
+      "apps/basics/package.json": JSON.stringify({ name: "basics", scripts: { start: "next start" }, dependencies: { next: "14.2.0", ioredis: "5" } }),
+      "apps/basics/lib/cache.ts": "const Redis = require('ioredis'); const cache = new Redis(process.env.REDIS_URL);",
+    };
+    const { req } = analyzeFiles(files, GITHUB);
+    const index = summarizeForSource(req, {});
+    expect(index.needsAppChoice).toBe(true);
+    expect(req.datastores.some(d => d.value.root === "apps/basics" && d.value.kind === "redis")).toBe(true);
+    const root = summarizeForSource(req, { root: "" });
+    expect(root.root).toBe("");
+    expect(root.needsAppChoice).toBe(false);
+    expect(root.services.length).toBeGreaterThan(0);
+    expect(root.services.every(s => s.root === "")).toBe(true);
+    expect(root.builds.every(b => b.root === "")).toBe(true);
+    expect(root.datastores.map(d => d.kind)).not.toContain("redis");
+    expect(root.envVars.map(e => e.name)).not.toContain("REDIS_URL");
+    expect(root.proposal!.manifest.resources.map(r => r.kind)).not.toContain("redis");
+  });
+
   it("never leaks a hard-coded secret, a .env value or any env default into the serialized plan", () => {
     const files: Record<string, string> = {
       "package.json": JSON.stringify({ name: "api", scripts: { start: "node server.js" }, dependencies: { express: "4", pg: "8" } }),

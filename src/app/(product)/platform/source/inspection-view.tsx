@@ -13,7 +13,7 @@ import { Chip } from "@/components/ui/chip";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cx } from "@/lib/format";
-import { appRootLabel, confidenceLabel, datastoreLabel, resourceKindLabel, serviceKindLabel, strategyLabel, toolLabel } from "./labels";
+import { appRootLabel, confidenceLabel, datastoreLabel, resourceKindLabel, serviceKindLabel, strategyLabel, toolLabel } from "@/components/sources/analysis-labels";
 
 export interface InspectionView {
   owner: string;

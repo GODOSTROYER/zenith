@@ -9,12 +9,10 @@ this page does not repeat them.**
 
 Written against branch `ws/docs-sync-2`, based on `ws/integrate-w6` at `3c1fa66` (2026-10-01).
 
-**Status, stated up front.** The bootstrap template and module, the broker and the
-issuer are built and tested without an AWS account. **Nothing has been applied to
-a real account and no real token has been exchanged with real STS.** The IAM
-policies are written from the AWS documentation; expect that a first real
-deployment may hit an `AccessDenied` that needs one more statement. The
-deny-by-default posture makes that the safe direction. The Zenith-side form is
+**Status.** An [earlier disposable AWS sandbox run](../../build/production/evidence/PROD-REL-01/2026-11-15-live-aws-43751390045/evidence.json)
+verified its sandbox roles and deployed and rolled back a prebuilt image over
+HTTP. It did not verify this release, a new customer's permissions, or the
+GitHub-to-HTTPS path. The Zenith-side form is
 `/platform/connections/aws`, using the browser action adapter in
 `src/app/(product)/platform/connections/aws/action/route.ts`. A standalone
 `/api/platform/v1/connections` route remains absent; see
@@ -48,9 +46,9 @@ because AWS fetches its discovery document and key set itself.
 
 ## What Zenith can do in your account
 
-Everything below is what the shipped policies grant, read from
-`zenith-connection.cfn.yaml` and the deploy README; none of it has been exercised
-against a live account.
+Everything below describes the shipped policies in
+`zenith-connection.cfn.yaml` and the deploy README. It is not a report of what
+has been verified on a particular account.
 
 ### Observe (`ZenithObserveRole`)
 
@@ -223,20 +221,19 @@ production uses a KMS-backed one ([RECOVERY.md](RECOVERY.md#6-key-rotation)).
 
 ## Verifying the connection
 
-You give Zenith the stack outputs: **account id, region, observe role ARN, deploy
-role ARN, state bucket name** (and optional legacy boundary/CodeBuild outputs). Family boundary outputs are
-bootstrap artifacts; current drivers select the unsuffixed family map. Zenith verifies by assuming the observe role and calling
-`sts:GetCallerIdentity`; the account id must match. Until that passes the
-connection stays `pending_verification` and nothing runs. That check is
-`AwsCredentialBroker.verifyConnection`.
+In the browser, save the connection for the account and region, then deploy the
+generated trust bootstrap in the customer account. Quick setup derives the role
+ARNs; for manual setup, use the planned ARNs, match the stack's `NameSuffix`,
+and compare both against the stack outputs before verifying.
 
-In the browser, save the non-secret identifiers, deploy the generated trust
-bootstrap in the customer account, then verify using `connection.createAws`
-and `connection.verifyAws`. The page's adapter checks the reviewed workspace
-against the current workspace cookie and requires a live browser session.
-The product connection is mirrored to `platform.provider_connections` by the
-connection actions. Verification establishes observe-role identity only;
-deploy permissions, runner availability and worker health remain unverified.
+The browser uses `connection.createAws` and `connection.verifyAws`; its adapter
+checks the reviewed workspace against the current workspace cookie and requires a
+live browser session. The actions mirror the connection to
+`platform.provider_connections`. To verify, Zenith assumes the observe role
+and the configured deploy role and calls `sts:GetCallerIdentity` for each;
+both must return the configured account. A new connection is not usable until
+verified. Passing this identity check does not verify deploy permissions,
+runner availability, or worker health.
 
 If assuming the role is denied, work through
 [Troubleshooting `AccessDenied` on assume](../../../deploy/aws/README.md#troubleshooting-accessdenied-on-assume)

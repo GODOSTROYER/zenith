@@ -98,6 +98,22 @@ for(const [label,scope] of [
   ["unscoped DB",{dataProfile:"postgres-restore-copy"}], ["unknown profile",{dataProfile:"live-shared-db"}],
   ["credential in origin",{origin:"https://user:pass@canary.unit.net"}], ["local URL",{origin:"https://127.0.0.1"}], ["extra permission",{allowProduction:true}],
 ]) test(label,t=>{assert.equal(bundle(t,{scope}).run().status,"HOLD");});
+test("customer AWS evidence cannot reuse HTTPS, rollback or cleanup observations from another account", t => {
+  const customerAccount = "111111111111";
+  const managedAccount = "222222222222";
+  const {run} = bundle(t, {
+    scope:{awsAccountId:customerAccount},
+    change:(gate, record) => {
+      // Keep the other target fields, origin, revision and observation digests
+      // valid so the decision is specifically about the observed account.
+      if (["https", "rollback", "cleanup"].includes(gate)) record.target.awsAccountId = managedAccount;
+    },
+  });
+  assert.deepEqual(run(), {
+    status:"HOLD", authorizesCloudActions:false, authorizesProduction:false, authenticatesProvider:false,
+    reasons:["https:wrong-scope-or-format", "rollback:wrong-scope-or-format", "cleanup:wrong-scope-or-format"],
+  });
+});
 test("current clock after expiry cannot be backdated on CLI",t=>{assert.deepEqual(bundle(t).run(at(180)).reasons,["scope-window"]);});
 test("review is independent, complete, and after the checks",t=>{
   for(const edit of [r=>r.reviewedBy="operator-a",r=>delete r.observations.https,r=>r.reviewedAt=at(1),r=>r.scopeDigest="0".repeat(64),r=>r.observations.unexpected="a".repeat(64)]){

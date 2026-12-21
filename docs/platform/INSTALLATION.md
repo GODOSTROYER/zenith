@@ -117,6 +117,15 @@ node scripts/deploy/installation.mjs preflight "$HOME/.zenith/installations/revi
 node scripts/deploy/installation.mjs compose-check "$HOME/.zenith/installations/review"
 ```
 
+For an invite-only AWS private-beta control plane, put the existing settings
+in the private production input's environment: ZENITH_BETA_PROFILE=aws-private,
+ZENITH_HOSTED_MODE=1, and ZENITH_WAITLIST_ADMIN_IDS with one or more comma-separated
+canonical lowercase Supabase user UUIDs for the selected auth project. The installer
+writes the profile and hosted mode to both API and worker, and pins admission on
+the API (ZENITH_WAITLIST_GATE_ENABLED=1). The operator list goes only to the API
+service environment. Do not publish private inputs or generated env files. This
+does not enable public waitlist intake or lift the AWS deployment hold.
+
 On native Linux in `mode: "disposable"`, run one more step before `compose-check`
 and before starting Compose:
 

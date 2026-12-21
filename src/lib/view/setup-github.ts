@@ -271,13 +271,14 @@ export interface InspectionLike {
   commitSha: string;
   candidates: BuildCandidateLike[];
   selected?: BuildCandidateLike;
+  plan?: { needsAppChoice: boolean; root?: string };
 }
 
 export interface BuildCheck {
   tone: "ok" | "warn" | "info";
   title: string;
   detail: string;
-  /** a candidate Zenith can build from was chosen */
+  /** A candidate can be imported into the draft; this is not a successful build. */
   ready: boolean;
   /** several apps were found and none is chosen: show the app-folder choice */
   needsRoot: boolean;
@@ -287,14 +288,25 @@ export interface BuildCheck {
 
 /** The chosen candidate: the inspection's own selection, else the only one. */
 export function chosenCandidate(inspection: InspectionLike): BuildCandidateLike | undefined {
+  // An explicitly inspected folder cannot borrow its only child's Dockerfile.
+  const root = inspection.plan?.root;
+  if (root !== undefined) return inspection.candidates.find(c => c.root === root);
   return inspection.selected ?? (inspection.candidates.length === 1 ? inspection.candidates[0] : undefined);
 }
 
 /** What the short build-check result under the branch says. */
 export function buildCheck(inspection: InspectionLike): BuildCheck {
+  if (inspection.plan?.needsAppChoice) return {
+    tone: "info", title: "Choose an app folder", detail: "This repository contains independent apps. Choose one to review before importing.",
+    ready: false, needsRoot: true,
+  };
   const candidate = chosenCandidate(inspection);
   const short = inspection.commitSha.slice(0, 7);
   if (!candidate) {
+    if (inspection.plan?.root !== undefined) return {
+      tone: "warn", title: "No build found in this app", detail: "Check another app folder or add a Dockerfile here. A nested app’s build does not apply to this folder.",
+      ready: false, needsRoot: false,
+    };
     if (inspection.candidates.length > 1)
       return {
         tone: "info",
@@ -316,7 +328,7 @@ export function buildCheck(inspection: InspectionLike): BuildCheck {
   if (candidate.strategy === "dockerfile" && candidate.dockerfile && !candidate.needsDockerfile)
     return {
       tone: "ok",
-      title: "Ready to build",
+      title: "Dockerfile detected",
       detail: `${language}${candidate.dockerfile}${where} at commit ${short}.`,
       ready: true,
       needsRoot: false,

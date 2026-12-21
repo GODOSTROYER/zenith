@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { prepare, validateInput, installationEnvironment, assertPreparedVersion, environmentsFor } from '../../scripts/deploy/installation.mjs';
+import { prepare, validateInput, installationEnvironment, assertPreparedVersion, environmentsFor, planFor } from '../../scripts/deploy/installation.mjs';
+import { awsPrivateBetaEnabled } from '../../src/lib/beta/profile';
 
 type Input = Parameters<typeof prepare>[0];
 const runtimeSecret = () => randomBytes(32).toString('hex');
@@ -133,5 +134,75 @@ describe('plugin publisher trust', () => {
     expect(files['api.env'].ZENITH_PLUGIN_TRUSTED_PUBLISHERS).toBe(publishers);
     expect(files['worker.env'].ZENITH_PLUGIN_TRUSTED_PUBLISHERS).toBeUndefined();
     expect(files['migration.env'].ZENITH_PLUGIN_TRUSTED_PUBLISHERS).toBeUndefined();
+  });
+});
+
+describe('AWS private beta installation', () => {
+  const operator = '32410cd3-5bc8-456b-8751-fc2053c59314';
+  function betaInput(): Input {
+    const value = input();
+    Object.assign(value.environment, {
+      ZENITH_BETA_PROFILE: 'aws-private', ZENITH_HOSTED_MODE: '1', ZENITH_WAITLIST_ADMIN_IDS: operator,
+    });
+    return value;
+  }
+  function planned(value: Input) {
+    return {
+      ...value, environment: installationEnvironment(value), schemaVersion: 2, installationId: 'a'.repeat(24), projectName: 'zenith-unit',
+      source: { head: 'a'.repeat(40), contentSha256: 'b'.repeat(64), dirty: false },
+    } as Parameters<typeof environmentsFor>[0];
+  }
+
+  it.each([undefined, '1'])('keeps profile parity and confines the operator setting to the API with input gate %s', gate => {
+    const value = betaInput();
+    if (gate !== undefined) value.environment.ZENITH_WAITLIST_GATE_ENABLED = gate;
+    const config = planned(value);
+    const files = environmentsFor(config, '/private/unit');
+    for (const service of ['api.env', 'worker.env']) {
+      expect(awsPrivateBetaEnabled(files[service])).toBe(true);
+      expect(files[service].ZENITH_HOSTED_MODE).toBe('1');
+    }
+    expect(files['api.env']).toMatchObject({ ZENITH_WAITLIST_GATE_ENABLED: '1', ZENITH_WAITLIST_ADMIN_IDS: operator });
+    for (const service of ['worker.env', 'migration.env', 'compose.env']) {
+      expect(files[service]).not.toHaveProperty('ZENITH_WAITLIST_ADMIN_IDS');
+      expect(files[service]).not.toHaveProperty('ZENITH_WAITLIST_GATE_ENABLED');
+    }
+    for (const service of ['migration.env', 'compose.env']) expect(files[service]).not.toHaveProperty('ZENITH_BETA_PROFILE');
+    expect(JSON.stringify(planFor(config))).not.toContain(operator);
+  });
+
+  it.each([
+    { field: 'ZENITH_BETA_PROFILE', value: 'aws', reason: 'ZENITH_BETA_PROFILE' },
+    { field: 'ZENITH_BETA_PROFILE', value: 'off', reason: 'private-beta-profile-required' },
+    { field: 'ZENITH_HOSTED_MODE', value: undefined, reason: 'ZENITH_HOSTED_MODE' },
+    { field: 'ZENITH_HOSTED_MODE', value: '0', reason: 'ZENITH_HOSTED_MODE' },
+    { field: 'ZENITH_WAITLIST_GATE_ENABLED', value: '0', reason: 'ZENITH_WAITLIST_GATE_ENABLED' },
+    { field: 'ZENITH_WAITLIST_ADMIN_IDS', value: undefined, reason: 'ZENITH_WAITLIST_ADMIN_IDS' },
+    { field: 'ZENITH_WAITLIST_ADMIN_IDS', value: 'unprintable-operator-value', reason: 'ZENITH_WAITLIST_ADMIN_IDS' },
+    { field: 'ZENITH_WAITLIST_ADMIN_IDS', value: operator.toUpperCase(), reason: 'ZENITH_WAITLIST_ADMIN_IDS' },
+    { field: 'ZENITH_WAITLIST_ADMIN_IDS', value: operator + ', ', reason: 'ZENITH_WAITLIST_ADMIN_IDS' },
+    { field: 'ZENITH_DEMO_MODE', value: '1', reason: 'unknown-environment-field' },
+  ])('refuses an incoherent $field with a field-only error', ({ field, value, reason }) => {
+    const candidate = betaInput();
+    if (value === undefined) delete candidate.environment[field];
+    else candidate.environment[field] = value;
+    expect(() => validateInput(candidate)).toThrow(new RegExp('^installation:' + reason + '$'));
+  });
+
+  it('refuses the private profile on the disposable topology', () => {
+    const candidate = input('disposable');
+    candidate.environment.ZENITH_BETA_PROFILE = 'aws-private';
+    expect(() => validateInput(candidate)).toThrow('private-beta-requires-production-installation');
+  });
+
+  it.each([undefined, 'off'])('keeps stock admission unchanged with profile %s', profile => {
+    const candidate = input();
+    if (profile !== undefined) candidate.environment.ZENITH_BETA_PROFILE = profile;
+    const files = environmentsFor(planned(candidate), '/private/unit');
+    for (const service of ['api.env', 'worker.env']) {
+      expect(awsPrivateBetaEnabled(files[service])).toBe(false);
+      expect(files[service]).not.toHaveProperty('ZENITH_HOSTED_MODE');
+      expect(files[service]).not.toHaveProperty('ZENITH_WAITLIST_GATE_ENABLED');
+    }
   });
 });

@@ -1,3 +1,4 @@
+import { buildCheck } from "@/lib/view/setup-github";
 import { describe, expect, it, vi } from "vitest";
 import { ensureImportSource, forgetGithubProject, rememberGithubProject, resumeGithubProject } from "@/lib/view/github-import";
 
@@ -39,4 +40,15 @@ describe("recoverable repository import", () => {
     forgetGithubProject(storage,"ws1");
     expect(resumeGithubProject(storage,"ws1",projects,10)).toBeUndefined();
   });
+});
+
+
+it("does not import a child service as the selected root or parent app", () => {
+  for (const root of ["", "apps/site"]) {
+    const child = { root: root ? root + "/example" : "example", strategy: "dockerfile", dockerfile: "example/Dockerfile", note: "" };
+    const result = buildCheck({ owner: "acme", repo: "app", commitSha: "a".repeat(40), plan: { needsAppChoice: false, root }, candidates: [child] });
+    expect(result.ready).toBe(false);
+    expect(result.candidate).toBeUndefined();
+    expect(result.title).toBe("No build found in this app");
+  }
 });

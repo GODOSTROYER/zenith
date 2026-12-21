@@ -114,7 +114,7 @@ export function summarizeForSource(req: AppRequirements, opts: SummarizeOptions 
       risks, unknowns: [...req.unknowns],
     };
   }
-  const scoped = opts.root !== undefined && opts.root !== "" ? scopeRequirements(req, opts.root) : req;
+  const scoped = opts.root !== undefined ? scopeRequirements(req, opts.root) : req;
   const proposal = proposeArchitecture(scoped, { environmentClass: opts.environmentClass ?? "sandbox" });
   return {
     apps, multiApp, needsAppChoice,

@@ -339,8 +339,8 @@ export function createVerifyActivities(rt: Runtime): VerifyActivities {
       const evidence = await rt.evidence(ec.scope, { kind: "http_probe", digest: digest(body), summary: body, simulated: false, key: `app:${digest(rows.map((r) => [r.host, r.status, r.outcome])).slice(0, 16)}` }, { critical: false });
 
       const passed = rows.filter((r) => r.result === "passed");
+      const restrict = awsPrivateBetaEnabled();
       if (ec.deploymentId && passed.length > 0) {
-        const restrict = awsPrivateBetaEnabled();
         const outputs: Output[] = passed.map((r) => ({
           key: `url:${r.host}`,
           label: restrict ? `Reported HTTPS address (revision unverified): ${r.host}` : r.host,
@@ -357,7 +357,9 @@ export function createVerifyActivities(rt: Runtime): VerifyActivities {
         status: failed > 0 ? "failed" : unknown > 0 ? "unknown" : "passed",
         checks: probes.length,
         failed,
-        url: `https://${first.host}`,
+        // The workflow can display this field as a result URL. Beta probe results
+        // establish only reachability and may not advertise a published website.
+        ...(restrict ? {} : { url: `https://${first.host}` }),
         ...(evidence ? { evidenceId: evidence.id } : {}),
       } satisfies VerifyStepResult;
     },

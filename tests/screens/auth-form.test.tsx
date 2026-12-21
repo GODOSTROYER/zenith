@@ -252,7 +252,7 @@ it("routes new visitors to the waitlist while keeping existing sign-in available
 
 it("replaces gated signup with a waitlist notice and sign-in link without a creation form", async () => {
   await act(async () => root.render(<AuthForm mode="signup" waitlistRequired />));
-  expect(host.textContent).toContain("Join the waitlist to request early access.");
+  expect(host.textContent).toContain("Zenith is in early access");
   expect(host.querySelector('a[href^="/waitlist"]')).not.toBeNull();
   expect(host.querySelector('a[href^="/login"]')?.textContent).toBe("Sign in");
   expect(host.querySelector("form")).toBeNull();

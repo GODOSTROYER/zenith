@@ -553,12 +553,15 @@ async function landingChecks(page: Page, theme: Theme, label: string) {
     await check(`${label}/landing-visitor-loading-dialog`, page, async () => {
       await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
       const trigger = page.locator('a[data-waitlist-trigger]:visible').first();
+      // Before React attaches, the trigger is a plain link to /waitlist.
+      const handle = await trigger.elementHandle();
+      await page.waitForFunction((el) => !!el && Object.keys(el).some((key) => key.startsWith("__reactProps$")), handle);
       await trigger.click();
       const dialog = page.locator("dialog:modal");
       await dialog.waitFor(); await withinViewport(dialog);
       const backdrop = await dialog.evaluate((el) => getComputedStyle(el, "::backdrop").backgroundColor);
       assert.match(backdrop, theme === "amoled" ? /^rgba\(0, 0, 0, 0\.78\)$/ : /^rgba\(9, 11, 20, 0\.[6-9]/);
-      const email = dialog.getByRole("textbox", { name: /Email address/ });
+      const email = dialog.getByRole("textbox", { name: /^Email$/ });
       await email.fill("theme-check@example.invalid");
       if (theme === "amoled") {
         assert.equal(await dialog.locator(":scope > div").evaluate((el) => getComputedStyle(el).backgroundColor), LANDING.amoledPanel);

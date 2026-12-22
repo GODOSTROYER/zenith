@@ -19,13 +19,17 @@ export function InlineForm({
   children,
   onCancel,
   submit,
+  label,
+  preview,
 }: {
   children: ReactNode;
   onCancel: () => void;
   submit: ReactNode;
+  label: string;
+  preview: () => void;
 }) {
   return (
-    <div className="mt-5 rounded-card border border-line bg-bg1 p-4">
+    <form aria-label={label} className="mt-5 rounded-card border border-line bg-bg1 p-4" onSubmit={(event) => { event.preventDefault(); preview(); }}>
       {children}
       <div className="mt-4 flex gap-2">
         {submit}
@@ -33,7 +37,7 @@ export function InlineForm({
           Cancel
         </Button>
       </div>
-    </div>
+    </form>
   );
 }
 
@@ -56,30 +60,26 @@ export function RenameForm({
 
   return (
     <InlineForm
+      label="Edit environment metadata"
+      preview={() => {
+        if (!trimmed || trimmed.length > 40 || unchanged) return;
+        onSubmit({ name: trimmed === env.name ? undefined : trimmed, region: region === env.region ? undefined : region });
+      }}
       onCancel={onCancel}
       submit={
         <Button
-          disabled={!trimmed || unchanged}
+          disabled={!trimmed || trimmed.length > 40 || unchanged}
           disabledReason={!trimmed ? "Give the environment a name." : "Nothing has changed yet."}
-          onClick={() =>
-            onSubmit({
-              name: trimmed === env.name ? undefined : trimmed,
-              region: region === env.region ? undefined : region,
-            })
-          }
+          type="submit"
         >
-          Preview and apply
+          Preview changes
         </Button>
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           label="Name"
-          help={
-            env.class === "production"
-              ? "Production hostnames follow the project slug, so a rename here does not move any route."
-              : `Managed routes move to <name>.${env.baseDomain.split(".").slice(1).join(".")} at the next deploy.`
-          }
+          help="Review the metadata change before applying it. A preview does not deploy your app."
         >
           <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
         </Field>
@@ -115,21 +115,23 @@ export function CloneForm({
   onCancel: () => void;
   onSubmit: (name: string) => void;
 }) {
-  const [name, setName] = useState(`${env.name}-copy`);
+  const [name, setName] = useState(`${env.name.slice(0,35)}-copy`);
   const trimmed = name.trim();
 
   return (
     <InlineForm
+      label="Preview an environment copy"
+      preview={() => { if (trimmed && trimmed.length <= 40 && trimmed !== env.name) onSubmit(trimmed); }}
       onCancel={onCancel}
       submit={
         <Button
-          disabled={!trimmed || trimmed === env.name}
+          disabled={!trimmed || trimmed.length > 40 || trimmed === env.name}
           disabledReason={
             trimmed ? "The clone needs a different name." : "Give the new environment a name."
           }
-          onClick={() => onSubmit(trimmed)}
+          type="submit"
         >
-          Preview and clone
+          Preview clone
         </Button>
       }
     >
@@ -157,12 +159,14 @@ export function MoveForm({
   onSubmit: (connection: CloudConnection) => void;
 }) {
   const others = connections.filter((c) => c.id !== env.connectionId);
-  const [id, setId] = useState(others.find((c) => !unusableReason(c, providerById))?.id ?? "");
+  const [id, setId] = useState("");
   const picked = others.find((c) => c.id === id);
   const why = picked ? unusableReason(picked, providerById) : undefined;
 
   return (
     <InlineForm
+      label="Preview a deploy target change"
+      preview={() => { if (picked && !why) onSubmit(picked); }}
       onCancel={onCancel}
       submit={
         <Button
@@ -172,9 +176,9 @@ export function MoveForm({
               ? "Pick an available connection."
               : "There is no other connection in this workspace. Open Connections first.")
           }
-          onClick={() => picked && !why && onSubmit(picked)}
+          type="submit"
         >
-          Preview and move
+          Preview target change
         </Button>
       }
     >

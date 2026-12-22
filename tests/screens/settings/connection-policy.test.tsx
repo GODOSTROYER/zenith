@@ -53,8 +53,15 @@ describe("AWS beta settings manage accounts without legacy preview connections",
     const env = { id: "env", connectionId: "old" } as Environment;
     const draw = (c: CloudConnection) => m.draw(<MoveForm env={env} providerById={props.providerById} connections={[c]} onCancel={() => {}} onSubmit={submit} />);
     try {
-      draw(connection); draw({ ...connection, revokedAt: "2026-12-01T00:00:00Z" });
-      const preview = [...m.el.querySelectorAll("button")].find(b => b.textContent?.includes("Preview and move"))!;
+      draw(connection);
+      const select=m.el.querySelector("select")!;
+      expect(select.value).toBe("");
+      const previewBefore=[...m.el.querySelectorAll("button")].find(b=>b.textContent?.includes("Preview target change"))!;
+      expect(previewBefore.disabled).toBe(true);
+      act(()=>{select.value=connection.id;select.dispatchEvent(new Event("change",{bubbles:true}));});
+      expect(previewBefore.disabled).toBe(false);
+      draw({ ...connection, revokedAt: "2026-12-01T00:00:00Z" });
+      const preview = [...m.el.querySelectorAll("button")].find(b => b.textContent?.includes("Preview target change"))!;
       expect(preview.disabled).toBe(true);
       act(() => preview.click());
       expect(submit).not.toHaveBeenCalled();

@@ -50,7 +50,7 @@ describe("new beta connections and selections (offline)", () => {
     expect(rows.find(row => row.providerId === "zenith")).toMatchObject({ current: true, connectionId: legacy.id, action: { kind: "none" } });
     await expect(getAction("env.setConnection").plan(ctx, { connectionId: legacy.id })).resolves.toMatchObject({ blocked: expect.stringMatching(/only aws/i) });
     expect(await getAction("env.setConnection").execute(ctx, { connectionId: legacy.id })).toMatchObject({ ok: false, error: expect.stringMatching(/only aws/i) });
-    expect(() => getAction("env.create").execute(ctx, { name: "staging-copy", connectionId: legacy.id })).toThrow(/only aws/i);
+    await expect(getAction("env.create").execute(ctx, { name: "staging-copy", connectionId: legacy.id })).rejects.toThrow(/only aws/i);
     expect(db().environments).toHaveLength(1);
     expect(db().environments[0].connectionId).toBe(old);
     expect(db().connections).toContainEqual(legacy);

@@ -57,6 +57,8 @@ export interface ActionPlan {
   blocked?: string;
   /** Opaque snapshot the guided deployment reviewed; not a grant or proof of application. */
   reviewedDeployment?: { token: string };
+  /** Environment record intent only. Does not grant placement, provider access, or deployment. */
+  reviewedEnvironmentCreate?: { name: string; token: string; targetLabel: string; region: string };
   /** the role execute demands, so a refusal can be explained before it happens */
   requiredRole?: Role;
 }

@@ -1,0 +1,16 @@
+{
+  "summary": "Create the \"launch-demo-2\" environment for Studio.",
+  "details": [
+    "Saves a staging environment record. No deployment, cloud provisioning or DNS change.",
+    "Selected deploy target: Second AWS (Amazon Web Services) · Region: us-east-1.",
+    "Configured base domain: launch-demo-2.portfolio.zenith.app.",
+    "No extra environment approval. Other release checks still apply.",
+    "No workload cost is shown in this preview.",
+    "Management mode not chosen yet. Deployment requirements are checked separately."
+  ],
+  "costDeltaUsd": 0,
+  "risk": "low",
+  "requiredRole": "admin",
+  "warnings": [],
+  "requiresApproval": false
+}

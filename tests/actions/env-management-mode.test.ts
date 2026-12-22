@@ -62,7 +62,7 @@ describe("env.setManagementMode", () => {
 describe("env.create managementMode", () => {
   it("stores the chosen mode and says so in the plan", async () => {
     const p = await plan("env.create", { projectId, name: "prod-like", class: "staging", managementMode: "fully_managed" });
-    expect(p.details.join(" ")).toMatch(/Runs as Fully Zenith-managed/);
+    expect(p.details.join(" ")).toMatch(/Saved deployment preference: Fully Zenith-managed/);
     const r = await exec("env.create", { projectId, name: "prod-like", class: "staging", managementMode: "fully_managed" });
     expect(r.ok).toBe(true);
     const id = (r.data as { environmentId: string }).environmentId;

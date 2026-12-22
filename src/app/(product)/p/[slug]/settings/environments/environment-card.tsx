@@ -4,9 +4,15 @@
  * its deploy policy. Every control raises a `Pending` action rather than
  * running anything — the section owns the plan-first dialogs.
  */
+import Link from "next/link";
 import { useState } from "react";
-import { CircleAlert, Clock3, Cloud, Copy, GitCommitHorizontal, Pencil, Trash2 } from "lucide-react";
-import { useEnvironmentHealth } from "@/lib/client/environment-health";
+import { buildProjectHref } from "@/components/shell/use-project-href";
+import { environmentTargetEvidence } from "@/lib/view/environment-target-evidence";
+import { safeCloudLabel } from "@/lib/view/cloud-label";
+import { EnvironmentTargetEvidence } from "./environment-target-evidence";
+import { EnvironmentRecordedState } from "./environment-recorded-state";
+import { useEnvironmentEditor } from "./use-environment-editor";
+import { CircleAlert, Clock3, Copy, Pencil, Trash2 } from "lucide-react";
 import type { Role } from "@/lib/actions/core";
 import type { CloudConnection, Deployment, Environment } from "@/lib/domain/types";
 import { canReviewSandboxPreview, MAX_PREVIEW_REVIEW_HOURS, storedPreviewReviewAt } from "@/lib/domain/preview-review";
@@ -19,16 +25,13 @@ import { Chip } from "@/components/ui/chip";
 import { ManagementModeBadge } from "@/components/deploy/management-mode-selector";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
-import { StatusDot } from "@/components/ui/status-dot";
 import { Switch } from "@/components/ui/switch";
-import { TimeAgo } from "@/components/ui/time-ago";
 import { useExternalValue } from "@/components/ui/use-external-value";
 import type { RevisionMeta } from "@/components/screens/project-data";
-import { ErrorNote, envTone } from "@/components/screens/shared";
+import { envTone } from "@/components/screens/shared";
 import { REMOVAL_UNKNOWN, RETAIN_CLOUD_RECORDS } from "@/lib/domain/record-removal";
 import { useGate } from "../access";
-import { CONN_DOT, unusableReason, type ProviderInfo } from "../shared";
+import type { ProviderInfo } from "../shared";
 import type { Pending } from "./index";
 import { CloneForm, MoveForm, RenameForm } from "./environment-forms";
 
@@ -38,6 +41,7 @@ const BUDGET_MAX = 1_000_000;
 const budgetText = (usd: number | undefined) => (usd ? String(usd) : "");
 
 export interface EnvironmentCardProps {
+  workspaceId?:string; projectId?:string; projectSlug?:string; awsOnly?:boolean;
   env: Environment;
   connection: CloudConnection | undefined;
   connections: CloudConnection[];
@@ -52,8 +56,8 @@ export interface EnvironmentCardProps {
 }
 
 export function EnvironmentCard({
-  env,
-  connection,
+  env, workspaceId, projectId, projectSlug, awsOnly=false,
+  connection: suppliedConnection,
   connections,
   providerById,
   connectionsLoaded,
@@ -64,7 +68,18 @@ export function EnvironmentCard({
   role,
   onPending,
 }: EnvironmentCardProps) {
-  const gate = useGate();
+  const roleGate = useGate();
+  const safeId=(id?:string):id is string=>typeof id==='string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id);
+  const exactScope=!!workspaceId && !!projectId && projectId===env.projectId;
+  const requireScope=awsOnly || !!workspaceId || !!projectId;
+  const gate:typeof roleGate=(granted,action)=>requireScope && !exactScope ? "This environment scope is unavailable." : roleGate(granted,action);
+  const binding=connections.filter(c=>c.id===env.connectionId && (!requireScope || c.workspaceId===workspaceId));
+  const connection=exactScope && binding.length===1 ? binding[0] : !requireScope && suppliedConnection?.id===env.connectionId ? suppliedConnection : undefined;
+  const label=safeCloudLabel(env.name,"Environment");
+  const domain=typeof env.baseDomain==='string' && env.baseDomain.length<=253 && env.baseDomain.split('.').every(part=>/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(part)) ? env.baseDomain : undefined;
+  const scopeSlug=exactScope && safeId(projectSlug) && safeId(env.id) ? projectSlug : undefined;
+  const targetHref=scopeSlug ? buildProjectHref(scopeSlug,"cloud-accounts",{env:env.id}) : undefined;
+  const target=environmentTargetEvidence({env,workspaceId,projectId,projectSlug:scopeSlug,connections,connectionsLoaded});
   const current = env.policies.budgetUsdMonthly;
   // The budget can change under this form (another tab, the Navigator, another
   // member). Adopt the new value when the field is untouched; when it is not,
@@ -76,7 +91,9 @@ export function EnvironmentCard({
     movedUnderYou: movedWhileTyping,
     reset: takeTheirBudget,
   } = useExternalValue(current, budgetText);
-  const [form, setForm] = useState<"rename" | "clone" | "move" | null>(null);
+  const renameGate=gate(role,"env.update"), cloneGate=gate(role,"env.clone"), moveGate=gate(role,"env.setConnection");
+  const editor=useEnvironmentEditor(JSON.stringify([workspaceId,projectId,env.id,env.projectId,role,awsOnly,renameGate,cloneGate,moveGate]),
+    {rename:!renameGate,clone:!cloneGate,move:!moveGate&&!awsOnly});
 
   const parsed = budget.trim() === "" ? null : Number(budget);
   const invalid =
@@ -84,7 +101,6 @@ export function EnvironmentCard({
     (!Number.isFinite(parsed) || parsed < BUDGET_MIN || parsed > BUDGET_MAX);
   const unchanged = (parsed ?? null) === (current ?? null);
   const isProd = env.class === "production";
-  const unusable = connection ? unusableReason(connection, providerById) : undefined;
 
   const deleteGate = gate(role, "env.delete") ?? (canReviewRemoval === undefined ? REMOVAL_UNKNOWN :
     !canReviewRemoval ? RETAIN_CLOUD_RECORDS : onlyOne ? "Every project needs an environment. This is the only one." : undefined);
@@ -103,49 +119,32 @@ export function EnvironmentCard({
       className="rounded-panel"
       title={
         <span className="flex flex-wrap items-center gap-2.5">
-          <span className="break-words">{env.name}</span>
-          <Chip tone={envTone(env.class)}>{env.class}</Chip>
+          <span className="break-words">{label}</span>
+          {label.trim().toLowerCase()!==env.class ? <Chip tone={envTone(env.class)}>{env.class}</Chip> : <span className="sr-only">Environment class: {env.class}</span>}
           <ManagementModeBadge mode={env.managementMode} />
         </span>
       }
-      subtitle={
-        <>
-          {env.region} · route namespace <span className="break-all font-mono">{env.baseDomain}</span>
-        </>
-      }
-      actions={
-        connection ? (
-          <span className="flex items-center gap-2 text-[12.5px] text-ink-mute">
-            <StatusDot status={CONN_DOT[connection.status]} label={connection.status} />
-            {connection.label}
-          </span>
-        ) : connectionsLoaded ? (
-          <Chip tone="err">no connection</Chip>
-        ) : (
-          <Skeleton width={120} height={16} />
-        )
-      }
+      subtitle={<span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span>Configured base domain: <span className="select-text break-all font-mono">{domain??"Not recorded"}</span></span>
+        {env.region && <span>Environment region: {safeCloudLabel(env.region,"Not recorded")}</span>}
+      </span>}
       footer={
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             variant="ghost"
             icon={<Pencil className="h-3.5 w-3.5" />}
-            disabled={!!gate(role, "env.update")}
-            disabledReason={gate(role, "env.update")}
-            onClick={() => setForm(form === "rename" ? null : "rename")}
+            disabled={!!renameGate} disabledReason={renameGate} {...editor.trigger("rename")}
           >
-            Rename or move region
+            Edit name or region
           </Button>
           <Button
             size="sm"
             variant="ghost"
             icon={<Copy className="h-3.5 w-3.5" />}
-            disabled={!!gate(role, "env.clone")}
-            disabledReason={gate(role, "env.clone")}
-            onClick={() => setForm(form === "clone" ? null : "clone")}
+            disabled={!!cloneGate} disabledReason={cloneGate} {...editor.trigger("clone")}
           >
-            Clone
+            Clone environment
           </Button>
           <span className="flex-1" />
           <Button
@@ -162,48 +161,17 @@ export function EnvironmentCard({
       }
     >
       <div className="grid gap-5 sm:grid-cols-2 sm:divide-x sm:divide-line">
-        <DeployedState env={env} revision={revision} deployment={deployment} />
-
-        <div className="sm:pl-5">
-          <p className="flex items-center gap-2 text-[13px] font-medium text-ink-mute"><Cloud size={14} aria-hidden/>Deploy target</p>
-          {connection ? (
-            <>
-              <p className="mt-2 text-[13px] text-ink">
-                {connection.label}{" "}
-                <span className="text-ink-faint">
-                  · {connection.provider} · {connection.region}
-                </span>
-              </p>
-              <p className="mt-1 text-[12.5px] text-ink-mute">
-                {unusable
-                  ? `This target is unavailable: ${unusable}.`
-                  : connection.lastCheckedAt
-                    ? "Last saved check passed."
-                    : "No check recorded."}
-              </p>
-            </>
-          ) : (
-            <p className="mt-2 text-[13px] text-ink-mute">
-              {connectionsLoaded
-                ? `This environment points at connection "${env.connectionId}", which is not in the workspace any more. Pick another one — nothing can deploy until you do.`
-                : "Loading…"}
-            </p>
-          )}
-          <Button
-            size="sm"
-            variant="quiet"
-            className="mt-2.5"
-            disabled={!!gate(role, "env.setConnection")}
-            disabledReason={gate(role, "env.setConnection")}
-            onClick={() => setForm(form === "move" ? null : "move")}
-          >
-            Change connection
-          </Button>
-        </div>
+        <EnvironmentRecordedState env={env} revision={revision} deployment={deployment} projectSlug={scopeSlug} />
+        <div className="min-w-0"><EnvironmentTargetEvidence model={target}>
+          {awsOnly && !moveGate && targetHref && connectionsLoaded ?
+            <Link href={targetHref} className="inline-flex min-h-8 items-center rounded-ctl border border-control-line px-2.5 text-xs font-medium text-ink hover:bg-inset focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">Change deploy target</Link> :
+            <Button size="sm" variant="quiet" disabled={!!moveGate || !connectionsLoaded || awsOnly} disabledReason={moveGate ?? (!connectionsLoaded ? "Loading workspace accounts." : awsOnly ? "Choose an authorized environment first." : undefined)}
+              {...(!awsOnly ? editor.trigger("move") : {})}>Change deploy target</Button>}
+        </EnvironmentTargetEvidence></div>
       </div>
 
       <div className="mt-5 border-t border-line py-2">
-        <div className="flex min-h-9 items-center justify-between gap-4"><h3 className="flex items-center gap-2 text-[13px] font-medium text-ink"><Clock3 size={14} aria-hidden className="text-ink-mute"/>Lifetime</h3>
+        <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1"><h4 className="flex items-center gap-2 text-[13px] font-medium text-ink"><Clock3 size={14} aria-hidden className="text-ink-mute"/>Lifetime</h4>
         <p className="text-[12px] text-ink-mute">
           <PreviewLifetime environment={env} connection={connection} />
         </p></div>
@@ -252,51 +220,51 @@ export function EnvironmentCard({
         )}
       </div>
 
-      {form === "move" && !gate(role, "env.setConnection") && (
+      <div {...editor.area("move", "Change deploy target")}>{editor.active === "move" && (
         <MoveForm
           env={env}
           connections={connections}
           providerById={providerById}
-          onCancel={() => setForm(null)}
+          onCancel={editor.close}
           onSubmit={(c) => {
-            setForm(null);
+            editor.close();
             onPending({ kind: "move", env, connection: c });
           }}
         />
-      )}
+      )}</div>
 
-      {form === "rename" && !gate(role, "env.update") && (
+      <div {...editor.area("rename", "Edit name or region")}>{editor.active === "rename" && (
         <RenameForm
           env={env}
           provider={connection ? providerById.get(connection.provider) : undefined}
-          onCancel={() => setForm(null)}
+          onCancel={editor.close}
           onSubmit={(input) => {
-            setForm(null);
+            editor.close();
             onPending({ kind: "update", env, input });
           }}
         />
-      )}
+      )}</div>
 
-      {form === "clone" && !gate(role, "env.clone") && (
+      <div {...editor.area("clone", "Clone environment")}>{editor.active === "clone" && (
         <CloneForm
           env={env}
-          onCancel={() => setForm(null)}
+          onCancel={editor.close}
           onSubmit={(name) => {
-            setForm(null);
+            editor.close();
             onPending({ kind: "clone", env, name });
           }}
         />
-      )}
+      )}</div>
 
       {env.policies.allowStatefulDeletion && <p className="mb-2 flex items-center gap-2 text-xs text-warn"><CircleAlert size={14} aria-hidden/>Stateful deletion is allowed. Rollback does not restore data.</p>}
-      <SettingsDisclosure title="Budget & safeguards" value={`${current ? `${fmtUsd(current)} / mo estimate` : "No budget alert"} · ${env.policies.approvalRequired ? "Approval required" : "No approval required"}`}>
+      <SettingsDisclosure title="Budget & safeguards" value={`${current ? `Plan alert at ${fmtUsd(current)}/mo` : "No plan spend alert"} · ${env.policies.approvalRequired ? "Environment approval on" : "No extra environment approval"}`}>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 sm:grid-cols-2">
         <Field
-          label="Monthly budget"
-          help={`Estimates only. Budgets warn before a deploy; they never stop a running system. $${BUDGET_MIN} to $${BUDGET_MAX.toLocaleString("en-US")}.`}
+          label="Monthly plan alert"
+          help={`Warns before deploy if the plan estimate exceeds this amount. Not a spending cap. $${BUDGET_MIN} to $${BUDGET_MAX.toLocaleString("en-US")}.`}
           error={
             invalid
-              ? `Enter a number between $${BUDGET_MIN} and $${BUDGET_MAX.toLocaleString("en-US")}, or leave it blank to remove the budget.`
+              ? `Enter $${BUDGET_MIN} to $${BUDGET_MAX.toLocaleString("en-US")}, or leave blank to remove the alert.`
               : undefined
           }
         >
@@ -304,7 +272,7 @@ export function EnvironmentCard({
             <Input
               value={budget}
               onChange={(e) => setBudget(e.target.value)}
-              placeholder="no budget"
+              placeholder="No alert"
               inputMode="decimal"
               prefix="$"
               suffix="/mo"
@@ -317,7 +285,7 @@ export function EnvironmentCard({
                 budgetGate ??
                 (invalid
                   ? `Enter a number between $${BUDGET_MIN} and $${BUDGET_MAX.toLocaleString("en-US")}, or leave it blank.`
-                  : "This is already the budget on this environment.")
+                  : "This alert is unchanged.")
               }
               onClick={() => onPending({ kind: "budget", env, value: parsed })}
             >
@@ -326,14 +294,14 @@ export function EnvironmentCard({
           </div>
           {movedWhileTyping && (
             <p className="mt-1.5 text-[12px] text-warn">
-              This budget changed to {current ? fmtUsd(current) : "no budget"} somewhere else
+              The saved alert changed to {current ? fmtUsd(current) : "no alert"}{" "}
               while you were typing. Your text was kept.{" "}
               <button
                 type="button"
                 className="underline underline-offset-2 hover:text-ink"
                 onClick={takeTheirBudget}
               >
-                Use {current ? fmtUsd(current) : "no budget"}
+                Use {current ? fmtUsd(current) : "no alert"}
               </button>
             </p>
           )}
@@ -351,13 +319,11 @@ export function EnvironmentCard({
               label={`Require approval before deploying to ${env.name}`}
             />
             <div className="min-w-0">
-              <p className="text-[13px] text-ink">Approval required</p>
+              <p className="text-[13px] text-ink">Environment approval</p>
               <p className="mt-0.5 text-[12.5px] text-ink-mute">
                 {env.policies.approvalRequired
-                  ? "Deploys wait at “awaiting approval” until a human approves them."
-                  : isProd
-                    ? "No extra environment approval is required. Review and release checks still apply."
-                    : "This environment does not require an extra approval. Other release checks still apply."}
+                  ? "A person must approve deployments to this environment."
+                  : "No extra approval here. Other release checks still apply."}
               </p>
             </div>
           </div>
@@ -381,8 +347,8 @@ export function EnvironmentCard({
               </p>
               <p className="mt-0.5 text-[12.5px] text-ink-mute">
                 {env.policies.allowStatefulDeletion
-                  ? "A plan that destroys a database, cache, queue or bucket here is allowed to run. Rollback restores the manifest, not the data."
-                  : "A plan that would destroy a database, cache, queue or bucket here is blocked before it starts."}
+                  ? "This policy permits removal of databases, caches, queues and buckets. Rollback cannot recover their data."
+                  : "Plans that remove a database, cache, queue or bucket here are blocked."}
               </p>
             </div>
           </div>
@@ -390,91 +356,5 @@ export function EnvironmentCard({
       </div>
       </SettingsDisclosure>
     </Card>
-  );
-}
-
-/** What is live here, when it landed, and how it reads — nothing asserted. */
-function DeployedState({
-  env,
-  revision,
-  deployment,
-}: {
-  env: Environment;
-  revision: RevisionMeta | undefined;
-  deployment: Deployment | undefined;
-}) {
-  // Keyed by the live revision: health is computed from it, so when a deploy
-  // elsewhere moves the environment, the URL changes and this refetches.
-  const health = useEnvironmentHealth(env.id, env.deployedRevisionId, 0);
-  // Only the deployment that put the live revision there can date it.
-  const landed =
-    deployment?.status === "succeeded" && deployment.revisionId === env.deployedRevisionId ? deployment : undefined;
-  const services = Object.values(health.data?.services ?? {});
-  const ok = services.filter((s) => s.status === "ok").length;
-
-  return (
-    <div>
-      <p className="flex items-center gap-2 text-[13px] font-medium text-ink-mute"><GitCommitHorizontal size={15} aria-hidden/>Recorded deployment</p>
-      {env.deployedRevisionId ? (
-        <>
-          <p className="mt-2 text-[13px] text-ink">
-            {revision ? (
-              `revision ${revision.number}`
-            ) : (
-              <span
-                className="font-mono"
-                title="The saved revision is not in this project’s revision list; its number is unknown."
-              >
-                revision {env.deployedRevisionId.slice(0, 8)}
-              </span>
-            )}
-            {landed ? (
-              <span className="text-ink-mute">
-                {" · "}
-                <TimeAgo iso={landed.endedAt ?? landed.createdAt} prefix="deployed" />
-              </span>
-            ) : revision ? (
-              <span
-                className="text-ink-faint"
-                title="Zenith no longer holds the deployment record that landed this revision, so this is when the revision was created."
-              >
-                {" · "}
-                <TimeAgo iso={revision.createdAt} prefix="revision cut" />
-              </span>
-            ) : null}
-          </p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            {health.error ? (
-              <div className="w-full space-y-2">
-                <ErrorNote error={health.error} />
-                <Button size="sm" variant="quiet" onClick={health.refresh}>Retry health check</Button>
-              </div>
-            ) : health.loading && !health.data ? (
-              <Skeleton width={90} height={18} />
-            ) : services.length ? (
-              <>
-                <Chip tone={ok === services.length ? "ok" : "warn"}>
-                  {ok}/{services.length} services ok
-                </Chip>
-                {health.data?.simulated && <Chip tone="info" title={health.data.generatedBy ?? undefined}>simulated</Chip>}
-              </>
-            ) : (
-              <span className="text-[12.5px] text-ink-mute">
-                {health.data?.state === "simulated" ? "The deployed revision has no managed services to report health for." : health.data?.message ?? "Runtime health is unknown."}
-              </span>
-            )}
-          </div>
-        </>
-      ) : (
-        <p className="mt-2 text-[13px] text-ink-mute">
-          No recorded revision.
-        </p>
-      )}
-      {deployment && !landed && (
-        <p className="mt-1.5 text-[12.5px] text-ink-mute">
-          Latest deployment attempt: {deployment.status}. See Deploys for its history.
-        </p>
-      )}
-    </div>
   );
 }

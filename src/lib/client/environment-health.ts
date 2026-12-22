@@ -22,5 +22,6 @@ export function useEnvironmentHealth(environmentId?: string, revisionId?: string
   const read = useJson<EnvironmentHealth>(url, refreshMs);
   const data = !read.error && read.data && url && read.data.environmentId === environmentId && read.data.revisionId === revisionId
     ? read.data : undefined;
-  return { ...read, data, loading: !!url && !data && !read.error };
+  // An affirmative but wrong-scope snapshot is unusable, not a read that is still pending.
+  return { ...read, data, loading: !!url && !data && !read.error && (read.loading || read.data === undefined) };
 }

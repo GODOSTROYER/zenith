@@ -12,7 +12,7 @@
  * plan-first dialog that runs it. The card, its forms and the create form are
  * next door.
  */
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { Role } from "@/lib/actions/core";
 import type {
   CloudConnection,
@@ -24,7 +24,12 @@ import type {
 import { fmtUsd } from "@/lib/format";
 import type { RevisionMeta } from "@/components/screens/project-data";
 import { ActionConfirm } from "@/components/screens/shared";
-import type { ProviderInfo } from "../shared";
+import { useJson } from "@/lib/client/api";
+import type { AwsPickerView } from "@/lib/view/aws-ownership";
+import { environmentCreateTargets, LOCAL_REHEARSAL_TARGET } from "@/lib/view/environment-create-targets";
+import { workspaceAccountsHref } from "@/lib/view/cloud-return";
+import { unusableReason, type ProviderInfo } from "../shared";
+import { useGate } from "../access";
 import { EnvironmentCard } from "./environment-card";
 import { NewEnvironmentForm } from "./new-environment-form";
 
@@ -38,13 +43,16 @@ export type Pending =
   | { kind: "lifetime"; env: Environment; reviewInHours: number | null; expectedReviewAt: string | null }
   | { kind: "approval"; env: Environment; value: boolean }
   | { kind: "stateful"; env: Environment; value: boolean }
-  | { kind: "create"; input: { name: string; class: EnvironmentClass; connectionId?: string; managementMode?: ManagementMode } }
+  | { kind: "create"; observedTarget?: string; input: { name: string; class: EnvironmentClass; connectionId?: string; managementMode?: ManagementMode } }
   | { kind: "clone"; env: Environment; name: string }
   | { kind: "update"; env: Environment; input: { name?: string; region?: string } }
   | { kind: "move"; env: Environment; connection: CloudConnection }
   | { kind: "delete"; env: Environment };
 
 export interface EnvironmentsSectionProps {
+  workspaceId?: string;
+  projectSlug?: string;
+  awsOnly?: boolean;
   recordRemoval?: import("@/lib/domain/record-removal").RecordRemovalReview;
   environments: Environment[];
   revisions: RevisionMeta[];
@@ -59,7 +67,7 @@ export interface EnvironmentsSectionProps {
 }
 
 export function EnvironmentsSection({
-  recordRemoval,
+  recordRemoval, workspaceId, projectSlug, awsOnly = false,
   environments,
   revisions,
   deployments,
@@ -70,39 +78,92 @@ export function EnvironmentsSection({
   projectId,
   refresh,
 }: EnvironmentsSectionProps) {
-  const [pending, setPending] = useState<Pending | null>(null);
+  const [candidate, setPending] = useState<Pending | null>(null);
+  const gate = useGate();
+  const [createReset,setCreateReset]=useState(0);
+  const [createOpen,setCreateOpen]=useState(false);
+  // A saved healthy product row alone does not prove an eligible AWS placement.
+  // Never ask for full provider identities, ARNs or credentials for this form.
+  const wire=useJson<{workspaceId?:string;connections:AwsPickerView[]}>(
+    createOpen&&awsOnly&&workspaceId&&role==="admin"&&connectionsLoaded ? "/api/platform/v1/connections?view=aws-picker&workspace="+encodeURIComponent(workspaceId) : null,
+    30000
+  );
+  const scopeDenied=awsOnly && (role==="admin" && (!!wire.error && [401,403,404].includes(wire.error.status)));
+  const views=awsOnly && !wire.error && wire.data?.workspaceId===workspaceId && Array.isArray(wire.data?.connections) ? wire.data.connections : undefined;
+  const targets=environmentCreateTargets({workspaceId,projectId,role,awsOnly,loaded:connectionsLoaded&&!scopeDenied,connections,providers:[...providerById.values()],views});
+  const creationTarget=(connectionId?:string)=>targets.find(t=>t.id===(connectionId??LOCAL_REHEARSAL_TARGET));
+  const accountsHref=role==="admin" && workspaceId && projectId && !scopeDenied ? workspaceAccountsHref({workspaceId,projectId}) : undefined;
   const done = () => {
     setPending(null);
     refresh();
   };
-  const connectionById = new Map(connections.map((c) => [c.id, c]));
+  const ownedEnvironments = environments.filter(e=>e.projectId===projectId);
+  // Authorized shell project, workspace and environment must agree before we
+  // give a target, account or event a navigation/action context.
+  const scopedConnections = workspaceId ? connections.filter(c=>c.workspaceId===workspaceId) : awsOnly ? [] : connections;
+  const counts=new Map<string,number>();
+  for(const c of scopedConnections) counts.set(c.id,(counts.get(c.id)??0)+1);
+  const uniqueConnections=scopedConnections.filter(c=>counts.get(c.id)===1);
+  const connectionById=new Map(uniqueConnections.map(c=>[c.id,c]));
+  const openReview=(value:Pending)=>setPending(structuredClone(value));
+  // An open preview is not a permanent grant. Re-evaluate its original record
+  // against the current snapshot BEFORE mounting its confirming action; then
+  // discard it rather than letting ABA restore an obsolete dialog.
+  const action: Record<Pending["kind"], string> = {budget:"env.setBudget",lifetime:"env.setLifetime",approval:"env.updatePolicies",
+    stateful:"env.updatePolicies",create:"env.create",clone:"env.clone",update:"env.update",move:"env.setConnection",delete:"env.delete"};
+  const validReview = (p: Pending): boolean => {
+    if (!role || gate(role,action[p.kind]) || (awsOnly && !workspaceId)) return false;
+    const matchingConnection=(id:string)=>scopedConnections.filter(c=>c.id===id);
+    if(p.kind==="create") {
+      const current=creationTarget(p.input.connectionId);
+      return !!current?.selectable && current.observation===p.observedTarget &&
+        (!awsOnly || !p.input.managementMode || p.input.managementMode==="manual");
+    }
+    const envs=ownedEnvironments.filter(e=>e.id===p.env.id);
+    // Compare all fields a plan drew from. Besides visible metadata, revision,
+    // protection, workload mode and lifetime can change the plan's meaning.
+    if(envs.length!==1 || JSON.stringify(envs[0])!==JSON.stringify(p.env)) return false;
+    if(p.kind==="delete" && (recordRemoval?.environments[p.env.id]!==true || ownedEnvironments.length<2)) return false;
+    if(p.kind==="move") {
+      if(awsOnly || !connectionsLoaded || p.env.connectionId===p.connection.id) return false;
+      const cand=matchingConnection(p.connection.id);
+      if(cand.length!==1 || cand[0].provider!==p.connection.provider || cand[0].workspaceId!==p.connection.workspaceId ||
+        cand[0].region!==p.connection.region || (cand[0].platformConnectionId??null)!==(p.connection.platformConnectionId??null) || unusableReason(cand[0],providerById)) return false;
+    }
+    return true;
+  };
+  const pending=candidate && validReview(candidate) ? candidate : null;
+  useLayoutEffect(()=>{ if(candidate&&!pending)setPending(null); },[candidate,pending]);
 
   return (
     <div className="space-y-4">
       <div className="grid gap-4">
-        {environments.map((e) => (
+        {ownedEnvironments.map((e) => (
           <EnvironmentCard
-            key={e.id}
+            key={e.id} workspaceId={workspaceId} projectId={projectId} projectSlug={projectSlug} awsOnly={awsOnly}
             env={e}
             connection={connectionById.get(e.connectionId)}
-            connections={connections}
+            connections={scopedConnections}
             providerById={providerById}
             connectionsLoaded={connectionsLoaded}
             revision={revisions.find((r) => r.id === e.deployedRevisionId)}
-            deployment={deployments.find((d) => d.environmentId === e.id)}
+            deployment={deployments.find((d) => d.projectId === projectId && d.environmentId === e.id)}
             canReviewRemoval={recordRemoval?.environments[e.id]}
-            onlyOne={environments.length === 1}
+            onlyOne={ownedEnvironments.length === 1}
             role={role}
-            onPending={setPending}
+            onPending={openReview}
           />
         ))}
       </div>
 
       <NewEnvironmentForm
-        connections={connections}
-        providerById={providerById}
+        key={JSON.stringify([workspaceId,projectId,role,awsOnly])}
+        checkingAws={createOpen && awsOnly && role==="admin" && !wire.error && wire.loading && !views} resetKey={createReset} onOpenChange={setCreateOpen} awsOnly={awsOnly} targets={targets} accountsHref={accountsHref}
         role={role}
-        onSubmit={(input) => setPending({ kind: "create", input })}
+        onSubmit={(input) => {
+          const picked=creationTarget(input.connectionId);
+          if(picked?.selectable)openReview({kind:"create",input,observedTarget:picked.observation});
+        }}
       />
 
       {pending?.kind === "budget" && (
@@ -114,10 +175,10 @@ export function EnvironmentsSection({
           scope={{ projectId, environmentId: pending.env.id }}
           title={
             pending.value === null
-              ? `Remove the budget on ${pending.env.name}`
-              : `Set a ${fmtUsd(pending.value)}/month budget on ${pending.env.name}`
+              ? `Remove the plan spend alert for ${pending.env.name}`
+              : `Set the ${pending.env.name} plan alert to ${fmtUsd(pending.value)}/mo`
           }
-          confirmLabel="Apply"
+          confirmLabel={pending.value === null ? "Remove alert" : "Save alert"}
           onDone={done}
         />
       )}
@@ -148,10 +209,10 @@ export function EnvironmentsSection({
           scope={{ projectId, environmentId: pending.env.id }}
           title={
             pending.value
-              ? `Require approval on ${pending.env.name}`
-              : `Stop requiring approval on ${pending.env.name}`
+              ? `Require environment approval for ${pending.env.name}`
+              : `Remove the extra approval for ${pending.env.name}`
           }
-          confirmLabel={pending.value ? "Require approval" : "Remove the gate"}
+          confirmLabel={pending.value ? "Require approval" : "Remove environment approval"}
           danger={!pending.value && pending.env.class === "production"}
           typeToConfirm={
             !pending.value && pending.env.class === "production" ? pending.env.name : undefined
@@ -172,7 +233,7 @@ export function EnvironmentsSection({
               ? `Allow stateful deletion in ${pending.env.name}`
               : `Block stateful deletion in ${pending.env.name}`
           }
-          confirmLabel={pending.value ? "Allow it" : "Block it"}
+          confirmLabel={pending.value ? "Allow stateful deletion" : "Block stateful deletion"}
           danger={pending.value}
           typeToConfirm={
             pending.value && pending.env.class === "production" ? pending.env.name : undefined
@@ -186,11 +247,11 @@ export function EnvironmentsSection({
           open
           onClose={() => setPending(null)}
           actionId="env.create"
-          input={{ ...pending.input, projectId }}
+          input={{ ...pending.input, projectId,reviewCreate:true }}
           scope={{ projectId }}
-          title={`Create the “${pending.input.name}” environment`}
+          title="Review environment"
           confirmLabel="Create environment"
-          onDone={done}
+          onDone={()=>{setCreateOpen(false);setCreateReset(n=>n+1);done();}}
         />
       )}
 

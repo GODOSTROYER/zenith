@@ -15,6 +15,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionPlan, ActionResult, Risk, Role } from "@/lib/actions/core";
+import { reviewedCreateKey,reviewedCreateInput } from "@/lib/view/environment-create-review";
 import { ApiError, executeAction, planAction } from "@/lib/client/api";
 import { useProjectDataOptional } from "@/components/shell/project-context";
 import { useShellOptional } from "@/components/shell/shell-context";
@@ -159,7 +160,8 @@ export async function applyStep(
 ): Promise<StagedEditState> {
   if (preview.blocked) return { at: "error", error: { message: preview.blocked }, preview };
   try {
-    const result = await runner.executeAction(actionId, call);
+    const result = await runner.executeAction(actionId,actionId==="env.create"
+      ? {...call,idempotencyKey:reviewedCreateKey(actionId,preview.plan)??call.idempotencyKey,input:reviewedCreateInput(actionId,call.input,preview.plan)} : call);
     if (!result.ok)
       return { at: "error", error: { message: result.summary, fix: result.error ?? "Adjust the change and try again." }, preview };
     return { at: "applied", result };

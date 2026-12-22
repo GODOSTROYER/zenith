@@ -185,6 +185,35 @@ describe("env.update", () => {
   });
 });
 
+describe("environment safeguard previews", () => {
+  it("removing one production approval is not a promise of automatic release", async () => {
+    const env = q.environment(otherId)!;
+    env.class = "production";
+    env.policies.approvalRequired = true;
+    const p = await plan("env.updatePolicies", { environmentId: otherId, approvalRequired: false });
+    expect(p.details.join(" ")).toMatch(/other release checks still apply/i);
+    expect(p.warnings.join(" ")).toMatch(/production.*separate human approval/i);
+    expect([...p.details, ...p.warnings].join(" ")).not.toMatch(/straight away|immediate/i);
+    expect(env.policies.approvalRequired).toBe(true);
+  });
+
+  it("compares estimated cost, not bills; equality is not an exceedance", async () => {
+    q.project(projectId)!.workingManifest = { ...emptyManifest(), services: [{
+      id: "web", name: "web", kind: "web", ownership: "managed", source: { type: "image", image: "unit:fixture" },
+      size: "small", replicas: 1, port: 3000, env: [],
+    }] };
+    const over = await plan("env.setBudget", { environmentId: otherId, budgetUsdMonthly: 5 });
+    expect(over.details.join(" ")).toMatch(/plan estimate: \$7.00.*does not cap actual spend/i);
+    expect(over.warnings.join(" ")).toMatch(/plan estimate.*exceeds this alert/i);
+    const equal = await plan("env.setBudget", { environmentId: otherId, budgetUsdMonthly: 7 });
+    expect(equal.warnings).toEqual([]);
+    expect(equal.details.join(" ")).not.toMatch(/under that|over that|already costs/i);
+    const removed = await plan("env.setBudget", { environmentId: otherId, budgetUsdMonthly: null });
+    expect(removed.details.join(" ")).toMatch(/removes the plan spend alert.*other release checks are unchanged/i);
+    expect(q.environment(otherId)!.policies.budgetUsdMonthly).toBeUndefined();
+  });
+});
+
 describe("env.clone", () => {
   it("copies class, connection, region, budget and policy, and starts empty", async () => {
     await exec("env.setBudget", { environmentId: otherId, budgetUsdMonthly: 250 });

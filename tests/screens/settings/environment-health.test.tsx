@@ -5,7 +5,7 @@ import type { Environment } from "@/lib/domain/types";
 
 const health = vi.hoisted(() => ({
   error: undefined as Error | undefined,
-  data: undefined as { environmentId: string; revisionId: string; state: string; message?: string; services: Record<string, { status: string }>; simulated: boolean; generatedBy: string | null } | undefined,
+  data: undefined as { environmentId: string; revisionId: string; state: string; source?: string; message?: string; services: Record<string, { status: string }>; simulated: boolean; generatedBy: string | null } | undefined,
   loading: false,
   refresh: vi.fn(),
 }));
@@ -26,7 +26,7 @@ const environment: Environment = {
 function render(recordRemoval?: { project: boolean; environments: Record<string, boolean> }, withSibling = false) {
   return renderToStaticMarkup(<EnvironmentsSection recordRemoval={recordRemoval} environments={withSibling ? [environment, { ...environment, id: "second" }] : [environment]} revisions={[]}
     deployments={[]} connections={[]} providerById={new Map()} connectionsLoaded role="admin"
-    projectId="project-test" refresh={() => {}} />);
+    workspaceId="workspace-test" projectSlug="demo" projectId="project-test" refresh={() => {}} />);
 }
 
 beforeEach(() => {
@@ -39,34 +39,35 @@ describe("Settings environment health", () => {
   it("shows a recoverable request error instead of claiming the revision has no services", () => {
     health.error = new Error("Health is unavailable. Retry the check.");
     const markup = render();
-    expect(markup).toContain("Health is unavailable. Retry the check.");
-    expect(markup).toContain("Retry health check");
-    expect(markup).not.toContain("has no managed services");
+    expect(markup).toContain("Runtime health unavailable.");
+    expect(markup).not.toContain("Health is unavailable. Retry the check.");
+    expect(markup).toContain("Reload health record");
+    expect(markup).not.toContain("No services in this simulation.");
   });
 
   it("reserves the empty state for a successful response with no managed services", () => {
-    health.data = { environmentId: "env-test", revisionId: "rev-test", state: "simulated", services: {}, simulated: true, generatedBy: "sandbox" };
-    expect(render()).toContain("has no managed services");
+    health.data = { environmentId: "env-test", revisionId: "rev-test", state: "simulated", services: {}, simulated: true, source: "local_sandbox", generatedBy: "sandbox" };
+    expect(render()).toContain("No services in this simulation.");
   });
 
   it("distinguishes unmeasured hosted health from a revision without services", () => {
     health.data = { environmentId: "env-test", revisionId: "rev-test", state: "unavailable", message: "Runtime health is unknown.", services: {}, simulated: false, generatedBy: null };
     const markup = render();
-    expect(markup).toContain("Runtime health is unknown.");
-    expect(markup).not.toContain("has no managed services");
-    expect(markup).not.toContain("services ok");
+    expect(markup).toContain("Runtime health not measured.");
+    expect(markup).not.toContain("No services in this simulation.");
+    expect(markup).not.toContain("services OK");
   });
 
   it("never displays a service reading from a stale revision", () => {
-    health.data = { environmentId: "env-test", revisionId: "rev-other", state: "simulated", services: { api: { status: "ok" } }, simulated: true, generatedBy: "sandbox" };
-    expect(render()).not.toContain("services ok");
+    health.data = { environmentId: "env-test", revisionId: "rev-other", state: "simulated", services: { api: { status: "ok" } }, simulated: true, source: "local_sandbox", generatedBy: "sandbox" };
+    expect(render()).not.toContain("services OK");
   });
 
   it("retains the simulation label on populated synthetic health", () => {
-    health.data = { environmentId: "env-test", revisionId: "rev-test", state: "simulated", services: { api: { status: "ok" } }, simulated: true, generatedBy: "sandbox" };
+    health.data = { environmentId: "env-test", revisionId: "rev-test", state: "simulated", services: { api: { status: "ok" } }, simulated: true, source: "local_sandbox", generatedBy: "sandbox" };
     const markup = render();
-    expect(markup).toContain("1/1 services ok");
-    expect(markup).toContain("simulated");
+    expect(markup).toContain("1/1 services OK in simulation");
+    expect(markup).toContain("Simulated");
   });
 });
 

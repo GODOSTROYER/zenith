@@ -11,6 +11,7 @@ import { useShell } from "@/components/shell/shell-context";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Chip } from "@/components/ui/chip";
+import { expectsCreateReview,reviewedCreateInput,reviewedCreateKey } from "@/lib/view/environment-create-review";
 import { CostDelta } from "@/components/ui/cost-delta";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -54,12 +55,19 @@ function BlockedNote({ children }: { children: ReactNode }) {
 }
 
 /** The plan itself, inside the confirm dialog below. Not used anywhere else. */
-function PlanBody({ plan }: { plan: ActionPlan }) {
+function PlanBody({ plan,createRecord=false }: { plan: ActionPlan;createRecord?:boolean }) {
   const { boot } = useShell();
   const shortfall = roleShortfall(plan.requiredRole, boot?.role);
+  const receipt=createRecord ? plan.reviewedEnvironmentCreate : undefined;
+  const detailList=<ul className="space-y-1.5 border-l border-line pl-4 text-[13px] text-ink-mute">{plan.details.map((d,i)=><li key={i}>{d}</li>)}</ul>;
   return (
     <div className="space-y-4">
-      <p className="text-[14px] text-ink">{plan.summary}</p>
+      {receipt ? <>
+        <p className="text-[14px] text-ink">Creates a project record. Nothing deploys.</p>
+        <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-2 rounded-lg border border-line px-4 py-3 text-[13px]">
+          <dt className="text-ink-mute">Target</dt><dd className="break-words font-medium text-ink">{receipt.targetLabel}</dd>
+          <dt className="text-ink-mute">Region</dt><dd className="break-words text-ink">{receipt.region}</dd>
+        </dl></> : <p className="text-[14px] text-ink">{plan.summary}</p>}
 
       {/* `blocked` is the reason execute would refuse, plus the fix. It leads,
           and it is never demoted into the advisory warnings list below. */}
@@ -67,21 +75,17 @@ function PlanBody({ plan }: { plan: ActionPlan }) {
       {!plan.blocked && shortfall ? <BlockedNote>{shortfall}</BlockedNote> : null}
 
       <div className="flex flex-wrap items-center gap-2">
-        <RiskBadge level={plan.risk} />
-        {plan.requiredRole && <RoleChip required={plan.requiredRole} shortfall={shortfall} />}
-        <Chip tone={plan.costDeltaUsd === 0 ? "neutral" : plan.costDeltaUsd > 0 ? "warn" : "ok"}>
+        {!createRecord && <RiskBadge level={plan.risk} />}
+        {plan.requiredRole && (!createRecord || shortfall) && <RoleChip required={plan.requiredRole} shortfall={shortfall} />}
+        {!createRecord && <Chip tone={plan.costDeltaUsd === 0 ? "neutral" : plan.costDeltaUsd > 0 ? "warn" : "ok"}>
           <CostDelta usd={plan.costDeltaUsd} bare /> est./mo
-        </Chip>
+        </Chip>}
         {plan.requiresApproval && <Chip tone="prod">Approval required</Chip>}
       </div>
 
-      {plan.details.length > 0 && (
-        <ul className="space-y-1.5 border-l border-line pl-4 text-[13px] text-ink-mute">
-          {plan.details.map((d, i) => (
-            <li key={i}>{d}</li>
-          ))}
-        </ul>
-      )}
+      {plan.details.length>0 && (createRecord
+        ? <details><summary className="cursor-pointer text-[13px] font-medium text-ink">Review details</summary><div className="pt-3">{detailList}</div></details>
+        : detailList)}
 
       {plan.warnings.length > 0 && (
         <Callout tone="warn">
@@ -168,13 +172,17 @@ export function ActionConfirm({
 
   const needsTyping = typeToConfirm ? typed.trim() !== typeToConfirm : false;
   /** The server already knows this input would be refused. Say so, don't offer it. */
-  const blocked = plan?.blocked;
+  const guardedCreate=expectsCreateReview(actionId,input);
+  const blocked = plan?.blocked ?? (guardedCreate && plan && !plan.reviewedEnvironmentCreate?.token ? "This preview is missing its environment details. Close it and review again." : undefined);
+  const finalTitle=guardedCreate && plan?.reviewedEnvironmentCreate?.name ? `Create “${plan.reviewedEnvironmentCreate.name}”` : title;
   const refused = Boolean(blocked) || error !== undefined;
 
   const confirm = async () => {
+    if (busy || !plan || blocked || needsTyping || (guardedCreate && error)) return;
     setBusy(true);
     try {
-      const result = await executeAction(actionId, { input, scope });
+      const idem=reviewedCreateKey(actionId,plan);
+      const result = await executeAction(actionId, { input:reviewedCreateInput(actionId,input,plan), scope,...(idem ? {idempotencyKey:idem} : {}) });
       toasts.push({
         kind: result.ok ? "ok" : "err",
         title: result.summary,
@@ -203,7 +211,7 @@ export function ActionConfirm({
     <Dialog
       open={open}
       onClose={onClose}
-      title={title}
+      title={finalTitle}
       description={description}
       tone={danger ? "danger" : "default"}
       width={520}
@@ -215,7 +223,7 @@ export function ActionConfirm({
           <Button
             variant={danger ? "danger" : "primary"}
             busy={busy}
-            disabled={!plan || Boolean(blocked) || needsTyping}
+            disabled={!plan || Boolean(blocked) || needsTyping || (guardedCreate && !!error)}
             disabledReason={
               !plan
                 ? "Waiting for the plan — the preview has to load before anything runs."
@@ -242,7 +250,7 @@ export function ActionConfirm({
             <Skeleton height={12} width="85%" />
           </div>
         ) : null}
-        {plan ? <PlanBody plan={plan} /> : null}
+        {plan ? <PlanBody plan={blocked && !plan.blocked ? {...plan,blocked} : plan} createRecord={guardedCreate} /> : null}
         {refused && blockedFix ? (
           <div className="flex flex-wrap items-center gap-2">{blockedFix}</div>
         ) : null}

@@ -163,7 +163,10 @@ export default function SettingsPage() {
             title="Environments"
             body="Review each environment’s deployed revision, connection, budget, and approval policy."
           />
-          <EnvironmentsSection
+          <EnvironmentsSection key={activeScope}
+            workspaceId={boot && data.project.workspaceId === boot.workspace.id ? boot.workspace.id : undefined}
+            projectSlug={data.project.id === projectId && data.project.slug === slug ? data.project.slug : undefined}
+            awsOnly={boot?.awsPrivateBeta === true}
             recordRemoval={data.recordRemoval}
             environments={data.environments}
             revisions={data.revisions}

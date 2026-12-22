@@ -5,6 +5,7 @@
  * approval unless you say otherwise, and the plan says so before you create
  * one.
  */
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { defineAction, type ActionContext } from "@/lib/actions/core";
 import { v1View } from "@/lib/resources/upgrade";
@@ -24,7 +25,7 @@ import {
 import { providerRegistry } from "@/lib/providers/types";
 import { RETAIN_CLOUD_RECORDS } from "@/lib/domain/record-removal";
 import { recordRemovalBlock, recordRemovalReview } from "@/lib/server/record-removal";
-import { slugify, uniqueName } from "@/lib/importers/types";
+import { slugify } from "@/lib/importers/types";
 import { fmtUsd } from "@/lib/format";
 import { MANAGEMENT_MODES } from "@/lib/domain/management-modes";
 import {
@@ -35,7 +36,7 @@ import {
 } from "@/lib/domain/preview-review";
 import { awsPrivateBetaEnabled, providerOperationBlock } from "@/lib/beta/profile";
 import { safeCloudLabel } from "@/lib/view/cloud-label";
-import { AWS_ASSIGNMENT_BLOCK, readAwsPlacementGate } from "@/lib/connections/assignment";
+import { AWS_ASSIGNMENT_BLOCK, readAwsPlacementEvidence, readAwsPlacementGate } from "@/lib/connections/assignment";
 import { requireConnection, requireEnvironment, requireProject } from "./_shared";
 
 /* ------------------------------- connections ------------------------------ */
@@ -152,6 +153,8 @@ export function baseDomainFor(project: Project, name: string, klass: Environment
 }
 
 const CreateEnv = z.object({
+  reviewCreate: z.literal(true).optional(),
+  expectedCreateToken: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   projectId: z.string().optional(),
   name: z.string().min(1).optional(),
   class: EnvironmentClass.optional(),
@@ -196,7 +199,14 @@ export function buildEnvironment(
   }
   const klass = input.class ?? "sandbox";
   const taken = q.environmentsOf(project.id).map((e) => e.name);
-  const name = uniqueName(slugify(input.name ?? klass, klass), taken);
+  const base = slugify(input.name ?? klass, klass);
+  // Stable even after 99 collisions: two read-only previews of the same records must agree.
+  const used = new Set(taken);
+  let name = base;
+  for (let n=2; used.has(name); n++) {
+    const suffix = "-" + n;
+    name = base.slice(0, Math.min(28, 31-suffix.length)) + suffix;
+  }
   const conn = input.connectionId
     ? requireConnection(ctx, input.connectionId)
     : ensureSandboxConnection(ctx.workspaceId, persist);
@@ -227,57 +237,118 @@ export function buildEnvironment(
 export function envPlanDetails(project: Project, env: Environment, conn: CloudConnection): string[] {
   const estimate = estimateManifestCost(project.workingManifest, costTargetFor(env, conn.provider, env.region),
     { envName: env.name, envClass: env.class });
+  const provider = providerRegistry().get(conn.provider)?.displayName ?? conn.provider;
+  const label = safeCloudLabel(conn.label, provider);
+  const target = conn.provider === "sandbox" ? "Local sandbox · rehearsal only"
+    : conn.provider === "localstack" ? "LocalStack · rehearsal only"
+    : label === provider ? provider : `${label} (${provider})`;
+  const region = safeCloudLabel(env.region, "not specified");
+  const domain = safeCloudLabel(env.baseDomain, "not confirmed");
+  // A price model can omit resources it cannot price. No priced items is not
+  // a zero bill; a priced subset is not an invoice or an enforceable cap.
+  const cost = Object.keys(estimate.perNode).length || estimate.sharedUsd > 0
+    ? `${estimate.simulated ? "Simulated estimate" : estimate.basis === "flat_fallback" ? "Rough estimate" : "Estimate"} for priced items: ${fmtUsd(estimate.totalUsd)}/month. ${estimate.simulated ? "Not billed." : "This is not a bill."}`
+    : "No workload cost is shown in this preview.";
   return [
-    `Class "${env.class}" in ${env.region}.`,
-    `Deploys through ${connectionLabel(conn)}.`,
-    `Managed routes get hostnames under ${env.baseDomain}.`,
+    `Saves a ${env.class} environment record. No deployment, cloud provisioning or DNS change.`,
+    `Selected deploy target: ${target} · Region: ${region}.`,
+    `Configured base domain: ${domain}.`,
     env.policies.approvalRequired
-      ? `Approval required before anything is applied${env.class === "production" ? " — the default for production environments" : ""}. Change it in Settings → Environments.`
-      : "Deploys apply as soon as they are started. Turn on approval in Settings → Environments if you want a gate.",
-    env.policies.budgetUsdMonthly
-      ? `Budget ${fmtUsd(env.policies.budgetUsdMonthly)}/month; plans that exceed it are flagged before you deploy.`
-      : "No budget set. Set one with env.setBudget to get warned before a plan gets expensive.",
-    `Creating an environment costs nothing on its own — the current system would cost ${fmtUsd(estimate.totalUsd)}/month once deployed (${estimate.simulated ? "simulated, not billed" : "estimate"}).`,
+      ? "A person must approve deployments to this environment."
+      : "No extra environment approval. Other release checks still apply.",
+    ...(env.policies.budgetUsdMonthly
+      ? [`Plan alert at ${fmtUsd(env.policies.budgetUsdMonthly)}/month. Not a spending cap.`]
+      : []),
+    cost,
   ];
 }
 
+class CreateAwsAdminRequired extends Error {}
+const CREATE_CHANGED = "The reviewed name or target changed. Review this environment again before creating the record.";
+
+function describeCreate(ctx: ActionContext, input: CreateEnv) {
+  const beta = awsPrivateBetaEnabled();
+  const project = requireProject(ctx, input.projectId);
+  const strict = Boolean(input.reviewCreate || input.expectedCreateToken || beta);
+  if (strict && ctx.projectId !== undefined && requireProject(ctx).id !== project.id)
+    throw new Error("Choose the intended project again before reviewing this environment.");
+  if (strict && ctx.environmentId !== undefined && !db().environments.some(e=>e.id===ctx.environmentId && e.projectId===project.id))
+    throw new Error("This environment context no longer belongs to the project. Reopen the project's Settings.");
+  if (input.reviewCreate && !input.name?.trim()) throw new Error("Enter an environment name before reviewing.");
+  const source = input.copySource ? requireEnvironment(ctx, input.copySource.environmentId) : undefined;
+  const requested = input.connectionId ?? source?.connectionId;
+  const localTargets = db().connections.filter(c => c.workspaceId === ctx.workspaceId && c.provider === "sandbox");
+  const explicit = requested === undefined ? [] : db().connections.filter(c => c.id === requested && c.workspaceId === ctx.workspaceId);
+  if (strict && (requested !== undefined ? explicit.length !== 1 : localTargets.length > 1))
+    throw new Error("Choose one available connection in this workspace and review again.");
+  const {env,connection:c} = buildEnvironment(project, input, ctx, false);
+  const newLocal = requested === undefined && !localTargets.length;
+  if (c.revokedAt || c.status !== "healthy") throw new Error("This target is no longer available. Choose another connection and review again.");
+  if (strict && (providerRegistry().get(c.provider)?.availability !== "available" || !/^[a-z][a-z0-9-]{0,62}$/.test(env.region)))
+    throw new Error("The selected provider or region is not available for this environment.");
+  if (beta && input.managementMode && input.managementMode !== "manual")
+    throw new Error("Managed deployment modes are not available in the AWS beta. Choose Manual or decide later.");
+  const realAws = c.provider === "aws" && beta;
+  if (realAws) {
+    const members = db().members.filter(m => m.workspaceId === ctx.workspaceId && m.id === ctx.actor.id);
+    if (ctx.actor.type !== "user" || ctx.integration || members.length !== 1 || members[0].role !== "admin")
+      throw new CreateAwsAdminRequired("A workspace admin must choose an AWS account for a new environment. Local rehearsal does not assign a cloud account.");
+    if (env.region !== c.region) throw new Error("Use the reviewed connection region or choose another AWS account.");
+  }
+  const targetLabel = c.provider === "sandbox" ? "Local sandbox · rehearsal only" : c.provider === "localstack" ? "LocalStack · rehearsal only" : safeCloudLabel(c.label, "Selected connection");
+  // Fixed-order projection, no randomly proposed IDs/timestamps and no anonymous target fallback.
+  const scope = JSON.stringify([1,ctx.workspaceId,ctx.actor.type,ctx.actor.id,project.id,project.slug,env.name,env.class,
+    env.region,env.baseDomain,env.policies.approvalRequired,env.policies.allowStatefulDeletion,env.policies.budgetUsdMonthly,
+    env.managementMode,newLocal ? "new-local-sandbox" : ["saved",c.id],c.provider,c.region,targetLabel,c.platformConnectionId,
+    source?.id,input.copySource?.expectedSettingsHash,beta]);
+  return {project, env, c, newLocal, realAws, targetLabel, scope};
+}
+
+/** Preview uses no writes. Confirmation recalculates local state after the scoped identity read.
+ * In production the normal action dispatcher serializes product mutations under its mutation gate. */
+async function withCreateReview<T>(ctx:ActionContext, input:CreateEnv, write:boolean, done:(candidate:ReturnType<typeof describeCreate>, review:{name:string;token:string;targetLabel:string;region:string})=>T):Promise<T> {
+  const initial=describeCreate(ctx,input);
+  const identity=initial.realAws ? await readAwsPlacementEvidence(ctx.workspaceId,initial.c) : undefined;
+  if (initial.realAws && !identity) throw new Error(AWS_ASSIGNMENT_BLOCK);
+  // Re-read the name, role, project, target, and mode once any async validation returns.
+  const current=describeCreate(ctx,input);
+  if (initial.scope!==current.scope) throw new Error(CREATE_CHANGED);
+  const token=createHash("sha256").update(JSON.stringify([current.scope,identity])).digest("hex");
+  if (write && (input.reviewCreate || current.realAws || input.expectedCreateToken !== undefined) && input.expectedCreateToken !== token)
+    throw new Error(CREATE_CHANGED);
+  return done(current,{name:current.env.name,token,targetLabel:current.targetLabel,region:current.env.region});
+}
+
 defineAction<CreateEnv>({
-  id: "env.create",
-  title: "Create environment",
-  category: "environment",
-  risk: "low",
-  requiredRole: "editor",
-  mutates: true,
-  input: CreateEnv,
+  id: "env.create", title: "Create environment", category: "environment", risk: "low", requiredRole: "editor", mutates: true, input: CreateEnv,
   plan(ctx, input) {
-    const project = requireProject(ctx, input.projectId);
-    const { env, connection } = buildEnvironment(project, input, ctx, false);
-    const mode = env.managementMode ? MANAGEMENT_MODES[env.managementMode] : undefined;
-    return {
-      summary: `Create the "${env.name}" environment for ${project.name}.`,
-      details: [
-        ...(input.copySource ? ["Copies hosting/region defaults, the budget and approval requirement to staging. No deployment, data, secrets or permission grants are copied."] : []),
-        ...envPlanDetails(project, env, connection),
-        mode
-          ? `Runs as ${mode.title}: ${mode.onDeploy} Needs: ${mode.prerequisites.join(" ")}`
-          : "Management mode not chosen yet: pick Manual, Zenith-managed or Fully Zenith-managed on its Deploys page.",
-      ],
-      costDeltaUsd: 0,
-      risk: "low",
-      warnings: [],
-      requiresApproval: false,
-    };
+    return withCreateReview(ctx,input,false,({project,env,c,realAws},review)=>{
+      const mode = env.managementMode ? MANAGEMENT_MODES[env.managementMode] : undefined;
+      return {
+        reviewedEnvironmentCreate:review, requiredRole: realAws ? "admin" as const : "editor" as const,
+        summary: `Create the "${env.name}" environment for ${safeCloudLabel(project.name,"this project")}.`,
+        details:[
+          ...(input.copySource ? ["Copies hosting/region defaults, the budget and approval requirement to staging. No deployment, data, secrets or permission grants are copied."] : []),
+          ...envPlanDetails(project,env,c),
+          mode ? `Saved deployment preference: ${mode.title}. This does not grant access or start a deployment.` : "Management mode not chosen yet. Deployment requirements are checked separately.",
+        ],
+        costDeltaUsd:0,risk:"low" as const,warnings:[],requiresApproval:false,
+      };
+    }).catch((error:unknown) => {
+      if (!(error instanceof CreateAwsAdminRequired)) throw error;
+      return {summary:"An admin must choose this AWS target.",details:[],costDeltaUsd:0,risk:"low" as const,
+        warnings:[],requiresApproval:false,requiredRole:"admin" as const,blocked:error.message};
+    });
   },
-  execute(ctx, input) {
-    const project = requireProject(ctx, input.projectId);
-    const { env } = buildEnvironment(project, input, ctx);
-    db().environments.push(env);
-    save();
-    return {
-      ok: true,
-      summary: `Created environment "${env.name}" (${env.class}). Nothing is deployed to it yet.`,
-      data: { environmentId: env.id, name: env.name, baseDomain: env.baseDomain, ...(env.managementMode ? { managementMode: env.managementMode } : {}) },
-    };
+  execute(ctx,input) {
+    return withCreateReview(ctx,input,true,({env,c,newLocal})=>{
+      // No side effect before the final review check, including lazy local-rehearsal creation.
+      if (newLocal) db().connections.push(c);
+      db().environments.push(env);
+      save();
+      return {ok:true, summary:`Created environment "${env.name}" (${env.class}). Nothing is deployed to it yet.`,
+        data:{environmentId:env.id,name:env.name,baseDomain:env.baseDomain,...(env.managementMode?{managementMode:env.managementMode}:{})}};
+    });
   },
 });
 
@@ -365,15 +436,15 @@ function policyChanges(env: Environment, input: UpdatePolicies): { details: stri
     details.push(
       input.approvalRequired
         ? `Deploys to ${env.name} will wait for a human to approve them.`
-        : `Deploys to ${env.name} will apply immediately, with no approval step.`
+        : `Removes the extra environment approval for ${env.name}. Other release checks still apply.`
     );
     if (!input.approvalRequired && env.class === "production")
-      warnings.push(`${env.name} is a production environment. Without approval, any deploy applies straight away.`);
+      warnings.push(`${env.name} is a production environment. It will no longer require this separate human approval.`);
   }
   if (input.allowStatefulDeletion !== undefined && input.allowStatefulDeletion !== env.policies.allowStatefulDeletion) {
     details.push(
       input.allowStatefulDeletion
-        ? `Plans that destroy databases, caches, queues or buckets in ${env.name} will be allowed to run.`
+        ? `This policy will permit deleting databases, caches, queues or buckets in ${env.name}.`
         : `Plans that destroy stateful resources in ${env.name} will be blocked.`
     );
     if (input.allowStatefulDeletion)
@@ -425,16 +496,16 @@ type SetBudget = z.infer<typeof SetBudget>;
 function budgetDetails(env: Environment, projectMonthly: number, budget: number | null): { details: string[]; warnings: string[] } {
   if (budget === null)
     return {
-      details: [`Removes the budget on ${env.name}. Plans will no longer be checked against a limit.`],
+      details: [`Removes the plan spend alert for ${env.name}; other release checks are unchanged.`],
       warnings: [],
     };
   const details = [
-    `Sets a ${fmtUsd(budget)}/month budget on ${env.name}.`,
-    `The current system is estimated at ${fmtUsd(projectMonthly)}/month, ${projectMonthly > budget ? "over" : "under"} that.`,
-    "Budgets warn before a deploy; they never stop a running system or delete anything.",
+    `Sets the monthly plan alert for ${env.name} at ${fmtUsd(budget)}.`,
+    `Current plan estimate: ${fmtUsd(projectMonthly)}/month.`,
+    "Plans above this threshold warn before deploy. The alert does not cap actual spend.",
   ];
   const warnings = projectMonthly > budget
-    ? [`The system already costs more than this budget (${fmtUsd(projectMonthly)} vs ${fmtUsd(budget)}). Every plan will be flagged until you resize or raise the budget.`]
+    ? [`The plan estimate (${fmtUsd(projectMonthly)}/month) exceeds this alert (${fmtUsd(budget)}/month).`]
     : [];
   return { details, warnings };
 }
@@ -452,7 +523,7 @@ defineAction<SetBudget>({
     const project = requireProject(ctx, env.projectId);
     const { details, warnings } = budgetDetails(env, monthlyCostUsd(v1View(project.workingManifest)), input.budgetUsdMonthly);
     return {
-      summary: input.budgetUsdMonthly === null ? `Remove the budget on "${env.name}".` : `Set a ${fmtUsd(input.budgetUsdMonthly)}/month budget on "${env.name}".`,
+      summary: input.budgetUsdMonthly === null ? `Remove the plan spend alert on "${env.name}".` : `Set the monthly plan alert for "${env.name}" to ${fmtUsd(input.budgetUsdMonthly)}.`,
       details,
       costDeltaUsd: 0,
       risk: "low",
@@ -468,8 +539,8 @@ defineAction<SetBudget>({
       ok: true,
       summary:
         input.budgetUsdMonthly === null
-          ? `Budget removed from "${env.name}".`
-          : `Budget for "${env.name}" set to ${fmtUsd(input.budgetUsdMonthly)}/month (estimates, checked at plan time).`,
+          ? `Plan spend alert removed from "${env.name}".`
+          : `Monthly plan alert for "${env.name}" set to ${fmtUsd(input.budgetUsdMonthly)}.`,
       data: { environmentId: env.id, budgetUsdMonthly: env.policies.budgetUsdMonthly ?? null },
     };
   },

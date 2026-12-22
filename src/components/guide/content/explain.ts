@@ -69,6 +69,10 @@ export const EXPLAIN: Record<string, ExplainEntry> = {
     body: "Changes staged for this environment and their estimated cost. Open it to review them; they go live only when you deploy.",
   },
   // S1 — Projects and New project
+  "first-github-import": {
+    title: "Import from GitHub",
+    body: "Choose a repository and branch to inspect. Review the resulting draft before deploying anything.",
+  },
   "new-project": {
     title: "New project",
     body: "Starts a new project: you choose a name, then add a service. Nothing is created until you confirm.",

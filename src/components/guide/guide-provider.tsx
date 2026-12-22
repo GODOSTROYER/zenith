@@ -4,7 +4,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { GimbalMark } from "@/components/marks/gimbal-mark";
 import { useShell } from "@/components/shell/shell-context";
 import { CoachMark } from "@/components/ui/coach-mark";
-import { TOURS } from "./content/tours";
+import { TOURS, tourForWorkspaceEntry } from "./content/tours";
 import { TIPS } from "./content/tips";
 import { GuideContext, type GuideControls } from "./guide-context";
 import { advance, explainFromSearch, stepView, tipToShow, tourFromSearch, withoutGuideParams, workspaceTourFor } from "./guide-engine";
@@ -91,7 +91,8 @@ export function GuideProvider({children}: { children: ReactNode }) {
   const search=useMemo(()=>new URLSearchParams(query),[query]);
   const variant=forced || (path==="/overview" ? audience : /^\/p\/[^/]+\/?$/.test(path)&&!search.has("panel") ? "canvas" : null);
   const enabled=!!boot && readyKey===key;
-  const def=enabled && variant && !search.has("panel") ? TOURS.find(t=>t.id===variant && t.route.test(path)) : undefined;
+  const selected=enabled && variant && !search.has("panel") ? TOURS.find(t=>t.id===variant && t.route.test(path)) : undefined;
+  const def=tourForWorkspaceEntry(selected,anchors);
   const progress=variant ? state[variant] : null;
   // Empty workspace and one-shot tips may offer themselves; other multi-step tours are opt-in.
   const offer=!!def && !!progress && progress.status!=="skipped" && progress.status!=="done" && (forced || progress.status==="in_progress" || variant==="workspace" || variant==="access");

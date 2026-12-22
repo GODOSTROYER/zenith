@@ -66,5 +66,5 @@ export function ImportGithubButton({ size = "md", primary = false }: { size?: "m
   const access = useGithubImportAccess();
   const icon = <GitBranch aria-hidden="true" className="h-4 w-4" />;
   if (access !== "allowed") return <Button size={size} icon={icon} disabled disabledReason={access === "checking" ? "Loading your workspace…" : NON_ADMIN_REASON}>Import from GitHub</Button>;
-  return <Link href={GITHUB_PROJECT_IMPORT_HREF} className={cx(primary ? PRIMARY_LINK : "ui-button inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-ctl border border-line bg-bg2 font-semibold text-ink hover:bg-inset", SIZES[size])}>{icon}Import from GitHub</Link>;
+  return <Link href={GITHUB_PROJECT_IMPORT_HREF} data-tour={primary ? "first-github-import" : undefined} className={cx(primary ? PRIMARY_LINK : "ui-button inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-ctl border border-line bg-bg2 font-semibold text-ink hover:bg-inset", SIZES[size])}>{icon}Import from GitHub</Link>;
 }

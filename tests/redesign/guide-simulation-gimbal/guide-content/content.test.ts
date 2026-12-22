@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TOURS } from "@/components/guide/content/tours";
+import { TOURS, tourForWorkspaceEntry } from "@/components/guide/content/tours";
 import { TIPS } from "@/components/guide/content/tips";
 import { EXPLAIN, explainScreenFor } from "@/components/guide/content/explain";
 import { TOUR_HOOKS } from "@/components/guide/content/hooks";
@@ -34,6 +34,22 @@ describe("tours", () => {
     expect(tour("access").steps[0]).toMatchObject({ anchor: "get-access", context: "Workspace access", title: "Ask your workspace owner", primary: "Got it" });
     expect(tour("canvas").steps.map((s) => s.anchor)).toEqual(["canvas-node", "gimbal-pill", "add-service", "env-pill"]);
     expect(tour("canvas").steps[0]).toMatchObject({ context: "Canvas", title: "Start with a service", drawn: true });
+  });
+
+  it("binds the first coach to the current primary, including when the workspace role changes", () => {
+    const empty = tour("workspace");
+    const original = empty.steps[0];
+    const admin = tourForWorkspaceEntry(empty, new Set(["first-github-import", "workspace-tabs"]))!;
+    expect(admin.steps[0]).toMatchObject({ id: original.id, anchor: "first-github-import", title: "Import your first repository" });
+    expect(admin.steps[0].body).toContain("nothing deploys on import");
+    expect(admin.steps.slice(1)).toEqual(empty.steps.slice(1));
+    // Resolving the admin tip never rewrites the shared editor definition.
+    expect(tourForWorkspaceEntry(empty, new Set(["new-project"]))?.steps[0]).toBe(original);
+    expect(tourForWorkspaceEntry(empty, new Set(["workspace-tabs"]))).toBeUndefined();
+    expect(tourForWorkspaceEntry(tour("access"), new Set(["get-access"]))?.steps[0].anchor).toBe("get-access");
+    const id = admin.steps[0].anchor;
+    expect(TOUR_HOOKS.some(h => h.id === id)).toBe(true);
+    expect(EXPLAIN[id].title).toBe("Import from GitHub");
   });
 
   it("only the drawn first steps are marked drawn", () => {

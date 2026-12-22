@@ -35,6 +35,7 @@ export const TOUR_HOOKS: TourHook[] = [
   { id: "gimbal-pill", owner: "F-canvas", element: "The floating \"Gimbal /\" pill, bottom centre of the canvas", status: "promised" },
   { id: "proposed-change", owner: "F-canvas", element: "The proposed-change chip, bottom centre of the canvas", status: "promised" },
   // S1
+  { id: "first-github-import", owner: "S1", element: "The primary Import from GitHub link in a fresh workspace on /overview", status: "in tree" },
   { id: "new-project", owner: "S1", element: "The New project button on /overview (the empty-workspace hero's button in 02/54 s1; the header button when populated)", status: "promised" },
   { id: "project-card", owner: "S1", element: "The first project card in the /overview grid (the whole card link; Atlas in 54 s2)", status: "missing" },
   { id: "get-access", owner: "S1", element: "The \"How to get access\" button in the \"No projects shared yet\" empty state on /overview (viewer without projects, 54 s3)", status: "missing" },

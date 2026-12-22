@@ -141,3 +141,20 @@ export const TOURS: TourDefinition[] = [
     ],
   },
 ];
+
+
+/** Use the action the empty workspace actually rendered. Distinct anchors make
+ * the coach mark remeasure after a role or workspace switch. Keep step zero
+ * stable so switching modes does not reset or inflate saved tour progress. */
+export function tourForWorkspaceEntry(def: TourDefinition | undefined, anchors: ReadonlySet<string>): TourDefinition | undefined {
+  if (def?.id !== "workspace") return def;
+  const first = def.steps[0];
+  if (!anchors.has("first-github-import")) return anchors.has(first.anchor) ? def : undefined;
+  return { ...def, steps: [{
+    ...first,
+    anchor: "first-github-import",
+    title: "Import your first repository",
+    body: "Choose a GitHub repository and branch. Zenith inspects the code and drafts a plan for you to review; nothing deploys on import.",
+    drawn: false,
+  }, ...def.steps.slice(1)] };
+}

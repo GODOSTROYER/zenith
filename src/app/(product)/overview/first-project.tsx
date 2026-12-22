@@ -37,7 +37,7 @@ export function FirstProject() {
       footer={importAccess !== "checking" && <div className="space-y-2 text-sm text-ink-mute">
         {importAccess === "restricted" && <p>Ask a workspace admin to import a GitHub repository.</p>}
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-          {importAccess === "allowed" && <Link href={NEW_PROJECT_HREF} data-tour="new-project" className="inline-flex min-h-11 items-center rounded-ctl underline underline-offset-4 hover:text-ink">Start without GitHub</Link>}
+          {importAccess === "allowed" && <Link href={NEW_PROJECT_HREF} className="inline-flex min-h-11 items-center rounded-ctl underline underline-offset-4 hover:text-ink">Start without GitHub</Link>}
           <Link href={SAMPLE_PROJECTS_HREF} className="inline-flex min-h-11 items-center rounded-ctl underline underline-offset-4 hover:text-ink">Explore sample projects</Link>
         </div>
       </div>}

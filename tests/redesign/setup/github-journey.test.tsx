@@ -51,17 +51,22 @@ describe("GitHub import from the user's entry point", () => {
   it("offers one first action the actual role can use; never makes a viewer an import link", () => {
     const admin = render(<FirstProject />);
     expect(admin.querySelector("a")?.textContent).toBe("Import from GitHub");
-    expect(admin.querySelector('[data-tour="new-project"]')?.getAttribute("href")).toBe("/projects/new");
+    expect(admin.querySelector('[data-tour="first-github-import"]')?.getAttribute("href")).toBe("/projects/new?source=github");
+    expect(admin.querySelector('[data-tour="new-project"]')).toBeNull();
     resetMount();
     shell.boot.role = "editor";
     const editor = render(<FirstProject />);
     expect(editor.querySelector("a")?.textContent).toBe("New project");
     expect(editor.textContent).toContain("Ask a workspace admin");
+    expect(editor.querySelector('[data-tour="new-project"]')?.getAttribute("href")).toBe("/projects/new");
+    expect(editor.querySelector('[data-tour="first-github-import"]')).toBeNull();
     expect(editor.querySelector('a[href*="source=github"]')).toBeNull();
     resetMount();
     shell.boot.role = "viewer";
     const viewer = render(<FirstProject />);
     expect(viewer.textContent).toContain("How to get access");
+    expect(viewer.querySelector('[data-tour="get-access"]')).not.toBeNull();
+    expect(viewer.querySelector('[data-tour="first-github-import"], [data-tour="new-project"]')).toBeNull();
     expect(viewer.querySelector('a[href^="/projects/new"]')).toBeNull();
   });
   it("finds a connected repository beyond page one, respects a non-main default, preserves selection when paging and resumes a partial write", async () => {

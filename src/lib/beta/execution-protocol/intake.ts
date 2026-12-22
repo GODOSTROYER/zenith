@@ -1,3 +1,4 @@
+import {explicitWorkflowId} from "@/lib/controlplane/explicit-workflow-id";
 import {randomUUID} from 'node:crypto';
 import type {Sql} from '@/lib/controlplane/types';
 import * as operations from '@/lib/controlplane/db/repos/operations';
@@ -46,7 +47,7 @@ export function requestExecution(db:Sql,s:ExecutionSubject,q:ExecutionIntentScop
  const input={executionProtocol:'explicit-v1',intent,deploymentId:d,revisionId:r,reviewDigest:c.reviewDigest,mode:c.mode,
  ...(restoring?{restoreRevisionId:restoring.lineage.priorRevisionId,retainedReceiptDigest:restoring.lineage.retainedReceiptDigest}:{})};
  const {operation}=await operations.create(tx,{id:oid,workspaceId:w,principal:{kind:'user',id:s.actorId,name:'Workspace member'},proposal:{capability:'deployment.deploy',scope:c.scope,
- input,summary:restoring?'Roll out the previously verified image and pinned configuration':'Deploy the reviewed single web service',details:[],risk:'high'},status:'proposed',approvalRequired:false,ttlMs:Math.min(7*86400000,left),workflowId:'op-'+oid});
+ input,summary:restoring?'Roll out the previously verified image and pinned configuration':'Deploy the reviewed single web service',details:[],risk:'high'},status:'proposed',approvalRequired:false,ttlMs:Math.min(7*86400000,left),workflowId:explicitWorkflowId(oid,c.recoveryEpoch)});
  const policy=await decisions.insert(tx,{workspaceId:w,operationId:oid,policyVersion:ev.evaluated.policyVersion,inputDigest:ev.evaluated.inputDigest,outcome:ev.decision.outcome,reasons:ev.decision.reasons,approval:req?{...req,separationOfDuties:true}:undefined,constraints:ev.decision.constraints});
  if(!await operations.transition(tx,{workspaceId:w,id:operation.id,from:['proposed'],to:approval?'awaiting_approval':'approved',patch:{policyDecisionId:policy.id,approvalRequired:!!approval}}))return deny('unconfirmed');
  if(!approval&&!await operations.transition(tx,{workspaceId:w,id:operation.id,from:['approved'],to:'queued'}))return deny('unconfirmed');

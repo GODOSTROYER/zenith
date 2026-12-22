@@ -22,13 +22,15 @@ The native admission test also distinguishes an unprotected Sandbox from a stagi
 
 **Local verification (2026-12-22).** The joined opt-in suite completed **six real local Temporal histories** on PostgreSQL 17.12 and Temporal Server 1.32.0 (CLI 1.9.1): A, B and a fresh rollback restoring A **separately in each ownership mode**. Both restored revisions reused their original OCI digest and plain configuration, while B remained editable. The managed case also exercised two overlapping retained-observer reads: an older positive result could not undo a newer negative. The staged private-source no-dispatch regression, native admission/isolation test and migration-inventory check passed separately. These results cover a credential-free single web service, not production AWS, real externally trusted TLS, a hosted sign-in, live billing, or a stateful data rollback.
 
+**Recovery-epoch and nested rollback follow-up (2026-12-22).** On a fresh local database at recovery epoch 1, one opt-in integration test completed **eight distinct Temporal histories**: managed A, B and restore A; customer-owned A, B, restore A, C and restore the previously restored revision. At every start, the native operation, its acknowledged start binding and the actual Temporal workflow agreed on the epoch-specific ID. C had a distinct commit, executable and reviewed configuration. The final restore selected the earlier rollback revision and fetched its original A publication receipt; neither restore rebuilt nor republished the image. The editable draft remained C. The fifth customer request was denied at the fixture's original four-slot limit until a separate disposable-operator decision granted one additional slot. This is enforcement of modeled exposure, not an AWS bill cap. The managed case also exercised negative observer ordering, second-reviewer scope and expiration of the retained review. The worker and both local servers shut down. The signed-in hosted and live cloud gates below are unchanged.
+
 ## Run locally, deliberately
 
 Use the repository's exact Node version and installed lockfile. Set `ZENITH_PHASE_C_TEST_PG_BIN` to a directory containing the PostgreSQL 17 binaries and `ZENITH_TEST_TEMPORAL_CLI` to the locally vetted official Temporal CLI binary. Do not use production URLs, tokens, keys or namespaces. The fixtures own the random loopback endpoints and must stop them when finished.
 
 ```sh
 ZENITH_PHASE_C_NATIVE_REQUIRED=1 npx --no-install vitest run tests/beta/self-service-execution/native-admission.test.ts --maxWorkers=1
-ZENITH_PHASE_C_NATIVE_REQUIRED=1 ZENITH_PHASE_C_REAL_WORKFLOW=1 npx --no-install vitest run tests/beta/self-service-execution/full-workflow.test.ts --maxWorkers=1
+ZENITH_PHASE_C_NATIVE_REQUIRED=1 ZENITH_PHASE_C_REAL_WORKFLOW=1 ZENITH_EXECUTION_EPOCH_FIXTURE=1 npx --no-install vitest run tests/beta/self-service-execution/full-workflow.test.ts --maxWorkers=1
 ```
 
 Unconfigured opt-in suites are skipped by default. An explicit run without the required binaries must fail, not quietly skip. Report the precise mode, reached stage, observed outcome and untested layers; allow no averages or inference between the two modes.

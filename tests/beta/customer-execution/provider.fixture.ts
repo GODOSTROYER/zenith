@@ -72,8 +72,11 @@ export function customerPhaseCTransport(options:{image?:ReturnType<typeof isolat
   ar.images.set(img.imageDigest,img.manifest);registries.set(key,ar);tags.set(tag,img.imageDigest);
  }
  if(c.stage==='provision'){const p=x.policy,ordinal=(seq.get(p.serviceArn)??1)+1;seq.set(p.serviceArn,ordinal);taskNumbers.set(c.operationId,ordinal);
-  const ar=archiveFor(p.accountId,p.region,p.repositoryName),digestValue=c.artifactDigest,prior=c.rollback?.previousOperationId??c.operationId;
-  const sourcePublication=seals.get(prior+'/publish');
+  const ar=archiveFor(p.accountId,p.region,p.repositoryName),digestValue=c.artifactDigest,receipt=requests.get(k(c,'provision'))?.previousReceipt;
+  // Resolve the actual recorded original receipt, not a job derived from this request or the
+  // immediately selected rollback. There are no synthetic build/publish rows for restored R.
+  const matches=[...seals].filter(([key,v])=>key.endsWith('/publish')&&v.body.type==='ecr-published'&&digest(['customer-observation.v1',v])===receipt);
+  const sourcePublication=matches.length===1?matches[0][1]:null;
   if(!ar||!digestValue||!ar.images.has(digestValue)||!sourcePublication||sourcePublication.body.imageDigest!==digestValue||tags.get(p.repositoryArn+'/'+String(sourcePublication.body.tag))!==digestValue)throw Error('Registration cannot use an unpublished image');
   const task=registerTask(c,x,digestValue);if(!task||ar.definitions.has(task.arn))throw Error('Fixture registration conflict');
   snap.set(c.operationId,task);ar.definitions.set(task.arn,structuredClone({...task.task}));

@@ -51,13 +51,13 @@ const history=new Map<string,{files:TreeFiles;archive:Buffer}>();
 let tip=sha;
 const archived=(files:TreeFiles)=>gzip(writeTar(Object.entries(files).map(([name,bytes])=>({path:"fixture-root/"+name,bytes:Buffer.from(bytes),mode:name==="app"?0o755:0o644}))));
 /** Change only the fixture's GitHub leaf. No write to the product/source/witness store. */
-export function switchFixtureRepoToB(files:TreeFiles){
- const commitSha="8".repeat(40);if(process.env.NODE_ENV!=="test"||!Buffer.isBuffer(files.app))throw Error("Expected a test-owned immutable executable.");
+export function switchFixtureRepo(files:TreeFiles,release:"B"|"C"="B"){
+ const prior=release==="B"?sha:"8".repeat(40),commitSha=(release==="B"?"8":"7").repeat(40);if(process.env.NODE_ENV!=="test"||!Buffer.isBuffer(files.app))throw Error("Expected a test-owned immutable executable.");
  const archive=archived(files),old=history.get(commitSha);
  if(old){
-  if(tip!==commitSha||!old.archive.equals(archive))throw Error("Immutable B source cannot be overwritten");
+  if(tip!==commitSha||!old.archive.equals(archive))throw Error("Immutable test source cannot be overwritten");
  }else{
-  if(history.size!==1||tip!==sha)throw Error("Expected the local fixture's A to B transition.");
+  if(history.size!==(release==="B"?1:2)||tip!==prior)throw Error("Unexpected fixture source transition.");
   history.set(commitSha,{files,archive});tip=commitSha;
  }
  return {archive,elf:files.app,commitSha};

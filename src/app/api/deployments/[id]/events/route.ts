@@ -24,7 +24,7 @@ import { isPostgres, q, readEvents } from "@/lib/db/store";
 import { readEventsAsync } from "@/lib/db/pg/history";
 import type { DeploymentEvent, DeploymentStatus } from "@/lib/domain/types";
 import { followsStatus } from "@/lib/domain/deployment-status";
-import { intParam, membershipCheck, route, scopedDeployment } from "@/lib/server/context";
+import { ApiError, intParam, membershipCheck, route, scopedDeployment } from "@/lib/server/context";
 import { readJournalLine } from "@/lib/server/deployment-log-journal";
 import { sseResponse, type SseEvent } from "@/lib/server/sse";
 
@@ -33,11 +33,12 @@ export const dynamic = "force-dynamic";
 const TERMINAL: DeploymentStatus[] = ["succeeded", "failed", "rolled_back", "cancelled"];
 const LINGER_MS = 2_000;
 
-export const GET = route<{ id: string }>(async (req, { id }) => {
+export const GET = route<{ id: string }>({storedRecordReadOnly:true},async (req, { id }) => {
   // Bound to the caller's workspace, same as the deployment's own GET: a
   // foreign id 404s exactly like a missing one, so the id space stays
   // unenumerable through the event log too.
   const deployment = scopedDeployment(id);
+  if(deployment.executionProtocol==="explicit-v1")throw new ApiError("Use the scoped release journal.",404);
 
   let cursor = intParam(req, "after", -1);
   let terminalSince: number | null = null;

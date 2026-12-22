@@ -34,7 +34,16 @@ function issued(r:AssumeRoleWithWebIdentityCommandOutput,role:Role,name:string,a
  return {accessKeyId:v.AccessKeyId,secretAccessKey:v.SecretAccessKey,sessionToken:v.SessionToken,expiration:v.Expiration};
 }
 const timeout=()=>({abortSignal:AbortSignal.timeout(10_000)});
-export interface NativeAuthorization{authorize(write:boolean):Promise<{id:string;expiresAt:number}>;current(id:string,write:boolean):Promise<boolean>;external():Promise<string|null>;}
+export interface NativeAuthorization{authorize(write:boolean):Promise<{id:string;expiresAt:number}>;current(id:string,write:boolean):Promise<boolean>;external():Promise<string|null>;retainedTag?():Promise<string|null>;}
+/** A rollback's immediate predecessor might be another restoration. Never manufacture its
+ * registry tag; use only the independently validated original publication under the current claim. */
+export async function customerRegistryCommandAllowed(c:StageClaim,p:Policy,q:BatchGetImageCommand,readOriginal?:()=>Promise<string|null>){
+ const i=q.input,tag=i.imageIds?.[0]?.imageTag;
+ if(i.registryId!==p.accountId||i.repositoryName!==p.repositoryName||i.imageIds?.length!==1||i.imageIds[0].imageDigest!==undefined||!tag||!/^z-[a-f0-9]{64}$/.test(tag)||
+  i.acceptedMediaTypes?.length!==1||i.acceptedMediaTypes[0]!==OCI_MANIFEST)return false;
+ const expected=c.rollback?await readOriginal?.():'z-'+customerJobId(c,p);
+ return expected===tag;
+}
 export function makeScopedNative(c:StageClaim,p:Policy,auth:NativeAuthorization):OpenNative{
  return async(kind,arn,withClient)=>{
   const inline=purposePolicy(p,kind,arn);if(!inline)return deny();
@@ -68,8 +77,7 @@ export function makeScopedNative(c:StageClaim,p:Policy,auth:NativeAuthorization)
   try{
    const send=async(q:Query)=>{if(closed||creds.expiration.getTime()<=Date.now()||!await okay())return deny();
     if(kind==='registry-read'&&q instanceof DescribeRepositoriesCommand&&q.input.registryId===p.accountId&&q.input.repositoryNames?.length===1&&q.input.repositoryNames[0]===p.repositoryName)return ecr.send(q,timeout());
-    if(kind==='registry-read'&&q instanceof BatchGetImageCommand&&q.input.registryId===p.accountId&&q.input.repositoryName===p.repositoryName&&q.input.imageIds?.length===1&&
-     q.input.imageIds[0].imageDigest===undefined&&q.input.imageIds[0].imageTag==='z-'+customerJobId(c.rollback?{...c,operationId:c.rollback.previousOperationId,revisionId:c.rollback.priorRevisionId}:c,p)&&q.input.acceptedMediaTypes?.length===1&&q.input.acceptedMediaTypes[0]===OCI_MANIFEST)return ecr.send(q,timeout());
+    if(kind==='registry-read'&&q instanceof BatchGetImageCommand&&await customerRegistryCommandAllowed(c,p,q,auth.retainedTag)&&await okay())return ecr.send(q,timeout());
     if(kind==='service-read'&&q instanceof DescribeServicesCommand&&q.input.cluster===p.clusterArn&&q.input.services?.length===1&&q.input.services[0]===p.serviceArn)return ecs.send(q,timeout());
     if(kind==='rollout'&&q instanceof UpdateServiceCommand&&Object.keys(q.input).length===3&&q.input.cluster===p.clusterArn&&q.input.service===p.serviceArn&&q.input.taskDefinition===arn)return ecs.send(q,timeout());
     return deny();};

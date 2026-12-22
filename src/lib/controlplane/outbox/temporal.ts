@@ -35,11 +35,18 @@ export interface TemporalHandlerDeps {
   recovery?: StartRecoveryDeps;
 }
 
+/** Never route a dedicated explicit release through a historic generic start/signal row.
+ * The lookup is by both owning workspace and operation; a missing or unreadable operation is no grant. */
+export async function ordinaryWorkflowOperation(sql:Sql,workspaceId:string,operationId:string):Promise<boolean>{
+  const [row]=await sql.query<{ordinary:boolean}>("select (proposal->'input'->>'executionProtocol') is distinct from 'explicit-v1' as ordinary from platform.operations where workspace_id=$1 and id=$2",[workspaceId,operationId]);
+  return row?.ordinary===true;
+}
+
 /** Best effort: the product projection is re-derivable, so its failure never un-delivers the start. */
 async function projectStart(sql: Sql, intent: Pick<DurableIntent, "workspaceId" | "operationId">): Promise<boolean> {
   const retained = await startIntents.get(sql, intent.workspaceId, intent.operationId);
   const deploymentId = retained?.binding.arguments.deploymentId;
-  if (!retained?.observed_start_at || typeof deploymentId !== "string") return false;
+  if (!retained?.observed_start_at || retained.binding.kind==="explicitRelease" || typeof deploymentId !== "string") return false;
   const { ensureBoot } = await import("@/lib/server/boot");
   await ensureBoot();
   const { projectAcknowledgedStart } = await import("@/lib/bridge/projection");
@@ -63,6 +70,7 @@ export async function projectAcknowledgedStarts(sql: Sql, limit = 50): Promise<n
        from platform.workflow_start_intents i
        join platform.operations po on po.workspace_id = i.workspace_id and po.id = i.operation_id
       where i.phase = 'acknowledged' and i.observed_start_at is not null
+        and (po.proposal->'input'->>'executionProtocol') is distinct from 'explicit-v1'
         and po.recovery_epoch = platform.current_recovery_epoch()
         and po.status in ('awaiting_approval','approved','queued','running','uncertain')
       order by i.observed_start_at desc
@@ -80,6 +88,7 @@ export function createTemporalIntentHandlers(deps: TemporalHandlerDeps): IntentH
   const clientFor = deps.client ?? workflowClient;
   return Object.freeze({
     async workflow_signal(intent: DurableIntent): Promise<DeliveryResult> {
+      if (!await ordinaryWorkflowOperation(deps.sql,intent.workspaceId,intent.operationId)) return {status:"refused"};
       const signal = intent.payload.signal;
       if (typeof signal !== "string" || !SIGNAL_NAMES.has(signal)) return { status: "refused" };
       let cfg: TemporalConnectionConfig;
@@ -99,6 +108,7 @@ export function createTemporalIntentHandlers(deps: TemporalHandlerDeps): IntentH
       }
     },
     async workflow_start(intent: DurableIntent): Promise<DeliveryResult> {
+      if (!await ordinaryWorkflowOperation(deps.sql,intent.workspaceId,intent.operationId)) return {status:"refused"};
       const outcome = await recoverWorkflowStartIntent(deps.sql as never, intent.workspaceId, intent.operationId, deps.recovery);
       if (outcome !== "acknowledged") return outcome === "refused" ? { status: "refused" } : { status: "retry", code: "start_unconfirmed" };
       await projectStart(deps.sql, intent).catch(() => undefined);

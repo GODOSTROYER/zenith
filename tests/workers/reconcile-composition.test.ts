@@ -231,7 +231,11 @@ describe("actual default activity composition: PostgreSQL and owned durable Temp
         void run.finally(() => sweep?.settle()).catch(() => undefined);
         return run;
       };
-      const activities: RegisteredWorkerActivities = { ...createActivities({ db, workerIdentity: cfg.identity, planDir: path.join(root, "plans"), ports: { heartbeat: detail => Context.current().heartbeat(detail), activitySignal: () => Context.current().cancellationSignal } }), ...runtime.activities, sweepReconcilePass, ...createCriticalMaintenanceActivities(db), ...createProductionCodingAgentActivities(db), ...createMixedActivities({ db }) };
+      const activities: RegisteredWorkerActivities = {
+        // This reconciler fixture must never execute (or mutate) a reviewed release.
+        advanceExplicitRelease: async () => { throw new Error("Explicit release execution not registered on this fixture."); },
+        markExplicitReconciliation: async () => { throw new Error("Explicit release execution not registered on this fixture."); },
+        ...createActivities({ db, workerIdentity: cfg.identity, planDir: path.join(root, "plans"), ports: { heartbeat: detail => Context.current().heartbeat(detail), activitySignal: () => Context.current().cancellationSignal } }), ...runtime.activities, sweepReconcilePass, ...createCriticalMaintenanceActivities(db), ...createProductionCodingAgentActivities(db), ...createMixedActivities({ db }) };
       worker = await Worker.create({ ...workerOptions({ config: cfg, connection, activities, workflows: { workflowBundle: { codePath: bundle }, origin: "prebuilt-bundle" } }), dataConverter: converter() });
       const pollingStartedAt = Date.now();
       running = worker.run();

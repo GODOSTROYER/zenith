@@ -7,6 +7,7 @@
  * those — an operation outside its grant is `not_found` too. Lookups are
  * workspace-scoped in the store, so an id from another tenant is `null`.
  */
+import {isExplicitRelease} from "@/lib/domain/explicit-release";
 import type { OperationRecord, Principal } from "@/lib/controlplane/types";
 import { approvalRoundOf, operationPlanReview, type ApprovalRoundMetadata, type OperationPlanReview } from "@/lib/controlplane/db/repos/operation-review";
 import { BrokerError, notFound } from "./errors";
@@ -18,6 +19,7 @@ import { decisionView, operationView } from "./views";
 import type { BrokerProposal } from "./types";
 
 const visible = (access: ResolvedAccess, op: OperationRecord): boolean =>
+  !isExplicitRelease(op.proposal.input) &&
   (!access.allowedProjectIds || (op.projectId !== undefined && access.allowedProjectIds.includes(op.projectId))) &&
   (!access.allowedEnvironmentIds || (op.environmentId !== undefined && access.allowedEnvironmentIds.includes(op.environmentId)));
 

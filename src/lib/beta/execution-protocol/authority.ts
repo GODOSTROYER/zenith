@@ -34,6 +34,12 @@ export async function capture(tx:Sql,subject:ExecutionSubject,scope:ExecutionInt
  scoped(subject,scope);const role=await member(tx,subject),{workspaceId,actorId}=subject,{projectId,environmentId}=scope;
  const [admission]=await tx.query<Row>('select version,valid_until from zenith_execution.enrollments where workspace_id=$1 and actor_id=$2 and enabled and valid_until>clock_timestamp() for share',[workspaceId,actorId]);
  if(!admission)return deny('not_enrolled');
+ // Restore is the only writer. Serialize review/admission/worker checks with that rare administration event.
+ // Lock the relation, not merely the old max row: a restore appends a new generation.
+ await tx.query('lock table platform.recovery_epochs in share mode nowait');
+ const [generation]=await tx.query<{epoch:number}>('select platform.current_recovery_epoch()::integer as epoch');
+ const recoveryEpoch=generation?.epoch;
+ if(!Number.isSafeInteger(recoveryEpoch)||recoveryEpoch<0||recoveryEpoch>9000)return deny('unavailable');
  const [project]=await tx.query<Row>("select version,data->'workingManifest' manifest from public.projects where workspace_id=$1 and id=$2 for update",[workspaceId,projectId]);
  const [env]=await tx.query<Row>('select version,connection_id,deployed_revision_id,active_deployment_id,class,data from public.environments where workspace_id=$1 and project_id=$2 and id=$3 for update',[workspaceId,projectId,environmentId]);
  if(!project||!env||!isObj(env.data))return deny('denied');const s=env.data;
@@ -58,7 +64,7 @@ export async function capture(tx:Sql,subject:ExecutionSubject,scope:ExecutionInt
  if(!ingress||!hash(ingress.digest))return deny('policy_unavailable');
  const intent=r?(r.intent==='rollback'?'rollback':r.intent==='deploy'?'deploy':deny('review_changed')):requestIntent(scope);
  const policyEvaluation=await canonicalReleasePolicy(tx,subject,scope,env.class as 'sandbox'|'staging',region);
- const restore=intent==='rollback'?await rollbackInputs(tx,subject,scope,env,mode,targetDigest,driver.digest,r):null;
+ const restore=intent==='rollback'?await rollbackInputs(tx,subject,scope,env,mode,targetDigest,driver.digest,r,customerPolicy):null;
  const qualified=restore??await (async()=>{
  const manifest=project.manifest;if(!isObj(manifest)||!Array.isArray(manifest.services)||manifest.services.length!==1||!isObj(manifest.services[0]))return deny('source_unavailable');
  const service=manifest.services[0];if(!id(service.id)||service.kind!=='web'||!isObj(service.source)||service.source.type!=='git'||!sha(service.source.ref)||!hash(service.source.contextDigest)||
@@ -89,10 +95,10 @@ export async function capture(tx:Sql,subject:ExecutionSubject,scope:ExecutionInt
  // UI consent expires independently from the execution window. Retained requests revalidate their frozen consent, never invent a fresh approval.
  const reviewUntil=r?millis(r.review_until):Math.min(expiry,(Math.floor(now/600000)+1)*600000);
  if(!Number.isFinite(reviewUntil)||reviewUntil>expiry||(!r&&reviewUntil<=now))return deny('review_changed');
- const reviewDigest=digest({reviewUntil,format:'zenith.explicit.execution.review.v1',...sc,actorId,mode,previousRevisionId:prev,manifestDigest,projectVersion,environmentVersion,
+ const reviewDigest=digest({...(recoveryEpoch>0?{recoveryEpoch}:{}),reviewUntil,format:'zenith.explicit.execution.review.v1',...sc,actorId,mode,previousRevisionId:prev,manifestDigest,projectVersion,environmentVersion,
  sourceDigest,targetDigest,restore:restore?{...restore.lineage,artifact:restore.artifactDigest}:null,requirements:conf.requirementsDigest,config:conf.configDigest,secrets:conf.secretSetDigest,policyDigest,provider:driver.digest,upper,expiry});
  if(r&&(reviewDigest!==r.review_digest||r.service_id!==serviceId||r.commit_sha!==commitSha||r.manifest_digest!==manifestDigest||r.valid_until===undefined||millis(r.valid_until)!==expiry))return deny('review_changed');
- return {scope:sc,actorId,mode,region,serviceId,commitSha,sourceDigest,targetDigest,manifestDigest,restore,policyEvaluation,policyDigest,
+ return {recoveryEpoch,scope:sc,actorId,mode,region,serviceId,commitSha,sourceDigest,targetDigest,manifestDigest,restore,policyEvaluation,policyDigest,
  providerPolicyDigest:driver.digest,configuration:conf,reviewDigest,reviewUntil,expiry,upper,previousRevisionId:prev,environmentVersion,projectVersion,policy};
 }
 export type Captured=Awaited<ReturnType<typeof capture>>;

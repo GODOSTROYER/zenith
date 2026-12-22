@@ -5,8 +5,9 @@ import { readRollbackBaseline } from "@/lib/server/rollback-baseline";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export const GET = route<{ id: string }>(async (_req, { id }) => {
+export const GET = route<{ id: string }>({storedRecordReadOnly:true},async (_req, { id }) => {
   const deployment = scopedDeployment(id);
+  if(deployment.executionProtocol==="explicit-v1")throw notFound("Deployment","Open the release in Deploys.");
   const env = scopedEnvironment(deployment.environmentId);
   if (env.projectId !== deployment.projectId)
     throw notFound("Deployment", "Open the project's Deploys tab to see deployments that exist.");

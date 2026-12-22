@@ -10,7 +10,8 @@
  * payload (environments, revision numbers, changeset pricing) for the rest.
  * Every word on screen comes from `setupDeployView()`.
  */
-import type { ReactNode } from "react";
+import {useEffect,useRef,type ReactNode} from "react";
+import {journalId} from "@/lib/view/deployment-log-journal";
 import Link from "next/link";
 import { useRouter,useSearchParams } from "next/navigation";
 import { reviewRecordId } from "@/lib/view/overview-record-scope";
@@ -55,9 +56,10 @@ function VerifiedSetupDeployment({deploymentId,scope}:{deploymentId:string;scope
   const stream = useDeploymentStream(deploymentId,scope);
   const dep = stream.deployment;
   const ours = dep && dep.id===deploymentId && dep.projectId===projectId && scope.environmentIds.filter(id=>id===dep.environmentId).length===1 && (!scope.explicitEnv||dep.environmentId===scope.explicitEnv) ? dep : undefined;
-  const held=ours?.guidedReviewHeld===true;
+  const held=ours?.guidedReviewHeld===true, explicit=ours?.executionProtocol==="explicit-v1";
+  const legacy=ours&&!held&&!explicit?ours:undefined;
 
-  const revision = useJson<{ revision: Revision }>(ours&&!held ? `/api/revisions/${encodeURIComponent(ours.revisionId)}` : null);
+  const revision = useJson<{ revision: Revision }>(legacy ? `/api/revisions/${encodeURIComponent(legacy.revisionId)}` : null);
   const environment = ours ? data.environments.find((e) => e.id === ours.environmentId) : undefined;
   const snapshot = ours && revision.data?.revision.id === ours.revisionId && revision.data.revision.projectId === projectId
     ? revision.data.revision : undefined;
@@ -66,7 +68,7 @@ function VerifiedSetupDeployment({deploymentId,scope}:{deploymentId:string;scope
   const provider = environment ? boot?.connections.find((c) => c.id === environment.connectionId)?.provider : undefined;
 
   const view = setupDeployView({
-    deployment: held?null:ours??null,
+    deployment: legacy??null,
     projectId,
     environment,
     revisionNumber: numberOf(ours?.revisionId),
@@ -78,7 +80,7 @@ function VerifiedSetupDeployment({deploymentId,scope}:{deploymentId:string;scope
 
   const retry = useRetryDeployment({
     projectId,
-    deploymentId: !held && view.state === "stopped" ? ours?.id : undefined,
+    deploymentId: legacy && view.state === "stopped" ? legacy.id : undefined,
     environment,
     onStarted: (id) => router.push(href(`setup/deploy/${id}`, { env: environment?.id })),
   });
@@ -88,6 +90,13 @@ function VerifiedSetupDeployment({deploymentId,scope}:{deploymentId:string;scope
     return <FocusedFlow back={BACK} placement="center" ground="dots" title={holdTitle[state]}
       subtitle={state==="uncertain"?"The stored hold is inconsistent. Check its exact release record.":"This is a local release record, not a running AWS deployment."}
       footer={<Link href={target} className={PRIMARY_LINK}>View local hold</Link>} />;
+  }
+  if(explicit&&ours){
+    if(stream.error||data.project.id!==projectId||boot?.auth.configured!==true||boot.user?.id!==scope.principalId||
+       !["viewer","editor","admin"].includes(boot.role??"")||ours.executor!=="workflow"||
+       ![ours.id,ours.revisionId,ours.operationId].every(journalId))
+      return <FocusedFlow back={BACK} placement="center" title="Deployment record unavailable" subtitle="This release record could not be verified here." />;
+    return <ExplicitSetupHandoff href={href(`deploys/${encodeURIComponent(ours.id)}`,{env:ours.environmentId,view:"details"})} />;
   }
   if (!dep && stream.loading) return <LoadingState />;
 
@@ -293,4 +302,14 @@ function LoadingState() {
       </div>
     </FocusedFlow>
   );
+}
+
+/** Pasted first-service links must not display a native queued/held record as a
+ * running legacy workflow. Only navigate to the scoped, read-only details. */
+function ExplicitSetupHandoff({href}:{href:string}){
+  const router=useRouter(),sent=useRef<string|null>(null);
+  useEffect(()=>{if(sent.current!==href){sent.current=href;router.replace(href);}},[href,router]);
+  return <FocusedFlow back={BACK} placement="center" title="Opening deployment record"
+    subtitle="Approval, progress and serving evidence are recorded there."
+    footer={<Link href={href} prefetch={false} className={PRIMARY_LINK}>View deployment record</Link>} />;
 }

@@ -4,6 +4,7 @@
  * the engine for simulated providers or the broker/workflow bridge for linked,
  * verified real providers. Product approval and deletion policies still apply.
  */
+import {isExplicitRelease,explicitReleaseBlocked,explicitReleaseRefusal,EXPLICIT_RELEASE_ONLY} from "@/lib/domain/explicit-release";
 import { z } from "zod";
 import { awsPrivateBetaEnabled } from "@/lib/beta/profile";
 import { privateDeployBlock } from "@/lib/bridge/guided-beta-admission";
@@ -528,6 +529,7 @@ defineAction<DeploymentApproval>({
   input: DeploymentApproval,
   async plan(ctx, input) {
     const d = requireDeployment(ctx, input.deploymentId);
+    if(isExplicitRelease(d))return explicitReleaseBlocked();
     const env = q.environment(d.environmentId);
     const separation = approvalSeparation(ctx, d, env);
     const profileBlock = env && privateDeployBlock(env);
@@ -566,6 +568,7 @@ defineAction<DeploymentApproval>({
     // Resolve first. The engine approves and immediately starts applying, so an
     // unresolved id here is a deployment running in someone else's account.
     const deployment = requireDeployment(ctx, input.deploymentId);
+    if(isExplicitRelease(deployment))return explicitReleaseRefusal();
     // The same rule the plan renders as `blocked`, enforced again here: execute
     // can be called without a plan, and this is the wall.
     const currentEnv = q.environment(deployment.environmentId);
@@ -615,6 +618,7 @@ defineAction<DeploymentRef>({
   input: DeploymentRef,
   plan(ctx, input) {
     const d = requireDeployment(ctx, input.deploymentId);
+    if(isExplicitRelease(d))return explicitReleaseBlocked();
     if (d.guidedReviewHeld) {
       const canRequest = ctx.actor.type === "user" && !ctx.integration && (d.actor.id === ctx.actor.id || roleOf(ctx.actor, ctx.workspaceId) === "admin");
       return { summary: "Cancel the held reservation.", details: ["This releases the environment writer only if the database confirms the deployment was never dispatched. It does not signal a provider or change the serving revision."],
@@ -646,6 +650,7 @@ defineAction<DeploymentRef>({
     // Cancelling someone else's in-flight deployment leaves their environment
     // stranded between two revisions. Resolve inside the tenant first.
     const deployment = requireDeployment(ctx, input.deploymentId);
+    if(isExplicitRelease(deployment))return explicitReleaseRefusal();
     if (deployment.guidedReviewHeld || deployment.executor === "workflow") return cancelWorkflowDeployment(ctx, deployment);
     const engine = await getEngine();
     const d = await engine.cancel(deployment.id);
@@ -706,6 +711,8 @@ function rollbackTarget(
   env: Environment,
   toRevisionId?: string
 ): RollbackTarget {
+  const runs=q.deploymentsOf(env.id);
+  if(runs.some(d=>d.projectId===env.projectId && isExplicitRelease(d) && (d.id===env.activeDeploymentId || d.revisionId===env.deployedRevisionId || d.revisionId===toRevisionId)))return {refusal:EXPLICIT_RELEASE_ONLY};
   if (toRevisionId) {
     try {
       return { revision: requireRollbackTarget(ctx, env, toRevisionId) };

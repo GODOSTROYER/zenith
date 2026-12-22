@@ -13,6 +13,8 @@ import {captureReviewFragment} from "../capture-review-fragment";
 import {svc,step} from "../view/fixtures";
 import {click,flush,mount,text} from "../../screens/platform/render";
 
+type NativeCase="customer-owned"|"zenith-managed";
+let nativeMode:NativeCase|undefined,nativeStatus:Deployment["status"]="awaiting_approval",wrongBoundary="",localOnly=false;
 const {state,nav,refresh}=vi.hoisted(()=>({state:{unknown:false,ambiguous:false,first:false,wrongRun:false,foreignEnv:false,cancelled:false,noPrior:false},nav:{replace:vi.fn(),push:vi.fn(),prefetch:vi.fn()},refresh:vi.fn()}));
 const ws="workspace-studio",pid="portfolio",eid="staging",who="operator",slug="portfolio",clock="2026-12-18T10:06:00.000Z";
 const actor={id:who,name:"Studio operator",type:"user" as const};
@@ -32,6 +34,9 @@ function buildRun(id:string):Deployment {
       state.cancelled?[phase(0,"prepare","done")]:[phase(0,"prepare","done"),phase(1,"release","done"),phase(2,"verify","failed")],
     changeSummary:"Update the portfolio service",createdAt:begin,startedAt:begin,endedAt:at,estCostDeltaUsd:0,actor,outputs:[],executor:"workflow",
     ...(!base&&!state.first&&!state.noPrior?{previousRevisionId:"rev-2"}:{}),...(id===recent?{retryOf:old}:{})};
+  if(nativeMode && id===recent)return {...d,executionProtocol:"explicit-v1",operationId:wrongBoundary==="no-operation" ? undefined : "native-op",
+    ...(wrongBoundary==="held-conflict"?{guidedReviewHeld:true}:{}),...(wrongBoundary==="workspace-row"?{workspaceId:"outside"}:{}),
+    status:nativeStatus,steps:[],outputs:[{key:"host",label:"Untrusted origin",value:"https://not-serving.test",kind:"url"}],changeSummary:"Untrusted status summary"};
   if(state.unknown)return d;
   const requestedPlacement=snapshotRequestedPlacement(d,ws,currentProject,{...environment(),connectionId:oldTarget.id,region:oldTarget.region},revision(n),[oldTarget]);
   if(!requestedPlacement)throw Error("Synthetic requested placement must pass production admission");
@@ -42,7 +47,7 @@ function current(){
   return {project:currentProject,environments:[env],selectedEnv:env,selectedEnvId:env.id,deployments:runs.slice(0,1),revisions,changesets:{},workingIssues:[],findings:[],refresh,setSelectedEnv:vi.fn(),runs};
 }
 let context=current();
-function shell(){return {boot:{workspace:{id:ws},user:{id:who,email:"operator@example.test"},role:"admin",auth:{configured:true},projects:[currentProject],environments:context.environments,
+function shell(){return {boot:{workspace:{id:ws},user:{id:who,email:"operator@example.test"},role:"admin",auth:{configured:!localOnly},projects:[currentProject],environments:context.environments,
   providers:[{id:"aws",displayName:"AWS",available:true}],connections:[nowTarget],edition:{awsPrivate:true}},catalog:[],refresh};}
 vi.mock("@/components/shell/project-context",async original=>({...await original<object>(),useProjectData:()=>context,useProjectDataOptional:()=>context}));
 vi.mock("@/components/shell/shell-context",async original=>({...await original<object>(),useShell:shell,useShellOptional:shell}));
@@ -57,6 +62,14 @@ function transport(input:RequestInfo|URL,init?:RequestInit):Promise<Response>{
     const rows=u.searchParams.get("status")==="succeeded"?context.runs.filter(r=>r.status==="succeeded"):context.runs;
     return Promise.resolve(json({scope,deployments:rows,total:rows.length}));
   }
+  if(nativeMode && u.pathname==="/api/deployments/"+recent+"/verified-release"){
+    const source=u.searchParams.get("source");
+    for(const [k,v] of Object.entries({workspace:ws,principal:who,project:pid,env:eid,revision:"rev-3",operation:"native-op"}))expect(u.searchParams.get(k)).toBe(v);
+    return Promise.resolve(json({scope:{...scope,role:"admin",principalId:who,deploymentId:recent,revisionId:"rev-3",operationId:wrongBoundary==="verified-echo"?"other-op":"native-op"},
+      page:{source,after:0},result:{intent:"deploy",mode:nativeMode,state:"approval_pending",canReviewApproval:true,steps:[],serving:{state:"unverified"},recovery:"prior-not-proven",
+        cleanup:{resources:"not-confirmed",billing:{state:"not-confirmed"}},monitoring:null,journal:{kind:source,state:"unavailable",entries:[],after:null}}}));
+
+  }
   // Screen 15 extends the read-only recovery destination with one GET. This
   // scoped AWS refusal may explain the option; it must not run or plan it.
   const eligibility=/^\/api\/deployments\/([\w-]+)\/retry-eligibility$/.exec(u.pathname);
@@ -69,7 +82,7 @@ function transport(input:RequestInfo|URL,init?:RequestInit):Promise<Response>{
   }
   const detail=/^\/api\/deployments\/([\w-]+)$/.exec(u.pathname);
   if(detail){const wanted=detail[1],d=context.runs.find(r=>r.id===(state.wrongRun?recent:wanted));
-    return Promise.resolve(d?json({scope:{...scope,deploymentId:wanted},deployment:state.foreignEnv?{...d,environmentId:"another-env"}:d}):json({error:{message:"Unavailable"}},404));}
+    return Promise.resolve(d?json({scope:{...scope,deploymentId:wanted},deployment:state.foreignEnv?{...d,environmentId:"another-env"}:wrongBoundary==="protocol-change"?{...d,executionProtocol:undefined}:d}):json({error:{message:"Unavailable"}},404));}
   const rev=/^\/api\/revisions\/rev-(\d+)$/.exec(u.pathname);
   if(rev)return Promise.resolve(json({revision:revision(Number(rev[1]))}));
   if(u.pathname==="/api/environments/"+eid+"/planning-estimates" && u.searchParams.get("kind")==="revision" && ["rev-1","rev-2","rev-3"].includes(u.searchParams.get("revision")??""))
@@ -84,7 +97,7 @@ function transport(input:RequestInfo|URL,init?:RequestInit):Promise<Response>{
   unknown.push(u.pathname);throw Error("Unexpected synthetic route: "+u.pathname);
 }
 let fetcher:ReturnType<typeof vi.fn<typeof transport>>;
-beforeEach(()=>{vi.useFakeTimers({toFake:["Date"]});vi.setSystemTime(new Date(clock));Object.assign(state,{unknown:false,ambiguous:false,first:false,wrongRun:false,foreignEnv:false,cancelled:false,noPrior:false});
+beforeEach(()=>{nativeMode=undefined;nativeStatus="awaiting_approval";wrongBoundary="";localOnly=false;vi.useFakeTimers({toFake:["Date"]});vi.setSystemTime(new Date(clock));Object.assign(state,{unknown:false,ambiguous:false,first:false,wrongRun:false,foreignEnv:false,cancelled:false,noPrior:false});
   context=current();refresh.mockClear();unknown.length=0;window.history.replaceState(null,"","/p/"+slug+"/deploys?env="+eid);fetcher=vi.fn(transport);vi.stubGlobal("fetch",fetcher);});
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
 const start=async(query?:string)=>{context=current();if(query)window.history.replaceState(null,"","/p/"+slug+"/deploys?env="+eid+"&"+query);const el=mount(<DeploysWorkspace/>);await flush();await flush();return el;};
@@ -107,6 +120,33 @@ function expand(el:Element,re:RegExp){const s=find(el,"summary",re);expect(s).to
 async function destination(u:URL,id:string){window.history.replaceState(null,"",u.href);const el=mount(await DetailPage({params:Promise.resolve({deploymentId:id})}));await flush();await flush();return el;}
 
 describe("the actual selected-attempt history workspace",()=>{
+  const watchStreams=()=>{const urls:string[]=[];class Source{readyState=0;constructor(url:string|URL){urls.push(String(url));} addEventListener(){} removeEventListener(){} close(){}}
+    vi.stubGlobal("EventSource",Source);return urls;};
+  it.each(["customer-owned","zenith-managed"] as const)("opens a %s release only in the canonical scoped record; no legacy approval, cancellation, journal, or SSE",async mode=>{
+    nativeMode=mode;nativeStatus=mode==="customer-owned"?"awaiting_approval":"succeeded";const urls=watchStreams(),el=await start();
+    const card=el.querySelector('[aria-label="AWS release record"]');expect(card).not.toBeNull();expect(text(byId(el,recent))).toContain("AWS release");
+    expect(text(el)).not.toMatch(/Untrusted (origin|status summary)|successful deploy|Restore revision|Approve deployment|Cancel deployment|is live/i);
+    expect(card!.querySelectorAll("a")).toHaveLength(1);const anchor=link(card!,/Open release details/i)!;
+    expect(anchor.getAttribute("href")).toBe("/p/portfolio/deploys/"+recent+"?env=staging&view=details");
+    expect(urls).toEqual([]);expect(fetcher.mock.calls.some(([u])=>/verified-release|operations|logs|events|\/revisions\//.test(String(u)))).toBe(false);
+    const dest=await destination(new URL(anchor.href),recent);
+    expect(text(dest.querySelector("h1")!)).toBe("Awaiting independent approval");
+    expect(dest.querySelector('[aria-label="Independent deployment approval"]')).not.toBeNull();
+    expect(text(dest)).toContain("Not verified for this revision.");expect(dest.querySelector('a[href^="https:"]')).toBeNull();
+    expect(urls).toEqual([]);expect(fetcher.mock.calls.some(([u])=>String(u).includes("/"+recent+"/verified-release?"))).toBe(true);
+    expect(fetcher.mock.calls.some(([u])=>/\/logs\?|\/operations\/|\/events|\/revisions\//.test(String(u)))).toBe(false);assertReadOnly(dest);
+  });
+  it.each(["workspace-row","held-conflict","no-operation","protocol-change","local-demo"])("rejects %s before exposing an explicit release or legacy controls",async bad=>{
+    nativeMode="customer-owned";wrongBoundary=bad;localOnly=bad==="local-demo";const urls=watchStreams(),el=await start("deployment="+recent);
+    expect(el.querySelector('[aria-label="AWS release record"]')).toBeNull();expect(link(el,/Open release details|Open local hold details/i)).toBeUndefined();
+    expect(text(el)).not.toMatch(/Untrusted (origin|status summary)|Approve deployment|Cancel deployment/i);expect(urls).toEqual([]);assertReadOnly(el);
+  });
+  it("does not attach an independent approval or private output to a different operation’s evidence",async()=>{
+    nativeMode="zenith-managed";wrongBoundary="verified-echo";const urls=watchStreams(),el=await start(),dest=await destination(new URL(link(el,/Open release details/i)!.href),recent);
+    expect(text(dest)).toMatch(/evidence unavailable/i);expect(dest.querySelector('[aria-label="Independent deployment approval"]')).toBeNull();
+    expect(text(dest)).not.toMatch(/Untrusted|Awaiting independent approval/);expect(urls).toEqual([]);assertReadOnly(dest);
+  });
+
   it("puts the saved failed check, attempt identity, exact journal and historical vs current target in reach",async()=>{
     const el=await start();expect(selected(el)?.dataset.deployment).toBe(recent);const card=region(el);expect(text(card)).toMatch(/Verification failed/i);expect(text(card)).toMatch(/Readiness check returned HTTP 503/i);
     expect(el.textContent).toContain(recent);const times=Array.from(el.querySelectorAll("time")).map(t=>t.dateTime);expect(times).toContain("2026-12-18T10:00:00.000Z");

@@ -1,4 +1,5 @@
 /** Authority shared by the native operation-start CAS and each worker effect; called in the SAME native transaction. */
+import {explicitWorkflowId} from '@/lib/controlplane/explicit-workflow-id';
 import {digest} from '@/lib/controlplane/digest';
 import type {Sql} from '@/lib/controlplane/types';
 import * as leases from '@/lib/controlplane/db/repos/leases';
@@ -58,24 +59,24 @@ export async function assertReleaseStartAuthority(tx:Sql,ref:ExecutionRef,namesp
 }
 /** No workflow start marker or fake 'known run' in an application request suffices. */
 export async function nativeFence(tx:Sql,ref:ExecutionRef,worker:string){
- const [o]=await tx.query<Row>(`select o.fence_token, least(o.lease_until,o.expires_at,l.expires_at) as valid_until from platform.operations o join platform.leases l
+ const [o]=await tx.query<Row>(`select o.fence_token,o.workflow_id,o.recovery_epoch::integer as epoch, least(o.lease_until,o.expires_at,l.expires_at) as valid_until from platform.operations o join platform.leases l
  on l.workspace_id=o.workspace_id and l.scope=o.lease_scope and l.fence_token=o.fence_token
- where o.workspace_id=$1 and o.project_id=$2 and o.environment_id=$3 and o.id=$4 and o.status='running' and o.workflow_id=$5 and o.lease_scope=$6
- and o.lease_holder=$7 and l.holder=$8 and l.released_at is null and o.recovery_epoch=platform.current_recovery_epoch() and
+ where o.workspace_id=$1 and o.project_id=$2 and o.environment_id=$3 and o.id=$4 and o.status='running' and o.lease_scope=$5
+ and o.lease_holder=$6 and l.holder=$7 and l.released_at is null and o.recovery_epoch=platform.current_recovery_epoch() and
  least(o.lease_until,o.expires_at,l.expires_at)>clock_timestamp() and o.proposal->'input'->>'executionProtocol'='explicit-v1' for share of o,l`,
- [ref.workspaceId,ref.projectId,ref.environmentId,ref.operationId,'op-'+ref.operationId,'env:'+ref.environmentId,worker,'explicit:'+ref.operationId]);
- return o&&n(o.fence_token)>0?o:null;
+ [ref.workspaceId,ref.projectId,ref.environmentId,ref.operationId,'env:'+ref.environmentId,worker,'explicit:'+ref.operationId]);
+ return o&&n(o.fence_token)>0&&o.workflow_id===explicitWorkflowId(ref.operationId,n(o.epoch))?o:null;
 }
-export async function observedStart(tx:Sql,ref:ExecutionRef,runId?:string){
+export async function observedStart(tx:Sql,ref:ExecutionRef,runId?:string,actualWorkflowId?:string){
  const {get}=await import('@/lib/controlplane/db/repos/workflow-start-intents');
  const i=await get(tx,ref.workspaceId,ref.operationId);
  if(!i||i.phase!=='acknowledged')return null;
  if(!temporalRunId(i.run_id)||!uuid(i.attempt_id)||(runId!==undefined&&runId!==i.run_id)||!hash(i.evidence_digest)||!Number.isFinite(millis(i.observed_start_at))||
- i.binding.kind!=='explicitRelease'||i.binding.workflowId!=='op-'+ref.operationId||i.binding.workflowType!=='explicitAwsReleaseWorkflow'||digest(i.binding.arguments)!==digest(ref)||
+ i.binding.kind!=='explicitRelease'||i.binding.workflowId!==explicitWorkflowId(ref.operationId,i.binding.recoveryEpoch??0)||(actualWorkflowId!==undefined&&actualWorkflowId!==i.binding.workflowId)||i.binding.workflowType!=='explicitAwsReleaseWorkflow'||digest(i.binding.arguments)!==digest(ref)||
  i.evidence_digest!==digest({format:'zenith.workflow-start-readback.v1',bindingDigest:i.binding_digest,attemptId:i.attempt_id,runId:i.run_id,startedAt:new Date(millis(i.observed_start_at)).toISOString()}))return deny('denied');
  const [match]=await tx.query(`select 1 from zenith_execution.requests r join zenith_execution.policies p using(workspace_id,project_id,environment_id,mode)
  join platform.operations o on o.workspace_id=r.workspace_id and o.id=r.operation_id
  where r.operation_id=$1 and p.enabled and p.temporal_namespace=$2 and p.endpoint_digest=$3 and p.task_queue=$4 and o.proposal_digest=$5 and o.input_digest=$6
- and r.review_digest=o.proposal->'input'->>'reviewDigest' for share of p,o`,[ref.operationId,i.binding.namespace,i.binding.endpointDigest,i.binding.taskQueue,i.binding.proposalDigest,i.binding.inputDigest]);if(!match)return deny('denied');
+ and o.workflow_id=$7 and o.recovery_epoch=$8 and o.recovery_epoch=platform.current_recovery_epoch() and r.review_digest=o.proposal->'input'->>'reviewDigest' for share of p,o`,[ref.operationId,i.binding.namespace,i.binding.endpointDigest,i.binding.taskQueue,i.binding.proposalDigest,i.binding.inputDigest,i.binding.workflowId,i.binding.recoveryEpoch??0]);if(!match)return deny('denied');
  return i;
 }

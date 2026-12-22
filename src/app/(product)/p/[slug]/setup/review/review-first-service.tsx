@@ -34,6 +34,7 @@ import { runInline } from "@/lib/client/setup-first-service";
 import { contentHash } from "@/lib/domain/hash";
 import { v1View } from "@/lib/resources/upgrade";
 import { money } from "@/lib/view/cost";
+import {journalId} from "@/lib/view/deployment-log-journal";
 import { serviceKindOf } from "@/lib/view/service-kind";
 import { deployControl, reviewCardModel } from "@/lib/view/setup-first-service";
 import { LinkButton } from "../_parts/link-button";
@@ -175,6 +176,20 @@ export function ReviewFirstService({localRehearsal=false,privateAws=false,execut
     ? boot.deployments?.filter(d=>d.projectId===projectId && d.environmentId===env.id &&
       (env.activeDeploymentId?d.id===env.activeDeploymentId:!!env.deployedRevisionId && d.revisionId===env.deployedRevisionId)) ?? [] : [];
   const currentRun = matches.length===1?matches[0]:undefined;
+  // The product's legacy "planning"/"succeeded" label is not execution or serving
+  // evidence. The scoped canonical record decides approval, progress and recovery.
+  if ((model.empty || !model.lead) && currentRun?.executionProtocol === "explicit-v1" && currentRun.guidedReviewHeld !== true) {
+    const verified = boot?.auth.configured === true && journalId(boot.user?.id) &&
+      ["viewer","editor","admin"].includes(boot.role ?? "") && currentRun.executor === "workflow" &&
+      [currentRun.id,currentRun.revisionId,currentRun.operationId].every(journalId);
+    const target = verified ? href(`deploys/${encodeURIComponent(currentRun.id)}`,{env:env.id,view:"details"}) : undefined;
+    return <FocusedFlow ground="dots" back={back} title="Review changes">
+      <EmptyState title={target ? "Deployment request on record" : "Deployment record unavailable"}
+        body={target ? "Open the release record to check approval, progress and serving evidence." : "The deployment record could not be verified for this workspace."}
+        action={target ? <LinkButton href={target}>View deployment record</LinkButton> : undefined}
+        secondaryAction={<LinkButton href={href("")} variant="link">Open the canvas</LinkButton>} />
+    </FocusedFlow>;
+  }
   if (model.empty || !model.lead)
     return (
       <FocusedFlow ground="dots" back={back} topActions={topActions} title="Review changes" subtitle={model.subtitle}>

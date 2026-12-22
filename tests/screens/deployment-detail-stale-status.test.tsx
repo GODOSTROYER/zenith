@@ -21,6 +21,8 @@ vi.mock("@/lib/client/api", () => ({
 }));
 vi.mock("next/link", () => ({ default: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({boot:{workspace:{id:"w"},role:"admin",user:{id:stream.actor},auth:{configured:true},connections:[]}}) }));
+vi.mock("@/components/shell/project-context",async orig=>({...await orig<typeof import("@/components/shell/project-context")>(),
+  useProjectDataOptional:()=>({project:{id:"p",workspaceId:"w",slug:"atlas"},selectedEnvId:"env",environments:[{id:"env",projectId:"p"}]})}));
 vi.mock("@/components/deploy/caller-role", () => ({ useRequiredRole: () => ({ known: true, role: "admin" }), roleAllows: () => true, roleReason: () => "" }));
 vi.mock("@/components/deploy/operation-review", () => ({ useOperationApprovalRoute: () => ({ kind: "none" }) }));
 vi.mock("@/components/screens/connected-detail", () => ({ ConnectedDetail: () => null }));
@@ -99,4 +101,19 @@ it("remounts even for same-revision retries and rejects old callbacks after acto
 });
 it("cannot subscribe to a foreign or invalid attempt record even on direct render",()=>{
   render({...succeeded,projectId:"foreign"});expect(stream.urls).toEqual([]);expect(host.textContent).toContain("unavailable");
+});
+
+it("unmounts ordinary live history on an explicit snapshot and discards its pending status and replay callbacks",()=>{
+  const ordinary:Deployment={...succeeded,status:"applying",executor:"workflow",operationId:"op-native"};
+  render(ordinary);
+  const prevEvent=stream.onEvent,prevDone=stream.onDone;
+  expect(stream.urls.some(url=>url?.endsWith("/dep-4/events"))).toBe(true);
+  const calls=stream.urls.length;
+  render({...ordinary,executionProtocol:"explicit-v1",changeSummary:"unverified status"});
+  expect(host.querySelector('[aria-label="AWS release record"]')).not.toBeNull();
+  expect(stream.urls).toHaveLength(calls);
+  act(()=>prevEvent?.("status",{type:"status",deploymentId:"dep-4",seq:99,status:"succeeded"}));
+  act(()=>prevDone?.());
+  expect(host.textContent).not.toMatch(/succeeded|cancel deployment|unverified status/i);
+  expect(stream.after).not.toHaveBeenCalled();
 });

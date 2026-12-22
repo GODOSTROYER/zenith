@@ -50,7 +50,7 @@ export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus
     return <PageLayout width="view"><p role="status" className="text-sm text-ink-mute">Deployment history unavailable for the selected environment.</p></PageLayout>;
   if(requested!==null&&!reviewRecordId(requested))return <PageLayout width="view"><p role="status">This deployment link is unavailable.</p></PageLayout>;
   // Unmount the whole stateful boundary, including the stream and any confirmation, before a new selection can paint.
-  return <ScopedHistory key={JSON.stringify([ws,actor,boot?.role,projectId,env.id,requested,explicitEnv])}
+  return <ScopedHistory key={JSON.stringify([ws,actor,boot?.role,boot?.auth?.configured,projectId,env.id,requested,explicitEnv])}
     shell={shell} selectedEnv={selected} workspaceId={ws} requested={requested} explicitEnv={explicitEnv}
     logTarget={search.get("section")==="log"?requested:null} liveDeployments={deployments} modeStatus={modeStatus}/>;
 }
@@ -61,12 +61,15 @@ function ScopedHistory({modeStatus,shell,selectedEnv,workspaceId,requested,expli
 }){
   const {data,env,projectId,slug,refresh,setSelectedEnv}=selectedEnv;
   const envId=env?.id;
+  const signedNative=shell.boot?.auth?.configured===true && reviewRecordId(shell.boot.user?.id);
   const scope=useMemo<HistoryScope|undefined>(()=>envId?{workspaceId,projectId,environmentId:envId}:undefined,[workspaceId,projectId,envId]);
   const knownEnvironments=JSON.stringify(data.environments.filter(e=>e.projectId===projectId).map(e=>e.id).sort());
   const readPage=useCallback(async(url:string)=>{
     if(!scope)throw historyUnavailable();
-    return checkedHistoryPage(scope,await api<DeploymentPage>(url,{headers:{"x-zenith-workspace":workspaceId}}));
-  },[scope,workspaceId]);
+    const page=checkedHistoryPage(scope,await api<DeploymentPage>(url,{headers:{"x-zenith-workspace":workspaceId}}));
+    if(!signedNative && page.deployments.some(d=>d.executionProtocol==="explicit-v1"))throw historyUnavailable();
+    return page;
+  },[scope,workspaceId,signedNative]);
   const [loadedList, setList] = useState<Deployment[]>();
   const [loadedBase, setLoadedBase] = useState<string>();
   const [total, setTotal] = useState(0);
@@ -101,13 +104,14 @@ function ScopedHistory({modeStatus,shell,selectedEnv,workspaceId,requested,expli
       .then((reply) => {
         if (!alive || manualChoice.current) return;
         const deployment=checkedRequestedAttempt(scope,requested,reply,JSON.parse(knownEnvironments),explicitEnv);
+        if(deployment.executionProtocol==="explicit-v1" && !signedNative)throw historyUnavailable();
         setLinkedDeployment(deployment);
         setSelectedId(deployment.id);
         if(deployment.environmentId!==scope.environmentId)selectEnv.current(deployment.environmentId);
       })
       .catch(() => { if (alive && !manualChoice.current) setLinkedError(historyUnavailable()); });
     return () => { alive = false; };
-  }, [scope, requested, knownEnvironments, explicitEnv,workspaceId]);
+  }, [scope, requested, knownEnvironments, explicitEnv,workspaceId,signedNative]);
 
   // Only a different environment drops the selection and the list; a reload
   // after a deploy settles must not yank the operator off the card they are
@@ -215,7 +219,10 @@ function ScopedHistory({modeStatus,shell,selectedEnv,workspaceId,requested,expli
     );
 
   const liveDeployment = liveDeploymentOf(list, env) ?? (linkedDeployment && liveDeploymentOf([linkedDeployment], env));
-  const stopped = stoppedPointer(list);
+  const explicitSelection=selected?.executionProtocol==="explicit-v1";
+  const showLegacyRestore=!explicitSelection && liveDeployment?.executionProtocol!=="explicit-v1" && !error && !linkedError && !conflict && (!requested || !!selected);
+  const hasExplicit=explicitSelection||list?.some(d=>d.executionProtocol==="explicit-v1");
+  const stopped = list?.[0]?.executionProtocol==="explicit-v1" ? undefined : stoppedPointer(list);
   const connection = shell?.boot?.connections.find((c) => c.id === env.connectionId);
   const cost = data.changesets?.[env.id]?.cost;
   const selectLatest = liveDeployment
@@ -261,12 +268,12 @@ function ScopedHistory({modeStatus,shell,selectedEnv,workspaceId,requested,expli
             <LinkButton href={sourceHref} icon={<GitBranch className="h-4 w-4" aria-hidden="true" />}>Source activity</LinkButton>
             <LinkButton href={auditHref} icon={<History className="h-4 w-4" aria-hidden="true" />}>Audit log</LinkButton>
             {stoppedLink}
-            <LinkButton href={restoreHref} icon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}>Restore revision</LinkButton>
+            {showLegacyRestore && <LinkButton href={restoreHref} icon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}>Restore revision</LinkButton>}
           </nav>
         </div>
         <p className="mt-3 hidden flex-wrap items-center gap-x-2 text-[14px] leading-6 text-ink-mute sm:flex">
           <span>{env.name}</span>
-          {successCount !== undefined && (
+          {hasExplicit && list ? <><span aria-hidden="true" className="text-ink-faint">/</span><span>{total} deployment record{total===1?"":"s"}</span></> : list && !error && !conflict && !linkedError && successCount !== undefined && (
             <>
               <span aria-hidden="true" className="text-ink-faint">/</span>
               <span>{successCount} successful deployment{successCount === 1 ? "" : "s"}</span>
@@ -294,9 +301,9 @@ function ScopedHistory({modeStatus,shell,selectedEnv,workspaceId,requested,expli
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
           {stoppedLink}
-          <LinkButton href={restoreHref} icon={<RotateCcw className="h-4 w-4" aria-hidden="true" />} className={stopped ? "" : "col-span-2"}>
+          {showLegacyRestore && <LinkButton href={restoreHref} icon={<RotateCcw className="h-4 w-4" aria-hidden="true" />} className={stopped ? "" : "col-span-2"}>
             Restore revision
-          </LinkButton>
+          </LinkButton>}
         </nav>
       </header>
 

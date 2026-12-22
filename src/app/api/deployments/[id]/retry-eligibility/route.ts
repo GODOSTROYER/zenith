@@ -31,7 +31,7 @@ export const GET=route<{id:string}>({storedRecordReadOnly:true,errorResponse:fai
       throw new ApiError("Retry check unavailable.",403);
     const ps=d.projects.filter(x=>x.id===projectId),es=d.environments.filter(x=>x.id===environmentId),runs=d.deployments.filter(x=>x.id===id);
     if(ps.length!==1||ps[0].workspaceId!==workspaceId||es.length!==1||es[0].projectId!==projectId||runs.length!==1||
-      runs[0].projectId!==projectId||runs[0].environmentId!==environmentId||runs[0].revisionId!==revisionId)throw hidden();
+      runs[0].projectId!==projectId||runs[0].environmentId!==environmentId||runs[0].executionProtocol==="explicit-v1"||runs[0].revisionId!==revisionId)throw hidden();
     return {workspaceId,principalId,role,projectId,environmentId,deploymentId:id,revisionId};
   }
   const before=authorize(),ctx=buildCtx({projectId,environmentId},{id:before.principalId,type:"user",name:"Workspace member"});

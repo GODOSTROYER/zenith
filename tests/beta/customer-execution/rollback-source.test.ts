@@ -16,7 +16,7 @@ const witness={format:'zenith.staged-github-source.v1',workspaceId:sc.workspaceI
 const next={...witness,commitSha:B,contextDigest:digest('B context')};
 const manifest={version:1,services:[{id:'web',source:src,kind:'web',name:'portfolio',port:8080,healthPath:'/healthz',env:[]}],resources:[],routes:[],bindings:[]};
 const cap={v:1,source:g,requirements:req,runtime:{port:8080,healthPath:'/healthz',variables:[],secrets:[],egress:[]},requirementsDigest:digest(req),manifestDigest:digest(manifest),secretSetDigest,configDigest};
-const p={accountId:'333333333333',region:'ap-south-1',digest:digest('profile-v3'),targetDigest:digest('customer-target')};
+const p={accountId:'333333333333',region:'ap-south-1' as const,digest:digest('profile-v3'),targetDigest:digest('customer-target')};
 const c:StageClaim={...sc,operationId:'restore-operation',revisionId:'restore-revision',deploymentId:'restore-deployment',mode:'customer-owned',stage:'provision',generation:3,claimId:'256033a7-cc23-4505-b302-b69ff9eca684',operationFence:8,sourceDigest:digest(witness),targetDigest:p.targetDigest,requirementsDigest:digest(req),configDigest,secretSetDigest,policyDigest:digest('policy'),providerPolicyDigest:p.digest,reviewDigest:digest('review'),artifactDigest:'sha256:'+digest('oci-A'),previousRevisionId:'revision-B',validUntil:new Date(Date.now()+60000).toISOString(),
  rollback:{currentDeploymentId:'deploy-B',currentRevisionId:'revision-B',previousOperationId:'operation-A',priorRevisionId:'revision-A',retainedReceiptDigest:digest('restore approval')}};
 const exact=(values:readonly unknown[],want:readonly unknown[])=>JSON.stringify(values)===JSON.stringify(want);

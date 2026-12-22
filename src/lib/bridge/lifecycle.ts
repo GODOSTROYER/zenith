@@ -4,6 +4,7 @@
  * Temporal start is idempotent by operation id. A start timeout is uncertain,
  * not proof that nothing ran. The DB operation is authoritative for signals.
  */
+import {isExplicitRelease,explicitReleaseBlocked,explicitReleaseRefusal} from "@/lib/domain/explicit-release";
 import type { ActionContext, ActionPlan, ActionResult } from "@/lib/actions/core";
 import { principalFromAction } from "@/lib/capabilities/action-bridge";
 import { isBrokerError } from "@/lib/capabilities/errors";
@@ -36,7 +37,7 @@ async function detailFor(ctx: ActionContext, d: Deployment) {
   const detail = await broker.getOperationDetail({ workspaceId: ctx.workspaceId, operationId: d.operationId!, principal: principalFromAction(ctx) });
   const op = detail.operation;
   const input = op.proposal.input as { revisionId?: unknown; deploymentId?: unknown } | null;
-  if (op.projectId !== d.projectId || op.environmentId !== d.environmentId || input?.deploymentId !== d.id || input?.revisionId !== d.revisionId) throw new Error("Deployment operation mismatch.");
+  if (isExplicitRelease(op.proposal.input) || op.projectId !== d.projectId || op.environmentId !== d.environmentId || input?.deploymentId !== d.id || input?.revisionId !== d.revisionId) throw new Error("Deployment operation mismatch.");
   return { broker, op };
 }
 
@@ -50,6 +51,7 @@ function heldReviewRefusal(d: Deployment): ActionResult {
 // cross-process fence; another process's already_claimed never starts a workflow.
 type G = typeof globalThis & { __zenithBridgeStarts?: Map<string, Promise<ActionResult>> };
 export function beginWorkflow(ctx: ActionContext, d: Deployment): Promise<ActionResult> {
+  if (isExplicitRelease(d)) return Promise.resolve(explicitReleaseRefusal());
   if (d.guidedReviewHeld) return Promise.resolve(heldReviewRefusal(d));
   const starts = (globalThis as G).__zenithBridgeStarts ??= new Map();
   const key = `${ctx.workspaceId}:${d.operationId}`;
@@ -149,6 +151,7 @@ async function start(ctx: ActionContext, d: Deployment): Promise<ActionResult> {
 
 const browserFix = "Workflow approval requires a browser session. Use the web app to review the platform operation; bearer tokens, integrations and Navigator cannot approve it.";
 export async function workflowApprovalPlan(ctx: ActionContext, d: Deployment): Promise<ActionPlan> {
+  if (isExplicitRelease(d)) return explicitReleaseBlocked();
   if (d.guidedReviewHeld) return { summary: "Deployment held.", details: [heldReviewMessage], costDeltaUsd: d.estCostDeltaUsd,
     risk: "high", warnings: [], blocked: heldReviewMessage, requiresApproval: false };
   const plan: ActionPlan = { summary: "Approve the platform operation and apply this deployment.", details: ["Approval is routed through the platform operation; approve starts a real change in the customer's cloud.", d.changeSummary], costDeltaUsd: d.estCostDeltaUsd, risk: "high", warnings: [], requiresApproval: false };
@@ -167,6 +170,7 @@ export async function workflowApprovalPlan(ctx: ActionContext, d: Deployment): P
 }
 
 export async function approveWorkflowDeployment(ctx: ActionContext, d: Deployment, reviewedPlanDigest?: string, reviewedSemanticsDigest?: string): Promise<ActionResult> {
+  if (isExplicitRelease(d)) return explicitReleaseRefusal();
   if (d.guidedReviewHeld) return heldReviewRefusal(d);
   if (ctx.actor.type !== "user" || ctx.integration) return { ok: false, summary: "Approval refused.", error: browserFix };
   const session = await bridgeDeps().browserSession(ctx);
@@ -205,7 +209,7 @@ export async function approveWorkflowDeployment(ctx: ActionContext, d: Deploymen
 async function startParkedDeployment(op: OperationView, approver: Principal): Promise<{ delivered: boolean; reason?: "not_found" | "unavailable" } | undefined> {
   const d = db().deployments.find((x) => x.operationId === op.id);
   if (!d) return { delivered: false, reason: "not_found" };
-  if (d.guidedReviewHeld) return { delivered: false, reason: "unavailable" };
+  if (isExplicitRelease(d) || d.guidedReviewHeld) return { delivered: false, reason: "unavailable" };
   // Same guards as the product approval: an already-started workflow is not started again.
   if (d.workflowStartedAt) return { delivered: true };
   if (privateWorkflowBlock()) return { delivered: false, reason: "unavailable" };
@@ -216,6 +220,7 @@ async function startParkedDeployment(op: OperationView, approver: Principal): Pr
 
 /** Signalling only wakes the workflow; a failed delivery does not undo the decision. */
 export async function deliverPlanApproval(op: OperationView, approver?: Principal): Promise<{ delivered: boolean; reason?: "not_found" | "unavailable" | "pending" } | undefined> {
+  if (isExplicitRelease(op.proposal.input)) return {delivered:false,reason:"unavailable"};
   if (op.capability === "infrastructure.destroy" && !approvalRoundOf(op) && ["approved", "queued"].includes(op.status)) {
     return (await import("./destroy")).startApprovedDestroy(op);
   }
@@ -228,6 +233,7 @@ export async function deliverPlanApproval(op: OperationView, approver?: Principa
 }
 
 export async function cancelWorkflowDeployment(ctx: ActionContext, d: Deployment): Promise<ActionResult> {
+  if (isExplicitRelease(d)) return explicitReleaseRefusal();
   if (d.guidedReviewHeld) return isPostgres() ? cancelReviewedHold(ctx, d) : heldReviewRefusal(d);
   if (["succeeded", "failed", "cancelled", "rolled_back"].includes(d.status)) return { ok: false, summary: "Cancellation refused.", error: `This deployment is ${d.status}; it cannot be cancelled.` };
   try {

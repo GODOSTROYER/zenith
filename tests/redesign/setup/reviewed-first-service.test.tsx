@@ -11,7 +11,7 @@ vi.mock("@/components/screens/action-confirm", () => ({ActionConfirm: (props: Ac
   props.open ? <div data-dialog-role={props.actionId} data-retry-id={(props.input as {deploymentId:string}).deploymentId}
     data-confirm={props.typeToConfirm}>{props.description}</div> : null}));
 vi.mock("@/components/deploy/caller-role", () => ({useRequiredRole: () => "editor"}));
-const state = vi.hoisted(() => ({ token: "a".repeat(64), role:"admin", principal:"person", workspace:"team", envProject:"p", awsShape:"none",authConfigured:true, empty:false, active:"", runningRev:"", runs:[] as {id:string;projectId:string;environmentId:string;revisionId:string;guidedReviewHeld?:boolean}[], plan: vi.fn(), run: vi.fn(), push: vi.fn(), refresh: vi.fn() }));
+const state = vi.hoisted(() => ({ token: "a".repeat(64), role:"admin", principal:"person", workspace:"team", envProject:"p", awsShape:"none",authConfigured:true, empty:false, active:"", runningRev:"", runs:[] as {id:string;projectId:string;environmentId:string;revisionId:string;guidedReviewHeld?:boolean;executionProtocol?:"explicit-v1";executor?:"workflow";operationId?:string}[], plan: vi.fn(), run: vi.fn(), push: vi.fn(), refresh: vi.fn() }));
 const manifest: Manifest = { ...emptyManifest(), services: [{
   id: "web", name: "Portfolio", kind: "web", source: { type: "image", image: "example.local/portfolio:1" },
   size: "small", replicas: 1, port: 3000, env: [], ownership: "managed",
@@ -66,6 +66,18 @@ describe("first-service reviewed apply", () => {
     await draw(true);expect(host.textContent).toContain("Local hold on record");expect(host.textContent).not.toContain("what Rehearsal runs");
     expect([...host.querySelectorAll("a")].find(a=>a.textContent==="View local hold")?.getAttribute("href")).toBe("/p/portfolio/deploys/held?env=sandbox&view=details");
     state.runs[1]={...state.runs[1],projectId:"other"};await draw(true);expect(host.textContent).not.toContain("View local hold");expect(host.querySelector('a[href*="setup/deploy/"]')).toBeNull();
+  });
+  it("uses canonical AWS evidence for the exact current explicit request without claiming the draft is running",async()=>{
+    state.empty=true;state.active="native-request";state.awsShape="selected";
+    state.runs=[{id:"native-request",projectId:"p",environmentId:"sandbox",revisionId:"new-revision",executionProtocol:"explicit-v1",executor:"workflow",operationId:"op-1"}];
+    await draw(false,true,true);expect(host.textContent).toContain("Deployment request on record");
+    expect(host.textContent).not.toMatch(/what Rehearsal runs|Deploying service/);
+    expect([...host.querySelectorAll("a")].find(a=>a.textContent==="View deployment record")?.getAttribute("href")).toBe("/p/portfolio/deploys/native-request?env=sandbox&view=details");
+    expect(host.querySelector('a[href*="/setup/deploy/"]')).toBeNull();expect(state.plan).not.toHaveBeenCalled();expect(state.run).not.toHaveBeenCalled();
+    state.runs[0]={...state.runs[0],operationId:undefined};await draw(false,true,true);
+    expect(host.textContent).toContain("Deployment record unavailable");expect(host.querySelector('a[href*="view=details"]')).toBeNull();
+    state.runs[0]={...state.runs[0],operationId:"op-1",projectId:"foreign"};await draw(false,true,true);
+    expect(host.querySelector('a[href*="native-request"]')).toBeNull();
   });
   it("sends the card snapshot to plan, preserving one request after a dropped response", async () => {
     state.run.mockResolvedValueOnce({ok:false, message:"Response unavailable."}).mockResolvedValueOnce({ok:true, summary:"Existing deployment.", data:{deploymentId:"dep"}});

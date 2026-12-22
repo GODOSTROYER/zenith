@@ -13,7 +13,7 @@ function readTrustedLocal(port:number,path:string){return new Promise<{status?:n
  const req=get({hostname:'127.0.0.1',port,path,timeout:2500,agent:false},res=>{let text='';res.setEncoding('utf8');res.on('data',d=>{if(text.length>2048){req.destroy(Error('Fixture response too large'));return;}text+=d;});res.on('end',()=>resolve({status:res.statusCode,text}));});
  req.once('timeout',()=>req.destroy(Error('Fixture did not answer')));req.once('error',reject);
 });}
-export async function portfolioArchiveFiles(release:'A'|'B'='A'){
+export async function portfolioArchiveFiles(release:'A'|'B'|'C'='A'){
  if(process.env.NODE_ENV!=='test'||process.arch!=='x64'||process.platform!=='linux')throw Error('Opt-in fixture requires owned Linux/amd64 compiler.');
  const dir=await mkdtemp(join(tmpdir(),'zenith-portfolio-fixture-')),app=join(dir,'app');
  try{

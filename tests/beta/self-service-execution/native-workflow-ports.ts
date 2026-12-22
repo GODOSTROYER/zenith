@@ -25,7 +25,7 @@ import {installOfflineServingReader} from './native-serving-transport';
 import {worker,type seedBothExecutionPolicies} from './joined-setup.fixture';
 
 export async function integratedTestWorkers(db:PlatformDbHandle,policies:Awaited<ReturnType<typeof seedBothExecutionPolicies>>,source:Map<string,StagedGithubSourceWitness>,archive:Buffer,elf:Buffer){
- const img=isolatedFixtureImage('amd64',undefined,elf),observations=installOfflineServingReader(db);
+ const img=isolatedFixtureImage('amd64',undefined,Buffer.from(elf)),observations=installOfflineServingReader(db);
  const customer=customerPhaseCTransport({image:img,sourceArchive:archive});
  for(const w of source.values())if(w.workspaceId===policies.customer.scope.workspaceId)customer.trackSource(digest(w),{image:img,archive});
  const cd=createBrokerBoundFixtureCustomerStageAdapter(db,worker,customer.ports);
@@ -42,7 +42,7 @@ export async function integratedTestWorkers(db:PlatformDbHandle,policies:Awaited
  const arn=base.taskDefinitionArn,sarn=snapshot.services[0].serviceArn;
  const material=new Map<string,{archive:Buffer;image:typeof img;source:StagedGithubSourceWitness}>();
  for(const w of source.values())material.set(digest(w),{archive,image:img,source:w});
- const addScopedSource=(w:StagedGithubSourceWitness,a:Buffer,elf:Buffer,mode:ExecutionMode)=>{const image=isolatedFixtureImage('amd64',undefined,elf);
+ const addScopedSource=(w:StagedGithubSourceWitness,a:Buffer,elf:Buffer,mode:ExecutionMode)=>{const image=isolatedFixtureImage('amd64',undefined,Buffer.from(elf));
   if(mode==='customer-owned'){if(w.workspaceId!==policies.customer.scope.workspaceId)throw Error('Wrong customer source');customer.trackSource(digest(w),{image,archive:a});}
   else{if(w.workspaceId!==aa.scope.workspaceId)throw Error('Wrong managed source');material.set(digest(w),{archive:a,image,source:w});betaImages.add(image.imageDigest);}
   return image;};
@@ -70,6 +70,8 @@ export async function integratedTestWorkers(db:PlatformDbHandle,policies:Awaited
    obs.taskDefinitions=[structuredClone(def)];obs.tasks[0].taskDefinitionArn=a;obs.tasks[0].containers[0].image=image;obs.tasks[0].containers[0].imageDigest=im;
    obs.services[0].taskDefinition=a;obs.services[0].deployments[0].taskDefinition=a;obs.images[0].imageDigest=im;return obs;}
  };
+ // Independent test assertions only: each selected historical restore must resolve to its actual original build.
+ const retainedOrigins=new Map<string,{operationId:string;revisionId:string}>(),observedOrigins=new Map<string,{operationId:string;revisionId:string}>();
  const last=new Map<string,string>(),events:{mode:ExecutionMode;stage:string;op:string;verb:string;status:string}[]=[];
  const wrap=(mode:ExecutionMode,verb:'execute'|'observe'):ExecutionStageAdapter['execute']=>async c=>{
   const prior=last.get(c.operationId);if(prior==='verify:observed'&&c.stage!=='verify')throw Error('Stage executed after publish');
@@ -88,14 +90,15 @@ export async function integratedTestWorkers(db:PlatformDbHandle,policies:Awaited
    }
    if(mode==='customer-owned'){
     if(c.rollback&&c.stage==='provision'){
-     const prior=c.rollback.previousOperationId;
+     const prior=c.rollback.previousOperationId,expected=retainedOrigins.get(prior)??{operationId:prior,revisionId:c.rollback.priorRevisionId};
      // A later committed source exists and is deliberately not the rollback input.
      // Open the actual protected receipt inside the still-current worker fence;
      // historical manifest data alone cannot yield that context or authority.
      const verdict=await db.tx(async tx=>{const ctx=await readCustomerRunContext(tx,c);
       if(!ctx)return {source:false,artifact:false,original:false};
       const original=await readRetainedCustomerArtifact(tx,c,ctx);
-      return {source:digest(ctx.source)===c.sourceDigest,artifact:original?.proof.body.imageDigest===c.artifactDigest,original:original?.original.operationId===prior};});
+      if(original)observedOrigins.set(c.operationId,{operationId:original.original.operationId,revisionId:original.original.revisionId});
+      return {source:digest(ctx.source)===c.sourceDigest,artifact:original?.proof.body.imageDigest===c.artifactDigest,original:original?.original.operationId===expected.operationId&&original?.original.revisionId===expected.revisionId};});
      if(!verdict.source||!verdict.artifact||!verdict.original)throw Error('Scoped retained customer artifact unavailable '+JSON.stringify(verdict));
     }
     out=await cd[verb](c);
@@ -112,7 +115,7 @@ export async function integratedTestWorkers(db:PlatformDbHandle,policies:Awaited
   }
   last.set(c.operationId,c.stage+':'+out.kind);events.push({mode,stage:c.stage,op:c.operationId,verb,status:out.kind});return out;
  };
- return {resolve:(m:ExecutionMode):ExecutionStageAdapter=>({execute:wrap(m,'execute'),observe:wrap(m,'observe')}),events,mcalls,customer,tr,observations,image:img,addScopedSource,
+ return {resolve:(m:ExecutionMode):ExecutionStageAdapter=>({execute:wrap(m,'execute'),observe:wrap(m,'observe')}),events,mcalls,customer,tr,observations,image:img,addScopedSource,retainedOrigins,observedOrigins,
   retained(mode:ExecutionMode){
    if(mode==='zenith-managed')return {retainedObserver,revokedLayers,images};
    const p=policies.customer,archive=customer.archiveFor(p.accountId,p.region,p.repositoryName);if(!archive)throw Error('No recorded customer provider history');

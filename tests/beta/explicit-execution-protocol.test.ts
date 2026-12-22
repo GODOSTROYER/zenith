@@ -24,10 +24,11 @@ function target(s:Scope){return {target:{...s,kind:'customer-owned',region:'ap-s
 const targetDigest=(s:Scope)=>{const w=target(s);return digest({target:w.target,witness:w.digest});};
 vi.mock('@/lib/sources/github/release-source-witness',()=>({readReviewedGithubSource:async()=>({ok:true,digest:h.source,witness:{commitSha:h.commit}})}));
 vi.mock('@/lib/beta/release-intake/evidence',()=>({storedEvidence:{target:async(_:Sql,s:Scope,mode:string)=>mode==='customer-owned'?target(s):null}}));
-vi.mock('@/lib/beta/customer-execution/policy',()=>({allowsCustomerExecutionEgress:async()=>h.qualifiedEgress,readCustomerExecutionPolicy:async(_:Sql,s:Scope)=>({port:h.customerPort,egressSetDigest:digest(['customer-runtime.egress.v1',[]]),digest:h.driver,targetDigest:targetDigest(s),validUntil:'2098-01-01T00:00:00.000Z'})}));
+vi.mock('@/lib/beta/customer-execution/policy',()=>({allowsCustomerExecutionEgress:async()=>h.qualifiedEgress,readCustomerExecutionPolicy:async(_:Sql,s:Scope)=>({accountId:'333333333333',region:'ap-south-1',repositoryUri:'333333333333.dkr.ecr.ap-south-1.amazonaws.com/fixture',port:h.customerPort,egressSetDigest:digest(['customer-runtime.egress.v1',[]]),digest:h.driver,targetDigest:targetDigest(s),validUntil:'2098-01-01T00:00:00.000Z'})}));
 vi.mock('@/lib/beta/trusted-release/enrollment',()=>({readServingEnrollment:async()=>({digest:'0'.repeat(64),validUntil:'2098-01-01T00:00:00.000Z'})}));
 vi.mock('@/lib/beta/execution-config',()=>({inspectExecutionConfiguration:async()=>({ok:true,requirementsDigest:'7'.repeat(64),configDigest:h.config,secretSetDigest:'8'.repeat(64),
  validUntil:'2098-01-01T00:00:00.000Z',port:3000,healthPath:'/ready',plainCount:0,secretCount:0,externalCount:h.externalCount})}));
+vi.mock('@/lib/beta/customer-execution/origin',()=>({readCustomerPublishedOrigin:async(_:Sql,_scope:unknown,selected:{operationId:string;revisionId:string})=>({...selected,deploymentId:'isolated-original-deployment'})}));
 vi.mock('@/lib/beta/trusted-release/recovery',()=>({readRollbackCandidate:async()=>h.rollbackProof}));
 vi.mock('@/lib/beta/execution-evidence',()=>({verifyExecutionStageReceipt:async(tx:Sql,c:StageClaim,d:string)=>{
  if(!h.verified.has(d))return false;
@@ -62,7 +63,7 @@ const req=async(x:Awaited<ReturnType<typeof setup>>,reader:Sql=db)=>{const v=ok(
 const reference=(x:Awaited<ReturnType<typeof setup>>,r:ExecutionReceipt):ExecutionRef=>({...x.sc,operationId:r.operationId,deploymentId:r.deploymentId,revisionId:r.revisionId});
 async function recordStart(ref:ExecutionRef){
   // Test-only feed at the retained native SDK history boundary; real Temporal integration is independently exercised.
-  const runId='01890bc3-12ef-7f23-8418-'+randomUUID().slice(-12),claimId=randomUUID(),startedAt=new Date().toISOString();const [o]=await db.query<{proposal_digest:string;input_digest:string}>('select proposal_digest,input_digest from platform.operations where workspace_id=$1 and id=$2',[ref.workspaceId,ref.operationId]);const b={proposalDigest:o.proposal_digest,inputDigest:o.input_digest,configDigest:digest(START_CONFIG),sourceDigest:digest({proposalDigest:o.proposal_digest,inputDigest:o.input_digest,argumentsDigest:digest(ref)}),format:'zenith.workflow-start.v1',kind:'explicitRelease',arguments:ref,argumentsDigest:digest(ref),workflowId:'op-'+ref.operationId,workflowType:'explicitAwsReleaseWorkflow',namespace:'test-release',taskQueue:'zenith-execution',endpointDigest:endpoint};
+  const runId='01890bc3-12ef-7f23-8418-'+randomUUID().slice(-12),claimId=randomUUID(),startedAt=new Date().toISOString();const [o]=await db.query<{proposal_digest:string;input_digest:string;workflow_id:string;epoch:number}>('select proposal_digest,input_digest,workflow_id,recovery_epoch::integer epoch from platform.operations where workspace_id=$1 and id=$2',[ref.workspaceId,ref.operationId]);const b={proposalDigest:o.proposal_digest,inputDigest:o.input_digest,configDigest:digest(START_CONFIG),sourceDigest:digest({proposalDigest:o.proposal_digest,inputDigest:o.input_digest,argumentsDigest:digest(ref)}),format:'zenith.workflow-start.v1',kind:'explicitRelease',arguments:ref,argumentsDigest:digest(ref),workflowId:o.workflow_id,...(o.epoch>0?{recoveryEpoch:o.epoch}:{}),workflowType:'explicitAwsReleaseWorkflow',namespace:'test-release',taskQueue:'zenith-execution',endpointDigest:endpoint};
   await db.query("insert into platform.workflow_start_intents(workspace_id,operation_id,binding,binding_digest) values($1,$2,$3::text::jsonb,$4)",[ref.workspaceId,ref.operationId,JSON.stringify(b),digest(b)]);
   // Even the legacy Supabase broker role (with table INSERT/UPDATE and RLS bypass) cannot forge an explicit start.
   expect((await db.query<{allowed:boolean}>("select has_table_privilege('service_role','platform.workflow_start_intents','UPDATE') allowed"))[0].allowed).toBe(true);
@@ -242,5 +243,51 @@ describe('Native explicit execution admission and ordered, non-replaying release
   const calls=[a,b].map((x,i)=>requestExecution(i?cb:ca,x.s,{...x.q,requestId:randomUUID(),expectedMode:'customer-owned',executionReviewToken:ok(preview[i]).executionReviewToken}));
   const res=await Promise.all(calls);expect(res.filter(z=>z.ok)).toHaveLength(1);expect(res.filter(z=>!z.ok)).toEqual([{ok:false,code:'quota_exhausted'}]);
   expect(await db.query("select operation_id from zenith_execution.requests where workspace_id='last-slot'")).toHaveLength(1);
+ });
+ it('keeps real explicit native proposals and decisions out of the generic platform broker',async()=>{
+  const x=await setup('legacy-broker'),{result}=await req(x),key={workspaceId:x.s.workspaceId,operationId:result.operationId};
+  const {makeHarness}=await import('../capabilities/support');
+  const {PlatformBrokerStore}=await import('@/lib/capabilities/platform-store');
+  const {createBroker}=await import('@/lib/capabilities/platform');
+  const legacy=await makeHarness({kind:'memory'});
+  // The operation and status are real native rows. Only the test workspace membership resolver is supplied.
+  const broker=createBroker({...legacy.deps,store:new PlatformBrokerStore(db),roles:{resolve:async()=>({role:'admin'})}});
+  const human={kind:'user' as const,id:x.s.actorId,name:'Fixture'};
+  const [op]=await db.query<{proposal_digest:string;status:string}>('select proposal_digest,status from platform.operations where id=$1',[key.operationId]);
+  const decision={...key,proposalDigest:op.proposal_digest,approver:human,session:{method:'browser_session' as const,subject:human.id,verifiedAtMs:Date.now()}};
+  for(const invoke of [()=>broker.approve(decision),()=>broker.reject(decision),()=>broker.getOperationDetail({...key,principal:human}),()=>broker.listOperationEvents({...key,principal:human}),
+   ()=>broker.cancelOperation({...key,principal:human}),()=>broker.beginExecution({...key,holder:'legacy',audience:'worker'}),()=>broker.completeExecution({...key,outcome:'succeeded'})])
+    await expect(invoke()).rejects.toMatchObject({code:'not_found'});
+  expect((await broker.listOperations({workspaceId:key.workspaceId,principal:human})).items.map(v=>v.id)).not.toContain(key.operationId);
+  const {signalDurably}=await import('@/lib/controlplane/outbox/signal');
+  expect(await signalDurably({...key,signal:'approvalRecorded',key:'legacy-test'},{sql:db})).toEqual({delivered:false,reason:'not_found'});
+  expect(await db.query("select id from platform.durable_intents where workspace_id=$1 and operation_id=$2",[key.workspaceId,key.operationId])).toEqual([]);
+  await expect(broker.propose({capability:'deployment.deploy',scope:x.sc,input:{executionProtocol:'explicit-v1'}},human)).rejects.toMatchObject({code:'invalid_request'});
+  expect(await db.query('select status from platform.operations where id=$1',[key.operationId])).toEqual([{status:op.status}]);
+  expect(await db.query('select 1 from platform.approvals where operation_id=$1',[key.operationId])).toEqual([]);
+  expect(await db.query('select 1 from platform.workflow_start_intents where operation_id=$1',[key.operationId])).toEqual([]);
+  expect(await readExecutionRequest(db,x.s,{...x.q,requestId:result.requestId})).toMatchObject({ok:true,state:'queued'});
+ });
+ it('binds reviewed identity to a native restore epoch; stale browser/worker and a plain or wrong workflow id cannot claim again',async()=>{
+  const old=await setup('restore-old'),fresh=await setup('restore-new');
+  const preview=ok(await reviewExecutionRequest(db,fresh.s,fresh.q)),cmd={...fresh.q,expectedMode:preview.mode,executionReviewToken:preview.executionReviewToken,requestId:randomUUID()};
+  const prior=await req(old),oldRef=reference(old,prior.result);ok(await prepareExecutionStart(db,oldRef,worker));
+  const oldRun=await recordStart(oldRef);
+  const [before]=await db.query<{epoch:number}>('select platform.current_recovery_epoch()::integer epoch');expect(before.epoch).toBe(0);
+  await db.query("insert into platform.recovery_epochs(epoch,kind,actor,reason,restore_run_id) values (1,'restore','isolated-fixture','epoch regression','restore-native-fixture')");
+  expect(await requestExecution(db,fresh.s,cmd)).toMatchObject({ok:false,code:'review_changed'});
+  expect(await db.query('select id from platform.operations where workspace_id=$1',[fresh.s.workspaceId])).toEqual([]);
+  expect(await db.query('select active_deployment_id from public.environments where id=$1',[fresh.q.environmentId])).toEqual([{active_deployment_id:null}]);
+  expect((await takeExecutionStage(db,oldRef,'build',worker,oldRun,'op-'+oldRef.operationId)).ok).toBe(false);
+  expect(await db.query('select 1 from zenith_execution.stage_attempts where operation_id=$1',[oldRef.operationId])).toEqual([]);
+  const v=await req(fresh),ref=reference(fresh,v.result);expect(v.cmd.executionReviewToken).not.toBe(cmd.executionReviewToken);
+  expect(await db.query('select workflow_id,recovery_epoch::integer epoch from platform.operations where id=$1',[ref.operationId])).toEqual([{epoch:1,workflow_id:'op-'+ref.operationId+'-e1'}]);
+  const prepared=ok(await prepareExecutionStart(db,ref,worker));expect(prepared.operationFence).toBeGreaterThan(1000000000);
+  const runId=await recordStart(ref);
+  for(const [wid,rid] of [['op-'+ref.operationId,runId],['op-'+ref.operationId+'-e2',runId],['op-'+oldRef.operationId+'-e1',runId],['op-'+ref.operationId+'-e1',oldRun]]){
+   expect((await takeExecutionStage(db,ref,'build',worker,rid,wid)).ok).toBe(false);
+  }
+  expect(await db.query('select 1 from zenith_execution.stage_attempts where operation_id=$1',[ref.operationId])).toEqual([]);
+  expect(await takeExecutionStage(db,ref,'build',worker,runId,'op-'+ref.operationId+'-e1')).toMatchObject({ok:true,action:'execute'});
  });
 });

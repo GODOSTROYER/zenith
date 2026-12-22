@@ -17,7 +17,7 @@ const MAX=2000;
 export function useHistorySession(snapshot:Deployment,onChanged:()=>void) {
   const [patch,setPatch]=useState<DeploymentPatch>(EMPTY),[lines,setLines]=useState<LogLine[]>([]);
   const dep=useMemo(()=>reconcileDeployment(snapshot,patch),[snapshot,patch]);
-  const session=isLive(snapshot.status)&&isLive(dep.status);
+  const session=snapshot.executionProtocol===undefined && snapshot.guidedReviewHeld!==true && isLive(snapshot.status) && isLive(dep.status);
   const allowed=useRef(false), highSeq=useRef(-1),changed=useRef(onChanged);
   useLayoutEffect(()=>{changed.current=onChanged;allowed.current=session;return()=>{allowed.current=false;};},[session,onChanged]);
   const onEvent=useCallback((type:string,raw:unknown)=>{

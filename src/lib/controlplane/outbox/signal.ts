@@ -13,7 +13,7 @@ import { platformDb } from "@/lib/controlplane/db";
 import type { Sql } from "@/lib/controlplane/types";
 import { SIGNALS } from "@/lib/workflows/types";
 import { enqueueIntent, getIntent, relayOnce, type IntentHandlers } from "./index";
-import { createTemporalIntentHandlers } from "./temporal";
+import { createTemporalIntentHandlers, ordinaryWorkflowOperation } from "./temporal";
 
 export type DurableSignalResult =
   | { delivered: true }
@@ -24,6 +24,7 @@ export async function signalDurably(
   deps: { sql?: Sql; handlers?: IntentHandlers } = {}
 ): Promise<DurableSignalResult> {
   const sql = deps.sql ?? await platformDb();
+  if(!await ordinaryWorkflowOperation(sql,input.workspaceId,input.operationId))return {delivered:false,reason:"not_found"};
   const intent = await enqueueIntent(sql, {
     workspaceId: input.workspaceId, operationId: input.operationId, kind: "workflow_signal",
     idempotencyKey: input.key, payload: { signal: SIGNALS[input.signal] },

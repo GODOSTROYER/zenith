@@ -5,15 +5,15 @@ import type {ExecutionMode,ExecutionRef,ExecutionStage,ExecutionStageAdapter,Sta
 import {lockRequest,observedStart} from './worker-authority';
 import {readAuthorizedStage,takeExecutionStage,settleExecutionStage} from './stages';
 export type AdapterResolver=(mode:ExecutionMode,stage:ExecutionStage)=>ExecutionStageAdapter|null|Promise<ExecutionStageAdapter|null>;
-export async function markExplicitUncertain(db:Sql,ref:ExecutionRef,runId:string){
- await db.tx(async tx=>{const r=await lockRequest(tx,ref);if(!['running','starting'].includes(String(r.state))||!await observedStart(tx,ref,runId))return;
+export async function markExplicitUncertain(db:Sql,ref:ExecutionRef,runId:string,workflowId:string){
+ await db.tx(async tx=>{const r=await lockRequest(tx,ref);if(!['running','starting'].includes(String(r.state))||!await observedStart(tx,ref,runId,workflowId))return;
  await tx.query("update zenith_execution.requests set state='reconciliation_required',updated_at=clock_timestamp() where operation_id=$1 and state in('starting','running')",[ref.operationId]);});
 }
 /** Private worker composition; signed-in users never see claim UUID/fence, adapter, worker id or SQL handle. */
 function compose(db:Sql,worker:string,adapters:AdapterResolver,who:()=>{workflowId:string;runId:string}|undefined):ExplicitReleaseActivities{
  return {
-  async advanceExplicitRelease({ref,stage}){const actual=who();if(!actual||actual.workflowId!=='op-'+ref.operationId)return 'reconciliation_required';
-   const a=await takeExecutionStage(db,ref,stage,worker,actual.runId);if(!a.ok)return 'reconciliation_required';
+  async advanceExplicitRelease({ref,stage}){const actual=who();if(!actual||!actual.workflowId)return 'reconciliation_required';
+   const a=await takeExecutionStage(db,ref,stage,worker,actual.runId,actual.workflowId);if(!a.ok)return 'reconciliation_required';
    if(a.action==='done')return 'observed';if(a.action==='retained')return 'retained';if(a.action==='await_start')return 'pending';if(!('claim' in a))return 'reconciliation_required';
    const driver=await adapters(a.claim.mode,a.claim.stage);if(!driver)return 'reconciliation_required';
    let outcome:StageOutcome;
@@ -24,7 +24,7 @@ function compose(db:Sql,worker:string,adapters:AdapterResolver,who:()=>{workflow
    const x=await settleExecutionStage(db,a.claim,outcome);
    return x.ok?x.status==='observed'?'observed':outcome.kind==='refused'?'reconciliation_required':'pending':'reconciliation_required';
   },
-  async markExplicitReconciliation({ref}){const actual=who();if(actual&&actual.workflowId==='op-'+ref.operationId)await markExplicitUncertain(db,ref,actual.runId);}
+  async markExplicitReconciliation({ref}){const actual=who();if(actual?.workflowId)await markExplicitUncertain(db,ref,actual.runId,actual.workflowId);}
  };
 }
 export function createExplicitReleaseActivities(db:Sql,worker:string):ExplicitReleaseActivities{

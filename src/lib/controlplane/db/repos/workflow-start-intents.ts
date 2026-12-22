@@ -1,4 +1,5 @@
 /** SQL-only start authority; all transport is outside these retriable transactions. */
+import { explicitWorkflowId } from "@/lib/controlplane/explicit-workflow-id";
 import { randomUUID } from "node:crypto";
 import { createBroker, isMemoryStoreEnabled, type Broker } from "@/lib/capabilities/platform";
 import { PlatformBrokerStore } from "@/lib/capabilities/platform-store";
@@ -118,6 +119,7 @@ function fromRow(row: WorkflowStartIntent): WorkflowStartIntent {
 /** Epoch 0 keeps the historical id. An operation reopened after a restore (recovery epoch > 0) starts a NEW
  * workflow: the pre-restore one may have run after the backup, and REJECT_DUPLICATE must keep refusing it. */
 function workflowId(request: StartRequest, recoveryEpoch = 0): string {
+  if (request.kind === "explicitRelease") return explicitWorkflowId(id(request.arguments.operationId), recoveryEpoch);
   return `${request.kind === "teardownReview" ? "teardown-review" : "op"}-${request.arguments.operationId}${recoveryEpoch > 0 ? `-e${recoveryEpoch}` : ""}`;
 }
 const epochOf = (b: { recoveryEpoch?: unknown }): number => b.recoveryEpoch === undefined ? 0
@@ -128,17 +130,19 @@ function matches(row: WorkflowStartIntent, request: StartRequest): void {
     || prior.taskQueue !== request.taskQueue || prior.argumentsDigest !== digest(request.arguments)) return refuse();
 }
 function bind(request: StartRequest, op: Operation): StartBinding {
+  const recoveryEpoch = Number(op.recovery_epoch ?? 0);
+  if (!Number.isSafeInteger(recoveryEpoch) || recoveryEpoch < 0 || recoveryEpoch > 9000) return refuse();
   if (op.workspace_id !== request.arguments.workspaceId || op.id !== request.arguments.operationId
     || op.proposal.capability !== op.capability || op.proposal.scope.workspaceId !== op.workspace_id
     || (op.proposal.scope.projectId ?? null) !== op.project_id || (op.proposal.scope.environmentId ?? null) !== op.environment_id
     || !HEX.test(op.proposal_digest) || !HEX.test(op.input_digest) || digest(op.proposal) !== op.proposal_digest
-    || digest(op.proposal.input ?? null) !== op.input_digest || (op.workflow_id !== null && op.workflow_id !== workflowId(request))) return refuse();
+    || digest(op.proposal.input ?? null) !== op.input_digest || (op.workflow_id !== null && op.workflow_id !== workflowId(request, request.kind === "explicitRelease" ? recoveryEpoch : 0))) return refuse();
   const args = request.arguments, input = op.proposal.input;
   if (request.kind !== "teardownReview" && args.environmentId !== op.environment_id) return refuse();
   // A native explicit AWS release cannot be downgraded to a generic apply or reach its old apply-before-build workflow.
   if ((input?.executionProtocol === "explicit-v1") !== (request.kind === "explicitRelease")) return refuse();
   if (request.kind === "explicitRelease") {
-    if (op.capability !== "deployment.deploy" || op.principal.kind !== "user" || args.projectId !== op.project_id
+    if (op.workflow_id !== workflowId(request,recoveryEpoch) || op.capability !== "deployment.deploy" || op.principal.kind !== "user" || args.projectId !== op.project_id
       || args.deploymentId !== input?.deploymentId || args.revisionId !== input?.revisionId) return refuse();
   } else if (request.kind === "deploy") {
     // A mixed parent operation is a deploy-capability proposal that only the parent workflow may run (PROD-MIX-02): never the single-provider deploy workflow.
@@ -162,8 +166,6 @@ function bind(request: StartRequest, op: Operation): StartBinding {
     if (request.kind === "dayTwo" && args.capability !== op.capability) return refuse();
     if (request.kind === "remediation" && args.incidentId !== input?.incidentId) return refuse();
   }
-  const recoveryEpoch = Number(op.recovery_epoch ?? 0);
-  if (!Number.isSafeInteger(recoveryEpoch) || recoveryEpoch < 0) return refuse();
   return Object.freeze({ ...request, format: "zenith.workflow-start.v1", workflowType: WORKFLOW_START_TYPES[request.kind],
     ...(recoveryEpoch > 0 ? { recoveryEpoch } : {}),
     workflowId: workflowId(request, recoveryEpoch), argumentsDigest: digest(args), proposalDigest: op.proposal_digest,

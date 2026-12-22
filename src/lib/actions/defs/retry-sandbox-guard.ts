@@ -30,7 +30,7 @@ export function sandboxRetryGate(ctx:ActionContext,d:Deployment,env:Environment|
     return hold("editor-required",stage==="approve"?"A workspace admin must approve this retry directly in Zenith.":"A workspace editor must review an immutable retry directly in Zenith.");
   const rows=db().connections.filter(c=>c.id===env.connectionId);
   const c=rows.length===1?rows[0]:undefined;
-  if(isPostgres()||isServerless()||d.guidedReviewHeld||(d.executor!==undefined&&d.executor!=="engine")||d.operationId!==undefined||d.workflowStartedAt!==undefined||
+  if(d.executionProtocol==="explicit-v1"||isPostgres()||isServerless()||d.guidedReviewHeld||(d.executor!==undefined&&d.executor!=="engine")||d.operationId!==undefined||d.workflowStartedAt!==undefined||
       !c||c.provider!=="sandbox"||c.workspaceId!==ctx.workspaceId||c.status!=="healthy"||c.revokedAt!==undefined||c.platformConnectionId!==undefined)return unsupported();
   if(stage==="retry" ? d.status!=="failed"&&d.status!=="cancelled" : d.status!=="awaiting_approval")
     return hold("not-stopped",stage==="retry"?"Only a failed or cancelled deployment can be retried.":"This retry is no longer awaiting approval.");
@@ -43,7 +43,7 @@ export function sandboxRetryGate(ctx:ActionContext,d:Deployment,env:Environment|
   const checkOriginal=(run:Deployment):Hold|undefined=>{
     const target=attemptRequestedTarget(run,ctx.workspaceId,d.projectId,d.environmentId);
     if(target.state!=="recorded"||!run.requestedPlacement)return unknown();
-    if(run.requestedPlacement.provider!=="sandbox"||(run.executor!==undefined&&run.executor!=="engine")||run.guidedReviewHeld||
+    if(run.executionProtocol==="explicit-v1"||run.requestedPlacement.provider!=="sandbox"||(run.executor!==undefined&&run.executor!=="engine")||run.guidedReviewHeld||
       run.operationId!==undefined||run.workflowStartedAt!==undefined)return unsupported();
     if(run.requestedPlacement.targetRecordId!==c.id||run.requestedPlacement.region!==env.region ||
       currentConfiguredTarget({workspaceId:ctx.workspaceId,projectId:d.projectId,environmentId:d.environmentId,environment:env,connections:[c]}).state!=="recorded")return targetChanged();

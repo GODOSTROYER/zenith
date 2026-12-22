@@ -33,6 +33,7 @@
  * (running → succeeded | failed | uncertain), scrubs what the executor reports,
  * and revokes any grant still live. `uncertain` is terminal for automation.
  */
+import {isExplicitRelease} from "@/lib/domain/explicit-release";
 import { digest } from "@/lib/controlplane/digest";
 import { approvalRoundOf } from "@/lib/controlplane/db/repos/operation-review";
 import type { ApprovalRecord, CapabilityGrantClaims, OperationRecord, PolicyDecisionRecord } from "@/lib/controlplane/types";
@@ -149,7 +150,7 @@ export async function beginExecution(deps: BrokerDeps, input: BeginExecutionInpu
   if (!input.holder || !input.audience) throw new BrokerError("invalid_request", "holder and audience are required.");
 
   const op = await deps.store.getOperation(workspaceId, operationId);
-  if (!op) throw notFound();
+  if (!op || isExplicitRelease(op.proposal.input)) throw notFound();
   if (op.status === "running") throw new BrokerError("already_claimed", "This operation is already being executed.", undefined, { status: op.status });
   if (op.status !== "approved" && op.status !== "queued") {
     throw new BrokerError("invalid_state", `This operation is ${op.status}; only an approved operation can begin execution.`, undefined, { status: op.status });
@@ -360,7 +361,7 @@ export async function completeExecution(deps: BrokerDeps, input: CompleteExecuti
   const { workspaceId, operationId, outcome } = input;
   if (outcome !== "succeeded" && outcome !== "failed" && outcome !== "uncertain") throw new BrokerError("invalid_request", "outcome must be succeeded, failed or uncertain.");
   const op = await deps.store.getOperation(workspaceId, operationId);
-  if (!op) throw notFound();
+  if (!op || isExplicitRelease(op.proposal.input)) throw notFound();
   if (op.status === outcome) return operationView(op);
 
   const error = input.error === undefined ? undefined : String(scrubSecrets(input.error)).slice(0, 4000);

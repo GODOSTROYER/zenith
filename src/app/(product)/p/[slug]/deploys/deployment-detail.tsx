@@ -31,6 +31,7 @@ import { LogViewer } from "@/components/ui/log-viewer";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Step, StepList } from "@/components/ui/step-list";
 import { useShell } from "@/components/shell/shell-context";
+import { useProjectDataOptional } from "@/components/shell/project-context";
 import { roleAllows, roleReason, useRequiredRole } from "@/components/deploy/caller-role";
 import { ActionConfirm } from "@/components/screens/shared";
 import { isDeploymentRehearsal } from "@/lib/view/deployment-result";
@@ -79,9 +80,11 @@ export interface DeploymentDetailProps {
 export function DeploymentDetail(props:DeploymentDetailProps) {
   const {boot,error}=useShell(), {projectId,environmentId,snapshot}=props;
   const actor=boot?.user?.id??(boot?.auth?.configured===false?"local":undefined);
-  const row=projectId?scopedAttempt(snapshot,projectId,environmentId):undefined;
+  const row=projectId?scopedAttempt(snapshot,projectId,environmentId,boot?.workspace?.id):undefined;
   if(error||!row||!reviewRecordId(boot?.workspace?.id)||!reviewRecordId(actor)||!["admin","editor","viewer"].includes(boot?.role??""))
     return <p role="status" className="text-sm text-ink-mute">This deployment record is unavailable.</p>;
+  if(row.executionProtocol==="explicit-v1")
+    return <ExplicitHistoryEntry deployment={row} slug={props.slug} workspaceId={boot.workspace.id} signedIn={boot.auth?.configured===true && reviewRecordId(boot.user?.id)}/>;
   if(row.guidedReviewHeld===true){
     const state=holdRecordState(row);
     return <section aria-label="Local release record" className="rounded-card border border-line p-5">
@@ -91,6 +94,20 @@ export function DeploymentDetail(props:DeploymentDetailProps) {
     </section>;
   }
   return <ScopedDeploymentDetail key={JSON.stringify([boot.workspace.id,actor,boot.role,projectId,environmentId,row.id,row.revisionId,row.operationId,row.createdAt])} {...props} snapshot={row}/>;
+}
+
+/** This index cannot authorize a legacy action or attest to a release. Read the signed, scoped record at its canonical destination. */
+function ExplicitHistoryEntry({deployment:d,slug,workspaceId,signedIn}:{deployment:Deployment;slug:string;workspaceId:string;signedIn:boolean}) {
+  const project=useProjectDataOptional();
+  if(!signedIn || !project || project.project.id!==d.projectId || project.project.workspaceId!==workspaceId ||
+     project.project.slug!==slug || !reviewRecordId(slug) || project.selectedEnvId!==d.environmentId ||
+     project.environments.filter(e=>e.id===d.environmentId && e.projectId===d.projectId).length!==1)
+    return <p role="status" className="text-sm text-ink-mute">This deployment record is unavailable.</p>;
+  return <section aria-label="AWS release record" className="rounded-card border border-line p-5">
+    <h2 className="text-lg font-semibold">AWS release</h2>
+    <p className="my-3 text-sm text-ink-mute">Open the release record to check its status, evidence and available actions.</p>
+    <Link prefetch={false} href={releaseLinks(slug,d.environmentId,d.id).details} className="text-sm font-medium underline">Open release details</Link>
+  </section>;
 }
 
 function ScopedDeploymentDetail({

@@ -76,8 +76,8 @@ export function useDeploymentRun(deploymentId: string,scope?:DeploymentRunScope)
   const [logs, setLogs] = useState<RunLogLine[]>([]);
   const queued = useRef<RunLogLine[]>([]);
   const highSeq=useRef(-1), allowed=useRef(false);
-  const held=selected?.guidedReviewHeld===true;
-  const streamAllowed=!!selected&&selected.executionProtocol!=="explicit-v1"&&!held&&!scope?.readOnly&&!TERMINAL.has(selected.status)&&!(patch.status&&TERMINAL.has(patch.status));
+  const held=selected?.guidedReviewHeld===true,explicit=selected?.executionProtocol==="explicit-v1";
+  const streamAllowed=!!selected&&!explicit&&!held&&!scope?.readOnly&&!TERMINAL.has(selected.status)&&!(patch.status&&TERMINAL.has(patch.status));
   useLayoutEffect(()=>{allowed.current=streamAllowed;return()=>{allowed.current=false;};},[streamAllowed]);
   const flushTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -149,17 +149,17 @@ export function useDeploymentRun(deploymentId: string,scope?:DeploymentRunScope)
   // Poll until the record itself is terminal; the stream reaching a terminal
   // status first asks for one fresh read so durations and outputs land.
   useEffect(() => {
-    setPollMs(!valid||held||scope?.readOnly||error||data&&!recordStatus||recordStatus&&TERMINAL.has(recordStatus)?0:POLL_MS);
-  }, [recordStatus,held,valid,scope?.readOnly,error,data]);
+    setPollMs(!valid||held||explicit||scope?.readOnly||error||data&&!recordStatus||recordStatus&&TERMINAL.has(recordStatus)?0:POLL_MS);
+  }, [recordStatus,held,explicit,valid,scope?.readOnly,error,data]);
   const streamedTerminal = patch.status !== undefined && TERMINAL.has(patch.status);
   useEffect(() => {
-    if (!held && streamedTerminal) refresh();
-  }, [held, streamedTerminal, refresh]);
+    if (!held && !explicit && streamedTerminal) refresh();
+  }, [held, explicit, streamedTerminal, refresh]);
 
   const deployment = useMemo<Deployment | null>(() => {
     const base=selected;
     if (!base) return null;
-    if (base.guidedReviewHeld === true) return base; // Stored holds do not receive runner events.
+    if (base.guidedReviewHeld === true || base.executionProtocol === "explicit-v1") return base; // Their dedicated ledger/evidence, never a legacy event patch, is authoritative.
     const merged = reconcileDeployment(base, patch);
     return {
       ...merged,

@@ -28,7 +28,7 @@ export const GET=route<{id:string}>({storedRecordReadOnly:true,errorResponse:saf
   const members=store.members.filter(m=>m.workspaceId===ws&&m.id===actor);
   const role=members.length===1?members[0].role:!user&&!members.length&&demoAuthActive()?"admin":undefined;
   if(!role||!["viewer","admin","editor"].includes(role)||user&&(!reqState?.member||reqState.member.id!==actor||reqState.member.workspaceId!==ws||reqState.member.role!==role))throw hidden();
-  const ds=store.deployments.filter(d=>d.id===id);if(ds.length!==1)throw hidden();const d=ds[0];
+  const ds=store.deployments.filter(d=>d.id===id);if(ds.length!==1||ds[0].executionProtocol==="explicit-v1")throw hidden();const d=ds[0];
   const projects=store.projects.filter(p=>p.id===d.projectId),es=store.environments.filter(e=>e.id===d.environmentId),rs=store.revisions.filter(r=>r.id===d.revisionId);
   if(projects.length!==1||projects[0].workspaceId!==ws||!journalId(d.projectId)||!journalId(d.environmentId)||!journalId(d.revisionId)||
     es.length>1||es.some(e=>e.projectId!==d.projectId)||rs.length>1||rs.some(r=>r.projectId!==d.projectId))throw hidden();

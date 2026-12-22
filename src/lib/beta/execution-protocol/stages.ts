@@ -23,12 +23,13 @@ async function preceding(tx:Sql,ref:ExecutionRef,stage:ExecutionStage,r:Row){
  (ix>=2&&!image(r.artifact_digest)))return deny('review_changed');
 }
 export type StageAction={ok:true;action:'execute'|'observe';claim:StageClaim}|{ok:true;action:'done'|'retained'|'await_start'};
-export function takeExecutionStage(db:Sql,ref:ExecutionRef,stage:ExecutionStage,worker:string,runId:string){return run(db,true,async(tx):Promise<StageAction>=>{
+export function takeExecutionStage(db:Sql,ref:ExecutionRef,stage:ExecutionStage,worker:string,runId:string,actualWorkflowId?:string){return run(db,true,async(tx):Promise<StageAction>=>{
  if(!exactStage(stage)||!id(worker)||!temporalRunId(runId))return deny('invalid_input');
- const r=await lockRequest(tx,ref);if(r.state==='verified'&&stage==='verify'&&await observedStart(tx,ref,runId))return {ok:true,action:'done'};
+ const r=await lockRequest(tx,ref);if(r.state==='verified'&&stage==='verify'&&await observedStart(tx,ref,runId,actualWorkflowId))return {ok:true,action:'done'};
  const c=await workerSnapshot(tx,r);if(c.policy.worker_identity!==worker||!['starting','running'].includes(String(r.state)))return deny('denied');
  const fence=await nativeFence(tx,ref,worker);if(!fence)return deny('needs_reconciliation');
- const started=await observedStart(tx,ref,runId);if(!started)return {ok:true,action:'await_start'};
+ if(actualWorkflowId!==undefined&&fence.workflow_id!==actualWorkflowId)return deny('denied');
+ const started=await observedStart(tx,ref,runId,actualWorkflowId);if(!started)return {ok:true,action:'await_start'};
  await preceding(tx,ref,stage,r);
  const old=await tx.query<Attempt>('select * from zenith_execution.stage_attempts where operation_id=$1 and stage=$2 for update',[ref.operationId,stage]);
  if(old.length){const a=old[0];if(a.state==='observed'){

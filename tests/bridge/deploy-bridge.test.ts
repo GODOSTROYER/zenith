@@ -466,3 +466,24 @@ describe("unconfirmed workflow start responses", () => {
     expect((await h.store.getOperation(ctx.workspaceId, d.operationId!))?.status).toBe("failed");
   });
 });
+
+it("keeps an explicit release outside legacy review, cancellation, retry, rollback, and projection",async()=>{
+ const {workflowDeployment}=await import("./support");
+ const {cancelWorkflowDeployment,workflowApprovalPlan}=await import("@/lib/bridge/lifecycle");
+ const {setProjectedStatus,noteUnconfirmedDeployment,finishUnstartedDeployment,projectAcknowledgedStart}=await import("@/lib/bridge/projection");
+ const x=workflowDeployment("awaiting_approval");x.executionProtocol="explicit-v1";
+ const environment=q.environment(x.environmentId)!;environment.activeDeploymentId=x.id;
+ const original=structuredClone(x);browser();
+ for(const a of ["deploy.approve","deploy.cancel"]){
+   expect(await plan(a,{deploymentId:x.id},browserCtx)).toMatchObject({blocked:expect.stringMatching(/Open this release/)});
+   expect(await exec(a,{deploymentId:x.id},browserCtx)).toMatchObject({ok:false});
+ }
+ expect(await plan("deploy.rollback",{environmentId:x.environmentId},browserCtx)).toMatchObject({blocked:expect.stringMatching(/Open this release/)});
+ expect(await exec("deploy.rollback",{environmentId:x.environmentId},browserCtx)).toMatchObject({ok:false});
+ for(const f of [()=>beginWorkflow(browserCtx,x),()=>approveWorkflowDeployment(browserCtx,x),()=>cancelWorkflowDeployment(browserCtx,x)])expect(await f()).toMatchObject({ok:false});
+ expect((await workflowApprovalPlan(browserCtx,x)).blocked).toMatch(/Open this release/);
+ setProjectedStatus(x,"failed");noteUnconfirmedDeployment(x,"legacy");finishUnstartedDeployment(x,"cancelled");
+ expect(projectAcknowledgedStart(x.id,new Date().toISOString())).toBe(false);
+ expect(x).toEqual(original);expect(environment.activeDeploymentId).toBe(x.id);
+ expect(gateway.startDeploy).not.toHaveBeenCalled();expect(gateway.signalApproval).not.toHaveBeenCalled();expect(gateway.cancelOperation).not.toHaveBeenCalled();
+});

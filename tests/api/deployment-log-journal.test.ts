@@ -216,3 +216,10 @@ it("distinguishes an actual retained-text clip from a short human note that ends
  write([log(0,"ordinary build progress. ".repeat(140))]);const clipped=await(await call("run-a",scoped())).json();
  expect(clipped.lines[0].line.endsWith("…")).toBe(true);expect(clipped.partial).toBe(true);expect(clipped.limited).toBe(true);
 });
+
+it("does not serve legacy journal, SSE or rollback baseline for an explicit release, even to its viewer",async()=>{
+ const d=db().deployments.find(x=>x.id==="run-a")!;d.executionProtocol="explicit-v1";
+ write([log(0,"only the canonical release journal may project this note")]);
+ const {GET:baseline}=await import("@/app/api/deployments/[id]/rollback-baseline/route");
+ for(const read of [GET,events,baseline]){const r=await call("run-a","",read);expect(r.status).toBe(404);expect(await r.text()).not.toContain("only the canonical");}
+});

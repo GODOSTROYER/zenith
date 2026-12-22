@@ -88,7 +88,8 @@ function create(db:Sql,ports:Controls):ExecutionStageAdapter{
      if(previous.length!==1)return no;const old=envelope.safeParse(previous[0].evidence);if(!old.success||!confirmsObservers(old.data,p.observers,['runtime']))return no;
      const b=old.data.body as {taskDefinitionArn?:string;primaryDeploymentId?:string};if(b?.taskDefinitionArn!==s.taskDefinition||b.primaryDeploymentId!==prim[0].id)return no;
     }
-    if(!await claimOne()||!await now())return unknown;await sendRollout(p,native,desired.taskDefinitionArn);
+    if(!await claimOne()||!await now())return unknown;
+    if(!await sendRollout(p,native,desired.taskDefinitionArn,{taskDefinitionArn:s.taskDefinition!,primaryDeploymentId:prim[0].id!,tags:{...requiredTags(c),...(c.previousRevisionId===null?{'zenith:provisioned-operation':c.operationId}:{})}}))return no;
    }
   }
   const wire=await host.observe(c);
@@ -114,7 +115,7 @@ function create(db:Sql,ports:Controls):ExecutionStageAdapter{
  return {execute:c=>act(c,true),observe:c=>act(c,false)};
 }
 function workerControls(db:Sql,workerIdentity:string){
- const ctx=async(c:StageClaim)=>{const {Context}=await import('@temporalio/activity');const a=Context.current().info;return a.workflowExecution?.workflowId==='op-'+c.operationId&&a.workflowType==='explicitAwsReleaseWorkflow'&&a.activityType==='advanceExplicitRelease'&&db.tx(async tx=>!!await observedStart(tx,customerWorkflowRef(c),a.workflowExecution!.runId)&&!!await nativeFence(tx,c,workerIdentity));};
+ const ctx=async(c:StageClaim)=>{const {Context}=await import('@temporalio/activity');const a=Context.current().info;return !!a.workflowExecution?.workflowId&&a.workflowType==='explicitAwsReleaseWorkflow'&&a.activityType==='advanceExplicitRelease'&&db.tx(async tx=>!!await observedStart(tx,customerWorkflowRef(c),a.workflowExecution!.runId,a.workflowExecution!.workflowId)&&!!await nativeFence(tx,c,workerIdentity));};
  const authorize=(c:StageClaim,w:boolean)=>authorizeCustomerStageActivity(db,c,workerIdentity,w);
  const current=(c:StageClaim,id:string,write:boolean)=>db.tx(async tx=>{const r=await repos.grants.get(tx,c.workspaceId,id),needed=customerStageAudience(c,write);return r?.operationId===c.operationId&&r.capability===needed.capability&&r.audience===needed.audience&&await repos.grants.status(tx,c.workspaceId,id)==='active'&&!!await readCustomerRunContext(tx,c);});
  return {ctx,authorize,current};
@@ -123,6 +124,8 @@ export function createCustomerStageAdapterForWorker(db:Sql,workerIdentity:string
  const cfg=readCustomerHostConfig();if(!cfg||!workerIdentity)return null;
  const {ctx,authorize,current}=workerControls(db,workerIdentity);
  return create(db,{context:ctx,authorize,grantCurrent:current,host:(_,v)=>customerHost(v.policy,cfg),native:(c,v)=>makeScopedNative(c,v.policy,{authorize:w=>authorize(c,w),current:(id,w)=>current(c,id,w),
+  retainedTag:async()=>db.tx(async tx=>{if(!c.rollback)return null;const ctx=await readCustomerRunContext(tx,c);if(!ctx||ctx.policy.digest!==v.policy.digest)return null;
+   const {readRetainedCustomerArtifact}=await import('./retained');const b=(await readRetainedCustomerArtifact(tx,c,ctx))?.proof.body;return b?.type==='ecr-published'?b.tag:null;}),
   external:async()=>{const row=await repos.connections.get(db,c.workspaceId,v.policy.connectionId);return row?.status==='verified'&&row.config.provider==='aws'&&row.config.mode==='aws_assume_role'&&row.config.accountId===v.policy.accountId&&row.config.region===v.policy.region?row.config.externalId??null:null;}})});
 }
 /** Local harness substitutes provider transport and workload identity only, not the current SQL start, source, policy,

@@ -23,7 +23,7 @@ export async function relayExplicitExecution(db:PlatformDbHandle,worker:string){
  // An abandoned or expired authorization cannot be silently freed or rerun.
  await db.query(`update zenith_execution.requests r set state='reconciliation_required',updated_at=clock_timestamp() where r.state in('approval_pending','queued','starting','running')
  and exists(select 1 from zenith_execution.policies p where (p.workspace_id,p.project_id,p.environment_id,p.mode)=(r.workspace_id,r.project_id,r.environment_id,r.mode) and p.worker_identity=$1)
- and (r.valid_until<=clock_timestamp() or r.state in('starting','running') and not exists(select 1 from platform.operations o where o.workspace_id=r.workspace_id and o.id=r.operation_id and o.status='running' and o.lease_until>clock_timestamp()))`,[worker]);
+ and (r.valid_until<=clock_timestamp() or exists(select 1 from platform.operations o where o.workspace_id=r.workspace_id and o.id=r.operation_id and o.recovery_epoch<>platform.current_recovery_epoch()) or r.state in('starting','running') and not exists(select 1 from platform.operations o where o.workspace_id=r.workspace_id and o.id=r.operation_id and o.status='running' and o.lease_until>clock_timestamp()))`,[worker]);
  return 'checked';
 }
 export function startExplicitExecutionRelay(db:PlatformDbHandle,worker:string,active:()=>boolean){

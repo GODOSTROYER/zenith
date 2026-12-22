@@ -4,7 +4,7 @@
  * the revision's message. Selected = accent border. On phones the cards sit in
  * a horizontal two-up row, so the message gives way to "Live · 16m ago".
  */
-import { CircleCheck, CircleSlash, CircleX, Clock, Undo2 } from "lucide-react";
+import { CircleCheck, CircleSlash, CircleX, Clock, FileText, Undo2 } from "lucide-react";
 import type { Deployment } from "@/lib/domain/types";
 import { cx, fmtDate } from "@/lib/format";
 import {holdRecordState,holdTitle} from "@/lib/view/held-release-state";
@@ -56,9 +56,9 @@ function Ago({ iso }: { iso: string }) {
 
 export function RevisionCard({ deployment: d, attemptLabel, revisionNumber, message, selected, liveRelease, onSelect }: RevisionCardProps) {
   const title = `Revision ${revisionNumber ?? "?"}`;
-  const held=d.guidedReviewHeld===true;
-  const word = held ? holdTitle[holdRecordState(d)] : liveRelease ? "Recorded" : d.status === "succeeded" ? undefined : STATUS_LABEL[d.status];
-  const text = held ? "Local release reservation" : message || d.changeSummary;
+  const held=d.guidedReviewHeld===true, explicit=d.executionProtocol==="explicit-v1";
+  const word = explicit ? "AWS release" : held ? holdTitle[holdRecordState(d)] : liveRelease ? "Recorded" : d.status === "succeeded" ? undefined : STATUS_LABEL[d.status];
+  const text = explicit ? undefined : held ? "Local release reservation" : message || d.changeSummary;
   return (
     <button
       type="button"
@@ -72,24 +72,24 @@ export function RevisionCard({ deployment: d, attemptLabel, revisionNumber, mess
       )}
     >
       <span className="flex min-w-0 items-center gap-2.5">
-        {held ? <Clock aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-ink-mute"/> : <DeploymentStatusIcon status={d.status} />}
+        {explicit ? <FileText aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-ink-mute"/> : held ? <Clock aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-ink-mute"/> : <DeploymentStatusIcon status={d.status} />}
         <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">{title}</span>
         <span className="hidden shrink-0 text-[13px] text-ink-mute lg:inline">
-          <Ago iso={d.endedAt ?? d.createdAt} />
+          <Ago iso={explicit ? d.createdAt : d.endedAt ?? d.createdAt} />
         </span>
       </span>
       {attemptLabel && <span className="mt-1 block truncate font-mono text-xs text-ink-mute" title={d.id}>Attempt {attemptLabel}</span>}
       {/* desktop: the message; a status word only when it is not a plain success */}
-      <span className="mt-3 hidden break-words text-[14px] leading-5 text-ink-mute lg:block">{text}</span>
+      {text && <span className="mt-3 hidden break-words text-[14px] leading-5 text-ink-mute lg:block">{text}</span>}
       {word && (
-        <span className={cx("mt-2 hidden text-[12.5px] font-medium lg:block", d.status === "failed" ? "text-err" : !held && isLive(d.status) ? "text-signal-text" : "text-ink-mute")}>
+        <span className={cx("mt-2 hidden text-[12.5px] font-medium lg:block", !explicit && d.status === "failed" ? "text-err" : !held && !explicit && isLive(d.status) ? "text-signal-text" : "text-ink-mute")}>
           {word}
         </span>
       )}
       {/* phone: "Live · 16m ago" under the title */}
       <span className="mt-1 block truncate pl-[28px] text-[13px] text-ink-mute lg:hidden">
         {word ? `${word} · ` : ""}
-        <Ago iso={d.endedAt ?? d.createdAt} />
+        <Ago iso={explicit ? d.createdAt : d.endedAt ?? d.createdAt} />
       </span>
     </button>
   );

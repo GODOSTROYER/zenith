@@ -39,6 +39,7 @@
  * whose approval was withdrawn must not remain approvable in a weaker form. A
  * fresh proposal is needed.
  */
+import {isExplicitRelease} from "@/lib/domain/explicit-release";
 import type { ApprovalRequirement, OperationRecord, Principal } from "@/lib/controlplane/types";
 import { approvalRoundOf, operationPlanReview, type ApprovalRoundMetadata } from "@/lib/controlplane/db/repos/operation-review";
 import { digest } from "@/lib/controlplane/digest";
@@ -129,7 +130,7 @@ async function decide(deps: BrokerDeps, input: DecideInput, decision: "approve" 
     if (access.role === "viewer") throw new BrokerError("approver_role_insufficient", "A viewer cannot approve or reject operations.", "Ask an editor or admin.");
 
     op = await deps.store.getOperation(workspaceId, operationId);
-    if (!op) throw notFound();
+    if (!op || isExplicitRelease(op.proposal.input)) throw notFound();
     if (op.status !== "awaiting_approval") {
       throw new BrokerError("invalid_state", `This operation is ${op.status}; only an operation awaiting approval can be approved or rejected.`, undefined, { status: op.status });
     }
@@ -278,7 +279,7 @@ export async function revokeApproval(
     throw await audited(deps, error, { workspaceId, operationId, actor, attempted: "revoke" });
   }
   const op = await deps.store.getOperation(workspaceId, operationId);
-  if (!op) throw notFound();
+  if (!op || isExplicitRelease(op.proposal.input)) throw notFound();
   const approvals = await deps.store.listApprovals(workspaceId, operationId);
   const isApprover = approvals.some((a) => a.decision === "approve" && a.approver.id === actor.id);
   if (!isApprover && ROLE_RANK[access.role] < ROLE_RANK.admin) {
@@ -330,7 +331,7 @@ export async function approveRunbookStep(deps: BrokerDeps, input: { workspaceId:
   let op: OperationRecord | null = null;
   try {
     op = await deps.store.getOperation(workspaceId, operationId);
-    if (!op) throw notFound();
+    if (!op || isExplicitRelease(op.proposal.input)) throw notFound();
     const step = (op.proposal.input as { runbookStep?: { bindingDigest?: unknown } } | null)?.runbookStep;
     // The caller's own signed step input, not whatever an operation's opaque input claims.
     if (digest(op.proposal.input) !== input.expectedInputDigest || (op.proposal as import("./types").BrokerProposal).broker?.via !== "workflow") {

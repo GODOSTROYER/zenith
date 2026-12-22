@@ -156,7 +156,7 @@ const now = () => new Date().toISOString();
  * Absent `executor` is the engine, so every record written before the field
  * existed keeps behaving exactly as it did.
  */
-const ownedByWorkflow = (d: Deployment | undefined): boolean => d?.executor === "workflow";
+const ownedByWorkflow = (d: Deployment | undefined): boolean => d?.executionProtocol === "explicit-v1" || d?.executor === "workflow";
 
 function refuseWorkflowOwned(d: Deployment, verb: string): void {
   if (ownedByWorkflow(d))

@@ -23,6 +23,7 @@ import {enrollBothPristineDestinations,migrateExecutionFixture,scope,subject,see
 import {portfolioArchiveFiles} from './portfolio.fixture';
 import {integratedTestWorkers} from './native-workflow-ports';
 import {verifyRollbackSequence,type RollbackIntent} from './rollback-sequence.fixture';
+import {verifyNestedCustomerRestore} from './nested-customer-restore.fixture';
 
 const enabled=process.env.ZENITH_PHASE_C_REAL_WORKFLOW==='1',bin=process.env.ZENITH_PHASE_C_TEST_PG_BIN,cli=process.env.ZENITH_TEST_TEMPORAL_CLI;
 if(enabled&&(!bin||!cli))throw Error('Explicit workflow acceptance requires pinned local Temporal executable and fresh Postgres.');
@@ -30,8 +31,11 @@ if(enabled&&(!bin||!cli))throw Error('Explicit workflow acceptance requires pinn
 describe.skipIf(!enabled)('two real PostgreSQL/Temporal start→worker journeys with synthetic provider transports',()=>{
  let pg:Awaited<ReturnType<typeof temporaryNativePostgres>>|undefined,t:TestWorkflowEnvironment|undefined;
  installPrivateSourceFixture({openDatabase:async()=>{pg=await temporaryNativePostgres(bin!);await migrateExecutionFixture(pg.db);return pg.db;},closeDatabase:async()=>{try{await t?.teardown();}finally{await pg?.cleanup();}},executionFiles:portfolioArchiveFiles,freshCustomer:true});
- it('independently verifies A → B → a new retained-A rollback in both ownership modes before moving either serving pointer',async()=>{
+ it('independently verifies A → B → a new retained-A rollback in both ownership modes before moving either serving pointer, then restores a prior customer rollback from its original publication',async()=>{
   const sql=state.sql!;
+  // Opt in on the disposable native cluster only. Never bump a runtime database or derive an epoch from user intent.
+  const recoveryEpoch=process.env.ZENITH_EXECUTION_EPOCH_FIXTURE==='1'?1:0;
+  if(recoveryEpoch)await sql.query("insert into platform.recovery_epochs(epoch,kind,actor,reason,restore_run_id) values(1,'restore','isolated-test','local Temporal recovery proof','private-joined-restore')");
   const issued=await stageProductInputs(true,true);
   const selected=await enrollBothPristineDestinations(sql,issued.map(({l})=>({l,project:project(l),environment:env(l),connection:db().connections.find(c=>c.id===l.c&&c.workspaceId===l.w)!})));
   t=await TestWorkflowEnvironment.createLocal({server:{executable:{type:'existing-path',path:cli!},ip:'127.0.0.1',namespace:'zenith-private-'+randomUUID()}});
@@ -72,7 +76,10 @@ describe.skipIf(!enabled)('two real PostgreSQL/Temporal start→worker journeys 
        throw Error('Verified native start held by current broker: '+JSON.stringify({mode:l.kind,approved:policy.approved,rejected:policy.rejected,requires:policy.dispatchApproval?.requiredApprovalCount,outcome:reevaluation.outcome,reasons:reevaluation.reasons}));
       }
       const started=await starter.start('explicitRelease',ref);if(!started)throw Error('Could not start actual scoped workflow');
-      const handle=t!.client.workflow.getHandle('op-'+ref.operationId);
+      const expectedId='op-'+ref.operationId+(recoveryEpoch?'-e1':'');
+      expect(started.workflowId).toBe(expectedId);
+      expect(await sql.query("select o.workflow_id,o.recovery_epoch::integer epoch,i.binding->>'workflowId' bound_id from platform.operations o join platform.workflow_start_intents i on (i.workspace_id,i.operation_id)=(o.workspace_id,o.id) where o.workspace_id=$1 and o.id=$2",[ref.workspaceId,ref.operationId])).toEqual([{workflow_id:expectedId,epoch:recoveryEpoch,bound_id:expectedId}]);
+      const handle=t!.client.workflow.getHandle(expectedId,started.runId);
       // Do not leave a long-poll result() RPC alive after a failed fixture.
       // Count independently committed stages, not repeated "still pending" calls.
       // Bound total time and time without forward progress independently: a slow
@@ -105,7 +112,8 @@ describe.skipIf(!enabled)('two real PostgreSQL/Temporal start→worker journeys 
     const managed=issued[1].l,customer=issued[0].l;
     const managedA=await run(managed),customerA=await run(customer);
     await verifyRollbackSequence(sql,managed,managedA,ports,run);
-    await verifyRollbackSequence(sql,customer,customerA,ports,run);
+    const customerR=await verifyRollbackSequence(sql,customer,customerA,ports,run);
+    await verifyNestedCustomerRestore(sql,customer,customerA,customerR,ports,run);
    });
   }finally{ports.close();}
  },360000);

@@ -42,12 +42,27 @@ export function taskMatches(t:TaskDefinition|undefined,p:Policy,digestValue:stri
  const eq=(a:unknown[][],b:unknown[][])=>a.length===b.length&&a.map(v=>JSON.stringify(v)).sort().join('\n')===b.map(v=>JSON.stringify(v)).sort().join('\n');
  return eq(v,r.variables.map(z=>[z.key,z.value]))&&eq(s,r.secrets.map(z=>[z.key,z.targetArn+':::'+z.targetVersion]));
 }
+type ExtendedService = Pick<NonNullable<Service['deployments']>[number],'serviceConnectConfiguration'|'serviceConnectResources'|'volumeConfigurations'|'vpcLatticeConfigurations'|'fargateEphemeralStorage'>;
+/** The ECS API exposes implicit attachments on EACH deployment, not just on the service.
+ * Accept an explicitly disabled, otherwise empty Service Connect report, never an extra proxy,
+ * storage attachment, traffic rule or opaque secondary network. */
+function noImplicitAttachments(d:ExtendedService){
+ const sc=d.serviceConnectConfiguration;
+ return (!sc||sc.enabled===false&&!sc.namespace&&!sc.services?.length&&!sc.logConfiguration&&!sc.accessLogConfiguration&&!sc.containerConfigurations?.length)&&
+  !d.serviceConnectResources?.length&&!d.volumeConfigurations?.length&&!d.vpcLatticeConfigurations?.length&&!d.fargateEphemeralStorage;
+}
 export function serviceMatches(s:Service|undefined,p:Policy){
- const a=s?.networkConfiguration?.awsvpcConfiguration,l=s?.loadBalancers;
+ const a=s?.networkConfiguration?.awsvpcConfiguration,l=s?.loadBalancers,ds=s?.deployments,dc=s?.deploymentConfiguration;
+ const net=(v:typeof a)=>v?.assignPublicIp==='DISABLED'&&exact(v.subnets,p.subnets)&&exact(v.securityGroups,[p.securityGroup]);
  return !!s&&s.serviceArn===p.serviceArn&&s.serviceName===p.service&&s.clusterArn===p.clusterArn&&s.status==='ACTIVE'&&s.launchType==='FARGATE'&&s.schedulingStrategy==='REPLICA'&&s.deploymentController?.type==='ECS'&&
-  s.platformVersion==='1.4.0'&&!s.enableExecuteCommand&&!s.serviceRegistries?.length&&!s.capacityProviderStrategy?.length&&s.desiredCount===1&&
-  s.deploymentConfiguration?.maximumPercent===200&&s.deploymentConfiguration.minimumHealthyPercent===100&&s.deploymentConfiguration.deploymentCircuitBreaker?.enable===true&&
-  a?.assignPublicIp==='DISABLED'&&exact(a.subnets,p.subnets)&&exact(a.securityGroups,[p.securityGroup])&&l?.length===1&&l[0].targetGroupArn===p.targetGroupArn&&l[0].containerName===p.containerName&&l[0].containerPort===p.port&&!l[0].loadBalancerName;
+  s.platformVersion==='1.4.0'&&!s.enableExecuteCommand&&!s.serviceRegistries?.length&&!s.capacityProviderStrategy?.length&&!s.taskSets?.length&&!s.placementConstraints?.length&&!s.placementStrategy?.length&&s.desiredCount===1&&
+  dc?.maximumPercent===200&&dc.minimumHealthyPercent===100&&dc.deploymentCircuitBreaker?.enable===true&&dc.deploymentCircuitBreaker.rollback===true&&
+  (!dc.strategy||dc.strategy==='ROLLING')&&!dc.lifecycleHooks?.length&&!dc.linearConfiguration&&!dc.canaryConfiguration&&!dc.earlySuccessCriteria&&!dc.alarms?.enable&&!dc.alarms?.alarmNames?.length&&
+  net(a)&&l?.length===1&&l[0].targetGroupArn===p.targetGroupArn&&l[0].containerName===p.containerName&&l[0].containerPort===p.port&&!l[0].loadBalancerName&&!l[0].advancedConfiguration&&
+  noImplicitAttachments(s as ExtendedService)&&!!s.taskDefinition&&customerTaskArn(p,s.taskDefinition)&&!!ds?.length&&ds.length<=8&&
+  ds.filter(d=>d.status==='PRIMARY'&&d.taskDefinition===s.taskDefinition).length===1&&ds.filter(d=>d.status==='PRIMARY').length===1&&
+  ds.every(d=>!!d.id&&/^ecs-svc\/[0-9]{1,32}$/.test(d.id)&&!!d.taskDefinition&&customerTaskArn(p,d.taskDefinition)&&['PRIMARY','ACTIVE','INACTIVE'].includes(d.status??'')&&
+   noImplicitAttachments(d)&&(!d.launchType||d.launchType==='FARGATE')&&(!d.platformVersion||d.platformVersion==='1.4.0')&&(!d.platformFamily||d.platformFamily==='Linux')&&!d.capacityProviderStrategy?.length&&(!d.networkConfiguration||net(d.networkConfiguration.awsvpcConfiguration)));
 }
 async function exactRepository(p:Policy,send:NativeWire){
  const list=await send(new DescribeRepositoriesCommand({registryId:p.accountId,repositoryNames:[p.repositoryName]}));const rs=list.repositories;
@@ -64,5 +79,12 @@ export async function readEcr(c:StageClaim,p:Policy,w:OpenNative,imageDigest:str
 }
 export async function readService(p:Policy,w:OpenNative){
  return w('service-read',null,async send=>{const o=await send(new DescribeServicesCommand({cluster:p.clusterArn,services:[p.serviceArn],include:['TAGS']}));return !o.failures?.length&&o.services?.length===1&&serviceMatches(o.services[0],p)?o.services[0]:null;});}
-export async function sendRollout(p:Policy,w:OpenNative,arn:string){
- if(!customerTaskArn(p,arn))throw Error('Unqualified task definition');return w('rollout',arn,async send=>{await send(new UpdateServiceCommand({cluster:p.clusterArn,service:p.serviceArn,taskDefinition:arn}));});}
+/** Last fresh, scoped read after claiming the operation and before the provider write. This
+ * is not an AWS conditional update; independently observe again after sending, never resend
+ * on ambiguity. Require a stable single predecessor so another rollout isn't overwritten. */
+export async function sendRollout(p:Policy,w:OpenNative,arn:string,expected:{taskDefinitionArn:string;primaryDeploymentId:string;tags:Readonly<Record<string,string>>}){
+ if(!customerTaskArn(p,arn)||!customerTaskArn(p,expected.taskDefinitionArn)||arn===expected.taskDefinitionArn)return false;
+ const s=await readService(p,w),d=s?.deployments?.[0];
+ if(!s||s.deployments?.length!==1||s.taskDefinition!==expected.taskDefinitionArn||d?.status!=='PRIMARY'||d.taskDefinition!==expected.taskDefinitionArn||d.id!==expected.primaryDeploymentId||
+  !Object.entries(expected.tags).every(([k,v])=>s.tags?.filter(x=>x.key===k).length===1&&s.tags.some(x=>x.key===k&&x.value===v)))return false;
+ return w('rollout',arn,async send=>{await send(new UpdateServiceCommand({cluster:p.clusterArn,service:p.serviceArn,taskDefinition:arn}));return true;});}

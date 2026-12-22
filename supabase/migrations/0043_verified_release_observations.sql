@@ -107,7 +107,7 @@ begin
  join public.environments en on (en.workspace_id,en.project_id,en.id)=(w,p,e)
  join public.members m on m.workspace_id=req.workspace_id and m.id=req.requested_by and m.role in ('editor','admin')
  where (req.workspace_id,req.project_id,req.environment_id,req.deployment_id,req.revision_id,req.operation_id)=(w,p,e,d,r,o)
-  and req.state='running' and s.state in('claimed','uncertain') and n.status='running' and n.workflow_id='op-'||o and n.lease_scope='env:'||e and n.fence_token=f
+  and req.state='running' and s.state in('claimed','uncertain') and n.status='running' and n.workflow_id='op-'||o||case when n.recovery_epoch>0 then '-e'||n.recovery_epoch::text else '' end and n.lease_scope='env:'||e and n.fence_token=f
   and n.proposal->'input'->>'executionProtocol'='explicit-v1' and n.proposal->'input'->>'reviewDigest'=req.review_digest
   and l.released_at is null and n.recovery_epoch=platform.current_recovery_epoch() and least(n.lease_until,n.expires_at,l.expires_at,i.valid_until,req.valid_until,s.lease_until)>clock_timestamp()
   and i.enabled and i.version::text=obs.proof->>'ingressGeneration' and i.policy->>'host'=obs.proof->>'host' and obs.proof->>'host'~'^[a-z0-9]+([a-z0-9.-]*[a-z0-9])?$'

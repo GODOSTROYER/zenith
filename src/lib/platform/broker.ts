@@ -91,10 +91,10 @@ const scopedCustomerRequests=new WeakMap<object,{db:Sql;op:string;fence:number;c
  * to any ordinary provider driver. */
 export async function authorizeCustomerStageActivity(db:Sql,c:StageClaim,worker:string,write:boolean){
  const {Context}=await import('@temporalio/activity');const a=Context.current().info;
- if(c.mode!=='customer-owned'||!a.workflowExecution||a.workflowExecution.workflowId!=='op-'+c.operationId||a.workflowType!=='explicitAwsReleaseWorkflow'||a.activityType!=='advanceExplicitRelease')throw new StepFailedError('Explicit worker activity unavailable.');
+ if(c.mode!=='customer-owned'||!a.workflowExecution?.workflowId||a.workflowType!=='explicitAwsReleaseWorkflow'||a.activityType!=='advanceExplicitRelease')throw new StepFailedError('Explicit worker activity unavailable.');
  const {readAuthorizedStage}=await import('@/lib/beta/execution-protocol/stages');
  const {nativeFence,observedStart}=await import('@/lib/beta/execution-protocol/worker-authority');
- const check=()=>db.tx(async tx=>!!await readAuthorizedStage(tx,c)&&!!await nativeFence(tx,c,worker)&&!!await observedStart(tx,customerWorkflowRef(c),a.workflowExecution!.runId));
+ const check=()=>db.tx(async tx=>!!await readAuthorizedStage(tx,c)&&!!await nativeFence(tx,c,worker)&&!!await observedStart(tx,customerWorkflowRef(c),a.workflowExecution!.runId,a.workflowExecution!.workflowId));
  if(!await check())throw new StepFailedError('Explicit execution authority unavailable.');
  const {capability:cap,scopeDigest:d,audience:aud}=customerStageAudience(c,write);
  const durationSec=Math.min(60,Math.floor((Date.parse(c.validUntil)-Date.now())/1000));if(durationSec<1)throw new StepFailedError('Explicit execution authority expired.');

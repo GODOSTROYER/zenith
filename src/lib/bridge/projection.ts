@@ -1,15 +1,18 @@
 /** Product projections before a workflow starts. The worker owns progress after start. */
+import {isExplicitRelease} from "@/lib/domain/explicit-release";
 import { appendEvent, isPostgres, q, readEvents, save } from "@/lib/db/store";
 import { nextEventSeq } from "@/lib/db/pg/history";
 import type { Deployment, DeploymentEvent, DeploymentStatus } from "@/lib/domain/types";
 
 type EventBody = DeploymentEvent extends infer E ? E extends DeploymentEvent ? Omit<E, "ts" | "seq" | "deploymentId"> : never : never;
 export function appendDeploymentEvent(deploymentId: string, body: EventBody): void {
+  if(isExplicitRelease(q.deployment(deploymentId)))return;
   const seq = isPostgres() ? nextEventSeq(deploymentId) : readEvents(deploymentId).reduce((max, e) => Math.max(max, e.seq + 1), 0);
   appendEvent({ ...body, deploymentId, seq, ts: new Date().toISOString() } as DeploymentEvent);
 }
 
 export function setProjectedStatus(d: Deployment, status: DeploymentStatus, error?: string): void {
+  if(isExplicitRelease(d))return;
   d.status = status;
   if (error) d.error = error;
   if (["succeeded", "failed", "cancelled", "rolled_back"].includes(status)) d.endedAt = new Date().toISOString();
@@ -18,6 +21,7 @@ export function setProjectedStatus(d: Deployment, status: DeploymentStatus, erro
 }
 
 export function finishUnstartedDeployment(d: Deployment, status: "failed" | "cancelled", error?: string): void {
+  if(isExplicitRelease(d))return;
   for (const step of d.steps) {
     if (step.status !== "pending") continue;
     step.status = "skipped";
@@ -32,7 +36,7 @@ export const failDeployment = (d: Deployment, error: string): void => finishUnst
 
 /** An unconfirmed start must not end steps, release the writer or replace worker progress. */
 export function noteUnconfirmedDeployment(d: Deployment, error: string): void {
-  if (["succeeded", "failed", "cancelled", "rolled_back"].includes(d.status)) return;
+  if (isExplicitRelease(d)||["succeeded", "failed", "cancelled", "rolled_back"].includes(d.status)) return;
   d.error = error;
   save(d.projectId);
 }
@@ -46,7 +50,7 @@ export function noteUnconfirmedDeployment(d: Deployment, error: string): void {
  */
 export function projectAcknowledgedStart(deploymentId: string, observedStartAt: string): boolean {
   const d = q.deployment(deploymentId);
-  if (!d || d.workflowStartedAt || ["succeeded", "failed", "cancelled", "rolled_back"].includes(d.status)) return false;
+  if (!d || isExplicitRelease(d) || d.workflowStartedAt || ["succeeded", "failed", "cancelled", "rolled_back"].includes(d.status)) return false;
   d.workflowStartedAt = observedStartAt;
   save(d.projectId);
   return true;

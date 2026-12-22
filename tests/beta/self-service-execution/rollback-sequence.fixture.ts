@@ -11,11 +11,11 @@ import {refreshRetainedRollbackEvidence} from '@/lib/beta/trusted-release/recove
 import {verifyRetainedReadOrdering} from '../trusted-release/retained-ordering.fixture';
 import {project,v1View,type Lane} from '../self-service-release/private-source-entry.fixture';
 import {scope,subject} from './joined-setup.fixture';
-import {stagePortfolioB} from './release-b.fixture';
+import {stagePortfolioVersion} from './release-b.fixture';
 import type {integratedTestWorkers} from './native-workflow-ports';
 export type RollbackIntent={intent:'rollback';currentDeploymentId:string;priorRevisionId:string};
 export async function verifyRollbackSequence(sql:PlatformDbHandle,l:Lane,A:ExecutionRef,ports:Awaited<ReturnType<typeof integratedTestWorkers>>,run:(l:Lane,o?:RollbackIntent)=>Promise<ExecutionRef>){
- const mat=await stagePortfolioB(sql,l),bImage=ports.addScopedSource(mat.source,mat.archive,mat.elf,l.kind);expect(bImage.imageDigest).not.toBe(ports.image.imageDigest);
+ const mat=await stagePortfolioVersion(sql,l),bImage=ports.addScopedSource(mat.source,mat.archive,mat.elf,l.kind);expect(bImage.imageDigest).not.toBe(ports.image.imageDigest);
  const B=await run(l);expect(B.operationId).not.toBe(A.operationId);expect(B.revisionId).not.toBe(A.revisionId);
  const actor=subject(l),op:RollbackIntent={intent:'rollback',currentDeploymentId:B.deploymentId,priorRevisionId:A.revisionId},candidate={...scope(l),...op};
  const at=async(ref:ExecutionRef)=>(await sql.query<{artifact_digest:string;source_digest:string;commit_sha:string;config_digest:string;target_digest:string;secret_set_digest:string}>('select artifact_digest,source_digest,commit_sha,config_digest,target_digest,secret_set_digest from zenith_execution.requests where operation_id=$1 and workspace_id=$2 and project_id=$3 and environment_id=$4',[ref.operationId,l.w,l.p,l.e]))[0];
@@ -66,4 +66,5 @@ export async function verifyRollbackSequence(sql:PlatformDbHandle,l:Lane,A:Execu
  expect(await sql.query('select previous_operation_id,previous_revision_id from zenith_execution.publications where operation_id=$1',[R.operationId])).toEqual([{previous_operation_id:B.operationId,previous_revision_id:B.revisionId}]);
  const [rm]=await sql.query<{manifest:{services:{env:{key:string;value:string}[];source:{ref:string}}[]}}>('select manifest from public.revision_manifests where revision_id=$1 and workspace_id=$2',[R.revisionId,l.w]);
  expect(rm.manifest.services[0].env).toEqual([]);expect(rm.manifest.services[0].source.ref).toBe(ra.commit_sha);expect(v1View(project(l).workingManifest).services[0].env).toContainEqual({key:'PORTFOLIO_EDITION',value:'beta'});
+ return R;
 }

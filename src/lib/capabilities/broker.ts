@@ -17,6 +17,7 @@
  * The broker — not the model, not the client — decides. A foreign id and a
  * missing id are the same `not_found`; a non-member is told the same.
  */
+import {isExplicitRelease} from "@/lib/domain/explicit-release";
 import { legacyIssueCode } from "@/lib/zod-issue-code";
 import { digest } from "@/lib/controlplane/digest";
 import type { CapabilityGrantClaims, OperationProposal, Principal, Scope } from "@/lib/controlplane/types";
@@ -337,6 +338,7 @@ function requireTransferApproval(decision: Evaluation["decision"]): Evaluation["
 export async function propose(deps: BrokerDeps, rawRequest: unknown, principalIn: Principal, ctx: ProposeContext = {}): Promise<ProposeResult> {
   const principal = cleanPrincipal(principalIn);
   const parsed = parseRequest(rawRequest);
+  if(isExplicitRelease(parsed.request.input))throw new BrokerError("invalid_request","Use the signed release review.");
   const { req, facts, planDigest, destroyPlan } = await trustedEvaluationRequest(deps, parsed, principal, ctx);
   const evaluation = await evaluate(deps, req);
   const ownership = await reviewFieldOwnership(deps, parsed, ctx, evaluation.resolved.scope);

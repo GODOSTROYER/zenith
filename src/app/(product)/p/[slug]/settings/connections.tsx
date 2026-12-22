@@ -6,7 +6,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { isAwsBetaTarget } from "@/lib/beta/profile";
-import { Plug, Plus } from "lucide-react";
+import { ArrowUpRight, CircleAlert, Cloud, Plug, Plus } from "lucide-react";
 import type { Role } from "@/lib/actions/core";
 import type { CloudConnection } from "@/lib/domain/types";
 import { Button } from "@/components/ui/button";
@@ -57,24 +57,26 @@ export function ConnectionsSection({
     refresh();
   };
 
-  if (error) return <div role="alert" className="space-y-2"><ErrorNote error={error} /><Button onClick={refresh} size="sm">Retry connections</Button></div>;
+  if (error) return <section role="alert" className="rounded-panel border border-line bg-bg2 px-5 py-4">
+    <div className="flex items-center gap-3"><CircleAlert size={18} aria-hidden className="shrink-0 text-warn"/><strong className="flex-1 text-sm">Couldn’t load cloud accounts</strong><Button onClick={refresh} size="sm">Retry connections</Button></div>
+    <details className="ml-8 mt-2 text-xs text-ink-mute"><summary className="cursor-pointer">Error details</summary><div className="mt-2"><ErrorNote error={error}/></div></details>
+  </section>;
   if (!loaded) return <Skeleton height={120} />;
 
   return (
     <div className="space-y-4">
       {awsOnly && (
-        <Card title="Cloud accounts" subtitle="Choose a hosting account for the AWS private beta. Connecting an account does not deploy your project.">
-          <Link href="/workspace/cloud-accounts" className="text-sm font-semibold text-signal-text underline underline-offset-4">
-            Open cloud accounts
+        <section aria-label="Cloud accounts" className="flex flex-wrap items-center gap-4 rounded-panel border border-line bg-bg2 px-6 py-5">
+          <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-card border border-line bg-bg1"><Cloud size={21} strokeWidth={1.6}/></span>
+          <div className="min-w-0 flex-1"><h3 className="text-[17px] font-semibold tracking-tight">Cloud accounts</h3>
+            <p className="mt-0.5 text-[13px] text-ink-mute">AWS private beta · {connections.length ? `${connections.length} saved connection${connections.length === 1 ? "" : "s"}` : "No saved connections"}</p></div>
+          <Link href="/workspace/cloud-accounts" className="inline-flex min-h-10 items-center gap-2 rounded-ctl border border-control-line px-3.5 text-[13px] font-semibold hover:bg-inset focus-visible:outline-signal">
+            Open cloud accounts <ArrowUpRight size={15} aria-hidden/>
           </Link>
-        </Card>
+        </section>
       )}
       {connections.length === 0 ? (
-        <Card>
-          <p className="text-[13px] text-ink-mute">
-            No connection records in this workspace.
-          </p>
-        </Card>
+        !awsOnly && <Card><p className="text-[13px] text-ink-mute">No connection records in this workspace.</p></Card>
       ) : (
         <div className="grid gap-3">
           {connections.map((c) => (

@@ -44,7 +44,7 @@ export const isLive = (s: DeploymentStatus) => !TERMINAL.includes(s);
  * environment's running revision there, otherwise its status word.
  */
 export function deploymentBadge(d: Pick<Deployment, "status">, isLiveRelease: boolean): { tone: DotStatus; label: string } {
-  if (isLiveRelease) return { tone: "ok", label: "Live" };
+  if (isLiveRelease) return { tone: "ok", label: "Recorded" };
   return { tone: STATUS_DOT[d.status], label: STATUS_LABEL[d.status] };
 }
 

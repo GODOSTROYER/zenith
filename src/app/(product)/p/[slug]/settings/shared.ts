@@ -59,3 +59,11 @@ export function unusableReason(
     return `it is ${connection.status}: deploys through it are refused until a preflight check passes — run Check under Connections`;
   return undefined;
 }
+
+/** Compact labels in closed selectors; the explanatory reason remains beside the field. */
+export function connectionChoiceLabel(connection: CloudConnection, providers: Map<string, ProviderInfo>): string {
+  if (!unusableReason(connection, providers)) return `${connection.label} · ${connection.provider}`;
+  const state = connection.revokedAt ? "revoked" : !providers.has(connection.provider) ? "unavailable"
+    : connection.status !== "healthy" ? connection.status : "unavailable";
+  return `${connection.label} · ${state}`;
+}

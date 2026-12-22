@@ -108,11 +108,11 @@ export function GuideProvider({children}: { children: ReactNode }) {
     {explaining ? <ExplainMode pathname={path} search={search} close={()=>setExplaining(false)} /> : display && <>
       <div aria-hidden="true" className={styles.wash} />
       <CoachMark open onClose={()=>done(true)} anchor={'[data-tour="'+display.anchor+'"]'} title={display.title} context={display.context}
-        placement={display.placement} mark={<GimbalMark size={20}/>} className={styles.coach}
+        placement={display.placement} keepClear={["first-github-import", "get-access", "new-project"].includes(display.anchor) ? "[data-empty-copy]" : undefined} mark={<GimbalMark size={20}/>} className={`${styles.coach} ${variant === "workspace" || variant === "access" ? styles.workspaceCoach : ""}`}
         step={view && view.total>1?{current:view.current,total:view.total}:undefined}
         primary={{label:view?.primaryLabel || "Got it",onClick:next}}
         secondary={view ? view.skipLabel?{label:view.skipLabel,onClick:()=>done(true)}:undefined : {label:"Skip tips",onClick:()=>done(true)}}>
-        {display.body}{uid && deviceOnly && <p className="mt-2 text-xs">Account sync is unavailable. Progress may not carry over.</p>}
+        {display.anchor === "first-github-import" ? <><span className={styles.mobileGuideBody}>{display.body}</span><span className={styles.desktopGuideBody}>Choose a repository and branch. Importing won’t deploy it.</span></> : display.body}{uid && deviceOnly && <p className="mt-2 text-xs">Account sync is unavailable. Progress may not carry over.</p>}
       </CoachMark>
     </>}
   </GuideContext.Provider>;

@@ -54,7 +54,7 @@ function Ago({ iso }: { iso: string }) {
 
 export function RevisionCard({ deployment: d, revisionNumber, message, selected, liveRelease, onSelect }: RevisionCardProps) {
   const title = `Revision ${revisionNumber ?? "?"}`;
-  const word = liveRelease ? "Live" : d.status === "succeeded" ? undefined : STATUS_LABEL[d.status];
+  const word = liveRelease ? "Recorded" : d.status === "succeeded" ? undefined : STATUS_LABEL[d.status];
   const text = message || d.changeSummary;
   return (
     <button
@@ -77,7 +77,7 @@ export function RevisionCard({ deployment: d, revisionNumber, message, selected,
       </span>
       {/* desktop: the message; a status word only when it is not a plain success */}
       <span className="mt-3 hidden break-words text-[14px] leading-5 text-ink-mute lg:block">{text}</span>
-      {word && !liveRelease && (
+      {word && (
         <span className={cx("mt-2 hidden text-[12.5px] font-medium lg:block", d.status === "failed" ? "text-err" : isLive(d.status) ? "text-signal-text" : "text-ink-mute")}>
           {word}
         </span>

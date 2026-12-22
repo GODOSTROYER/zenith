@@ -59,19 +59,19 @@ describe("serving evidence at the Overview page entry", () => {
     Object.assign(state, { historical: true, workflow: true, runRevision: "r3", status: "failed",
       outputs: [output({ value: "https://failed.example" })] });
     const page = render(<OverviewPage/>);
-    expect(page.textContent).toContain("Revision 2 is the recorded release");
+    expect(page.querySelector('[aria-label="Release status"]')?.textContent).toContain("Environment recordRevision 2");
     expect(page.textContent).toContain("Reported address · serving not verified");
     expect(page.textContent).toContain("portfolio.example");
     expect(page.textContent).not.toContain("failed.example");
-    expect(Array.from(page.querySelectorAll("a")).find(a => a.textContent === "Stopped run log")?.getAttribute("href")).toMatch(/deploys\/run.*#deployment-log$/);
-    expect(Array.from(page.querySelectorAll("a")).find(a => a.textContent === "Recorded release details")?.getAttribute("href")).toContain("deploys/run-r2");
+    expect(Array.from(page.querySelectorAll("a")).find(a => a.textContent?.includes("View run log"))?.getAttribute("href")).toMatch(/deploys\/run.*#deployment-log$/);
+    expect(Array.from(page.querySelectorAll("a")).find(a => a.getAttribute("aria-label") === "View recorded Revision 2")?.getAttribute("href")).toContain("deploys/run-r2");
     expect(page.querySelector('a[href^="https:"]')).toBeNull();
   });
   it("does not invent a previous run link while its record is missing", () => {
     Object.assign(state, { runRevision: "r3", status: "cancelled" });
     const page = render(<OverviewPage/>);
-    expect(page.textContent).toContain("Revision 2 is the recorded release");
-    expect(page.textContent).not.toContain("Recorded release details");
+    expect(page.querySelector('[aria-label="Release status"]')?.textContent).toContain("Environment recordRevision 2");
+    expect(page.querySelector('a[aria-label="View recorded Revision 2"]')).toBeNull();
   });
   it("does not relabel a historical workflow as a Sandbox run after the provider changes", () => {
     Object.assign(state, { workflow: true, rehearsal: true, outputs: [output({ simulated: false })] });

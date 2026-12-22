@@ -4,17 +4,19 @@
  * it only reports the choice — the section previews and creates.
  */
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { Layers3, Plus } from "lucide-react";
 import type { Role } from "@/lib/actions/core";
 import type { CloudConnection, EnvironmentClass, ManagementMode } from "@/lib/domain/types";
 import { ManagementModeSelector } from "@/components/deploy/management-mode-selector";
+import { SettingsDisclosure } from "@/components/ui/settings-disclosure";
+import { MANAGEMENT_MODES } from "@/lib/domain/management-modes";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useGate } from "../access";
-import { unusableReason, type ProviderInfo } from "../shared";
+import { connectionChoiceLabel, unusableReason, type ProviderInfo } from "../shared";
 
 export function NewEnvironmentForm({
   connections,
@@ -56,7 +58,7 @@ export function NewEnvironmentForm({
     );
 
   return (
-    <Card title="New environment" subtitle="Creating one costs nothing until you deploy to it.">
+    <Card className="rounded-panel" title={<span className="flex items-center gap-2"><Layers3 size={17} aria-hidden className="text-signal-text"/>New environment</span>} subtitle="No resources are created until you deploy.">
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Name" help="lowercase, dashes">
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="staging-2" />
@@ -77,8 +79,8 @@ export function NewEnvironmentForm({
           error={selectionIssue}
           help={
             usable.length === connections.length
-              ? "Leave it blank to use the built-in sandbox."
-              : `Leave it blank to use the built-in sandbox. ${connections.length - usable.length} connection(s) are listed but not selectable — each option says why.`
+              ? "Defaults to the local sandbox."
+              : "Unavailable connections cannot be selected."
           }
         >
           <Select
@@ -91,7 +93,7 @@ export function NewEnvironmentForm({
                 const why = unusableReason(c, providerById);
                 return {
                   value: c.id,
-                  label: why ? `${c.label} · ${c.provider} — ${why}` : `${c.label} · ${c.provider}`,
+                  label: connectionChoiceLabel(c, providerById),
                   disabled: !!why,
                 };
               }),
@@ -99,13 +101,10 @@ export function NewEnvironmentForm({
           />
         </Field>
       </div>
-      <fieldset className="mt-5 min-w-0">
-        <legend className="text-[13px] font-medium text-ink">How Zenith runs it</legend>
-        <p className="mb-3 mt-1 text-[12px] text-ink-faint">
-          Optional now; you can choose or change it later on the environment&apos;s Deploys page. It decides the deploy path, not the cost of creating the environment.
-        </p>
-        <ManagementModeSelector idPrefix="new-env-mode" label="How Zenith runs the new environment" value={mode} onSelect={setMode} />
-      </fieldset>
+      <div className="mt-5"><SettingsDisclosure title="Deployment mode" value={mode ? MANAGEMENT_MODES[mode].short : "Choose later"}>
+        <p className="mb-3 text-xs text-ink-mute">Optional. You can also choose a mode on the Deploys page.</p>
+        <ManagementModeSelector idPrefix="new-env-mode" label="How Zenith runs the new environment" value={mode} onSelect={setMode}/>
+      </SettingsDisclosure></div>
       <div className="mt-4 flex gap-2">
         <Button
           disabled={!!blocked}

@@ -2,7 +2,7 @@
 /**
  * 33 step 2 — "Choose a repository": a connected repository, a branch
  * (`GET …/github/branches`), a build check (`GET …/github/inspect`), then
- * Continue attaches the source to the project (`POST …/github/project-source`,
+ * Review draft attaches the source to the project (`POST …/github/project-source`,
  * as `p/[slug]/repository` does) and adds the service to the draft with
  * `system.addService` (source git: repo / ref / dockerfile). Nothing deploys.
  */
@@ -10,11 +10,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowRight, CheckCircle2, Info } from "lucide-react";
-import { DetailCard } from "@/components/flow/detail-card";
-import { FlowActions, FocusedFlow } from "@/components/flow/focused-flow";
+import { BackLink } from "@/components/flow/back-link";
+import { FlowActions } from "@/components/flow/focused-flow";
 import { useRunAction } from "@/components/screens/use-run-action";
 import { useProjectData } from "@/components/shell/project-context";
-import { confidenceLabel, datastoreLabel, serviceKindLabel, toolLabel } from "@/components/sources/analysis-labels";
+import { InfrastructureReview } from "./infrastructure-review";
 import { sourceError } from "@/components/sources/repository-picker";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -40,9 +40,8 @@ import {
 } from "@/lib/view/setup-github";
 import { ensureImportSource, ImportReviewError, targetAttached } from "@/lib/view/github-import";
 import { githubImportIdentity } from "@/lib/sources/github/import-identity";
-import { draftImportServiceId, importConfiguration } from "@/lib/view/import-configuration";
 import type { AnyManifest } from "@/lib/domain/types";
-import { AccountIcon, AccountTrailing, LinkedMarks } from "./parts";
+import { AccountIcon } from "./parts";
 
 type Loaded<T> = { status: "idle" } | { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: T };
 
@@ -235,56 +234,26 @@ export function ChooseStep({
   const retry = () => setAttempt((n) => n + 1);
 
   return (
-    <FocusedFlow
-      ground="dots"
-      back={{ href: back, label: "Back" }}
-      illustration={<LinkedMarks />}
-      title="Choose a repository"
-      subtitle="Check build files on a branch and add a web service to your draft. Nothing deploys here."
-      footer={
-        <div className="space-y-4">
-          <FlowActions
-            secondary={
-              <Button variant="quiet" size="lg" onClick={onCancel}>
-                Cancel
-              </Button>
-            }
-            primary={
-              <Button variant="primary" size="lg" busy={busy} disabled={Boolean(blocked)} disabledReason={blocked} onClick={() => void proceed()}>
-                Review draft
-                <ArrowRight aria-hidden="true" className="h-4 w-4" />
-              </Button>
-            }
-          />
-          <div aria-live="polite" className="space-y-3">
-            {failure && <Callout tone="err" actions={<Button size="sm" variant="quiet" onClick={retry}>Refresh source</Button>}>{failure}</Callout>}
-            <p className="text-center text-[13px] text-ink-mute">
-              This is a static build check. Optional Gimbal analysis is a separate review; it does not deploy or configure credentials.
-            </p>
-          </div>
-        </div>
-      }
-    >
-      <div className="space-y-4">
-        {model.revokedNote && <Callout tone="warn">{model.revokedNote}</Callout>}
-        {source.status === "error" && (
-          <Callout tone="err" title="This project's source couldn't be read" actions={<Button size="sm" variant="quiet" onClick={retry}>Retry</Button>}>
-            {source.message}
-          </Callout>
-        )}
-        <DetailCard
-          icon={<AccountIcon />}
-          title={model.account!.name}
-          subtitle={model.account!.typeLabel}
-          trailing={<AccountTrailing account={model.account!} />}
-          footer={
-            <Link href={addRepositoryHref} className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-signal-text hover:underline">
-              Connect another repository
-              <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
-            </Link>
-          }
-        >
-          <div className="space-y-4">
+    <section aria-labelledby="github-choose-title" className="min-h-full bg-canvas px-5 pb-12 pt-5 text-ink sm:px-10">
+      <div className="mx-auto w-full max-w-[1020px]">
+        <BackLink href={back} label="Back" />
+        <header className="mb-6 mt-7 sm:mt-8">
+          <p className="mb-2 text-xs font-medium text-ink-mute">Project setup / GitHub</p>
+          <h1 id="github-choose-title" className="text-[32px] font-semibold leading-tight tracking-[-0.04em] sm:text-[40px]">Choose a repository</h1>
+          <p className="mt-2 text-[15px] text-ink-mute">See what your code needs. Nothing deploys on import or push.</p>
+        </header>
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(240px,.76fr)_minmax(0,1.55fr)] lg:gap-8">
+          <section aria-label="GitHub source" className="min-w-0">
+            <div className="flex items-center gap-3 border-b border-line pb-4">
+              <AccountIcon />
+              <div className="min-w-0">
+                <h2 className="break-words text-[16px] font-semibold">{model.account!.name}</h2>
+                <p className="text-xs text-ink-mute">{model.account!.typeLabel} · {model.account!.countLabel}</p>
+              </div>
+            </div>
+            <div className="space-y-4 pt-4">
+            {model.revokedNote && <Callout compact tone="warn">{model.revokedNote}</Callout>}
+            {source.status === "error" && <Callout tone="err" title="This project's source couldn't be read" actions={<Button size="sm" variant="quiet" onClick={retry}>Retry</Button>}>{source.message}</Callout>}
             <Field label="Repository">
               <Select
                 value={bindingId}
@@ -295,7 +264,7 @@ export function ChooseStep({
               />
             </Field>
             {pagination}
-            <Field label="Branch" help="Select the branch to inspect. Importing does not enable deployment on push.">
+            <Field label="Branch">
               {branches.status === "loading" ? (
                 <Skeleton height={40} />
               ) : (
@@ -318,6 +287,30 @@ export function ChooseStep({
                 {branches.message}
               </Callout>
             )}
+            {current && (
+              <p className="text-[13px] text-ink-mute [overflow-wrap:anywhere]">
+                Attached now: {current.repository} ({current.ref}).{" "}
+                {repository && branch && check?.candidate && targetAttached(current, { projectId: project.id, bindingId, ref: branch, root: check.candidate.root, contextDir: "" })
+                  ? "Review draft resumes this import." : "Reviewing a different selection replaces the attached source."}
+              </p>
+            )}
+              <Link href={addRepositoryHref} className="inline-flex min-h-9 items-center gap-1 text-[13px] font-medium text-ink-mute underline-offset-4 hover:text-ink hover:underline">
+                Connect another repository <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+              </Link>
+            {suggestedPort !== undefined && (
+              <label className="flex items-start gap-2.5 border-t border-line py-3 text-[13px] text-ink">
+                <input type="checkbox" className="mt-0.5" checked={useSuggestedPort} disabled={busy}
+                  onChange={event => setConfirmedPortSelection(event.target.checked ? portSelection : undefined)} />
+                <span>Use detected port <b className="font-medium">{suggestedPort}</b><span className="block text-xs text-ink-mute">Otherwise the draft uses port 3000.</span></span>
+              </label>
+            )}
+            </div>
+          </section>
+          <section aria-label="Deployment preview" className="min-w-0 rounded-2xl border border-line bg-bg1 px-5 py-5 sm:px-7 sm:py-6">
+            <header className="mb-4 flex items-baseline justify-between gap-3">
+              <h2 className="text-[22px] font-semibold leading-none tracking-[-0.035em]">Deployment preview</h2>
+              <span className="rounded-full border border-line px-2.5 py-1 text-xs font-medium text-ink-mute">Draft only</span>
+            </header>
             <BuildResult
               inspection={inspection}
               check={check}
@@ -327,24 +320,15 @@ export function ChooseStep({
               onRoot={(value) => { setRoot(value); setFailure(undefined); setConfirmedPortSelection(undefined); }}
               onRetry={retry}
             />
-            {suggestedPort !== undefined && (
-              <label className="flex items-start gap-2 rounded-ctl border border-line p-3 text-[13px] text-ink">
-                <input type="checkbox" className="mt-0.5" checked={useSuggestedPort} disabled={busy}
-                  onChange={event => setConfirmedPortSelection(event.target.checked ? portSelection : undefined)} />
-                <span>Use detected port {suggestedPort} in the draft. Select this only if the app listens on that port.</span>
-              </label>
-            )}
-            {current && (
-              <p className="text-[13px] text-ink-mute [overflow-wrap:anywhere]">
-                Attached now: {current.repository} ({current.ref}).{" "}
-                {repository && branch && check?.candidate && targetAttached(current, { projectId: project.id, bindingId, ref: branch, root: check.candidate.root, contextDir: "" })
-                  ? "Continue resumes this import." : "Continuing with a different selection replaces the attached source."}
-              </p>
-            )}
-          </div>
-        </DetailCard>
+            <div className="border-t border-line pt-4">
+              <FlowActions layout="end" secondary={<Button variant="quiet" onClick={onCancel}>Cancel</Button>}
+                primary={<Button variant="primary" busy={busy} disabled={Boolean(blocked)} disabledReason={blocked} onClick={() => void proceed()}>Review draft<ArrowRight aria-hidden="true" className="h-4 w-4" /></Button>} />
+              <div aria-live="polite">{failure && <Callout className="mt-3" tone="err" actions={<Button size="sm" variant="quiet" onClick={retry}>Refresh source</Button>}>{failure}</Callout>}</div>
+            </div>
+          </section>
+        </div>
       </div>
-    </FocusedFlow>
+    </section>
   );
 }
 
@@ -365,7 +349,7 @@ function BuildResult({
   onRoot: (root: string) => void;
   onRetry: () => void;
 }) {
-  if (inspection.status === "idle") return null;
+  if (inspection.status === "idle") return <p className="my-8 text-sm text-ink-mute">Select a repository and branch to see what Zenith finds.</p>;
   if (inspection.status === "loading")
     return (
       <p role="status" className="rounded-ctl bg-inset px-3 py-2.5 text-[13px] text-ink-mute">
@@ -387,12 +371,11 @@ function BuildResult({
   if (result.plan?.multiApp) for (const app of result.plan.apps)
     if (!folders.has(app.root)) folders.set(app.root, app.root || "Repository root");
   return (
-    <section aria-label="Build check" className="space-y-3 rounded-ctl bg-inset px-3 py-3">
-      <div className="flex items-start gap-2.5">
-        <Icon aria-hidden="true" className={cx("mt-0.5 h-4 w-4 shrink-0", CHECK_INK[check.tone])} strokeWidth={1.75} />
-        <div className="min-w-0">
-          <p className="text-[14px] font-semibold text-ink">{check.title}</p>
-          <p className="mt-0.5 text-[13px] text-ink-mute [overflow-wrap:anywhere]">{check.detail}</p>
+    <section aria-label="Build check" className="space-y-3 pb-2">
+      <div className="flex items-center gap-2">
+        <Icon aria-hidden="true" className={cx("h-4 w-4 shrink-0", CHECK_INK[check.tone])} strokeWidth={1.75} />
+        <div className="min-w-0 text-[13px]"><span className="font-medium">{check.title}</span>
+          {(check.tone !== "ok" || !result.plan || result.plan.needsAppChoice) && <p className="mt-0.5 text-ink-mute [overflow-wrap:anywhere]">{check.detail}</p>}
         </div>
       </div>
       {(folders.size > 1 || (result.plan?.needsAppChoice && folders.size > 0)) && (
@@ -406,75 +389,11 @@ function BuildResult({
           />
         </Field>
       )}
-      <InfrastructureReview result={result} branch={branch} root={check.candidate?.root} manifest={manifest}
+      <InfrastructureReview key={JSON.stringify([result.bindingId, result.commitSha, branch, check.candidate?.root])} buildDetail={check.detail} result={result} branch={branch} root={check.candidate?.root} manifest={manifest}
         identity={result.viaBinding && result.bindingId === bindingId && branch && check.candidate ? githubImportIdentity(projectId, bindingId, branch, check.candidate.root) : undefined} />
       {inspection.data.truncated && (
         <p className="text-[12px] text-warn">The repository exceeded an analysis limit; some folders were not checked.</p>
       )}
     </section>
   );
-}
-
-/** A static, commit-scoped read. Opening the details does not start an AI run or apply the plan. */
-function InfrastructureReview({ result, branch, root, identity, manifest }: {
-  result: GithubInspection; branch?: string; root?: string; identity?: string; manifest?: AnyManifest;
-}) {
-  const [draft, setDraft] = useState<{ identity: string; id: string }>();
-  useEffect(() => {
-    if (!identity) return;
-    let current = true;
-    draftImportServiceId(identity).then(id => { if (current) setDraft({ identity, id }); }).catch(() => { /* status remains Not checked */ });
-    return () => { current = false; };
-  }, [identity]);
-  const plan = result.plan;
-  if (!plan) return <p className="text-[13px] text-ink-mute">No infrastructure recommendation was returned for this commit. Only the build files were checked.</p>;
-  if (plan.needsAppChoice) return null; // The folder picker explains the next step, not a guessed system.
-  const unique = (values: string[]) => [...new Set(values)].join(", ");
-  const services = unique(plan.services.map(s => serviceKindLabel(s.kind)));
-  const variables = importConfiguration(plan.envVars, root, identity ? manifest : undefined, identity && draft?.identity === identity ? draft.id : undefined);
-  const missing = variables.filter(v => v.status === "Not in service draft");
-  const unknowns = new Set([...plan.unknowns, ...result.unknowns]);
-  const count = (n: number, label: string) => `${n} ${label}${n === 1 ? "" : "s"}`;
-  const stores = unique(plan.datastores.map(d => `${datastoreLabel(d.kind)}${d.supportedInV1 ? "" : " (keep external)"}`));
-  return <section aria-label="Infrastructure recommendation" className="space-y-2 border-t border-line pt-3 text-[13px]">
-    <h3 className="font-semibold text-ink">Infrastructure recommendation</h3>
-    <p className="break-words text-ink-mute"><strong className="text-ink">{result.owner}/{result.repo}</strong>{branch && <> · {branch}</>} · {plan.root === undefined ? "Repository-wide" : plan.root === "" ? "Root app" : `App folder: ${plan.root}`} · commit <code>{result.commitSha.slice(0, 12)}</code></p>
-    <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[max-content_1fr]">
-      <dt className="text-ink-mute">Runtime signals</dt><dd className="text-ink">{services || "None identified. Confirm how the app runs."}</dd>
-      <dt className="text-ink-mute">Data dependencies</dt><dd className="text-ink">{stores || "None identified. Confirm whether the app stores data."}</dd>
-    </dl>
-    <div className="rounded-ctl border border-line bg-bg2 p-3">
-      <h4 className="font-medium text-ink">Before you deploy</h4>
-      {missing.length > 0 ? <p className="mt-1 break-words text-ink">{count(missing.length, "detected variable")} not in this service draft: <code>{missing.map(v => v.name).join(", ")}</code>.</p>
-        : <p className="mt-1 text-ink-mute">{variables.length ? "Review the draft status of each detected variable below." : "No variable names were detected. This does not prove the app needs none."}</p>}
-      <ul className="mt-1 list-disc space-y-1 pl-5 text-ink-mute">
-        {plan.services.some(s => s.kind === "web" && !s.healthPath) && <li>Choose a health endpoint so Zenith can tell when the app is serving.</li>}
-        {plan.services.some(s => s.kind === "web" && !s.port) && <li>Confirm the web service’s listening port.</li>}
-        {plan.datastores.length > 0 && <li>Choose where the data dependencies run and stage their connection details.</li>}
-        {(unknowns.size > 0 || plan.risks.length > 0) && <li>Static inspection left {count(unknowns.size, "unknown")} and {count(plan.risks.length, "risk flag")}. Check the repository’s runtime requirements.</li>}
-      </ul>
-    </div>
-    <p className="text-ink-mute">Review draft adds one web service to the working copy. No database is provisioned and nothing deploys. A new web service defaults to port 3000 unless you confirm the detected port. Only an explicit Deploy from the reviewed plan can start a deployment.</p>
-    <details key={`${result.commitSha}:${plan.root ?? ""}`}>
-      <summary className="cursor-pointer font-medium text-signal-text">Review services, configuration and open decisions</summary>
-      <div className="mt-3 space-y-3">
-        {plan.services.length > 0 && <section><h4 className="font-medium">Detected services</h4>
-          <ul className="list-disc pl-5">{plan.services.map(s =>
-            <li key={`${s.root}:${s.name}`}>{s.name} · {serviceKindLabel(s.kind)} · {confidenceLabel(s.confidence)}
-              {s.kind === "web" && ` · ${s.port ? `port ${s.port}` : "port not determined"} · health check ${s.healthPath ? "detected; verify in draft" : "not determined"}`}</li>
-          )}</ul></section>}
-        <section><h4 className="font-medium">Configuration to supply</h4>
-          {variables.length ? <ul className="list-disc pl-5">{variables.map(v =>
-            <li key={v.name}><code>{v.name}</code>{v.classification === "secret" ? " · secret" : " · configuration"} · {v.status}</li>
-          )}</ul> : <p>No variable names detected. Confirm the app configuration before deployment.</p>}
-          <p>These are names read from source, not a list of proven requirements. Draft status does not check live values, secret availability or environment overrides.</p>
-          {plan.migrations.length > 0 && <p>Migration tools detected: {unique(plan.migrations.map(m => toolLabel(m.tool)))}. Review migrations separately; none run during import.</p>}
-        </section>
-        <section><h4 className="font-medium">Open decisions</h4>
-          <p>{count(plan.risks.length, "risk flag")} · {count(new Set([...plan.unknowns, ...result.unknowns]).size, "unknown")} · {plan.proposal ? count(plan.proposal.unresolved.length, "proposed-plan decision") : "no proposed manifest"}.</p>
-          <p>Check dependencies and configuration against the app. Static inspection cannot verify credentials, AWS capacity, or deployment health.</p>
-        </section>
-      </div>
-    </details>
-  </section>;
 }

@@ -5,13 +5,14 @@
  * running anything — the section owns the plan-first dialogs.
  */
 import { useState } from "react";
-import { Copy, Pencil, Trash2 } from "lucide-react";
+import { CircleAlert, Clock3, Cloud, Copy, GitCommitHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useEnvironmentHealth } from "@/lib/client/environment-health";
 import type { Role } from "@/lib/actions/core";
 import type { CloudConnection, Deployment, Environment } from "@/lib/domain/types";
 import { canReviewSandboxPreview, MAX_PREVIEW_REVIEW_HOURS, storedPreviewReviewAt } from "@/lib/domain/preview-review";
 import { PreviewLifetime } from "@/components/shell/preview-lifetime";
 import { fmtUsd } from "@/lib/format";
+import { SettingsDisclosure } from "@/components/ui/settings-disclosure";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
@@ -99,6 +100,7 @@ export function EnvironmentCard({
   return (
     <Card
       prod={isProd}
+      className="rounded-panel"
       title={
         <span className="flex flex-wrap items-center gap-2.5">
           <span className="break-words">{env.name}</span>
@@ -108,7 +110,7 @@ export function EnvironmentCard({
       }
       subtitle={
         <>
-          {env.region} · routes under <span className="break-all font-mono">{env.baseDomain}</span>
+          {env.region} · route namespace <span className="break-all font-mono">{env.baseDomain}</span>
         </>
       }
       actions={
@@ -159,11 +161,11 @@ export function EnvironmentCard({
         </div>
       }
     >
-      <div className="grid gap-6 sm:grid-cols-2">
+      <div className="grid gap-5 sm:grid-cols-2 sm:divide-x sm:divide-line">
         <DeployedState env={env} revision={revision} deployment={deployment} />
 
-        <div>
-          <p className="text-[13px] font-medium text-ink-mute">Deploys through</p>
+        <div className="sm:pl-5">
+          <p className="flex items-center gap-2 text-[13px] font-medium text-ink-mute"><Cloud size={14} aria-hidden/>Deploy target</p>
           {connection ? (
             <>
               <p className="mt-2 text-[13px] text-ink">
@@ -176,8 +178,8 @@ export function EnvironmentCard({
                 {unusable
                   ? `This target is unavailable: ${unusable}.`
                   : connection.lastCheckedAt
-                    ? "The saved connection check passed. This is not a deployment or a live health check."
-                    : "No connection check is recorded."}
+                    ? "Last saved check passed."
+                    : "No check recorded."}
               </p>
             </>
           ) : (
@@ -200,11 +202,11 @@ export function EnvironmentCard({
         </div>
       </div>
 
-      <div className="mt-6 border-t border-line pt-4">
-        <h3 className="text-[13px] font-medium text-ink-mute">Lifetime</h3>
-        <p className="mt-1 text-[13px] text-ink">
+      <div className="mt-5 border-t border-line py-2">
+        <div className="flex min-h-9 items-center justify-between gap-4"><h3 className="flex items-center gap-2 text-[13px] font-medium text-ink"><Clock3 size={14} aria-hidden className="text-ink-mute"/>Lifetime</h3>
+        <p className="text-[12px] text-ink-mute">
           <PreviewLifetime environment={env} connection={connection} />
-        </p>
+        </p></div>
         {eligibleForReview && (
           <div className="mt-3">
             <Field
@@ -286,7 +288,9 @@ export function EnvironmentCard({
         />
       )}
 
-      <div className="mt-6 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 sm:grid-cols-2">
+      {env.policies.allowStatefulDeletion && <p className="mb-2 flex items-center gap-2 text-xs text-warn"><CircleAlert size={14} aria-hidden/>Stateful deletion is allowed. Rollback does not restore data.</p>}
+      <SettingsDisclosure title="Budget & safeguards" value={`${current ? `${fmtUsd(current)} / mo estimate` : "No budget alert"} · ${env.policies.approvalRequired ? "Approval required" : "No approval required"}`}>
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 sm:grid-cols-2">
         <Field
           label="Monthly budget"
           help={`Estimates only. Budgets warn before a deploy; they never stop a running system. $${BUDGET_MIN} to $${BUDGET_MAX.toLocaleString("en-US")}.`}
@@ -384,6 +388,7 @@ export function EnvironmentCard({
           </div>
         </div>
       </div>
+      </SettingsDisclosure>
     </Card>
   );
 }
@@ -403,13 +408,13 @@ function DeployedState({
   const health = useEnvironmentHealth(env.id, env.deployedRevisionId, 0);
   // Only the deployment that put the live revision there can date it.
   const landed =
-    deployment && deployment.revisionId === env.deployedRevisionId ? deployment : undefined;
+    deployment?.status === "succeeded" && deployment.revisionId === env.deployedRevisionId ? deployment : undefined;
   const services = Object.values(health.data?.services ?? {});
   const ok = services.filter((s) => s.status === "ok").length;
 
   return (
     <div>
-      <p className="text-[13px] font-medium text-ink-mute">Recorded deployment</p>
+      <p className="flex items-center gap-2 text-[13px] font-medium text-ink-mute"><GitCommitHorizontal size={15} aria-hidden/>Recorded deployment</p>
       {env.deployedRevisionId ? (
         <>
           <p className="mt-2 text-[13px] text-ink">
@@ -418,7 +423,7 @@ function DeployedState({
             ) : (
               <span
                 className="font-mono"
-                title="This project's revision list does not contain the revision this environment is running, so its number is unknown here."
+                title="The saved revision is not in this project’s revision list; its number is unknown."
               >
                 revision {env.deployedRevisionId.slice(0, 8)}
               </span>
@@ -462,10 +467,10 @@ function DeployedState({
         </>
       ) : (
         <p className="mt-2 text-[13px] text-ink-mute">
-          No deployed revision is recorded for this environment.
+          No recorded revision.
         </p>
       )}
-      {deployment && deployment.revisionId !== env.deployedRevisionId && (
+      {deployment && !landed && (
         <p className="mt-1.5 text-[12.5px] text-ink-mute">
           Latest deployment attempt: {deployment.status}. See Deploys for its history.
         </p>

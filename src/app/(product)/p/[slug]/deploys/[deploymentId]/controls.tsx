@@ -64,7 +64,7 @@ export function CancelControl({ deploymentId, environmentId, projectId, gate, la
         input={{ deploymentId }}
         scope={{ projectId, environmentId }}
         title={label === "Cancel restore" ? "Cancel this restore" : "Cancel this deployment"}
-        description="Steps that already finished stay applied. The revision that is live now keeps serving."
+        description="Completed steps may already have changed resources. Check the run log after cancellation."
         confirmLabel={label}
         danger
         onDone={onDone}

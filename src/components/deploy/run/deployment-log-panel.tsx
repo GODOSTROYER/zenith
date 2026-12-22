@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, SquareTerminal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LogViewer } from "@/components/ui/log-viewer";
+import { RecoveryDisclosure } from "./recovery-signal";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useJson } from "@/lib/client/api";
 import { isTerminalStatus } from "@/lib/view/deploys-run";
@@ -45,16 +46,21 @@ export function DeploymentLogPanel({
   const snapshot = data?.deploymentId === deploymentId && data.view === view ? data : undefined;
   const title = view === "build" ? "Recorded build-step notes" : "Recorded deployment activity";
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SegmentedControl<DeploymentLogView> label="Journal view" value={view} options={VIEWS} onChange={setView} />
-        <Button size="sm" variant="ghost" icon={<RefreshCw aria-hidden="true" size={14} />} onClick={refresh}>
-          Refresh
-        </Button>
-      </div>
-      <p className="text-[13px] text-ink-mute">
-        {"Zenith records deployment activity here. Full provider build output and application logs aren't collected in this view."}
-      </p>
+    <section aria-label="Recorded run journal" className="space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-panel border border-line bg-bg2 text-ink-mute"><SquareTerminal size={18} aria-hidden="true" /></span>
+          <div><h3 className="font-semibold tracking-tight text-ink">Run journal</h3>
+            <p className="text-[12px] text-ink-mute">{snapshot?.origin === "engine-journal" ? "Local engine · may be simulated" : snapshot ? "Zenith workflow journal" : "Zenith records"}
+              {snapshot && !error && <span> · {snapshot.limited ? "Recent " : ""}{snapshot.lines.length} {snapshot.lines.length === 1 ? "entry" : "entries"}</span>}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <SegmentedControl<DeploymentLogView> label="Journal view" size="sm" appearance="raised" value={view} options={VIEWS} onChange={setView} />
+          <Button size="sm" variant="ghost" aria-label="Refresh journal" title="Refresh journal" icon={<RefreshCw aria-hidden="true" size={14} />} onClick={refresh}><span className="sr-only">Refresh journal</span></Button>
+        </div>
+      </header>
       {error ? (
         <p role="status" className="text-[13px] text-ink-mute">
           {error.status === 404 || error.status === 401 || error.status === 403
@@ -63,13 +69,12 @@ export function DeploymentLogPanel({
         </p>
       ) : snapshot ? (
         <>
-          <p className="text-[12.5px] text-ink-mute">
-            {snapshot.origin === "workflow-journal" ? "Zenith workflow journal" : "Local engine journal. Entries may be simulated."}
-            {snapshot.limited && " Only recent history is shown."}
-          </p>
           <LogViewer key={view} recordedOutput label={title} lines={snapshot.lines} maxLines={DEPLOYMENT_LOG_LIMIT} emptyMessage={emptyText(snapshot)} />
         </>
       ) : <p role="status" className="text-[13px] text-ink-mute">{loading ? "Loading the deployment journal…" : "No current journal snapshot is available."}</p>}
-    </div>
+      <RecoveryDisclosure label="Journal source">
+        <p>Full provider build output and application logs aren't collected here.{snapshot?.origin === "engine-journal" && " Entries may be simulated."}{snapshot?.limited && " Only recent history is shown."}</p>
+      </RecoveryDisclosure>
+    </section>
   );
 }

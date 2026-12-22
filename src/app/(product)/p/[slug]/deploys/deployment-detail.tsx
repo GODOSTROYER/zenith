@@ -16,6 +16,7 @@ import { ChartLine, GitCompare } from "lucide-react";
 import { useEventStream } from "@/lib/client/api";
 import type { Deployment, DeploymentEvent, StepStatus } from "@/lib/domain/types";
 import { followsStatus } from "@/lib/domain/deployment-status";
+import { RecoverySignal, RecoveryDisclosure } from "@/components/deploy/run/recovery-signal";
 import { deployPhases } from "@/lib/view/deploy-phases";
 import { deploymentTiming } from "@/lib/view/deploys-history";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,8 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { Step, StepList } from "@/components/ui/step-list";
 import { useShell } from "@/components/shell/shell-context";
 import { roleAllows, roleReason, useRequiredRole } from "@/components/deploy/caller-role";
-import { ActionConfirm, ErrorNote } from "@/components/screens/shared";
+import { ActionConfirm } from "@/components/screens/shared";
+import { isDeploymentRehearsal } from "@/lib/view/deployment-result";
 import { rehearsalRunId } from "@/lib/view/serving-address";
 import { OutputRow } from "./output-row";
 import { ImpactStats, useImpactHeadline } from "./impact-stats";
@@ -179,14 +181,24 @@ export function DeploymentDetail({
   // the workspace payload lands — unknown is not "real".
   const connection = boot?.connections.find((c) => c.id === connectionId);
   const envSimulated = connection ? connection.provider === "sandbox" : undefined;
-  const simulated = envSimulated === true || dep.outputs.some((output) => output.simulated === true);
+  const simulated = isDeploymentRehearsal(dep, connection?.provider);
   const canCancel = roleAllows(boot, cancelRole);
   const canRollback = roleAllows(boot, rollbackRole);
   const rollbackLabel = `Roll back to Revision ${previousNumber ?? "?"}`;
 
+  const stopped = dep.status === "failed" || dep.status === "cancelled";
+  const impact = (<ImpactStats
+        deployment={dep}
+        head={head}
+        live={liveRelease && dep.status === "succeeded"}
+        currentMonthlyUsd={currentMonthlyUsd}
+        pricingLabel={pricingLabel}
+        hosting={connection?.label}
+        simulated={envSimulated}
+      />);
   return (
-    <div className="space-y-9">
-      <header>
+    <div className="space-y-6">
+      {!stopped && <header>
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <div className="flex min-w-0 flex-wrap items-center gap-3">
             <h2 className="text-[24px] font-semibold leading-8 tracking-[-0.01em] text-ink">{title}</h2>
@@ -223,17 +235,9 @@ export function DeploymentDetail({
             </Chip>
           )}
         </p>
-      </header>
+      </header>}
 
-      <ImpactStats
-        deployment={dep}
-        head={head}
-        live={liveRelease && dep.status === "succeeded"}
-        currentMonthlyUsd={currentMonthlyUsd}
-        pricingLabel={pricingLabel}
-        hosting={connection?.label}
-        simulated={envSimulated}
-      />
+      {!stopped && impact}
 
       {dep.status === "awaiting_approval" && (
         <Card
@@ -268,35 +272,18 @@ export function DeploymentDetail({
         </Card>
       )}
 
-      {(dep.status === "failed" || dep.status === "cancelled") && (
-        <Card
-          title="This deployment stopped"
-          subtitle={recordedRevisionId && revisionNumbers.has(recordedRevisionId)
-            ? `Zenith records Revision ${revisionNumbers.get(recordedRevisionId)} for ${envName}. That record does not verify the public endpoint or whether partial changes need cleanup.`
-            : recordedRevisionId === null
-              ? "No deployed revision is recorded. Check the run log for changes made before this attempt stopped."
-              : "The serving revision is unverified. Check the run log for changes made before this attempt stopped."}
-        >
-          {dep.error && <ErrorNote error={new Error(dep.error)} className="mb-3" />}
-          <div className="mb-4"><LinkButton variant="link" href={links.journal} arrow>Inspect recorded run log</LinkButton></div>
-          {dep.executor === "workflow" || (!!dep.previousRevisionId && recordedRevisionId === dep.previousRevisionId)
-            ? <LinkButton href={links.details}>Review recovery options</LinkButton>
-            : <Button
-            variant="danger"
-            disabled={!dep.previousRevisionId || !canRollback}
-            disabledReason={
-              !dep.previousRevisionId
-                ? `This was the first deployment to ${envName} — there is no earlier revision to return to. Fix the working copy and deploy again.`
-                : roleReason(boot, rollbackRole, "Rolling back")
-            }
-            onClick={() => setConfirm("rollback")}
-          >
-            {dep.previousRevisionId ? rollbackLabel : `Roll ${envName} back`}
-          </Button>}
-        </Card>
-      )}
-
-      <section aria-labelledby={`steps-${dep.id}`}>
+      {(dep.status === "failed" || dep.status === "cancelled") && <RecoverySignal compact
+        status={dep.status} revision={revisionNumber} phases={phases} environment={envName}
+        production={isProd} recorded={recordedRevisionId === null ? null : recordedRevisionId ? revisionNumbers.get(recordedRevisionId) : undefined}
+        message={message} journal={links.journal} rehearsal={simulated}
+        error={dep.error || phases.find(p => p.state === "failed")?.failedStep?.error}
+        secondary={dep.executor === "workflow" || (!!dep.previousRevisionId && recordedRevisionId === dep.previousRevisionId)
+          ? <LinkButton variant="link" href={links.details}>Review recovery</LinkButton>
+          : <Button variant="quiet" size="sm" disabled={!dep.previousRevisionId || !canRollback}
+              disabledReason={!dep.previousRevisionId ? "No earlier revision is recorded." : roleReason(boot, rollbackRole, "Rolling back")}
+              onClick={() => setConfirm("rollback")}>{dep.previousRevisionId ? rollbackLabel : "Roll back"}</Button>}
+      />}
+      {!stopped && <section aria-labelledby={`steps-${dep.id}`}>
         <h3 id={`steps-${dep.id}`} className="mb-6 text-[19px] font-semibold leading-7 text-ink">
           Deployment steps
         </h3>
@@ -311,7 +298,14 @@ export function DeploymentDetail({
             />
           ))}
         </StepList>
-      </section>
+      </section>}
+      {stopped && <RecoveryDisclosure label="Deployment impact">
+        {impact}
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          {timing.when && <span>{timing.when}</span>}{timing.took && <span>{timing.took}</span>}
+          <LinkButton variant="link" href={links.logs}>{links.logsLabel}</LinkButton>
+        </div>
+      </RecoveryDisclosure>}
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <LinkButton
@@ -338,7 +332,8 @@ export function DeploymentDetail({
             {dep.previousRevisionId ? "What changed" : "View revision"}
           </Link>
           {/* A good deployment can still be the one you want to undo. */}
-          {dep.status === "succeeded" && dep.previousRevisionId && (
+          {dep.status === "succeeded" && dep.previousRevisionId && dep.executor === "workflow" && <LinkButton href={links.details}>Review rollback</LinkButton>}
+          {dep.status === "succeeded" && dep.previousRevisionId && dep.executor !== "workflow" && (
             <Button
               variant="quiet"
               size="sm"
@@ -392,10 +387,11 @@ export function DeploymentDetail({
             downloadName={`${envName}-r${revisionNumber ?? "x"}-deploy.log`}
             emptyMessage={
               live
-                ? "Waiting for the first line — steps narrate as they run."
-                : "No lines received in this view. Open the recorded run log to check retained events."
+                ? "Waiting for the first event."
+                : "No streamed events in this view."
             }
           />
+          <div className="mt-2"><LinkButton variant="link" href={links.journal}>Open recorded journal</LinkButton></div>
         </div>
       </details>
 

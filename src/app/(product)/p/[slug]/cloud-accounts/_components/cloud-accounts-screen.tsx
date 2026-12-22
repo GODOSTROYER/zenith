@@ -12,10 +12,10 @@
  * the provider's own list. Changing it stays in Project settings.
  */
 import { useState } from "react";
-import { Activity } from "lucide-react";
+import { Activity, LockKeyhole } from "lucide-react";
 import { FocusedFlow } from "@/components/flow/focused-flow";
 import { ActionConfirm } from "@/components/screens/action-confirm";
-import { GimbalNote } from "@/components/screens/gimbal-note";
+import { SettingsDisclosure } from "@/components/ui/settings-disclosure";
 import { Chip } from "@/components/ui/chip";
 import { Callout } from "@/components/ui/callout";
 import { ChoiceList, ChoiceListItem } from "@/components/ui/choice-list";
@@ -39,8 +39,8 @@ export function CloudAccountsScreen({ awsOnly = false }: { awsOnly?: boolean } =
 
   const subtitle =
     scope === "project"
-      ? "Choose an account and region for hosting."
-      : "Choose who hosts your services and verify access to your cloud account.";
+      ? "Hosting for this environment."
+      : "Choose where your services run.";
 
   let body;
   if (data.loading) body = <CloudSkeleton rows={5} />;
@@ -99,17 +99,17 @@ export function CloudAccountsScreen({ awsOnly = false }: { awsOnly?: boolean } =
               onCreateZenith={() => setPending({ kind: "create-zenith" })}
             />
           ))}
-          {future.length > 0 && <li className="flex items-center justify-between gap-2 border-t border-line px-[22px] py-3">
-            <span className="text-[13px] font-medium text-ink-mute">More cloud providers</span>
-            <Chip tone="neutral">Coming soon</Chip>
+          {future.length > 0 && <li className="border-t border-line bg-bg2 px-[22px] py-4">
+            <div className="flex items-center justify-between gap-2"><span className="text-[12px] font-medium text-ink-mute">Other providers</span><Chip tone="neutral">Coming soon</Chip></div>
+            <ul aria-label="Unavailable providers" className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1">
+              {future.map(row=><li key={row.providerId}>
+                <button type="button" disabled className="flex w-full cursor-not-allowed items-center gap-2.5 py-2 text-left text-[13px] text-ink-mute">
+                  <span aria-hidden className="inline-flex h-5 w-5 shrink-0 items-center justify-center opacity-60 saturate-0 [&_img]:max-h-5 [&_img]:max-w-5 [&_svg]:h-5 [&_svg]:w-5"><Mark kind={row.mark}/></span>
+                  <span className="min-w-0">{row.title}{row.current && <span className="block text-[11px]">In use</span>}</span>
+                </button>
+              </li>)}
+            </ul>
           </li>}
-          {future.map((row) => <ChoiceListItem
-            key={row.providerId}
-            title={row.title}
-            mark={<Mark kind={row.mark} />}
-            trailing={row.current ? "In use" : undefined}
-            disabled
-          />)}
         </ChoiceList>
       </>
     );
@@ -118,13 +118,13 @@ export function CloudAccountsScreen({ awsOnly = false }: { awsOnly?: boolean } =
   return (
     <FocusedFlow title="Cloud accounts" subtitle={subtitle} ground="canvas" width="wide">
       {body}
-      <GimbalNote className="mt-6 px-0.5">
-        {awsOnly ? "Use your own AWS account for the private beta. Sandbox and LocalStack are local rehearsals." : "Gimbal recommends Zenith for a quick start. Use your own cloud to spend existing credits."}
-      </GimbalNote>
+      <div className="mt-5"><SettingsDisclosure title="Hosting details">
+        <p className="flex items-start gap-2 text-[13px] leading-relaxed text-ink-mute"><LockKeyhole size={14} aria-hidden className="mt-0.5 shrink-0"/>{awsOnly ? "The private beta uses your AWS account. Connecting is separate from deploying. Sandbox and LocalStack are local rehearsals." : "Use your own cloud account or an available managed connection. Choosing an account is separate from deploying."}</p>
+      </SettingsDisclosure></div>
       <LinkButton
         href={href("health")}
         block
-        className="mt-6"
+        className="mt-2"
         icon={<Activity aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />}
       >
         Connection health

@@ -2,3 +2,31 @@
 .explain { position:fixed; right:30px; bottom:40px; z-index:64; width:min(352px,calc(100vw - 32px)); border:1px solid var(--coach-line); border-radius:12px; background:var(--coach); color:var(--on-coach); padding:14px 20px 16px; box-shadow:0 8px 24px #0003; outline:0 }
 .explain[data-moved="true"] { bottom:auto;top:164px }
 @media(max-width:767px){.coach,.explain{width:calc(100vw - 32px)!important;max-width:none!important;left:16px!important;right:auto!important;top:auto!important;bottom:max(16px,env(safe-area-inset-bottom))!important}.coach>span[aria-hidden]{display:none}.explain[data-moved="true"]{top:max(84px,env(safe-area-inset-top))!important;bottom:auto!important}}
+
+.desktopGuideBody { display: none; }
+@media(min-width:960px){
+  .workspaceCoach {
+    padding:18px 19px 14px; border-radius:18px;
+    box-shadow:0 14px 38px #0004, 0 1px 3px #0002;
+  }
+  .workspaceCoach [data-coach-top] { align-items:center; }
+  .workspaceCoach [data-coach-top] p { gap:7px; font-size:11px; }
+  .workspaceCoach [data-coach-top] p > [aria-hidden]:not([data-coach-mark]) { margin:0 1px; }
+  .workspaceCoach [data-coach-mark] svg { height:20px; width:20px; }
+  .workspaceCoach [data-coach-close] { width:28px; height:28px; margin:-4px; border-radius:50%; }
+  .workspaceCoach [data-coach-close]:hover { background:var(--coach-line); }
+  .workspaceCoach [data-coach-progress] { display:flex; gap:4px; margin-top:13px; }
+  .workspaceCoach [data-coach-progress] i { height:2px; flex:1; background:var(--coach-line); border-radius:1px; }
+  .workspaceCoach [data-coach-progress] i[data-done] { background:var(--signal); }
+  .workspaceCoach h2 { margin-top:13px; font-size:18px; line-height:1.25; letter-spacing:-.025em; }
+  .workspaceCoach [data-coach-actions] { margin-top:14px; }
+  .workspaceCoach [data-coach-actions] button { font-size:12.5px; min-height:36px; height:auto; }
+  .workspaceCoach [data-coach-actions] button:first-child { padding-left:0; }
+  .workspaceCoach [data-coach-next] {
+    display:inline-flex; align-items:center; gap:8px; background:transparent;
+    color:var(--on-coach); border:1px solid var(--coach-line); border-radius:10px; padding:0 12px;
+  }
+  .workspaceCoach [data-coach-next]:hover { background:var(--coach-line); }
+  .workspaceCoach [data-coach-next-arrow] { display:inline; }
+  .mobileGuideBody { display:none; } .desktopGuideBody { display:inline; }
+}

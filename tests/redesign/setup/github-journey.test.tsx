@@ -114,24 +114,33 @@ describe("GitHub import from the user's entry point", () => {
     const rec = el.querySelector<HTMLElement>('[aria-label="Infrastructure recommendation"]')!;
     expect(rec).not.toBeNull();
     expect(rec.querySelector("dl")?.textContent).toContain("Web service");
-    expect(rec.querySelector("dl")?.textContent).toContain("PostgreSQL, MongoDB (keep external)");
-    expect(rec.querySelector("strong")?.textContent).toBe("acme/web");
-    expect(rec.textContent).toContain("1 detected variable not in this service draft: DATABASE_URL");
-    expect(rec.textContent).toContain("Choose a health endpoint");
-    expect(rec.textContent).toContain("Only an explicit Deploy from the reviewed plan");
+    expect(rec.querySelector("dl")?.textContent).toContain("PostgreSQL");
+    expect(rec.querySelector("dl")?.textContent).toContain("acme/web");
+    expect(rec.textContent).toContain("Dockerfile");
+    expect(rec.textContent).toContain("Deploy is a separate action");
     expect(rec.textContent).toContain("No database is provisioned and nothing deploys");
     expect(rec.textContent).toContain("defaults to port 3000");
     expect(el.textContent).toContain("Dockerfile detected");
     expect(el.textContent).not.toContain("Ready to build");
-    const details = rec.querySelector("details")!;
+    const panels = [...rec.querySelectorAll<HTMLDetailsElement>("details[name]")];
+    expect(panels).toHaveLength(3);
+    expect(new Set(panels.map(p => p.name)).size).toBe(1);
+    expect(panels.every(p => !p.open)).toBe(true);
+    expect(panels.map(p => p.querySelector("summary")!.textContent)).toEqual([
+      "Runtime & dependencies2 data sources","Configuration1 missing variable","Open decisions1 unknown",
+    ]);
     const baselineReads = [...observed];
-    await act(async () => { details.querySelector("summary")!.click(); });
-    expect(details.open).toBe(true);
-    expect(details.textContent).toContain("port 8080");
-    expect(details.textContent).not.toContain("SECRET-COMMAND-CANARY");
-    expect(details.textContent).not.toContain("SECRET-MIGRATION-CANARY");
-    expect(details.textContent).toContain("DATABASE_URL");
-    expect(details.textContent).toContain("1 unknown");
+    for (const panel of panels) {
+      await act(async () => { panel.querySelector("summary")!.click(); });
+      expect(panel.open).toBe(true);
+    }
+    expect(panels[0].textContent).toContain("Detected port 8080");
+    expect(panels[0].textContent).toContain("PostgreSQL, MongoDB (keep external)");
+    expect(panels[1].textContent).toContain("DATABASE_URL");
+    expect(panels[1].textContent).toContain("Not in service draft");
+    expect(panels[2].textContent).toContain("Choose a health endpoint");
+    expect(rec.textContent).not.toContain("SECRET-COMMAND-CANARY");
+    expect(rec.textContent).not.toContain("SECRET-MIGRATION-CANARY");
     expect(observed).toEqual(baselineReads);
     expect(run).not.toHaveBeenCalled();
     await click(button(el, "Load more branches"));

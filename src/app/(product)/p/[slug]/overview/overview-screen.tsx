@@ -16,6 +16,7 @@ import { PageLayout, TwoColumn } from "@/components/flow/page-layout";
 import { PageHeader } from "@/components/screens/page-header";
 import { ErrorNote } from "@/components/screens/shared";
 import { isDeploymentRehearsal } from "@/lib/view/deployment-result";
+import { RecoverySignal } from "@/components/deploy/run/recovery-signal";
 import { addressStateLabel } from "@/lib/view/serving-address";
 import { useDashboardMetric } from "@/lib/client/dashboard-observability";
 import { useProjectHref } from "@/components/shell/use-project-href";
@@ -192,9 +193,18 @@ function OverviewBody({
   const revision = deployment ? data.revisions.find((r) => r.id === deployment.revisionId) : undefined;
   const outcome = deployment ? deploymentOutcome(deployment, env) : undefined;
 
+  const stopped = deployment?.status === "failed" || deployment?.status === "cancelled";
+  const recovery = deployment && (deployment.status === "failed" || deployment.status === "cancelled") && (
+    <RecoverySignal phases={deployPhases(deployment)} status={deployment.status} revision={revision?.number}
+      environment={env.name} production={env.class === "production"} recorded={running.number} error={deployment.error ?? outcome?.failedStep?.error} message={revision?.message ?? deployment.changeSummary}
+      journal={href(`deploys/${encodeURIComponent(deployment.id)}`, {view:"details",section:"log"})+"#deployment-log"}
+      recordedHref={sys.recordedDeployment ? href(`deploys/${encodeURIComponent(sys.recordedDeployment.id)}`, {view:"details"}) : undefined}
+      rehearsal={isDeploymentRehearsal(deployment, sys.provider.id)}
+      secondary={<Link href={href(`deploys/${encodeURIComponent(deployment.id)}`)} className="rounded-ctl text-[13px] font-medium text-ink-mute hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-focus">Inspect attempt</Link>} />
+  );
   const aside = (
     <div className="space-y-5">
-      {deployment && outcome && (
+      {!stopped && deployment && outcome && (
         <LatestDeploymentCard
           href={href(`deploys/${deployment.id}`)}
           revisionNumber={revision?.number}
@@ -202,19 +212,8 @@ function OverviewBody({
           createdAt={deployment.createdAt}
           phases={deployPhases(deployment)}
           tone={outcome.tone}
-          outcome={outcome.title}
+          outcome={deployment.status === "succeeded" ? "Deployment succeeded" : outcome.title}
         />
-      )}
-      {deployment && (deployment.status === "failed" || deployment.status === "cancelled") && (
-        <section aria-labelledby="recorded-release-heading" className="rounded-card border border-line bg-bg2 p-5">
-          <p className="text-[12px] font-semibold uppercase tracking-wide text-ink-mute">After this attempt</p>
-          <h2 id="recorded-release-heading" className="mt-2 text-[17px] font-semibold text-ink">Revision {running.number} is the recorded release</h2>
-          <p className="mt-2 text-[14px] leading-5 text-ink-mute">A deployment record does not confirm which revision is serving over HTTPS.</p>
-          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-line pt-3 text-[13px] font-semibold text-signal-text">
-            <Link className="hover:underline" href={href(`deploys/${encodeURIComponent(deployment.id)}`, { view: "details", section: "log" }) + "#deployment-log"}>Stopped run log</Link>
-            {sys.recordedDeployment && <Link className="hover:underline" href={href(`deploys/${encodeURIComponent(sys.recordedDeployment.id)}`, { view: "details" })}>Recorded release details</Link>}
-          </div>
-        </section>
       )}
       {notice && (
         <NoticeCard
@@ -249,10 +248,11 @@ function OverviewBody({
 
   return (
     <div className="space-y-10 sm:space-y-12">
+      {recovery}
       {tiles.length > 0 && (
         <OverviewStatStrip tiles={tiles} sourceNote={current.note} loading={current.loading} />
       )}
-      <TwoColumn main={main} aside={aside} asideWidth="md" asideLabel="Latest activity" />
+      {stopped && !notice ? main : <TwoColumn main={main} aside={aside} asideWidth="md" asideLabel="Latest activity" />}
     </div>
   );
 }

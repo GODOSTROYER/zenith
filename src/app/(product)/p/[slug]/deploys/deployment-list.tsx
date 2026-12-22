@@ -59,9 +59,9 @@ export function DeploymentList({
           onClick={onLatest}
           disabled={!onLatest}
           disabledReason={latestDisabledReason}
-          title={`Select the release running in ${envName}`}
+          title={`Select the release recorded for ${envName}`}
         >
-          Latest release
+          Recorded release
         </Button>
       </div>
       <h2 className="sr-only lg:hidden">Deployment history</h2>

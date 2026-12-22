@@ -4,13 +4,14 @@
  * connection — and the frame they share. Each one only reports what the
  * operator chose; the section turns that into a plan-first confirm.
  */
+import { ArrowLeftRight } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { CloudConnection, Environment } from "@/lib/domain/types";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { unusableReason, type ProviderInfo } from "../shared";
+import { connectionChoiceLabel, unusableReason, type ProviderInfo } from "../shared";
 
 /* --------------------------------- forms ---------------------------------- */
 
@@ -178,9 +179,9 @@ export function MoveForm({
       }
     >
       <Field
-        label="Connection"
-        help="Nothing already running moves. This changes where the next deploy goes."
-        error={why ? `Deploys through this connection are refused: ${why}.` : undefined}
+        label={<span className="inline-flex items-center gap-2"><ArrowLeftRight size={15} aria-hidden/>Connection</span>}
+        help="The next deploy uses this account. Running resources stay put."
+        error={why ? `Unavailable: ${why}.` : id && !picked ? "The selected account is gone. Choose another." : undefined}
       >
         <Select
           value={id}
@@ -193,9 +194,7 @@ export function MoveForm({
             return {
               value: c.id,
               disabled: !!reason,
-              label: reason
-                ? `${c.label} · ${c.provider} — ${reason}`
-                : `${c.label} · ${c.provider}`,
+              label: connectionChoiceLabel(c, providerById),
             };
           })]}
         />

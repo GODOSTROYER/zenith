@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { ArrowRight, X } from "lucide-react";
 import { cx } from "@/lib/format";
 
 export type CoachPlacement = "right" | "left" | "bottom" | "top";
@@ -42,6 +42,8 @@ export interface CoachMarkProps {
   secondary?: CoachAction;
   /** preferred side of the anchor; flips when it does not fit */
   placement?: CoachPlacement;
+  /** Keep a visible ancestor clear as well as the anchor. A display:contents ancestor has no box. */
+  keepClear?: string;
   /** draw the accent ring around the anchor */
   highlight?: boolean;
   /** accessible name of ✕ */
@@ -78,24 +80,30 @@ export function placeCoach(
   anchor: { top: number; left: number; width: number; height: number },
   card: { width: number; height: number },
   viewport: { width: number; height: number },
-  prefer: CoachPlacement = "right"
+  prefer: CoachPlacement = "right",
+  clearance?: { top: number; left: number; width: number; height: number }
 ): Omit<Layout, "ring"> {
+  const area = clearance ?? anchor;
   const fits = (side: CoachPlacement) => {
-    if (side === "right") return anchor.left + anchor.width + GAP + card.width <= viewport.width - MARGIN;
-    if (side === "left") return anchor.left - GAP - card.width >= MARGIN;
-    if (side === "bottom") return anchor.top + anchor.height + GAP + card.height <= viewport.height - MARGIN;
-    return anchor.top - GAP - card.height >= MARGIN;
+    if (side === "right") return area.left + area.width + GAP + card.width <= viewport.width - MARGIN;
+    if (side === "left") return area.left - GAP - card.width >= MARGIN;
+    if (side === "bottom") return area.top + area.height + GAP + card.height <= viewport.height - MARGIN;
+    return area.top - GAP - card.height >= MARGIN;
   };
-  const side = ORDER[prefer].find(fits) ?? "bottom";
+  const freeSide = ORDER[prefer].find(fits);
+  // If no side clears a large group (short or zoomed viewport), prioritise
+  // the actual control instead of clamping a distant card over it.
+  if (!freeSide && clearance) return placeCoach(anchor, card, viewport, prefer);
+  const side = freeSide ?? "bottom";
   const cx0 = anchor.left + anchor.width / 2;
   const cy0 = anchor.top + anchor.height / 2;
   let top: number;
   let left: number;
   if (side === "right" || side === "left") {
-    left = side === "right" ? anchor.left + anchor.width + GAP : anchor.left - GAP - card.width;
+    left = side === "right" ? area.left + area.width + GAP : area.left - GAP - card.width;
     top = cy0 - card.height / 2;
   } else {
-    top = side === "bottom" ? anchor.top + anchor.height + GAP : anchor.top - GAP - card.height;
+    top = side === "bottom" ? area.top + area.height + GAP : area.top - GAP - card.height;
     left = cx0 - card.width / 2;
   }
   const maxLeft = Math.max(MARGIN, viewport.width - MARGIN - card.width);
@@ -142,6 +150,7 @@ export function CoachMark({
   primary,
   secondary,
   placement = "right",
+  keepClear,
   highlight = true,
   closeLabel = "Close tip",
   className,
@@ -183,14 +192,18 @@ export function CoachMark({
     // fixed to the viewport while the anchor moves.
     const sx = window.scrollX;
     const sy = window.scrollY;
-    const at = placeCoach(rect, cardSize, { width: vw, height: vh }, placement);
+    // The ring and arrow always aim at the actionable control. On a spacious
+    // first-run layout, keep the surrounding instructions and links visible too.
+    const group = keepClear ? el.closest(keepClear)?.getBoundingClientRect() : undefined;
+    const clearance = group && group.width > 0 && group.height > 0 ? group : undefined;
+    const at = placeCoach(rect, cardSize, { width: vw, height: vh }, clearance ? "bottom" : placement, clearance);
     setLayout({
       ...at,
       top: at.top + sy,
       left: at.left + sx,
       ring: { top: r.top - RING + sy, left: r.left - RING + sx, width: r.width + RING * 2, height: r.height + RING * 2 },
     });
-  }, [anchor, placement]);
+  }, [anchor, placement, keepClear]);
 
   useLayoutEffect(() => {
     if (!open || !mounted) return;
@@ -274,17 +287,17 @@ export function CoachMark({
             style={arrowStyle}
           />
         )}
-        <div className="flex items-start justify-between gap-3">
+        <div data-coach-top="" className="flex items-start justify-between gap-3">
           <p className="flex min-w-0 items-center gap-2 font-mono text-[12px] leading-5 text-on-coach/70">
             {mark && (
-              <span aria-hidden="true" className="-my-[3px] -ml-px inline-flex shrink-0 [&_svg]:h-[26px] [&_svg]:w-[26px]">
+              <span data-coach-mark="" aria-hidden="true" className="-my-[3px] -ml-px inline-flex shrink-0 [&_svg]:h-[26px] [&_svg]:w-[26px]">
                 {mark}
               </span>
             )}
             {context != null && <span className="truncate">{context}</span>}
             {context != null && step && <span aria-hidden="true" className="mx-2">·</span>}
             {step && (
-              <span className="shrink-0">
+              <span className="shrink-0" data-coach-count="">
                 {step.current} of {step.total}
               </span>
             )}
@@ -292,12 +305,16 @@ export function CoachMark({
           <button
             type="button"
             onClick={onClose}
+            data-coach-close=""
             aria-label={closeLabel}
             className="-m-1.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ctl text-on-coach/80 hover:text-on-coach [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
           >
             <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
+        {step && <span data-coach-progress="" className="hidden" aria-hidden="true">
+          {Array.from({ length: step.total }, (_, i) => <i key={i} data-done={i < step.current ? "" : undefined} />)}
+        </span>}
         <h2 id={titleId} className="mt-3 text-[16px] font-semibold leading-6">
           {title}
         </h2>
@@ -307,7 +324,7 @@ export function CoachMark({
           </div>
         )}
         {(primary || secondary) && (
-          <div className="mt-5 flex items-center justify-between gap-3">
+          <div data-coach-actions="" className="mt-5 flex items-center justify-between gap-3">
             {secondary ? (
               <button
                 type="button"
@@ -322,10 +339,12 @@ export function CoachMark({
             {primary && (
               <button
                 type="button"
+                data-coach-next=""
                 onClick={primary.onClick}
                 className="inline-flex h-11 items-center rounded-ctl bg-signal px-[18px] text-[14px] font-semibold text-on-signal hover:bg-signal-strong"
               >
                 {primary.label}
+                <ArrowRight aria-hidden="true" data-coach-next-arrow="" className="hidden h-3.5 w-3.5" />
               </button>
             )}
           </div>

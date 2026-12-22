@@ -226,7 +226,7 @@ export function ReleaseCard({
                 : (
                     <span className="text-[14px] font-semibold text-ink">
                       {previous.number !== undefined ? `Revision ${previous.number}` : "Earlier revision"}
-                      {previous.live && <span> · Live</span>}
+                      {previous.live && <span> · Recorded</span>}
                     </span>
                   )
             }

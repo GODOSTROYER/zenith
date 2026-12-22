@@ -202,8 +202,8 @@ export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus
     ? () => { setLinkedDeployment(liveDeployment.id === linkedDeployment?.id ? linkedDeployment : undefined); setSelectedId(liveDeployment.id); }
     : undefined;
   const latestDisabledReason = !env.deployedRevisionId
-    ? `Nothing is live in ${env.name} yet.`
-    : "The live release is older than the loaded history — load older deployments to reach it.";
+    ? `No release is recorded for ${env.name} yet.`
+    : "The recorded release is outside this history window. Load older deployments to find it.";
   const successCount = succeeded?.base === env.id ? succeeded.total : undefined;
   const empty = list && list.length === 0 && !selected;
   const auditHref = `/workspace/audit?${new URLSearchParams({ project: slug, env: env.id })}`;
@@ -270,7 +270,7 @@ export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus
             disabled={!selectLatest}
             disabledReason={latestDisabledReason}
           >
-            Latest release
+            Recorded release
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
           {stoppedLink}

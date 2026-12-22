@@ -1,0 +1,82 @@
+{
+  "origin": "Debian 13 trixie 13.8, 21 Nov 2026 signed Release, main/binary-amd64/Packages.xz",
+  "indexSha256": "be3d7d96a040eda0505c1808cccc67f183bbc05dff0842c50f88e6c396557412",
+  "reviewDate": "2026-12-22",
+  "runtimeDependenciesAdded": false,
+  "nodeClientRuntimeTree": {
+    "sha256": "acdab3d44df14b8b2606a7e49153601cc88f9d45b39ee1cca1481aebd09914e3",
+    "jsAndJsonFiles": 374,
+    "packages": {
+      "@redis/client": "1.4.2 (MIT)",
+      "cluster-key-slot": "1.1.2 (Apache-2.0 / BSD file notices)",
+      "generic-pool": "3.9.0 (MIT)",
+      "yallist": "4.0.0 (ISC)"
+    }
+  },
+  "packages": [
+    {
+      "package": "liblzf1",
+      "version": "3.6-4+b3",
+      "sha256": "1f7677f1098f9f643806d64a2ed54d14bcd5954e71b63c2aa1e9bb7bcd84d783",
+      "size": 10112,
+      "url": "https://deb.debian.org/debian/pool/main/libl/liblzf/liblzf1_3.6-4+b3_amd64.deb",
+      "use": "test-only-native-server"
+    },
+    {
+      "package": "node-generic-pool",
+      "version": "3.9.0-2",
+      "sha256": "3407f8544467af54d7e324ac3ff6c476e45709bc7ec5a1434b4adb0d93dea000",
+      "size": 26224,
+      "url": "https://deb.debian.org/debian/pool/main/n/node-generic-pool/node-generic-pool_3.9.0-2_all.deb",
+      "use": "test-only-maintained-client"
+    },
+    {
+      "package": "node-redis",
+      "version": "4.5.1+~1.1.2-2",
+      "sha256": "ef07a5cdba5ccb1a9059f742b5c015c4c34394a7df5765a752e63f530d0c6143",
+      "size": 152504,
+      "url": "https://deb.debian.org/debian/pool/main/n/node-redis/node-redis_4.5.1+~1.1.2-2_all.deb",
+      "use": "test-only-maintained-client"
+    },
+    {
+      "package": "node-yallist",
+      "version": "4.0.0+~4.0.1-1",
+      "sha256": "c43a55c9be7188f1fca39dc1b5cbc49ef47e1b595d673c0f8005da90189c3c9c",
+      "size": 8172,
+      "url": "https://deb.debian.org/debian/pool/main/n/node-yallist/node-yallist_4.0.0+~4.0.1-1_all.deb",
+      "use": "test-only-maintained-client"
+    },
+    {
+      "package": "redis-server",
+      "version": "5:8.0.2-3+deb13u3",
+      "sha256": "16b5435d05745503f29c8b4ced5bdce3e800ae5370d5f70e6519664d7515cb0f",
+      "size": 67364,
+      "url": "https://deb.debian.org/debian/pool/main/r/redis/redis-server_8.0.2-3+deb13u3_amd64.deb",
+      "use": "test-only-native-server"
+    },
+    {
+      "package": "redis-tools",
+      "version": "5:8.0.2-3+deb13u3",
+      "sha256": "ca91969383b5e9ea7f278dde513e2bc444914961e19e7d94cda7745a95f6686a",
+      "size": 1247524,
+      "url": "https://deb.debian.org/debian/pool/main/r/redis/redis-tools_8.0.2-3+deb13u3_amd64.deb",
+      "use": "test-only-native-server"
+    },
+    {
+      "package": "valkey-server",
+      "version": "8.1.1+dfsg1-3+deb13u3",
+      "sha256": "41ea4e273d45d54a7d6c20361efdb95bbc57590bc4ef8c1ef13220d589fc2c3a",
+      "size": 59204,
+      "url": "https://deb.debian.org/debian/pool/main/v/valkey/valkey-server_8.1.1+dfsg1-3+deb13u3_amd64.deb",
+      "use": "test-only-native-server"
+    },
+    {
+      "package": "valkey-tools",
+      "version": "8.1.1+dfsg1-3+deb13u3",
+      "sha256": "0c800fe97e57ec7e8e71a147a0d1119955ffd6d083e73618ce946a44d3b827dd",
+      "size": 1216140,
+      "url": "https://deb.debian.org/debian/pool/main/v/valkey/valkey-tools_8.1.1+dfsg1-3+deb13u3_amd64.deb",
+      "use": "test-only-native-server"
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Boxes, Braces, ChevronDown, Database, Globe2, La
 import type { Metadata } from "next";
 import { requireProductPageAccess } from "@/lib/waitlist/enforcement";
 import { sampleCatalog, type PreviewNode } from "./catalog";
+import { GITHUB_STARTER_GUIDES_HREF } from "@/lib/templates/github-starter-recipes";
 
 export const metadata: Metadata = {title:"Sample projects"};
 const focus="rounded-ctl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus";
@@ -31,6 +32,14 @@ export default async function SampleProjectsPage() {
         <h1 className="app-page-title text-ink">Explore sample projects</h1>
         <p className="mt-3 text-sm leading-6 text-ink-mute">See how an app fits together before you connect a provider. Browsing won’t create a project.</p>
       </header>
+      <aside aria-label="GitHub starter guides" className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <a className={focus+" inline-flex min-h-10 items-center gap-2 text-sm font-medium text-signal-text underline underline-offset-4 hover:text-ink"} href={GITHUB_STARTER_GUIDES_HREF}>Explore GitHub starter guides<ArrowRight size={14} aria-hidden="true"/></a>
+        <p className="text-xs text-ink-mute">Five checklists for a web app in your own repository.</p>
+      </aside>
+      <aside aria-label="Third-party template directory" className="mb-6 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-y border-line px-1 py-2">
+        <a className={focus+" inline-flex min-h-10 items-center gap-2 text-sm font-medium text-signal-text underline underline-offset-4 hover:text-ink"} href="/samples/railway">Browse Railway templates<ArrowRight size={14} aria-hidden="true"/></a>
+        <p className="text-xs text-ink-mute">Third-party listings and external connection requirements.</p>
+      </aside>
       <section aria-label="Sample architectures" className="divide-y divide-line border-y border-line">
         {samples.map((sample,i)=><details key={sample.id} name="sample-project" open={i===0} className="group">
           <summary className={focus+" grid min-h-14 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 px-1 py-3 hover:text-ink sm:grid-cols-[minmax(0,1fr)_auto_auto] [&::-webkit-details-marker]:hidden"}>

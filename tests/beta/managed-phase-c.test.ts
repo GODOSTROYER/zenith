@@ -11,7 +11,7 @@ import {intakeTargetDigest,witnessOf,type StoredAssignment} from "@/lib/beta/man
 import {advanceManagedBuild} from "@/lib/beta/managed-aws/execution/pipeline";
 import {advanceManagedRuntime,runtimePlan,retainedRuntimePlan,type RuntimeCustody,type RuntimeTransport} from "@/lib/beta/managed-aws/execution/runtime";
 import {buildSpec} from "@/lib/beta/managed-aws/execution/source";
-import {approvedRelays,expectedRelayProof,supabaseAuthContract,type ApprovedRelay} from "@/lib/beta/managed-aws/execution/egress";
+import {approvedRelays,expectedRelayProof,verifyRelayProof,supabaseAuthContract,type ApprovedRelay} from "@/lib/beta/managed-aws/execution/egress";
 import {refDigest} from "@/lib/beta/managed-aws/execution/types";
 import {validateSealedOci,bytesDigest} from "@/lib/beta/isolated-artifact/layout";
 import {OCI_CONFIG,OCI_GZIP,OCI_INDEX,OCI_MANIFEST} from "@/lib/beta/isolated-artifact/contracts";
@@ -128,6 +128,14 @@ describe("qualified fixed private relay (never generic NAT or public egress)",()
   expect(approvedRelays(f.ctx.assignment,q,[r],f.c.configDigest,f.c.secretSetDigest)).toBeNull();r.authRoutePolicyDigest=digest(supabaseAuthContract);
   expect(approvedRelays(f.ctx.assignment,q,[r],f.c.configDigest,f.c.secretSetDigest)).toHaveLength(1);
   const v=expectedRelayProof(f.c,f.ctx.assignment,[r]);expect(v.routes[0].measuredL7).toMatchObject({allowOtherAuthRoutes:false,allowConnect:false,allowRedirects:false,rejectNonCanonicalUri:true});
+  for(const extra of ["POST /auth/v1/signup","POST /auth/v1/recover","POST /auth/v1/verify","PUT /auth/v1/user","POST /auth/v1/token?grant_type=pkce"]){
+   const broader={...r,authRoutePolicyDigest:digest({...supabaseAuthContract,allowed:[...supabaseAuthContract.allowed,extra]})};
+   q.egressRelays=[broader];
+   expect(approvedRelays(f.ctx.assignment,q,[broader],f.c.configDigest,f.c.secretSetDigest)).toBeNull();
+   const alternate={...v,routes:[{...v.routes[0],measuredL7:{...supabaseAuthContract,allowed:[...supabaseAuthContract.allowed,extra]}}]};
+   const signed=tsign("egress-native",{scopeDigest:refDigest(f.c),observedAt:later(-50),validUntil:later(15000),projection:alternate},f.enrollment.keys.monitor.privateKey);
+   expect(verifyRelayProof(f.c,f.ctx.assignment,q,[r],signed)).toBe(false);
+  }
   const invalid={...r,authRoutePolicyDigest:digest("whole Supabase host")};q.egressRelays=[invalid];expect(approvedRelays(f.ctx.assignment,q,[invalid],f.c.configDigest,f.c.secretSetDigest)).toBeNull();
  });
  it("refuses absent, spoofed or broader independent network readback before first metered start; exact signed route passes",async()=>{

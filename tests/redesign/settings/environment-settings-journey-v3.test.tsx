@@ -25,7 +25,7 @@ const runs=()=>state.failed?[{id:"other-project-run",projectId:"wrong-project",e
 vi.mock("@/lib/client/api",async original=>({...await original<object>(),planAction:plan,executeAction:execute}));
 vi.mock("next/navigation",()=>({useRouter:()=>({push:vi.fn()}),useSearchParams:()=>new URLSearchParams({env:state.scope})}));
 vi.mock("@/components/screens/project-data",()=>({useSelectedEnv:()=>({data:{
-  project:{id:project,workspaceId:state.projectWs,name:"Portfolio",slug:"portfolio",workingManifest:{}},environments:allEnvs(),revisions:[],recordRemoval:{project:false,environments:{}}},
+  project:{id:project,workspaceId:state.projectWs,name:"Portfolio",slug:"portfolio",workingManifest:{services:[{id:"service-portfolio",name:"Portfolio service"}]}},environments:allEnvs(),revisions:[],recordRemoval:{project:false,environments:{}}},
   env:allEnvs().find(e=>e.id===state.scope),projectId:project,slug:"portfolio",refresh})}));
 vi.mock("@/components/shell/shell-context",async original=>({...await original<object>(),useShell:()=>({catalog:[],boot:{
   workspace:{id:ws,name:"Product studio",slug:"studio",createdAt:"2026-01-01T00:00:00Z"},user:{id:state.principal},role:state.role,auth:{configured:true},
@@ -155,4 +155,16 @@ describe("Settings → Environments: distinguish evidence and exit into the righ
     const target=link(c,/change deploy(?:ment)? target/i);expect(target).toBeUndefined();
     expect(link(c,/connection (?:health|details)|view account health/i)).toBeTruthy();expect(plan).not.toHaveBeenCalled();expect(execute).not.toHaveBeenCalled();
   });
+});
+
+// The genuine Settings → Connections entry must not suggest it can create or connect a resource.
+it("opens the external dependency planner only for the signed admin in the selected project environment",async()=>{
+  await mount();
+  const scope=()=>host!.querySelector<HTMLElement>('[aria-label="External dependency planning"]');
+  expect(scope()).toBeTruthy();expect(scope()!.textContent).toContain("Staging");expect(scope()!.closest("section[id]")?.id).toBe("connections");
+  await click(button(scope()!,/^open connection plan$/i)!);expect(scope()!.querySelector("select")?.textContent).toContain("Portfolio service");
+  expect(request).not.toHaveBeenCalled();expect(plan).not.toHaveBeenCalled();expect(execute).not.toHaveBeenCalled();
+  state.role="editor";await act(async()=>{root!.render(<SettingsPage/>);});expect(scope()).toBeNull();
+  state.role="admin";state.projectWs="foreign";await act(async()=>{root!.render(<SettingsPage/>);});expect(scope()).toBeNull();
+  state.projectWs=ws;state.scope="other-env";await act(async()=>{root!.render(<SettingsPage/>);});expect(scope()).toBeNull();
 });

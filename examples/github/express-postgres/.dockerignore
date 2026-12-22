@@ -1,0 +1,6 @@
+*
+!package.json
+!package-lock.json
+!app.mjs
+!server.mjs
+!sample.mjs

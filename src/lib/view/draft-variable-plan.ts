@@ -2,6 +2,7 @@ import type { ActionPlan } from "@/lib/actions/core";
 import { isManifestConfigKey } from "@/lib/view/service-config-comparison";
 
 export const VARIABLE_PLAN_BLOCKED = "This change cannot be applied. Check your access, the draft entry and the workspace secret store, then review again.";
+export const PROJECT_SECRET_SCOPE_NOTICE = "This is a project-shared secret, not an environment-specific value.";
 const REQUIRED_APPROVAL = "Approval is required. This panel cannot authorize the change.";
 const INCOMPLETE = "The plan includes consequences this panel cannot safely summarize. Nothing can be applied here.";
 
@@ -26,13 +27,14 @@ export function privateVariablePlan(action:string,input:Record<string,unknown>,p
  switch(r.operation){
   case "set-literal": details.push("The literal is saved in the project draft, not the secret store."); break;
   case "remove-literal": details.push("Removes this explicit key from the service draft."); break;
-  case "record-reference": details.push("Records the reference without storing or verifying a value."); break;
+  case "record-reference": details.push("Records a project-shared reference, not an environment-specific value. No value is stored or verified."); break;
   case "store-secret":
     if(r.stored!=="new"&&r.stored!=="replaced")return {...fallback,blocked:INCOMPLETE};
     details.push(r.stored==="new"?"Writes the value to the workspace secret store and records the reference.":"Replaces the stored value and records its reference in the service draft.");
+    details.push(PROJECT_SECRET_SCOPE_NOTICE);
     if(r.replacesLiteral)warnings.push("Existing revisions can still contain the old literal.");
     break;
-  case "rotate-secret": details.push("Replaces the stored value, not the manifest reference. The previous stored value cannot be recovered."); break;
+  case "rotate-secret": details.push(PROJECT_SECRET_SCOPE_NOTICE,"Replaces the stored value, not the manifest reference. The previous stored value cannot be recovered."); break;
   case "remove-secret":{
     const actionDetail={kept:"Other consumers still need the stored value, so it stays in the secret store.",deleted:"The last reference is being removed. Its stored value is also permanently deleted; it cannot be recovered.",absent:"There is no value in the workspace secret store; only the reference is removed.",external:"Only the draft reference is removed. A value in your own secret manager is untouched."};
     if(!r.stored||!(r.stored in actionDetail))return {...fallback,blocked:INCOMPLETE};

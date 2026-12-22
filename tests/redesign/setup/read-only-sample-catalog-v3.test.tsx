@@ -37,7 +37,7 @@ describe("workspace catalog is a no-commitment read",()=>{
     const local=cards.find(c=>c.querySelector("summary")?.textContent?.includes("Local resources starter"))!;
     expect(local.textContent).toContain("No route in this sample");expect(local.textContent).not.toContain("depends on");
     expect(Array.from(e.querySelectorAll("a")).map(a=>[a.textContent?.trim(),a.getAttribute("href")])).toEqual([
-      ["Back to workspace","/overview"],["Set up a sample","/onboarding?step=2"],
+      ["Back to workspace","/overview"],["Explore GitHub starter guides","/samples/starters"],["Browse Railway templates","/samples/railway"],["Set up a sample","/onboarding?step=2"],
     ]);
     expect(e.textContent).toContain("Setup requires a workspace and provider.");
     expect(e.querySelectorAll('form,input,iframe,script,a[download],[role="button"]')).toHaveLength(0);

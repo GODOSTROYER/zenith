@@ -1,0 +1,44 @@
+# Which Railway workloads should Zenith build next?
+
+**Recommendation:** after one real, scoped external PostgreSQL connection is independently verified, build **Express + external PostgreSQL** first. It can demonstrate a complete, useful application without promising to create or back up somebody’s database. Build a minimal Python API and a static front end alongside it as useful controls. Don’t start with a one-click n8n clone: the #3 listing is five components, not one web service.
+
+## What the 100 listings actually contain
+
+[100-row evidence table](./top100-workload-shapes.csv) · [official marketplace](https://railway.com/deploy). Original ranks and canonical identities retained from **2026-12-22 15:46:52 UTC**, sorted by Railway’s published *projects* counter (not the Popular tab, paying customers, active installs or a success measure). Snapshot: 8,574 unique public listings; selected dataset SHA-256 `a9e1235c34e46239bcc8675357aa957abad64a4c573b8368547cf3a2bce5234a`. The original 20 “external candidate” flags are preserved: these are potential *existing services*, not authorization to replicate a stack or connect an account.
+
+| Primary visible shape | Listings |
+|---|---:|
+| Multicomponent stack | 52 |
+| Arbitrary environment, administration tool or interactive workload | 19 |
+| Single HTTP application | 10 |
+| Stateful database / primary datastore | 7 |
+| Static site | 2 |
+| Worker / scheduled workload | 2 |
+| Unknown / reference only | 8 |
+
+I read the public detail presentations for **97** original listing identities (including the NocoDB redirect). This is a structural audit, not a runtime test or source-code license audit. Multi-card stacks take precedence; stored data and privileged/interactive roles are noted even when only one card is visible. The count is a lower bound on *depicted components*, not a process count. A mount not observed does not mean disk is unnecessary. Five available but ambiguous descriptions remain unknown rather than guessing how the code runs. Two non-app listings (#30 and #43) were not inspected further; #69 returned no usable public detail. No template configuration was imported and no provider was contacted to run or deploy anything.
+
+## Ten independently authored recipes, in delivery order
+
+The numerical priority here is **Zenith’s** judgment, not a second popularity ranking. These are proposed projects; none is marked deployable on the strength of this audit.
+
+| Priority / reference | Native recipe to author | What must pass before exposing “Deploy” |
+|---|---|---|
+| 1. [ExpressJS PostgreSQL #87](https://railway.com/deploy/VUVlu3) | New Express status-and-records API; one web service plus an explicitly supplied, **existing** PostgreSQL database. The Railway diagram installs its own DB; ours would not. | Real TLS and database identity/privilege in the exact destination, version-bound secret, prepared schema and failed/expired/rotated credentials blocking release. Label who owns the data and backups. |
+| 2. [FastAPI #16](https://railway.com/deploy/-NvLj4) | Original one-process JSON API with distinct liveness and readiness; no DB or AI provider needed. | Reproducible pinned Python build, configured port, clean shutdown, actual HTTPS and rollback in each enabled AWS mode. [FastAPI deployment concepts](https://fastapi.tiangolo.com/deployment/concepts/). |
+| 3. [Vite + React #52](https://railway.com/deploy/NeiLty) | Static SPA serving a generated asset bundle, first as a small HTTP container. | Check deep links, assets, stale-cache behavior and artifact rollback. No build-secret injection. Say “served by a container”, **not** CDN, website edge hosting or zero compute. [Vite static deployment](https://vite.dev/guide/static-deploy). |
+| 4. [Django #9](https://railway.com/deploy/GB6Eki) | New small Django service backed by existing PostgreSQL; packaged static assets and no user uploads in v1. | Explicit, recorded schema migration with a separately authorized identity; app credentials do not imply migration rights. Preserve DB data on code rollback. [Django production checklist](https://docs.djangoproject.com/en/stable/howto/deployment/checklist/). |
+| 5. [Next.js + Prisma #35](https://railway.com/deploy/HRZqTF) | New SSR app with a relational example and reviewable Prisma schema. | Verify the exact database mode and driver, deterministic client build and separate migration job. No implicit startup migrations or transaction-pooler compatibility claims. [Prisma production migrations](https://www.prisma.io/docs/orm/prisma-migrate/workflows/development-and-production). |
+| 6. [Umami #28](https://railway.com/deploy/umami-analytics) | Small analytics starter with upstream Umami plus an existing PostgreSQL DB; deliberately omit cache in the first edition. | Verify owner bootstrap, collection/reporting using synthetic visits, data isolation and retention. Railway includes Valkey, but [Umami documents Redis as optional](https://docs.umami.is/docs/enable-redis); never silently substitute engines. |
+| 7. [Metabase #44](https://railway.com/deploy/metabase) | Pin upstream BI app with a durable *application metadata* database; offer a separate demo analytics source only after an explicit read-only binding. | Never reuse the app DB owner to access a customer warehouse. Prove metadata restore, separate query permissions, connector allowlist and memory limit. [Metabase application database](https://www.metabase.com/docs/latest/installation-and-operation/configuring-application-database). |
+| 8. [Strapi #14](https://railway.com/deploy/strapi) | CMS + PostgreSQL + a specific durable media store. Railway’s app also mounts its upload directory. | Rights for selected release; media backend with scoped writes, restart persistence, restore and separation between media and DB. A text-only edition must explicitly disable uploads, not silently drop them. [Strapi Media Library](https://docs.strapi.io/cms/features/media-library). |
+| 9. [Chatwoot #22](https://railway.com/deploy/chatwoot) | Helpdesk with separately budgeted web and worker roles, database, queue, mail and file storage. | Prove worker draining, database extensions for chosen release, qualified cache/queue, durable attachments and isolated test mail. The [upstream production guide](https://developers.chatwoot.com/self-hosted/deployment/architecture) calls out workers, SMTP and object storage even though the marketplace diagram is compact. |
+| 10. [n8n with workers #3](https://railway.com/deploy/n8n-with-workers) | Rights-gated workflow queue recipe. First ship a **Zenith-authored queue demonstration** for a fixed harmless background job; do not label that an n8n deployment. | Product-specific offering requires confirming rights for the pinned edition, independently qualifying runner/worker isolation, private DB and queue, credential separation, authorized webhook exposure and shutdown/replay. [Upstream queue roles](https://docs.n8n.io/hosting/scaling/queue-mode/) · [upstream license terms](https://github.com/n8n-io/n8n/blob/master/LICENSE.md). |
+
+**Why defer some popular names:** [WordPress #15](https://railway.com/deploy/EP4wIt) pairs MariaDB with persistent application content, unlike the separate [WordPress + MySQL #68](https://railway.com/deploy/yG1Jw8). SQL wire similarity is not a compatibility or backup guarantee. The [Medusa storefront #34](https://railway.com/deploy/gkU-27) depicts seven components, including search, two app services and object storage; [Plausible #98](https://railway.com/deploy/mzYEXO) adds ClickHouse as well as PostgreSQL. [Full Supabase #93](https://railway.com/deploy/supabase) is an entire platform, not Zenith’s restricted external user-Auth profile. Alternate IDs retain their own evidence even when names match.
+
+## Release boundary
+
+Author Zenith parameter schemas, examples, dependency diagrams, lifecycle and tests from scratch. If the recipe deploys an upstream product, pin and verify its official source/artifact and permission for that distribution/hosting model; do not presume rights from a public listing, or redistribute community template code/configuration. Show **each** dependency’s owner, immutable version, create vs attach, cost, health proof, persistence and teardown disposition. Attaching an existing service must never create it, change traffic, migrate its schema, send real mail or delete data. A request to an operator, a card diagram, a synthetic fixture and a live verified release are four different things.
+
+Zenith’s existing seven sample architectures describe shapes; the local two-mode execution receipt describes only the qualified one-web-service path. Neither proves these ten apps run in either live account. Keep the 100 as references and gate the native recipes one by one behind current source, runtime, external access and real cost-capped canaries for each separately enabled AWS mode. No production or cloud actions were taken.

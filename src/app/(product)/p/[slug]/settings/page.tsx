@@ -29,6 +29,7 @@ import { useGate } from "./access";
 import { AlertChannelsSection } from "./settings-alerts";
 import { ConnectionsSection } from "./connections";
 import { ScopedWorkspaceConnections } from "./scoped-workspace-connections";
+import {ExternalConnectionPlanEntry} from "./external-connection-plan";
 import { EnvironmentsSection } from "./environments";
 import { BillingSection } from "./billing";
 import { MembersSection } from "./members";
@@ -61,7 +62,8 @@ export default function SettingsPage() {
   const { boot, error: bootError, refresh: refreshShell } = useShell();
   const gate = useGate();
   const router = useRouter();
-  const requestedEnv = useSearchParams()?.get("env");
+  const search = useSearchParams();
+  const requestedEnv = search?.get("env");
   const [pending, setPending] = useState<Pending | null>(null);
   const [showBundle, setShowBundle] = useState(false);
   const scrollRoot = useRef<HTMLDivElement>(null);
@@ -195,6 +197,12 @@ export default function SettingsPage() {
             workspaceId: boot.workspace.id, projectId, environmentId: cloudReturnEnv,
           }) : "/workspace/cloud-accounts"} connections={connections} providers={providers} providerById={providerById}
             loaded={!!boot} error={undefined} role={role} projectId={projectId} refresh={done}/>}
+          {!hideProtected && boot?.awsPrivateBeta && boot.auth?.configured===true && boot.user && boot.workspace.id===data.project.workspaceId &&
+            (search?.getAll?.("env")?.length ?? 0) <= 1 && data.project.id===projectId && data.project.slug===slug &&
+            env?.id===cloudReturnEnv && env && env.projectId===projectId && Array.isArray(data.project.workingManifest?.services) &&
+            data.environments.filter(e=>e.id===env.id && e.projectId===projectId).length===1 &&
+            <ExternalConnectionPlanEntry workspaceId={boot.workspace.id} principalId={boot.user.id} role={role??undefined} signed={true} projectSlug={slug}
+              projectId={projectId} environmentId={env.id} environmentName={env.name} services={data.project.workingManifest.services}/>}
         </section>
 
         {!hideProtected && <>

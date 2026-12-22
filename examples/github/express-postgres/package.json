@@ -1,0 +1,19 @@
+{
+  "name": "zenith-example-express-postgres",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "One Express service and one explicit, read-only sample from an existing PostgreSQL database.",
+  "engines": {
+    "node": ">=22 <25"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:core": "node --test tests/core.test.mjs"
+  },
+  "dependencies": {
+    "express": "5.3.0",
+    "postgres": "3.4.7"
+  }
+}

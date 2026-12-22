@@ -21,6 +21,7 @@ import { q } from "@/lib/db/store";
 import { expectedAttributes } from "@/lib/drift";
 import { v1View } from "@/lib/resources/upgrade";
 import { secretStatusAsync, secretStoreState } from "@/lib/secrets";
+import { isReservedEnvironmentSecretRef } from "@/lib/secrets/refs";
 import {
   stepBudgetMs,
   type Discovery,
@@ -56,6 +57,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, Math.max(0, ms)))
 async function injectSecrets(rt: StepRuntime, service: Service): Promise<void> {
   const refs = service.env.filter((e) => e.secretRef !== undefined);
   if (!refs.length) return;
+  if (refs.some(e => isReservedEnvironmentSecretRef(e.secretRef)))
+    throw new Error("Sandbox cannot resolve environment-specific secret references. No secret was read.");
 
   const workspaceId = q.project(rt.env.projectId)?.workspaceId;
   const store = secretStoreState();

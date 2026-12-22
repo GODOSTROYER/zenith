@@ -7,5 +7,5 @@
       "schedule": "0 6 * * *"
     }
   ],
-  "git": { "deploymentEnabled": { "review/zenith-dashboard-stubs": false } }
+  "git": { "deploymentEnabled": { "review/zenith-dashboard-stubs": false, "review/zenith-desktop-v3": false } }
 }

@@ -19,6 +19,7 @@ import { KeyRound } from "lucide-react";
 import type { Role } from "@/lib/actions/core";
 import type { AnyManifest } from "@/lib/domain/types";
 import { isOurs, useSecrets } from "@/lib/client/secrets";
+import { parseVaultRef } from "@/lib/secrets/refs";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Card } from "@/components/ui/card";
@@ -31,6 +32,14 @@ import { useGate } from "./access";
 
 const REDEPLOY_NOTE =
   "Services already running keep the copy they were given at deploy time. They pick a new value up on the next deploy, not now.";
+
+/** Custody scope is independent of which environment happened to be selected. */
+function rotationScope(ref:string):string{
+  const parts=parseVaultRef(ref);
+  if(parts?.legacy && parts.key) return "This is a shared workspace reference, not an environment-specific value. Rotation can affect every service that uses it.";
+  if(parts?.projectId && parts.serviceId && parts.key) return "This is a project-scoped reference, not an environment-specific value. Rotation can affect every service that uses it.";
+  return "This value is not isolated to the selected environment. Rotation can affect every service that uses this reference.";
+}
 
 /** The service and variable a reference is wired to, when one in this project is. */
 function referencedBy(manifest: AnyManifest, ref: string): { id: string; name: string; key: string } | undefined {
@@ -187,7 +196,7 @@ export function SecretsSection({
                     <div className="animate-enter mt-3 max-w-[520px] border-t border-line pt-3">
                       <Field
                         label={`New value for ${s.ref}`}
-                        help={`Replaces the value at ${s.ref} and takes it to v${s.version + 1}. The old value is not recoverable, and it is never shown here.`}
+                        help={`${rotationScope(s.ref)} The old value cannot be recovered.`}
                       >
                         <Input
                           type="password"
@@ -227,7 +236,7 @@ export function SecretsSection({
           input={{ secretRef: pending.ref, secretValue: pending.value }}
           scope={{ projectId }}
           title={`Rotate ${pending.ref}`}
-          description="The manifest does not change: it holds the reference, and this replaces what is behind it."
+          description={rotationScope(pending.ref)}
           confirmLabel="Rotate secret"
           onDone={() => {
             setPending(null);

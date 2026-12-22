@@ -36,6 +36,20 @@ describe("draft configuration editing, distinct from the read-only historical co
   expect(api.meta).toHaveBeenLastCalledWith("w",false);
   rerender(h,pane({bindingKeys:["LOG_LEVEL"]}));expect(b(h,"Edit LOG_LEVEL")).toBeUndefined();expect(h.textContent).toContain("Also supplied by a connection");
  });
+ it("shows a reserved environment declaration without a locator, external-manager claim, or legacy action",()=>{
+  const h=mount(pane({segment:"secrets",service:service([
+    {key:"EXACT",secretRef:"envslot:v1:private-selector"},{key:"INTERNAL",secretRef:"  VaUlT-EnV:private-envelope"},
+    {key:"OTHER",secretRef:"provider:private-remote"},
+  ])}));
+  for(const key of ["EXACT","INTERNAL"]){
+    const row=h.querySelector('[aria-label="'+key+'"]')!;
+    expect(row.textContent).toContain("Environment secret declaration");expect(row.textContent).toContain("Enrollment and delivery are not confirmed");
+    expect(row.textContent).not.toContain("your own secret manager");expect(row.querySelector("button,input,a")).toBeNull();
+  }
+  expect(h.innerHTML).not.toMatch(/private-selector|private-envelope|private-remote/i);
+  expect(h.querySelector('[aria-label="OTHER"]')?.textContent).toContain("External reference");
+  expect(api.plan).not.toHaveBeenCalled();expect(api.execute).not.toHaveBeenCalled();
+ });
  it("moves focus to the blank replacement and returns it to the same Edit key on Escape; never copies the prior value into the form",()=>{
   const h=mount(pane({segment:"variables"}));const t=button(h,"Edit LOG_LEVEL");t.focus();click(t);
   const f=field(h,"Replacement value for LOG_LEVEL");expect(document.activeElement).toBe(f);expect(f.value).toBe("");expect(h.innerHTML).not.toContain(PRIVATE);
@@ -57,6 +71,23 @@ describe("draft configuration editing, distinct from the read-only historical co
   expect(b(h,"Set value API_KEY")?.disabled).toBe(false);expect(h.textContent).toContain("Value not stored");
   click(button(h,"Set value API_KEY"));const f=field(h,"New secret value for API_KEY");expect(f.type).toBe("password");expect(f.value).toBe("");esc(f);
   expect(document.activeElement).toBe(b(h,"Set value API_KEY"));
+ });
+ it("identifies project-shared custody before entering a value and in Add, Set and Rotate reviews without applying",async()=>{
+  const h=mount(pane({segment:"secrets"}));
+  const notice="This is a project-shared secret, not an environment-specific value.";
+  const description=(f:HTMLInputElement)=>document.getElementById(f.getAttribute("aria-describedby")!)?.textContent;
+  const add=field(h,"Secret value");expect(description(add)).toBe(notice);
+  click(button(h,"Rotate API_KEY"));const f=field(h,"New secret value for API_KEY");expect(description(f)).toBe(notice);
+  type(f,"disposable-test-input");api.plan.mockResolvedValueOnce(raw({...scopeFields,serviceId:"svc",key:"API_KEY",operation:"rotate-secret",coveredWarnings:0}));
+  click(button(h,"Review secret change"));await flush();
+  const apply=button(h,"Apply"); expect(apply.closest(".animate-enter")?.textContent).toContain(notice);expect(api.execute).not.toHaveBeenCalled();
+  const input={serviceId:"svc",key:"API_KEY"};
+  for(const stored of ["new","replaced"] as const){
+    const view=privateVariablePlan("system.setSecret",{...input,secretValue:"ephemeral"},raw({...scopeFields,...input,operation:"store-secret",stored,coveredWarnings:0}));
+    expect(view.details).toContain(notice);expect(view.details.join(' ')).not.toContain("ephemeral");
+  }
+  const ref=privateVariablePlan("system.setSecret",input,raw({...scopeFields,...input,operation:"record-reference",coveredWarnings:0}));
+  expect(ref.details.join(' ')).toMatch(/project-shared reference.*No value is stored or verified/);
  });
  it("shows the actual irreversible structured consequence, never the source prose, and preserves real denial/unknown-warnings/approval gates",async()=>{
   const h=mount(pane({segment:"secrets"}));

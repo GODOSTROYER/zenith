@@ -1,0 +1,532 @@
+{
+  "snapshotDate": "2026-12-22",
+  "snapshotAtUtc": "2026-12-22T15:46:52Z",
+  "sourceUrl": "https://railway.com/deploy",
+  "rankingBasis": "verified-usage",
+  "rankingMethod": "Sorted every unique template in Railway’s public marketplace snapshot by its published projects counter, highest first. Ties use the case-sensitive template code in ascending ordinal order. This is a derived usage ranking, not Railway’s Popular tab or an endorsement.",
+  "counter": "projects",
+  "counterMeaning": "The exact counter Railway associates with each public template. It is not a count of unique customers, active production applications, successful runs or deployments made by Zenith.",
+  "rawRecordCount": 8646,
+  "uniquePublicTemplates": 8574,
+  "duplicateOccurrences": 72,
+  "rankedCount": 100,
+  "externalConnectionDefinition": "Zenith editorial classification, independent of rank: the template’s primary named resource is a database, cache, object store, model-serving API, hosted data/content backend, analytics ingestion endpoint or queue that can be configured as a separate existing service. A stack merely containing a database or an app merely offering webhooks is not flagged. Flags are not verified integrations or permission to connect.",
+  "externalCandidateCount": 20,
+  "networkAction": "One unauthenticated GET of the public marketplace page for the snapshot. No sign-in, secrets, launch, linking, provider mutation or template configuration retrieval.",
+  "technicalMethod": "Read the public discovery object list embedded in the rendered HTML. Extract only name, category, code and integer projects per record. Use the native id for in-memory duplicate consistency checks; de-duplicate by case-sensitive canonical https://railway.com/deploy/{code}. Distinct templates with the same display name remain separate. Do not execute page scripts.",
+  "marketPageDocumentSha256": "c70823541e7f475a26cc1fafacc92b77b06f77e2c6e11d9eae10088db04fa788",
+  "httpDate": "Tue, 22 Dec 2026 15:47:02 GMT",
+  "firstOutsideCutoff": {
+    "rank": 101,
+    "name": "RabbitMQ",
+    "sourceUrl": "https://railway.com/deploy/_o12zG",
+    "projects": 884
+  },
+  "usageEvidence": [
+    {
+      "rank": 1,
+      "code": "postgres",
+      "projects": 403305
+    },
+    {
+      "rank": 2,
+      "code": "mysql",
+      "projects": 275843
+    },
+    {
+      "rank": 3,
+      "code": "n8n-with-workers",
+      "projects": 115431
+    },
+    {
+      "rank": 4,
+      "code": "mongo",
+      "projects": 41342
+    },
+    {
+      "rank": 5,
+      "code": "redis",
+      "projects": 26566
+    },
+    {
+      "rank": 6,
+      "code": "Abo1zu",
+      "projects": 22093
+    },
+    {
+      "rank": 7,
+      "code": "n8n",
+      "projects": 18117
+    },
+    {
+      "rank": 8,
+      "code": "bitnami-redis",
+      "projects": 15079
+    },
+    {
+      "rank": 9,
+      "code": "GB6Eki",
+      "projects": 10308
+    },
+    {
+      "rank": 10,
+      "code": "zUcpux",
+      "projects": 10100
+    },
+    {
+      "rank": 11,
+      "code": "9router",
+      "projects": 9994
+    },
+    {
+      "rank": 12,
+      "code": "typebot",
+      "projects": 8971
+    },
+    {
+      "rank": 13,
+      "code": "pn4G8S",
+      "projects": 8512
+    },
+    {
+      "rank": 14,
+      "code": "strapi",
+      "projects": 7670
+    },
+    {
+      "rank": 15,
+      "code": "EP4wIt",
+      "projects": 7612
+    },
+    {
+      "rank": 16,
+      "code": "-NvLj4",
+      "projects": 7032
+    },
+    {
+      "rank": 17,
+      "code": "librechat-official",
+      "projects": 6889
+    },
+    {
+      "rank": 18,
+      "code": "evolution-api-4",
+      "projects": 6668
+    },
+    {
+      "rank": 19,
+      "code": "hermes-railway-template",
+      "projects": 6548
+    },
+    {
+      "rank": 20,
+      "code": "postgres-ha",
+      "projects": 6177
+    },
+    {
+      "rank": 21,
+      "code": "MRazvG",
+      "projects": 6158
+    },
+    {
+      "rank": 22,
+      "code": "chatwoot",
+      "projects": 5950
+    },
+    {
+      "rank": 23,
+      "code": "openclaw",
+      "projects": 5238
+    },
+    {
+      "rank": 24,
+      "code": "fWEWWf",
+      "projects": 5219
+    },
+    {
+      "rank": 25,
+      "code": "4lvigd",
+      "projects": 4994
+    },
+    {
+      "rank": 26,
+      "code": "ubuntu-ssh-claude",
+      "projects": 4821
+    },
+    {
+      "rank": 27,
+      "code": "hermes-agent-ai",
+      "projects": 4263
+    },
+    {
+      "rank": 28,
+      "code": "umami-analytics",
+      "projects": 4259
+    },
+    {
+      "rank": 29,
+      "code": "EfkjX2",
+      "projects": 4037
+    },
+    {
+      "rank": 30,
+      "code": "telegram-mtproxy",
+      "projects": 3619
+    },
+    {
+      "rank": 31,
+      "code": "bytebot",
+      "projects": 3471
+    },
+    {
+      "rank": 32,
+      "code": "n8n-with-webhook-processors",
+      "projects": 3392
+    },
+    {
+      "rank": 33,
+      "code": "2fy758",
+      "projects": 3295
+    },
+    {
+      "rank": 34,
+      "code": "gkU-27",
+      "projects": 3253
+    },
+    {
+      "rank": 35,
+      "code": "HRZqTF",
+      "projects": 3037
+    },
+    {
+      "rank": 36,
+      "code": "debian-linux",
+      "projects": 2924
+    },
+    {
+      "rank": 37,
+      "code": "zKIfYk",
+      "projects": 2879
+    },
+    {
+      "rank": 38,
+      "code": "ZweBXA",
+      "projects": 2875
+    },
+    {
+      "rank": 39,
+      "code": "JMXEWp",
+      "projects": 2851
+    },
+    {
+      "rank": 40,
+      "code": "hermes-agent",
+      "projects": 2831
+    },
+    {
+      "rank": 41,
+      "code": "code-server",
+      "projects": 2787
+    },
+    {
+      "rank": 42,
+      "code": "discord-python-bot",
+      "projects": 2717
+    },
+    {
+      "rank": 43,
+      "code": "kali-linux-web-terminal",
+      "projects": 2677
+    },
+    {
+      "rank": 44,
+      "code": "metabase",
+      "projects": 2649
+    },
+    {
+      "rank": 45,
+      "code": "o3MbZe",
+      "projects": 2647
+    },
+    {
+      "rank": 46,
+      "code": "g5MZ4j",
+      "projects": 2607
+    },
+    {
+      "rank": 47,
+      "code": "cal-1",
+      "projects": 2577
+    },
+    {
+      "rank": 48,
+      "code": "openclaw-railway-template",
+      "projects": 2510
+    },
+    {
+      "rank": 49,
+      "code": "a0ln90",
+      "projects": 2410
+    },
+    {
+      "rank": 50,
+      "code": "XfUmjI",
+      "projects": 2237
+    },
+    {
+      "rank": 51,
+      "code": "listmonk",
+      "projects": 2165
+    },
+    {
+      "rank": 52,
+      "code": "NeiLty",
+      "projects": 2150
+    },
+    {
+      "rank": 53,
+      "code": "pgvector-3",
+      "projects": 2101
+    },
+    {
+      "rank": 54,
+      "code": "zC7eOq",
+      "projects": 1991
+    },
+    {
+      "rank": 55,
+      "code": "HNSCS1",
+      "projects": 1985
+    },
+    {
+      "rank": 56,
+      "code": "Xx4_lu",
+      "projects": 1975
+    },
+    {
+      "rank": 57,
+      "code": "opu-NU",
+      "projects": 1952
+    },
+    {
+      "rank": 58,
+      "code": "hermes-agent-nous-research",
+      "projects": 1924
+    },
+    {
+      "rank": 59,
+      "code": "nAL3hA",
+      "projects": 1879
+    },
+    {
+      "rank": 60,
+      "code": "SMKOEA",
+      "projects": 1876
+    },
+    {
+      "rank": 61,
+      "code": "V1xiql",
+      "projects": 1869
+    },
+    {
+      "rank": 62,
+      "code": "igzwwg",
+      "projects": 1796
+    },
+    {
+      "rank": 63,
+      "code": "sibk1f",
+      "projects": 1791
+    },
+    {
+      "rank": 64,
+      "code": "moltbot-railway-template",
+      "projects": 1657
+    },
+    {
+      "rank": 65,
+      "code": "ubuntu-2604",
+      "projects": 1616
+    },
+    {
+      "rank": 66,
+      "code": "browserless",
+      "projects": 1564
+    },
+    {
+      "rank": 67,
+      "code": "BLEtpx",
+      "projects": 1563
+    },
+    {
+      "rank": 68,
+      "code": "yG1Jw8",
+      "projects": 1550
+    },
+    {
+      "rank": 69,
+      "code": "zo8wVU",
+      "projects": 1547
+    },
+    {
+      "rank": 70,
+      "code": "jbG8JG",
+      "projects": 1545
+    },
+    {
+      "rank": 71,
+      "code": "debian",
+      "projects": 1500
+    },
+    {
+      "rank": 72,
+      "code": "p6dsil",
+      "projects": 1464
+    },
+    {
+      "rank": 73,
+      "code": "tcsVLc",
+      "projects": 1462
+    },
+    {
+      "rank": 74,
+      "code": "instatic-cms-sqlite",
+      "projects": 1440
+    },
+    {
+      "rank": 75,
+      "code": "T9CQ5w",
+      "projects": 1362
+    },
+    {
+      "rank": 76,
+      "code": "n8n-mcp",
+      "projects": 1348
+    },
+    {
+      "rank": 77,
+      "code": "ghost",
+      "projects": 1330
+    },
+    {
+      "rank": 78,
+      "code": "nIAh-Q",
+      "projects": 1290
+    },
+    {
+      "rank": 79,
+      "code": "LcJLmZ",
+      "projects": 1285
+    },
+    {
+      "rank": 80,
+      "code": "JOypuO",
+      "projects": 1266
+    },
+    {
+      "rank": 81,
+      "code": "NKYzQA",
+      "projects": 1166
+    },
+    {
+      "rank": 82,
+      "code": "RM1WxR",
+      "projects": 1163
+    },
+    {
+      "rank": 83,
+      "code": "m3dQ_V",
+      "projects": 1150
+    },
+    {
+      "rank": 84,
+      "code": "Mvjjpn",
+      "projects": 1146
+    },
+    {
+      "rank": 85,
+      "code": "jX0xQo",
+      "projects": 1136
+    },
+    {
+      "rank": 86,
+      "code": "IGoDnc",
+      "projects": 1108
+    },
+    {
+      "rank": 87,
+      "code": "VUVlu3",
+      "projects": 1101
+    },
+    {
+      "rank": 88,
+      "code": "ubuntu-2404",
+      "projects": 1099
+    },
+    {
+      "rank": 89,
+      "code": "2yb5lj",
+      "projects": 1097
+    },
+    {
+      "rank": 90,
+      "code": "openclaw-ai-assistant-with-easy-install-",
+      "projects": 1075
+    },
+    {
+      "rank": 91,
+      "code": "QvfPwp",
+      "projects": 1036
+    },
+    {
+      "rank": 92,
+      "code": "-NFGrr",
+      "projects": 1007
+    },
+    {
+      "rank": 93,
+      "code": "supabase",
+      "projects": 988
+    },
+    {
+      "rank": 94,
+      "code": "wada5e",
+      "projects": 981
+    },
+    {
+      "rank": 95,
+      "code": "coder",
+      "projects": 964
+    },
+    {
+      "rank": 96,
+      "code": "buzz-relay-block",
+      "projects": 958
+    },
+    {
+      "rank": 97,
+      "code": "activepieces",
+      "projects": 920
+    },
+    {
+      "rank": 98,
+      "code": "mzYEXO",
+      "projects": 917
+    },
+    {
+      "rank": 99,
+      "code": "directus-official",
+      "projects": 901
+    },
+    {
+      "rank": 100,
+      "code": "e10OW1",
+      "projects": 899
+    }
+  ],
+  "sourceContext": [
+    "https://docs.railway.com/templates",
+    "https://railway.com/changelog/2023-03-03-template-marketplace"
+  ],
+  "datasetSha256": "a9e1235c34e46239bcc8675357aa957abad64a4c573b8368547cf3a2bce5234a"
+}

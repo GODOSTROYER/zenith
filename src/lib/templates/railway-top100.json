@@ -1,0 +1,722 @@
+[
+  {
+    "rank": 1,
+    "name": "PostgreSQL",
+    "sourceUrl": "https://railway.com/deploy/postgres",
+    "category": "Storage",
+    "externalConnection": true,
+    "notes": "Existing PostgreSQL database. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 2,
+    "name": "MySQL",
+    "sourceUrl": "https://railway.com/deploy/mysql",
+    "category": "Storage",
+    "externalConnection": true,
+    "notes": "Existing MySQL database. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 3,
+    "name": "n8n (w/ workers)",
+    "sourceUrl": "https://railway.com/deploy/n8n-with-workers",
+    "category": "Automation",
+    "externalConnection": false
+  },
+  {
+    "rank": 4,
+    "name": "MongoDB",
+    "sourceUrl": "https://railway.com/deploy/mongo",
+    "category": "Storage",
+    "externalConnection": true,
+    "notes": "Existing MongoDB database. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 5,
+    "name": "Redis",
+    "sourceUrl": "https://railway.com/deploy/redis",
+    "category": "Storage",
+    "externalConnection": true,
+    "notes": "Existing Redis endpoint. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 6,
+    "name": "Node.js",
+    "sourceUrl": "https://railway.com/deploy/Abo1zu",
+    "category": "Starters",
+    "externalConnection": false
+  },
+  {
+    "rank": 7,
+    "name": "n8n",
+    "sourceUrl": "https://railway.com/deploy/n8n",
+    "category": "Automation",
+    "externalConnection": false
+  },
+  {
+    "rank": 8,
+    "name": "Redis (Bitnami)",
+    "sourceUrl": "https://railway.com/deploy/bitnami-redis",
+    "category": "Storage",
+    "externalConnection": true,
+    "notes": "Existing Redis endpoint. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 9,
+    "name": "Django",
+    "sourceUrl": "https://railway.com/deploy/GB6Eki",
+    "category": "Starters",
+    "externalConnection": false
+  },
+  {
+    "rank": 10,
+    "name": "Flask",
+    "sourceUrl": "https://railway.com/deploy/zUcpux",
+    "category": "Starters",
+    "externalConnection": false
+  },
+  {
+    "rank": 11,
+    "name": "9Router",
+    "sourceUrl": "https://railway.com/deploy/9router",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 12,
+    "name": "Typebot",
+    "sourceUrl": "https://railway.com/deploy/typebot",
+    "category": "Automation",
+    "externalConnection": false
+  },
+  {
+    "rank": 13,
+    "name": "flowise-railway",
+    "sourceUrl": "https://railway.com/deploy/pn4G8S",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 14,
+    "name": "Strapi",
+    "sourceUrl": "https://railway.com/deploy/strapi",
+    "category": "CMS",
+    "externalConnection": true,
+    "notes": "Existing Strapi content API. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 15,
+    "name": "WordPress",
+    "sourceUrl": "https://railway.com/deploy/EP4wIt",
+    "category": "CMS",
+    "externalConnection": false
+  },
+  {
+    "rank": 16,
+    "name": "FastAPI",
+    "sourceUrl": "https://railway.com/deploy/-NvLj4",
+    "category": "Starters",
+    "externalConnection": false
+  },
+  {
+    "rank": 17,
+    "name": "LibreChat",
+    "sourceUrl": "https://railway.com/deploy/librechat-official",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 18,
+    "name": "Evolution API",
+    "sourceUrl": "https://railway.com/deploy/evolution-api-4",
+    "category": "Bots",
+    "externalConnection": false
+  },
+  {
+    "rank": 19,
+    "name": "Hermes Agent by Nous Research",
+    "sourceUrl": "https://railway.com/deploy/hermes-railway-template",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 20,
+    "name": "Postgres HA",
+    "sourceUrl": "https://railway.com/deploy/postgres-ha",
+    "category": "Other",
+    "externalConnection": true,
+    "notes": "Existing PostgreSQL database. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 21,
+    "name": "n8n",
+    "sourceUrl": "https://railway.com/deploy/MRazvG",
+    "category": "Automation",
+    "externalConnection": false
+  },
+  {
+    "rank": 22,
+    "name": "Chatwoot",
+    "sourceUrl": "https://railway.com/deploy/chatwoot",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 23,
+    "name": "OpenClaw",
+    "sourceUrl": "https://railway.com/deploy/openclaw",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 24,
+    "name": "Laravel",
+    "sourceUrl": "https://railway.com/deploy/fWEWWf",
+    "category": "Starters",
+    "externalConnection": false
+  },
+  {
+    "rank": 25,
+    "name": "Ubuntu-Linux",
+    "sourceUrl": "https://railway.com/deploy/4lvigd",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 26,
+    "name": "Ubuntu SSH + Claude",
+    "sourceUrl": "https://railway.com/deploy/ubuntu-ssh-claude",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 27,
+    "name": "Hermes Agent",
+    "sourceUrl": "https://railway.com/deploy/hermes-agent-ai",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 28,
+    "name": "Umami",
+    "sourceUrl": "https://railway.com/deploy/umami-analytics",
+    "category": "Analytics",
+    "externalConnection": true,
+    "notes": "Existing Umami analytics endpoint. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 29,
+    "name": "n8n with workers",
+    "sourceUrl": "https://railway.com/deploy/EfkjX2",
+    "category": "Automation",
+    "externalConnection": false
+  },
+  {
+    "rank": 30,
+    "name": "Telegram MTProxy",
+    "sourceUrl": "https://railway.com/deploy/telegram-mtproxy",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 31,
+    "name": "Bytebot",
+    "sourceUrl": "https://railway.com/deploy/bytebot",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 32,
+    "name": "n8n (w/ webhook processors)",
+    "sourceUrl": "https://railway.com/deploy/n8n-with-webhook-processors",
+    "category": "Automation",
+    "externalConnection": false
+  },
+  {
+    "rank": 33,
+    "name": "Directus",
+    "sourceUrl": "https://railway.com/deploy/2fy758",
+    "category": "CMS",
+    "externalConnection": true,
+    "notes": "Existing Directus data API. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 34,
+    "name": "Medusajs 2.0 + Next.js Storefront",
+    "sourceUrl": "https://railway.com/deploy/gkU-27",
+    "category": "Starters",
+    "externalConnection": false
+  },
+  {
+    "rank": 35,
+    "name": "NextJS Prisma",
+    "sourceUrl": "https://railway.com/deploy/HRZqTF",
+    "category": "Starters",
+    "externalConnection": false
+  },
+  {
+    "rank": 36,
+    "name": "Debian-Linux",
+    "sourceUrl": "https://railway.com/deploy/debian-linux",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 37,
+    "name": "ChatGPT-On-WeChat",
+    "sourceUrl": "https://railway.com/deploy/zKIfYk",
+    "category": "Bots",
+    "externalConnection": false
+  },
+  {
+    "rank": 38,
+    "name": "HTTP NodeJS",
+    "sourceUrl": "https://railway.com/deploy/ZweBXA",
+    "category": "Starters",
+    "externalConnection": false
+  },
+  {
+    "rank": 39,
+    "name": "Langflow",
+    "sourceUrl": "https://railway.com/deploy/JMXEWp",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 40,
+    "name": "Hermes Agent",
+    "sourceUrl": "https://railway.com/deploy/hermes-agent",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 41,
+    "name": "Code Server",
+    "sourceUrl": "https://railway.com/deploy/code-server",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 42,
+    "name": "Discord Python Bot",
+    "sourceUrl": "https://railway.com/deploy/discord-python-bot",
+    "category": "Bots",
+    "externalConnection": false
+  },
+  {
+    "rank": 43,
+    "name": "Kali Linux (Web Terminal)",
+    "sourceUrl": "https://railway.com/deploy/kali-linux-web-terminal",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 44,
+    "name": "Metabase",
+    "sourceUrl": "https://railway.com/deploy/metabase",
+    "category": "Analytics",
+    "externalConnection": false
+  },
+  {
+    "rank": 45,
+    "name": "NGINX Static Site",
+    "sourceUrl": "https://railway.com/deploy/o3MbZe",
+    "category": "Starters",
+    "externalConnection": false
+  },
+  {
+    "rank": 46,
+    "name": "Typebot (Atualizado)",
+    "sourceUrl": "https://railway.com/deploy/g5MZ4j",
+    "category": "Bots",
+    "externalConnection": false
+  },
+  {
+    "rank": 47,
+    "name": "Cal",
+    "sourceUrl": "https://railway.com/deploy/cal-1",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 48,
+    "name": "OpenClaw - Railway Template",
+    "sourceUrl": "https://railway.com/deploy/openclaw-railway-template",
+    "category": "Automation",
+    "externalConnection": false
+  },
+  {
+    "rank": 49,
+    "name": "Telegram Bot Python",
+    "sourceUrl": "https://railway.com/deploy/a0ln90",
+    "category": "Bots",
+    "externalConnection": false
+  },
+  {
+    "rank": 50,
+    "name": "Pocketbase",
+    "sourceUrl": "https://railway.com/deploy/XfUmjI",
+    "category": "Other",
+    "externalConnection": true,
+    "notes": "Existing PocketBase backend. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 51,
+    "name": "Listmonk",
+    "sourceUrl": "https://railway.com/deploy/listmonk",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 52,
+    "name": "Vite + React",
+    "sourceUrl": "https://railway.com/deploy/NeiLty",
+    "category": "Starters",
+    "externalConnection": false
+  },
+  {
+    "rank": 53,
+    "name": "pgvector",
+    "sourceUrl": "https://railway.com/deploy/pgvector-3",
+    "category": "Storage",
+    "externalConnection": true,
+    "notes": "Existing PostgreSQL database with pgvector. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 54,
+    "name": "(v1) Medusa Backend with Worker Modes",
+    "sourceUrl": "https://railway.com/deploy/zC7eOq",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 55,
+    "name": "AnythingLLM",
+    "sourceUrl": "https://railway.com/deploy/HNSCS1",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 56,
+    "name": "flowise-with-n8n-ai-automation",
+    "sourceUrl": "https://railway.com/deploy/Xx4_lu",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 57,
+    "name": "NocoDB",
+    "sourceUrl": "https://railway.com/deploy/opu-NU",
+    "category": "Automation",
+    "externalConnection": true,
+    "notes": "Existing NocoDB data API. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 58,
+    "name": "Hermes",
+    "sourceUrl": "https://railway.com/deploy/hermes-agent-nous-research",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 59,
+    "name": "Twenty CRM",
+    "sourceUrl": "https://railway.com/deploy/nAL3hA",
+    "category": "Automation",
+    "externalConnection": false
+  },
+  {
+    "rank": 60,
+    "name": "MinIO",
+    "sourceUrl": "https://railway.com/deploy/SMKOEA",
+    "category": "Storage",
+    "externalConnection": true,
+    "notes": "Existing S3-compatible MinIO object store. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 61,
+    "name": "Dify",
+    "sourceUrl": "https://railway.com/deploy/V1xiql",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 62,
+    "name": "Flask",
+    "sourceUrl": "https://railway.com/deploy/igzwwg",
+    "category": "Starters",
+    "externalConnection": false
+  },
+  {
+    "rank": 63,
+    "name": "Rails",
+    "sourceUrl": "https://railway.com/deploy/sibk1f",
+    "category": "Starters",
+    "externalConnection": false
+  },
+  {
+    "rank": 64,
+    "name": "OpenClaw (Migration from Moltbot, use only if you installed this first)",
+    "sourceUrl": "https://railway.com/deploy/moltbot-railway-template",
+    "category": "Automation",
+    "externalConnection": false
+  },
+  {
+    "rank": 65,
+    "name": "Ubuntu 26.04",
+    "sourceUrl": "https://railway.com/deploy/ubuntu-2604",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 66,
+    "name": "Browserless v1",
+    "sourceUrl": "https://railway.com/deploy/browserless",
+    "category": "Automation",
+    "externalConnection": false
+  },
+  {
+    "rank": 67,
+    "name": "Minecraft Server",
+    "sourceUrl": "https://railway.com/deploy/BLEtpx",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 68,
+    "name": "WordPress + MySQL",
+    "sourceUrl": "https://railway.com/deploy/yG1Jw8",
+    "category": "Blogs",
+    "externalConnection": false
+  },
+  {
+    "rank": 69,
+    "name": "N8N",
+    "sourceUrl": "https://railway.com/deploy/zo8wVU",
+    "category": "Automation",
+    "externalConnection": false
+  },
+  {
+    "rank": 70,
+    "name": "Baserow",
+    "sourceUrl": "https://railway.com/deploy/jbG8JG",
+    "category": "Automation",
+    "externalConnection": true,
+    "notes": "Existing Baserow data API. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 71,
+    "name": "Debian Linux | Open Source Web Terminal for Railway",
+    "sourceUrl": "https://railway.com/deploy/debian",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 72,
+    "name": "Uptime Kuma",
+    "sourceUrl": "https://railway.com/deploy/p6dsil",
+    "category": "Observability",
+    "externalConnection": false
+  },
+  {
+    "rank": 73,
+    "name": "Ghost + MySQL",
+    "sourceUrl": "https://railway.com/deploy/tcsVLc",
+    "category": "Blogs",
+    "externalConnection": false
+  },
+  {
+    "rank": 74,
+    "name": "Instatic CMS - SQLite",
+    "sourceUrl": "https://railway.com/deploy/instatic-cms-sqlite",
+    "category": "CMS",
+    "externalConnection": false
+  },
+  {
+    "rank": 75,
+    "name": "Ollama",
+    "sourceUrl": "https://railway.com/deploy/T9CQ5w",
+    "category": "AI/ML",
+    "externalConnection": true,
+    "notes": "Existing Ollama model-serving API. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 76,
+    "name": "n8n-mcp",
+    "sourceUrl": "https://railway.com/deploy/n8n-mcp",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 77,
+    "name": "Ghost",
+    "sourceUrl": "https://railway.com/deploy/ghost",
+    "category": "Blogs",
+    "externalConnection": false
+  },
+  {
+    "rank": 78,
+    "name": "n8n",
+    "sourceUrl": "https://railway.com/deploy/nIAh-Q",
+    "category": "Automation",
+    "externalConnection": false
+  },
+  {
+    "rank": 79,
+    "name": "Langflow",
+    "sourceUrl": "https://railway.com/deploy/LcJLmZ",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 80,
+    "name": "Pterodactyl",
+    "sourceUrl": "https://railway.com/deploy/JOypuO",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 81,
+    "name": "Agora Token Deployment",
+    "sourceUrl": "https://railway.com/deploy/NKYzQA",
+    "category": "Authentication",
+    "externalConnection": false
+  },
+  {
+    "rank": 82,
+    "name": "ExpressJS Mongoose",
+    "sourceUrl": "https://railway.com/deploy/RM1WxR",
+    "category": "Starters",
+    "externalConnection": false
+  },
+  {
+    "rank": 83,
+    "name": "Odoo",
+    "sourceUrl": "https://railway.com/deploy/m3dQ_V",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 84,
+    "name": "NextChat",
+    "sourceUrl": "https://railway.com/deploy/Mvjjpn",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 85,
+    "name": "DiscordJS bot",
+    "sourceUrl": "https://railway.com/deploy/jX0xQo",
+    "category": "Bots",
+    "externalConnection": false
+  },
+  {
+    "rank": 86,
+    "name": "DocuSeal",
+    "sourceUrl": "https://railway.com/deploy/IGoDnc",
+    "category": "Automation",
+    "externalConnection": false
+  },
+  {
+    "rank": 87,
+    "name": "ExpressJS PostgreSQL",
+    "sourceUrl": "https://railway.com/deploy/VUVlu3",
+    "category": "Starters",
+    "externalConnection": false
+  },
+  {
+    "rank": 88,
+    "name": "Ubuntu 24.04",
+    "sourceUrl": "https://railway.com/deploy/ubuntu-2404",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 89,
+    "name": "Open WebUI",
+    "sourceUrl": "https://railway.com/deploy/2yb5lj",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 90,
+    "name": "OpenClaw - AI Assistant with Easy Install and Config",
+    "sourceUrl": "https://railway.com/deploy/openclaw-ai-assistant-with-easy-install-",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 91,
+    "name": "medusajs ecommerce Nextjs, Postgres, Redis",
+    "sourceUrl": "https://railway.com/deploy/QvfPwp",
+    "category": "Other",
+    "externalConnection": false
+  },
+  {
+    "rank": 92,
+    "name": "Spring Boot (Java)",
+    "sourceUrl": "https://railway.com/deploy/-NFGrr",
+    "category": "Starters",
+    "externalConnection": false
+  },
+  {
+    "rank": 93,
+    "name": "Supabase",
+    "sourceUrl": "https://railway.com/deploy/supabase",
+    "category": "Storage",
+    "externalConnection": true,
+    "notes": "Existing Supabase project. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 94,
+    "name": "Teable",
+    "sourceUrl": "https://railway.com/deploy/wada5e",
+    "category": "CMS",
+    "externalConnection": true,
+    "notes": "Existing Teable data API. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 95,
+    "name": "Coder",
+    "sourceUrl": "https://railway.com/deploy/coder",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 96,
+    "name": "Buzz Relay - Block",
+    "sourceUrl": "https://railway.com/deploy/buzz-relay-block",
+    "category": "AI/ML",
+    "externalConnection": false
+  },
+  {
+    "rank": 97,
+    "name": "Activepieces",
+    "sourceUrl": "https://railway.com/deploy/activepieces",
+    "category": "Automation",
+    "externalConnection": false
+  },
+  {
+    "rank": 98,
+    "name": "Plausible Analytics",
+    "sourceUrl": "https://railway.com/deploy/mzYEXO",
+    "category": "Analytics",
+    "externalConnection": true,
+    "notes": "Existing Plausible analytics endpoint. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 99,
+    "name": "Directus",
+    "sourceUrl": "https://railway.com/deploy/directus-official",
+    "category": "CMS",
+    "externalConnection": true,
+    "notes": "Existing Directus data API. Candidate only; availability needs separate verification."
+  },
+  {
+    "rank": 100,
+    "name": "Strapi 5",
+    "sourceUrl": "https://railway.com/deploy/e10OW1",
+    "category": "CMS",
+    "externalConnection": true,
+    "notes": "Existing Strapi content API. Candidate only; availability needs separate verification."
+  }
+]

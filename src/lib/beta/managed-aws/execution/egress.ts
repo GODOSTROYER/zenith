@@ -2,12 +2,13 @@
  * No resolver, NAT, security group, DNS record, proxy, or endpoint is created by this module. */
 import {z} from "zod";
 import {digest} from "@/lib/controlplane/digest";
+import {supabaseAuthContract} from "@/lib/sources/supabase-auth-contract";
 import type {StageClaim} from "../../execution-protocol/contracts";
 import {sha,imageDigest,stamp,type StoredAssignment} from "../authority";
 import {fresh,refDigest,verifyProof} from "./types";
 import type {ManagedQualification} from "./policy";
 const sg=z.string().regex(/^sg-[a-f0-9]{17}$/),endpoint=z.string().regex(/^vpce-[a-f0-9]{17}$/);
-export const supabaseAuthContract={format:"zenith.supabase-auth-origin.v1",allowed:["GET /auth/v1/user","POST /auth/v1/logout","POST /auth/v1/token?grant_type=password","POST /auth/v1/token?grant_type=refresh_token"],exactMethodPathQuery:true,terminateAndRevalidateTLS:true,allowRedirects:false,allowAlternateAuthority:false,allowMethodOverride:false,rejectNonCanonicalUri:true,allowUpgrade:false,allowConnect:false,allowOtherAuthRoutes:false} as const;
+export {supabaseAuthContract};
 export const relaySchema=z.strictObject({
  kind:z.enum(["postgres","supabase-auth"]),host:z.string().max(220).regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/),
  port:z.union([z.literal(5432),z.literal(443)]),policyReceipt:sha,secretSetDigest:sha,configDigest:sha,

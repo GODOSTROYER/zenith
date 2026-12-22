@@ -7,6 +7,8 @@ import { SectionTitle } from "@/components/screens/shared";
 import { useSecrets, type SecretsView } from "@/lib/client/secrets";
 import { isManifestConfigKey, manifestScopeLabel } from "@/lib/view/service-config-comparison";
 import { SECRET_KEY_RE } from "@/lib/importers/types";
+import { isReservedEnvironmentSecretRef } from "@/lib/secrets/refs";
+import { PROJECT_SECRET_SCOPE_NOTICE } from "@/lib/view/draft-variable-plan";
 import { PlanFirst } from "./plan-first";
 import type { Service } from "@/lib/domain/types";
 
@@ -31,12 +33,13 @@ function EntryRow({entry,kind,serviceId,store,readError,editable,collision,chang
   const isRef=kind==="reference", ours=entry.secretRef?.startsWith("vault:")===true;
   const matching=store?.secrets.filter(s=>s&&s.ref===entry.secretRef);
   const held=matching?.length===1 && matching[0].exists===true;
-  const mutable=editable&&!collision;
-  const status= !isRef? "Literal" : !ours ? "External reference" :
+  const reserved=isRef&&isReservedEnvironmentSecretRef(entry.secretRef);
+  const mutable=editable&&!collision&&!reserved;
+  const status= !isRef? "Literal" : reserved ? "Environment secret declaration" : !ours ? "External reference" :
     !editable ? "Secret reference" : readError ? "Store not checked" : !store ? "Store not checked" :
     !store.configured ? "Secret store unavailable" : (matching?.length??0)>1 ? "Store metadata unclear" : held ? "Stored secret" : "Value not stored";
   const accessDetail=collision?"Also supplied by a connection. Resolve the duplicate before editing.":
-    !isRef?undefined:!ours?"Rotate in your own secret manager.":
+    !isRef?undefined:reserved?"This declaration cannot be edited here. Enrollment and delivery are not confirmed.":!ours?"Rotate in your own secret manager.":
     readError||!store?"Secret store status is unavailable.":!store.configured?"The workspace secret store is not configured.":
     (matching?.length??0)>1?"The stored reference cannot be identified uniquely.":undefined;
   const canSet=mutable && (!isRef || (ours&&!!store?.configured&&!readError&&(matching?.length??0)<=1));
@@ -53,7 +56,7 @@ function EntryRow({entry,kind,serviceId,store,readError,editable,collision,chang
     {mutable && <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       {opened && canSet ? <div className="w-full space-y-2" onKeyDown={e=>{if(e.key==="Escape"&&!e.defaultPrevented){e.preventDefault();e.stopPropagation();close();}}}>
         <Field label={(isRef?"New secret value for ":"Replacement value for ")+entry.key}
-          help={isRef?"The existing secret is never shown.":"The existing literal is not shown. Type a replacement; use a secret for credentials."}>
+          help={isRef?PROJECT_SECRET_SCOPE_NOTICE:"The existing literal is not shown. Type a replacement; use a secret for credentials."}>
           <Input ref={editingField} type={isRef?"password":"text"} value={value} mono
             autoComplete="off" spellCheck={false} onChange={e=>{setValue(e.target.value);setTouched(true);}}/>
         </Field>
@@ -132,7 +135,7 @@ export function EnvPanel({service,segment,canEdit=false,workspaceId,bindingKeys=
       <p className="text-xs text-ink-mute">{storeOff?"The secret store is unavailable. You can record a reference without a value.":"The draft records only a reference; leave the value blank to record a reference without storing a value."}</p>
       <div className="grid min-w-0 gap-2 sm:grid-cols-2">
         <Field label="Secret name" required error={secretError}><Input value={secretKey} mono autoComplete="off" spellCheck={false} onChange={e=>setSecretKey(e.target.value)} placeholder="API_KEY"/></Field>
-        <Field label="Secret value" help={storeOff?"Unavailable until the workspace secret store is ready.":"Optional. Existing secrets are never displayed."}>
+        <Field label="Secret value" help={storeOff?"Unavailable until the workspace secret store is ready.":PROJECT_SECRET_SCOPE_NOTICE}>
           <Input type="password" value={storeOff?"":secretValue} mono autoComplete="off" disabled={storeOff} onChange={e=>setSecretValue(e.target.value)}/>
         </Field>
       </div>

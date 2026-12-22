@@ -24,6 +24,7 @@ import {
   vaultRef,
 } from "@/lib/secrets";
 import { db, q, revisionManifestAsync } from "@/lib/db/store";
+import { isReservedEnvironmentSecretRef } from "@/lib/secrets/refs";
 import {
   clone,
   requireProject,
@@ -61,6 +62,13 @@ import { manifestAction } from "./shared";
 
 /** True for references this Zenith is responsible for (as opposed to your Vault). */
 const isOurs = isVaultRef;
+const ENVIRONMENT_REFERENCE_HELD = "Project secret actions cannot create or change an environment-specific secret reference. Nothing was changed.";
+const projectRefInput = z.string().min(1).refine(ref => !isReservedEnvironmentSecretRef(ref), ENVIRONMENT_REFERENCE_HELD).optional();
+
+function assertProjectSecretEntry(s: Service | undefined, key: string | undefined) {
+  if (key && s?.env.some(entry => entry.key === key && isReservedEnvironmentSecretRef(entry.secretRef)))
+    throw new Error(ENVIRONMENT_REFERENCE_HELD);
+}
 
 /**
  * The reference a variable writes to, and where that came from — the plan says
@@ -68,6 +76,7 @@ const isOurs = isVaultRef;
  * asked for" are different promises.
  */
 function singleEntry(service:Service,key:string){
+  assertProjectSecretEntry(service, key);
   const records=service.env.filter(e=>e.key===key);
   if(records.length>1 || (records[0] && ((typeof records[0].secretRef==="string") === (typeof records[0].value==="string"))))
     throw new Error("This name is ambiguous in the draft. Resolve the conflicting entries before changing a reference.");
@@ -218,7 +227,7 @@ const SetSecret = z.object({
    * from a reference of Zenith's, which it keeps. Pass one explicitly to point
    * this variable at a value another service already uses.
    */
-  secretRef: z.string().min(1).optional(),
+  secretRef: projectRefInput,
   /**
    * Take the plaintext value this key already has, put it in the store, and
    * replace it with the reference — one action, so the value is never briefly
@@ -415,7 +424,13 @@ function requireRef(
   project: Project,
   input: { serviceId?: string; key?: string; secretRef?: string }
 ): string {
-  if (input.secretRef) return input.secretRef;
+  if (input.secretRef) {
+    // Keep legacy direct-by-ref rotation. If a service/key is named as well,
+    // it must not convert a reserved slot into an unrelated project-vault write.
+    if (input.serviceId && input.key)
+      assertProjectSecretEntry(project.workingManifest.services.find(s => s.id === input.serviceId || s.name === input.serviceId), input.key);
+    return input.secretRef;
+  }
   if (!input.serviceId || !input.key)
     throw new Error(
       "Say which secret: pass secretRef, or both serviceId and key so Zenith can read the reference off the variable."
@@ -434,7 +449,7 @@ function requireRef(
 const RotateSecret = z.object({
   projectId: z.string().optional(),
   /** name the secret directly… */
-  secretRef: z.string().min(1).optional(),
+  secretRef: projectRefInput,
   /** …or name the variable that points at it */
   serviceId: z.string().optional(),
   key: z.string().optional(),

@@ -1,6 +1,7 @@
 /** Static hints from the *selected app's* dependency manifests. Never execute
  * source, resolve package metadata online, echo values, or inspect a neighbour.
  * Network admission is deny-by-default even when static analysis misses a call. */
+import {isBasicSupabaseAuthPath} from '../supabase-auth-contract';
 import type {RepoSnapshot} from '@/lib/analysis/types';
 export type KnownIntegrations={postgres:boolean;supabase:boolean;unsupported:boolean;incomplete:boolean};
 export function selectedIntegrations(snapshot:RepoSnapshot,root:string):KnownIntegrations {
@@ -56,7 +57,7 @@ export function selectedIntegrations(snapshot:RepoSnapshot,root:string):KnownInt
     if(!direct.has(m[1]))continue;if(availableAuth.has(m[2]))auth=true;else other=true;
    }
    for(const m of f.content.matchAll(/\/auth\/v1\/([^\s'"`<>)]*)/g)){
-    if(['user','logout','token?grant_type=password','token?grant_type=refresh_token'].includes(m[1]))auth=true;else other=true;
+    if(isBasicSupabaseAuthPath('/auth/v1/'+m[1]))auth=true;else other=true;
    }
    for(const m of f.content.matchAll(/\b([a-zA-Z_$][\w$]*)\s*(?:\?\.|\.)\s*(storage|functions|realtime|postgrest|schema|table|rpc|from_?|channel|removeChannel|removeAllChannels)\b/g))if(aliases.has(m[1]))other=true;
    for(const m of f.content.matchAll(/\b([a-zA-Z_$][\w$]*)\s*(?:\?\.)?\s*\[/g))if(aliases.has(m[1])||direct.has(m[1]))other=true;

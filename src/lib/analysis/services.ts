@@ -376,7 +376,7 @@ export function buildPlanFor(ctx: Ctx, f: RootFacts, hasStatic: boolean): Infere
   if (d) {
     const others = f.otherDockerfiles.length > 0 ? ` ${f.otherDockerfiles.length} other Dockerfile(s) exist in this directory tree and were not chosen.` : "";
     return {
-      value: { root: dir, strategy: "dockerfile", dockerfile: d.path, needsDockerfile: false, note: `${d.path} builds the image; Zenith builds it in the customer's own account, not in the control plane.${others}` },
+      value: { root: dir, strategy: "dockerfile", dockerfile: d.path, needsDockerfile: false, note: `${d.path} defines the image build; execution requires a qualified isolated AWS builder, not the control plane.${others}` },
       confidence: f.otherDockerfiles.length > 0 ? "medium" : "high",
       evidence: [ev(d.path, "file:Dockerfile")],
     };

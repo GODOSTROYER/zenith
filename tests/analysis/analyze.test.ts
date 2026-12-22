@@ -69,6 +69,8 @@ describe("Next.js + Prisma + Redis + Dockerfile", () => {
     expect(build.value.strategy).toBe("dockerfile");
     expect(build.value.dockerfile).toBe("Dockerfile");
     expect(build.value.needsDockerfile).toBe(false);
+    expect(build.value.note).toContain("qualified isolated AWS builder");
+    expect(build.value.note).not.toContain("customer's own account");
     expect(build.confidence).toBe("high");
   });
 

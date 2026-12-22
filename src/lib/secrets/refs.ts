@@ -3,6 +3,11 @@ export const VAULT_PREFIX = "vault:";
 
 export const isVaultRef = (ref: string): boolean => ref.startsWith(VAULT_PREFIX);
 
+/** Reserved logical/physical environment names are neither project-vault nor
+ * third-party references. Recognizing a scheme never validates or opens it. */
+export const isReservedEnvironmentSecretRef = (v: unknown): boolean =>
+  typeof v === "string" && /^(?:envslot|vault-env):/i.test(v.trimStart());
+
 export function vaultRef(projectId: string, serviceId: string, key: string): string {
   return `${VAULT_PREFIX}${projectId}/${serviceId}/${key}`;
 }

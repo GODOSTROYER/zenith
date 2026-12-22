@@ -12,7 +12,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("step=choose"),
 }));
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ boot }), useShellOptional: () => ({ boot }) }));
-vi.mock("@/components/shell/project-context", () => ({ useProjectData: () => ({ project }) }));
+vi.mock("@/components/shell/project-context", () => { const read = () => ({ project }); return { useProjectData: read, useProjectDataOptional: read }; });
 vi.mock("@/components/shell/use-project-href", () => ({ useProjectHref: () => (sub: string) => `/p/portfolio/${sub}` }));
 vi.mock("@/components/screens/use-run-action", () => ({ useRunAction: () => ({ run: stage }) }));
 

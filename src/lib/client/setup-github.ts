@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
-import type { SourceInspection } from "@/components/sources/repository-picker";
+import type { importInspectionResponse } from "@/lib/sources/github/import-inspection";
 import type { GithubBindingRead, GithubBindingSummary } from "@/lib/view/setup-github";
 
 const BASE = "/api/platform/v1/github";
@@ -44,15 +44,20 @@ export function readBranches(
 }
 
 /** Use the same browser-safe result (including the optional infrastructure plan) as Source. */
-export type GithubInspection = SourceInspection;
+type ProjectImportResponse = Awaited<ReturnType<typeof importInspectionResponse>>;
+/** Older responders can omit the projection: surface unverified, never infer from the client manifest. */
+export type GithubInspection = Omit<ProjectImportResponse,"plan"|"importConfiguration"> & {
+  plan?: ProjectImportResponse["plan"]; importConfiguration?: ProjectImportResponse["importConfiguration"];
+};
 
 /** Static build detection on a connected repository at a ref (nothing is executed). */
 export function inspectRepository(
   workspaceId: string,
-  input: { repository: string; ref: string; root?: string; contextDir?: string; commit?: string },
+  input: { projectId: string; repository: string; ref: string; root?: string; contextDir?: string; commit?: string },
   signal?: AbortSignal
 ): Promise<GithubInspection> {
   const query = new URLSearchParams({
+    importProject: input.projectId, importBranch: input.ref,
     repository: input.repository,
     accessKind: "installed",
     ref: input.commit ?? input.ref,

@@ -14,6 +14,8 @@ import { DetailCard } from "@/components/flow/detail-card";
 import { FlowActions, FocusedFlow } from "@/components/flow/focused-flow";
 import { useProjectData } from "@/components/shell/project-context";
 import { useShell } from "@/components/shell/shell-context";
+import { useFocusedGithubHref, useFocusedGithubScope } from "@/components/shell/github-import-scope";
+import type { GithubImportScope } from "@/lib/view/github-import-scope";
 import { useProjectHref } from "@/components/shell/use-project-href";
 import { sourceError } from "@/components/sources/repository-picker";
 import { Button } from "@/components/ui/button";
@@ -38,15 +40,26 @@ import { rememberGithubProject, forgetGithubProject } from "@/lib/view/github-im
 const SETUP_DOC = "docs/platform/operations/GITHUB-APP-SETUP.md";
 
 export function ConnectGithub() {
+  const focused = useFocusedGithubScope();
+  return focused ? <FocusedConnectGithub scope={focused}/> : <DashboardConnectGithub/>;
+}
+function FocusedConnectGithub({ scope }: { scope: GithubImportScope & {selectedEnvId: string} }) {
+  const href = useFocusedGithubHref(scope.project.slug, scope.selectedEnvId);
+  return <GithubImportFlow {...scope} shellReady href={href}/>;
+}
+// Retain a composition entry point for callers already inside a project shell.
+function DashboardConnectGithub() {
   const { project, selectedEnvId } = useProjectData();
   const { boot } = useShell();
+  const href = useProjectHref();
+  return <GithubImportFlow project={project} selectedEnvId={selectedEnvId} role={boot?.role ?? null}
+    authConfigured={boot?.auth.configured ?? true} shellReady={Boolean(boot)} href={href}/>;
+}
+function GithubImportFlow({ project, selectedEnvId, role, authConfigured, shellReady, href }:
+  Pick<GithubImportScope, "project" | "role" | "authConfigured"> & { selectedEnvId: string; shellReady: boolean; href: ReturnType<typeof useProjectHref> }) {
   const search = useSearchParams();
   const router = useRouter();
-  const href = useProjectHref();
   const workspaceId = project.workspaceId;
-  const role = boot?.role ?? null;
-  const authConfigured = boot?.auth.configured ?? true;
-  const shellReady = Boolean(boot);
   const isAdmin = shellReady && isWorkspaceAdmin(role, authConfigured);
 
   const { read, retry, more, loadMore, loadingMore, pageError } = useGithubBindings(workspaceId, isAdmin, sourceError);

@@ -11,7 +11,7 @@ const router = { push, back: vi.fn() };
 const shell = { boot: { role: "admin", auth: { configured: true } } };
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/overview", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => shell, useShellOptional: () => shell }));
-vi.mock("@/components/shell/project-context", () => ({ useProjectData: () => ({ project: { workspaceId: "workspace", id: "project", slug: "portfolio", workingManifest: { version: 1, services: [], resources: [], bindings: [], routes: [] } } }) }));
+vi.mock("@/components/shell/project-context", () => { const read = () => ({ project: { workspaceId: "workspace", id: "project", slug: "portfolio", workingManifest: { version: 1, services: [], resources: [], bindings: [], routes: [] } } }); return { useProjectData: read, useProjectDataOptional: read }; });
 vi.mock("@/components/shell/use-project-href", () => ({ useProjectHref: () => (sub: string) => `/p/portfolio/${sub}` }));
 vi.mock("@/components/screens/use-run-action", () => ({ useRunAction: () => ({ run }) }));
 
@@ -90,7 +90,7 @@ describe("GitHub import from the user's entry point", () => {
         expect(u.searchParams.get("ref")).toBe("production");
         return json({ owner: "acme", repo: "web", viaBinding: true, repositoryId: 7, bindingId: "binding", commitSha: commit,
           candidates: [{ root: "", strategy: "dockerfile", dockerfile: "Dockerfile", confidence: "high", note: "" }], monorepo: false, truncated: false, unknowns: [],
-          plan: infraPlan,
+          plan: infraPlan, importConfiguration: { state: "ready", rows: [{ name: "DATABASE_URL", classification: "secret", status: "Not staged" }] },
           buildSource: { repo: "acme/web", ref: commit, dockerfile: "Dockerfile", contextDir: "", contextDigest: digest } });
       }
       if (u.pathname.endsWith("/project-source")) {
@@ -127,7 +127,7 @@ describe("GitHub import from the user's entry point", () => {
     expect(new Set(panels.map(p => p.name)).size).toBe(1);
     expect(panels.every(p => !p.open)).toBe(true);
     expect(panels.map(p => p.querySelector("summary")!.textContent)).toEqual([
-      "Runtime & dependenciesNew service: 3000","Configuration1 missing variable","Open decisions1 unknown",
+      "Runtime & dependenciesNew service: 3000","Environment variables1 not staged","Open decisions1 unknown",
     ]);
     const baselineReads = [...observed];
     for (const panel of panels) {
@@ -137,7 +137,7 @@ describe("GitHub import from the user's entry point", () => {
     expect(panels[0].textContent).toContain("Detected port 8080");
     expect(panels[0].textContent).toContain("PostgreSQL, MongoDB (keep external)");
     expect(panels[1].textContent).toContain("DATABASE_URL");
-    expect(panels[1].textContent).toContain("Not in service draft");
+    expect(panels[1].textContent).toMatch(/not staged/i);
     expect(panels[2].textContent).toContain("Choose a health endpoint");
     expect(rec.textContent).not.toContain("SECRET-COMMAND-CANARY");
     expect(rec.textContent).not.toContain("SECRET-MIGRATION-CANARY");

@@ -1,10 +1,10 @@
 "use client";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { ArrowRight, Box, ChevronRight, Database, GitFork, Layers3, SlidersHorizontal, Waypoints, type LucideIcon } from "lucide-react";
 import type { GithubInspection } from "@/lib/client/setup-github";
-import type { AnyManifest } from "@/lib/domain/types";
 import { confidenceLabel, datastoreLabel, serviceKindLabel, toolLabel } from "@/components/sources/analysis-labels";
-import { draftImportServiceId, importConfiguration } from "@/lib/view/import-configuration";
+import { configurationSummary, unknownImportConfiguration } from "@/lib/view/import-configuration";
+import { ImportEnvironmentPanel } from "./import-environment-panel";
 
 const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
 
@@ -42,23 +42,17 @@ function Decision({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** The renderer only projects labels from the inspected revision and the service draft. */
-export function InfrastructureReview({ result, branch, root, identity, manifest, buildDetail, portControl, draftPortLabel }: {
-  result: GithubInspection; branch?: string; root?: string; identity?: string; manifest?: AnyManifest; buildDetail: string;
+export function InfrastructureReview({ result, branch, root, identity, onRetry, variablesHref, buildDetail, portControl, draftPortLabel }: {
+  result: GithubInspection; branch?: string; root?: string; identity?: string; onRetry?: () => void; variablesHref?: string; buildDetail: string;
   portControl?: ReactNode; draftPortLabel?: string;
 }) {
   const group = useId();
-  const [draft, setDraft] = useState<{ identity: string; id: string }>();
-  useEffect(() => {
-    if (!identity) return;
-    let current = true;
-    draftImportServiceId(identity).then(id => { if (current) setDraft({ identity, id }); }).catch(() => { /* No usable draft identity: keep the unknown state. */ });
-    return () => { current = false; };
-  }, [identity]);
   const plan = result.plan;
   if (!plan) return <p className="py-3 text-sm text-ink-mute">No infrastructure recommendation was returned for this commit. Only the build files were checked.</p>;
   if (plan.needsAppChoice) return null;
-  const variables = importConfiguration(plan.envVars, root, identity ? manifest : undefined, identity && draft?.identity === identity ? draft.id : undefined);
-  const missing = variables.filter(v => v.status === "Not in service draft");
+  // Only the scoped server response can prove something is staged. Older or
+  // unavailable responses degrade to not-checked, never "missing".
+  const projection = result.importConfiguration ?? unknownImportConfiguration(plan.envVars, root);
   const stores = [...new Set(plan.datastores.map(d => datastoreLabel(d.kind)))];
   const tools = [...new Set(plan.migrations.map(m => toolLabel(m.tool)))];
   const unknowns = new Set([...plan.unknowns, ...result.unknowns]).size;
@@ -82,16 +76,12 @@ export function InfrastructureReview({ result, branch, root, identity, manifest,
         {s.kind === "web" && <p className="text-ink-mute">{s.port ? `Detected port ${s.port}` : "Port unconfirmed"} · {s.healthPath ? "Health endpoint detected; verify in draft." : "Health endpoint unconfirmed."}</p>}
       </div>)}
       <p className="text-ink-mute">{plan.datastores.length ? plan.datastores.map(d => datastoreLabel(d.kind)+(d.supportedInV1 ? "" : " (keep external)")).filter((v,i,a)=>a.indexOf(v)===i).join(", ") : "No datastore detected; check whether the app stores data."}</p>
+      {tools.length > 0 && <p className="mt-2 text-xs text-ink-mute">Migrations: {tools.join(", ")}. None run on import.</p>}
       {portControl && <div className="mt-3 border-t border-line pt-3">{portControl}</div>}
       <p className="mt-3 text-xs text-ink-mute">Deploy is a separate action. No database is provisioned and nothing deploys on import or push.</p>
     </Disclosure>
-    <Disclosure title="Configuration" icon={SlidersHorizontal} note={missing.length ? count(missing.length,"missing variable") : count(variables.length,"detected name")} group={group}>
-      {variables.length ? <ul className="mb-3 space-y-1.5">{variables.map(v=><li key={v.name} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <span className="min-w-0"><code className="[overflow-wrap:anywhere]">{v.name}</code><span className="ml-2 text-xs text-ink-mute">{v.classification === "secret" ? "Secret" : "Config"}</span></span>
-        <span className={v.status === "Not in service draft" || v.status === "Use a secret reference" || v.status === "Empty draft value" ? "text-xs text-warn" : "text-xs text-ink-mute"}>{v.status}</span>
-      </li>)}</ul> : <p className="mb-2">No variable names detected; check the app configuration.</p>}
-      <p className="text-xs text-ink-mute">Source names only, not proven requirements. Live values, secret availability and environment overrides are not checked.</p>
-      {tools.length > 0 && <p className="mt-2 text-xs text-ink-mute">Migrations: {tools.join(", ")}. None run on import.</p>}
+    <Disclosure title="Environment variables" icon={SlidersHorizontal} note={configurationSummary(projection)} group={group}>
+      <ImportEnvironmentPanel projection={projection} variablesHref={variablesHref} onRetry={onRetry} />
     </Disclosure>
     <Disclosure title="Open decisions" icon={Waypoints} note={summary || "Review scope"} group={group}>
       <ul className="divide-y divide-line">

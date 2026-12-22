@@ -5,11 +5,14 @@ import { ChooseStep } from "@/app/(product)/p/[slug]/setup/github/choose-step";
 import { setupGithubModel } from "@/lib/view/setup-github";
 
 const { push, run } = vi.hoisted(() => ({ push: vi.fn(), run: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
-vi.mock("@/components/shell/project-context", () => ({
-  useProjectData: () => ({ project: { id: "project", slug: "portfolio", workspaceId: "ws",
-    workingManifest: { version: 1, services: [], resources: [], bindings: [], routes: [] } } }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push }), usePathname: () => "/p/portfolio/setup/github",
+  useSearchParams: () => new URLSearchParams("step=choose"),
 }));
+vi.mock("@/components/shell/project-context", () => {
+  const scoped = { project: { id: "project", slug: "portfolio", workspaceId: "ws" }, selectedEnvId: "preview" };
+  return { useProjectData: () => scoped, useProjectDataOptional: () => scoped };
+});
 vi.mock("@/components/screens/use-run-action", () => ({ useRunAction: () => ({ run }) }));
 
 const sha = "a".repeat(40);

@@ -13,7 +13,8 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Info } from "lucide-react";
 import { BackLink } from "@/components/flow/back-link";
 import { FlowActions } from "@/components/flow/focused-flow";
 import { useRunAction } from "@/components/screens/use-run-action";
-import { useProjectData } from "@/components/shell/project-context";
+import { useGithubImportProject } from "@/components/shell/github-import-scope";
+import { buildProjectHref } from "@/components/shell/use-project-href";
 import { InfrastructureReview } from "./infrastructure-review";
 import { sourceError } from "@/components/sources/repository-picker";
 import { Button } from "@/components/ui/button";
@@ -41,7 +42,6 @@ import {
 } from "@/lib/view/setup-github";
 import { ensureImportSource, ImportReviewError, targetAttached, type ImportTarget } from "@/lib/view/github-import";
 import { githubImportIdentity } from "@/lib/sources/github/import-identity";
-import type { AnyManifest } from "@/lib/domain/types";
 import { AccountIcon } from "./parts";
 
 type Loaded<T> = { status: "idle" } | { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: T };
@@ -83,7 +83,7 @@ export function ChooseStep({
   reviewHref: string;
   pagination?: ReactNode;
 }) {
-  const { project } = useProjectData();
+  const { project, selectedEnvId } = useGithubImportProject();
   const router = useRouter();
   const workspaceId = project.workspaceId;
   const { run } = useRunAction();
@@ -108,16 +108,17 @@ export function ChooseStep({
   const [failure, setFailure] = useState<string>();
   const [confirmedPortSelection, setConfirmedPortSelection] = useState<string>();
   const inFlight = useRef(false);
-  const scopeEpoch = useRef(0);
+  const scopeTicket = useRef({ active: false });
   const repository = model.repositories.find((r) => r.bindingId === bindingId);
   const available = !!repository && !repository.disabled;
   const access = githubAccessNotices(model.repositories, bindingId);
   // An already-sent write is not cancellable. Leaving the route must not
   // trigger the *next* write or navigate from a later screen.
   useEffect(() => {
-    const epoch = ++scopeEpoch.current;
+    const ticket = { active: true };
+    scopeTicket.current = ticket;
     inFlight.current = false; setBusy(false); setFailure(undefined);
-    return () => { if (scopeEpoch.current === epoch) ++scopeEpoch.current; };
+    return () => { ticket.active = false; };
   }, [workspaceId, project.id, reviewHref, bindingId, available]);
 
 
@@ -199,7 +200,7 @@ export function ChooseStep({
     setInspection({ status: "loading" });
     inspectRepository(
       workspaceId,
-      { repository: repository.fullName, ref: branch, root: root ?? "", contextDir: inspectedContext, ...(root !== undefined && pinned.current ? { commit: pinned.current } : {}) },
+      { projectId: project.id, repository: repository.fullName, ref: branch, root: root ?? "", contextDir: inspectedContext, ...(root !== undefined && pinned.current ? { commit: pinned.current } : {}) },
       controller.signal
     )
       .then(async (data) => {
@@ -209,7 +210,7 @@ export function ChooseStep({
         // Keep the full display plan; only the immutable proof is enriched.
         if (candidate?.dockerfile && !data.buildSource && candidate.root && !root) {
           const nested = await inspectRepository(workspaceId, {
-            repository: repository.fullName, ref: branch, commit: data.commitSha, root: candidate.root, contextDir: inspectedContext,
+            projectId: project.id, repository: repository.fullName, ref: branch, commit: data.commitSha, root: candidate.root, contextDir: inspectedContext,
           }, controller.signal);
           if (controller.signal.aborted) return;
           if (nested.commitSha !== data.commitSha || nested.bindingVersion !== data.bindingVersion ||
@@ -264,8 +265,8 @@ export function ChooseStep({
 
   const proceed = async () => {
     if (blocked || inFlight.current || !target || source.status !== "ready" || inspection.status !== "ready" || !check?.candidate || !branch || !repository) return;
-    const epoch = scopeEpoch.current;
-    const stillHere = () => scopeEpoch.current === epoch;
+    const ticket = scopeTicket.current;
+    const stillHere = () => ticket.active;
     inFlight.current = true; setBusy(true); setFailure(undefined);
     const candidate = check.candidate, checked = inspection.data, proof = checked.buildSource;
     let attached = false;
@@ -390,7 +391,7 @@ export function ChooseStep({
                 </label>
               )}
               draftPortLabel={suggestedPort === undefined ? undefined : useSuggestedPort ? `Use ${suggestedPort}` : isAttached ? "Keep draft port" : "New service: 3000"}
-              projectId={project.id} bindingId={bindingId} branch={branch} manifest={project.workingManifest}
+              projectId={project.id} projectSlug={project.slug} environmentId={selectedEnvId} bindingId={bindingId} branch={branch}
               root={root}
               disabled={busy}
               onRoot={(value) => { setRoot(value); setFailure(undefined); setConfirmedPortSelection(undefined); }}
@@ -412,7 +413,7 @@ export function ChooseStep({
 }
 
 function BuildResult({
-  projectId, bindingId, branch, manifest,
+  projectId, projectSlug, environmentId, bindingId, branch,
   inspection,
   check,
   idleHint, portControl, draftPortLabel,
@@ -421,7 +422,7 @@ function BuildResult({
   onRoot,
   onRetry,
 }: {
-  projectId: string; bindingId: string; branch?: string; manifest?: AnyManifest;
+  projectId: string; projectSlug: string; environmentId?: string; bindingId: string; branch?: string;
   inspection: Loaded<GithubInspection>;
   check: BuildCheck | undefined;
   idleHint?: string; portControl?: ReactNode; draftPortLabel?: string;
@@ -470,7 +471,8 @@ function BuildResult({
           />
         </Field>
       )}
-      <InfrastructureReview key={JSON.stringify([result.bindingId, result.commitSha, branch, check.candidate?.root])} buildDetail={check.detail} portControl={portControl} draftPortLabel={draftPortLabel} result={result} branch={branch} root={check.candidate?.root} manifest={manifest}
+      <InfrastructureReview key={JSON.stringify([result.bindingId, result.commitSha, branch, check.candidate?.root])} buildDetail={check.detail} portControl={portControl} draftPortLabel={draftPortLabel} result={result} branch={branch} root={check.candidate?.root} onRetry={onRetry}
+        variablesHref={result.importConfiguration?.state === "ready" && result.importConfiguration.serviceId ? buildProjectHref(projectSlug, "", {panel:"service",service:result.importConfiguration.serviceId,tab:"variables"}, environmentId) : undefined}
         identity={result.viaBinding && result.bindingId === bindingId && branch && check.candidate ? githubImportIdentity(projectId, bindingId, branch, check.candidate.root) : undefined} />
       {inspection.data.truncated && (
         <p className="text-[12px] text-warn">The repository exceeded an analysis limit; some folders were not checked.</p>

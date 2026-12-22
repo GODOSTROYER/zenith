@@ -46,7 +46,7 @@ export async function browserCaller(req: NextRequest, mutation: boolean) {
 
 
 /** Slow bodies and GitHub HTTP cannot retain an earlier admin/identity grant. */
-async function freshBrowserAdmin(req: NextRequest, expected: Awaited<ReturnType<typeof browserCaller>>, mutation: boolean): Promise<void> {
+export async function freshBrowserAdmin(req: NextRequest, expected: Awaited<ReturnType<typeof browserCaller>>, mutation: boolean): Promise<void> {
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(8_000)]);
   const unavailable = () => new ApiError("Workspace access could not be verified.", 503);
   const verify = async () => {

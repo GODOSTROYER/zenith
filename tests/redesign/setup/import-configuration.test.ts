@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { githubImportIdentity } from "@/lib/sources/github/import-identity";
-import { importConfiguration, draftImportServiceId } from "@/lib/view/import-configuration";
+import { projectImportConfiguration, configurationSummary, draftImportServiceId } from "@/lib/view/import-configuration";
 import { Manifest } from "@/lib/domain/types";
 import type { SourcePlanEnvVar } from "@/lib/analysis/summary";
 
@@ -23,18 +23,33 @@ describe("source inspection vs a single service draft", () => {
     for (const other of [service("q","g","trunk",""), service("p","h","trunk",""), service("p","g","main",""), service("p","g","trunk","app")])
       expect(await other).not.toBe(id);
   });
-  it("compares names including injected bindings but never emits values or secret references", () => {
-    const rows = importConfiguration(names(["APP_HOST","OPTIONS","API_TOKEN","PLAIN_TOKEN","DB_URL","SIBLING"]), "", manifest, "exact");
-    expect(rows.map(r => r.status)).toEqual(["Value staged","Empty draft value","Secret reference staged","Use a secret reference","Binding staged","Not in service draft"]);
-    expect(JSON.stringify(rows)).not.toContain("private-");
+  it("compares only detected names, including injected names, with separate actionable counts", () => {
+    const projection = projectImportConfiguration(names(["APP_HOST","OPTIONS","API_TOKEN","PLAIN_TOKEN","DB_URL","SIBLING"]), "", manifest, "exact");
+    expect(Object.fromEntries(projection.rows.map(r=>[r.name,r.status]))).toEqual({
+      APP_HOST: "Value staged", OPTIONS: "Empty draft value", API_TOKEN: "Secret reference staged",
+      PLAIN_TOKEN: "Use a secret reference", DB_URL: "Binding staged", SIBLING: "Not staged"
+    });
+    expect(projection.serviceId).toBe("exact");expect(configurationSummary(projection)).toContain("2 need attention");
+    expect(configurationSummary(projection)).toContain("1 not staged");expect(configurationSummary(projection)).toContain("3 staged");
+    expect(JSON.stringify(projection)).not.toContain("private-");
   });
-  it("distinguishes a new service, another app folder, an unverified draft and an unread manifest", () => {
+  it("distinguishes an unstaged service, wrong source root and an unverified comparison", () => {
     const vars = names(["EXAMPLE"]);
-    expect(importConfiguration(vars,"",manifest,"new")[0].status).toBe("Not in service draft");
-    expect(importConfiguration(vars,"api",manifest,"new")[0].status).toBe("Not checked");
-    expect(importConfiguration(vars,undefined,manifest,"new")[0].status).toBe("Not checked");
-    expect(importConfiguration(vars,"",manifest,undefined)[0].status).toBe("Not checked");
-    expect(importConfiguration(vars,"",undefined,"exact")[0].status).toBe("Not checked");
-    expect(importConfiguration(names(["EXAMPLE=secret-value"]),"",manifest,"exact")).toEqual([]);
+    expect(projectImportConfiguration(vars,"",manifest,"new").rows[0].status).toBe("Not staged");
+    expect(projectImportConfiguration(vars,"",manifest,"new").serviceId).toBeUndefined();
+    expect(projectImportConfiguration(vars,"api",manifest,"new").rows[0].status).toBe("Other app");
+    expect(projectImportConfiguration(vars,undefined,manifest,"new").rows[0].status).toBe("Not checked");
+    expect(projectImportConfiguration(vars,"",manifest,undefined).rows[0].status).toBe("Not checked");
+    expect(projectImportConfiguration(vars,"",undefined,"exact").rows[0].status).toBe("Not checked");
+    expect(projectImportConfiguration(names(["EXAMPLE=never-output"]),"",manifest,"exact").rows).toEqual([]);
+  });
+  it("detects manual + injected collision, deduplicates names by root and never reveals competing contents", () => {
+    const m=structuredClone(manifest);
+    m.services[0].env.push({key:"DB_URL",secretRef:"vault:never-output"},{key:"OPTIONS",value:"never-output"});
+    const vars=[...names(["DB_URL","OPTIONS"]),...names(["DB_URL"],"docs")];
+    const proj=projectImportConfiguration(vars,"",m,"exact");
+    expect(proj.rows.map(r=>r.status)).toEqual(["Conflicting sources","Conflicting sources"]);
+    expect(configurationSummary(proj)).toBe("2 need attention");
+    expect(JSON.stringify(proj)).not.toMatch(/never-output|private-/);
   });
 });

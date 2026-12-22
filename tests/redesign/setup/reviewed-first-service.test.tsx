@@ -11,7 +11,7 @@ vi.mock("@/components/screens/action-confirm", () => ({ActionConfirm: (props: Ac
   props.open ? <div data-dialog-role={props.actionId} data-retry-id={(props.input as {deploymentId:string}).deploymentId}
     data-confirm={props.typeToConfirm}>{props.description}</div> : null}));
 vi.mock("@/components/deploy/caller-role", () => ({useRequiredRole: () => "editor"}));
-const state = vi.hoisted(() => ({ token: "a".repeat(64), role:"admin", principal:"person", workspace:"team", envProject:"p", authConfigured:true, empty:false, active:"", runningRev:"", runs:[] as {id:string;projectId:string;environmentId:string;revisionId:string;guidedReviewHeld?:boolean}[], plan: vi.fn(), run: vi.fn(), push: vi.fn(), refresh: vi.fn() }));
+const state = vi.hoisted(() => ({ token: "a".repeat(64), role:"admin", principal:"person", workspace:"team", envProject:"p", awsShape:"none",authConfigured:true, empty:false, active:"", runningRev:"", runs:[] as {id:string;projectId:string;environmentId:string;revisionId:string;guidedReviewHeld?:boolean}[], plan: vi.fn(), run: vi.fn(), push: vi.fn(), refresh: vi.fn() }));
 const manifest: Manifest = { ...emptyManifest(), services: [{
   id: "web", name: "Portfolio", kind: "web", source: { type: "image", image: "example.local/portfolio:1" },
   size: "small", replicas: 1, port: 3000, env: [], ownership: "managed",
@@ -22,9 +22,9 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({push: state.push}), useSe
 vi.mock("@/components/screens/project-data", () => ({useSelectedEnv: () => ({
   data: { project: { id: "p", workspaceId:"team", slug:"portfolio", name: "Portfolio", workingManifest:state.empty?emptyManifest():manifest }, manifestHash: "12345678",
     deployReviewTokens: { sandbox: state.token }, changesets: { sandbox:state.empty?diffManifests(emptyManifest(),emptyManifest()):changeset }, revisions: [] },
-  env: { id: "sandbox",activeDeploymentId:state.active||undefined,deployedRevisionId:state.runningRev||undefined, projectId: state.envProject, name: "Rehearsal", class: "staging", connectionId: "mock", policies: { approvalRequired: false }, region: "sim-a" }, projectId: "p",
+  env: { id: "sandbox",activeDeploymentId:state.active||undefined,deployedRevisionId:state.runningRev||undefined, projectId: state.envProject, name: "Rehearsal", class: "staging", connectionId: "mock", policies: { approvalRequired: false }, region: state.awsShape==="selected"?"us-east-1":"sim-a", ...(state.awsShape==="selected"?{target:{provider:"aws",region:"us-east-1"},managementMode:"fully_managed",connectionId:undefined}:{}) }, projectId: "p",
 })}));
-vi.mock("@/components/shell/shell-context", () => ({useShell: () => ({ boot: { role:state.role, auth:{configured:state.authConfigured}, workspace:{id:state.workspace},user:{id:state.principal}, deployments:state.runs, connections: [], providers: [] } })}));
+vi.mock("@/components/shell/shell-context", () => ({useShell: () => ({ boot: { role:state.role, auth:{configured:state.authConfigured}, workspace:{id:state.workspace},user:{id:state.principal}, deployments:state.runs, connections: state.awsShape==="pristine"?[{id:"mock",workspaceId:"team",provider:"sandbox",region:"local",label:"Local Sandbox",status:"healthy"}]:[], providers: [] } })}));
 vi.mock("@/components/ui/toast", () => ({useToasts: () => ({ push: vi.fn() })}));
 vi.mock("@/components/screens/use-run-action", () => ({useRefreshAfterAction: () => state.refresh, errorText: (e: Error) => ({message: e.message})}));
 vi.mock("@/components/shell/use-project-href", () => ({useProjectHref: () => (part: string,params?:Record<string,string>) => `/p/portfolio/${part}`+(params?"?"+new URLSearchParams(params):"")}));
@@ -32,11 +32,11 @@ vi.mock("@/lib/client/api", () => ({ planAction: state.plan }));
 vi.mock("@/lib/client/setup-first-service", () => ({ runInline: state.run }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root, host: HTMLDivElement;
-const draw = (localRehearsal=false) => act(async () => { root.render(<ReviewFirstService localRehearsal={localRehearsal}/>); });
+const draw = (localRehearsal=false,privateAws=false,executionEnabled=false) => act(async () => { root.render(<ReviewFirstService localRehearsal={localRehearsal} privateAws={privateAws} executionEnabled={executionEnabled}/>); });
 const confirm = () => host.querySelector<HTMLButtonElement>('[data-tour="deploy-service"]')!;
 beforeEach(() => {
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
-  state.token = "a".repeat(64);state.role="admin";state.principal="person";state.workspace="team";state.envProject="p";state.authConfigured=true;state.empty=false;state.active="";state.runningRev="";state.runs=[]; vi.resetAllMocks();
+  state.token = "a".repeat(64);state.role="admin";state.principal="person";state.workspace="team";state.envProject="p";state.authConfigured=true;state.awsShape="none";state.empty=false;state.active="";state.runningRev="";state.runs=[]; vi.resetAllMocks();
   state.plan.mockImplementation(async () => ({reviewedDeployment: {token: state.token}, requiresApproval: false}));
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
@@ -50,6 +50,15 @@ describe("first-service reviewed apply", () => {
     state.workspace="team";state.envProject="foreign";await draw(true);expect(host.textContent).not.toContain("Local release rehearsal");
     state.envProject="p";state.authConfigured=false;await draw(true);expect(host.textContent).not.toContain("Local release rehearsal");
     expect(state.run).not.toHaveBeenCalled();
+  });
+  it("separates AWS request from local rehearsal, including a managed environment with no customer connection",async()=>{
+    state.awsShape="selected";await draw(false,true,true);expect(host.textContent).toContain("Review AWS deployment");expect(confirm()).toBeNull();expect(state.plan).not.toHaveBeenCalled();expect(state.run).not.toHaveBeenCalled();
+    state.role="viewer";await draw(false,true,true);expect(host.textContent).toContain("Workspace deployment access is required");expect(host.textContent).not.toContain("Review AWS deployment");
+    state.role="admin";await draw(false,true,false);expect(host.textContent).toContain("AWS execution is not enabled");expect(state.plan).not.toHaveBeenCalled();
+  });
+  it("offers an explicit operator-backed managed destination to a signed admin from the real new local project, never on read or for an editor",async()=>{
+    state.awsShape="pristine";await draw(false,true,true);expect(host.textContent).toContain("Zenith-managed AWS destination");expect(host.textContent).not.toContain("Local release rehearsal");expect(state.run).not.toHaveBeenCalled();
+    state.role="editor";await draw(false,true,true);expect(host.textContent).not.toContain("Zenith-managed AWS destination");state.role="admin";state.envProject="foreign";await draw(false,true,true);expect(host.textContent).not.toContain("Zenith-managed AWS destination");
   });
   it("prefers an active exact held record over a previous same-project record in the empty setup draft and never guesses a replacement",async()=>{
     state.empty=true;state.active="held";state.runningRev="previous";

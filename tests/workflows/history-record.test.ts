@@ -59,6 +59,16 @@ describe.skipIf(!recording)("record workflow history fixtures (ZENITH_RECORD_WOR
       expect(unregistered, "no candidate may carry an unregistered activity failure, even if workflow code catches it").toEqual([]);
       const scheduled = history.events!.flatMap(event => event.activityTaskScheduledEventAttributes?.activityType?.name ?? []);
       for (const [activity, count] of Object.entries(s.activityCounts ?? {})) expect(scheduled.filter(name => name === activity), `actual scheduled ${activity} branch`).toHaveLength(count);
+      if (s.stageSequence) {
+        const scheduledSteps = history.events!.filter(e => e.activityTaskScheduledEventAttributes?.activityType?.name === s.stageSequence!.activity);
+        const sequence = scheduledSteps.map(e => {
+          const input = e.activityTaskScheduledEventAttributes!.input?.payloads;
+          const response = history.events!.find(r => String(r.activityTaskCompletedEventAttributes?.scheduledEventId) === String(e.eventId))?.activityTaskCompletedEventAttributes?.result?.payloads;
+          expect(input).toHaveLength(1); expect(response).toHaveLength(1);
+          return [(defaultPayloadConverter.fromPayload(input![0]) as {stage:string}).stage, defaultPayloadConverter.fromPayload(response![0])];
+        });
+        expect(sequence, "exact activities and observed vs retained outcomes on the recorded wire").toEqual(s.stageSequence.expected);
+      }
       for (const [activity, expected] of Object.entries(s.completedActivityResults ?? {})) {
         const starts = history.events!.filter(event => event.activityTaskScheduledEventAttributes?.activityType?.name === activity);
         expect(starts.length).toBe(1);

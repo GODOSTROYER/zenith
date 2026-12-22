@@ -1,3 +1,4 @@
+import {digest} from "@/lib/controlplane/digest";
 import { z } from "zod";
 import { currentProductRoleResolver } from "@/lib/capabilities/current-product-roles";
 import { platformDb } from "@/lib/controlplane/db/open";
@@ -35,7 +36,7 @@ const review = createGithubBuildDraftReview({
   },
   async hasStagedWitness(source) {
     const read=await readReviewedGithubSource(await platformDb(),{...source,source:{repo:source.repository,ref:source.commitSha,dockerfile:source.dockerfile,contextDir:source.contextDir,contextDigest:source.contextDigest}});
-    return read.ok && read.witness.bindingVersion===source.bindingVersion && read.witness.sourceVersion===source.sourceVersion;
+    return read.ok && read.witness.bindingVersion===source.bindingVersion && read.witness.sourceVersion===source.sourceVersion && !!read.witness.requirements && !!source.requirements && digest(read.witness.requirements)===digest(source.requirements);
   },
   // A reviewed change needs a current branch/ref observation, not a short-lived
   // cache hit. The inspected archive itself is still bound to an exact commit.

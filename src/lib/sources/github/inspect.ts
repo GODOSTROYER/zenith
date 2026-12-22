@@ -13,6 +13,7 @@
  * (`buildSource` has the shape of the existing SourceBundle input: repo + exact commit + path).
  */
 import { createHash } from "node:crypto";
+import {selectedIntegrations,type KnownIntegrations} from "./selected-integrations";
 import type { Sql } from "@/lib/controlplane/types";
 import { analyzeRepository, snapshotFromGithub, type BuildPlan, type Confidence } from "@/lib/analysis";
 import { summarizeForSource, type SourcePlan } from "@/lib/analysis/summary";
@@ -53,6 +54,7 @@ export interface SourceInspection {
   viaBinding: boolean;
   bindingId?: string;
   bindingVersion?: number;
+  integrationHints?: KnownIntegrations;
   candidates: BuildCandidate[];
   selected?: BuildCandidate;
   monorepo: boolean;
@@ -179,6 +181,7 @@ export function createGithubSourceInspector(deps: GithubImmutableSourceDeps & { 
       return {
         ...(bindingState ? { bindingId: bindingState.bindingId, bindingVersion: bindingState.binding.version } : {}),
         owner: identity.owner, repo: identity.repo, repositoryId: identity.repositoryId, commitSha: identity.commitSha, viaBinding: identity.binding !== null,
+        integrationHints:selectedIntegrations(snapshot,root),
         candidates, ...(selected ? { selected } : {}), monorepo: Boolean(analysis.monorepo) || analysis.builds.length > 1,
         truncated: analysis.truncated, unknowns,
         ...(dockerfile ? { buildSource: { repo: `${identity.owner}/${identity.repo}`, ref: identity.commitSha, dockerfile, ...proof! } } : {}),

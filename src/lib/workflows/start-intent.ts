@@ -178,6 +178,7 @@ async function start(db: PlatformDbHandle, store: Store, config: TemporalConnect
 }
 /** Canonical production route. Dedicated one-connection SQL handle prevents an enclosing application transaction from delaying intent commit until after transport. */
 export async function startWorkflowIntent(kind: WorkflowStartKind, input: unknown): Promise<ConfirmedWorkflowStart> {
+  if(kind==='explicitRelease'&&process.env.ZENITH_EXPLICIT_EXECUTION_RELAY!=='1')throw new intents.WorkflowStartIntentError();
   // Capture the typed scalar input and validated destination before opening a store. There is no per-call client/config/broker/proof argument.
   const args=intents.snapshotWorkflowArguments(kind,input);
   const config=temporalConfigFromEnv();
@@ -226,6 +227,7 @@ export async function recoverWorkflowStartIntent(db: PlatformDbHandle, workspace
   const intent=await intents.get(db,workspaceId,operationId);
   if (!intent) return "refused";
   if (intent.phase === "acknowledged") return "acknowledged";
+  if(intent.binding.kind==="explicitRelease"&&process.env.ZENITH_EXPLICIT_EXECUTION_RELAY!=="1")return "refused";
   let config: TemporalConnectionConfig;
   try { config=deps.config ?? temporalConfigFromEnv(); } catch { return "retry"; }
   const binding=intent.binding;
@@ -247,6 +249,9 @@ export async function recoverWorkflowStartIntent(db: PlatformDbHandle, workspace
     } catch (error) { if (!isNotFound(error)) return "retry"; exists=false; }
     let accepted: string|undefined;
     if (!exists) {
+      // An explicit paid deployment is not automatically re-sent to a new/missing Temporal execution.
+      // No ACK / no positive readback remains operator reconciliation; a new release authorization is different.
+      if (binding.kind === "explicitRelease") return "refused";
       const age=now()-Date.parse(intent.attempted_at ?? "");
       if (!(age >= 0 && age <= START_RECOVERY_WINDOW_MS)) return "refused";
       const live=await db.query("select 1 from platform.operations where workspace_id=$1 and id=$2 and status='running' and lease_holder is not null and lease_until>clock_timestamp()",

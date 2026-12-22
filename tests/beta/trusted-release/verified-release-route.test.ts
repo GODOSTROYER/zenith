@@ -1,0 +1,24 @@
+import {beforeEach,describe,expect,it,vi} from "vitest";
+import {NextRequest} from "next/server";
+import {tempDataDir} from "../../_support/data-dir";
+tempDataDir("scoped-provider-evidence-",{fast:true});process.env.ZENITH_STORE="file";
+const p=vi.hoisted(()=>({signed:true,user:{id:"reader",email:"reader@fixture.invalid",name:"Reader"},boot:vi.fn(),db:vi.fn(),store:vi.fn(),topology:vi.fn()}));
+vi.mock("@/lib/server/boot",()=>({ensureBoot:p.boot}));
+vi.mock("@/lib/supabase/env",async orig=>({...await orig<typeof import("@/lib/supabase/env")>(),isSupabaseConfigured:()=>true,SUPABASE_URL:"http://127.0.0.1:54321",SUPABASE_PUBLIC_KEY:"synthetic"}));
+vi.mock("@/lib/supabase/route",()=>({sessionUserFromRequest:async()=>p.signed?p.user:null}));
+vi.mock("@/lib/hosted/access/identity",()=>({verifyRequestIdentity:async()=>({subject:p.user.id,email:p.user.email,emailVerified:true})}));
+vi.mock("@/lib/waitlist/enforcement",()=>({requireProductRequestAccess:async()=>{}}));
+vi.mock("@/lib/controlplane/db/open",async orig=>({...await orig<typeof import("@/lib/controlplane/db/open")>(),platformDb:p.db}));
+vi.mock("@/lib/controlplane/db/repos/workflow-start-deploy-authority",async orig=>({...await orig<typeof import("@/lib/controlplane/db/repos/workflow-start-deploy-authority")>(),assertDefaultMcpProductTopology:p.topology}));
+vi.mock("@/lib/beta/trusted-release/recorded",()=>({recordedRelease:p.store}));
+import {resetDb} from "@/lib/db/store";import * as handler from "@/app/api/deployments/[id]/verified-release/route";
+const keys={workspace:"team",principal:"reader",project:"portfolio",env:"staging",revision:"r-1",operation:"op-1",source:"runtime",after:"0"},origin="https://fixture.test";
+const get=(changes:Partial<typeof keys>={},headers:Record<string,string>={},suffix="")=>handler.GET(new NextRequest(origin+"/api/deployments/d-1/verified-release?"+new URLSearchParams({...keys,...changes})+suffix,{headers:{"x-zenith-workspace":"team",...headers}}),{params:Promise.resolve({id:"d-1"})});
+beforeEach(()=>{vi.clearAllMocks();p.signed=true;p.db.mockResolvedValue({kind:"postgres"});p.store.mockResolvedValue({serving:{state:"unverified"},journal:{kind:"runtime",entries:[]}});resetDb({workspaces:[{id:"team",slug:"team",name:"Team",createdAt:new Date(0).toISOString()}],members:[{...p.user,workspaceId:"team",role:"viewer"}]});});
+describe("authenticated stored provider evidence read",()=>{
+ it("echoes signed, matched human scope and cursor; read does not boot or expose write route",async()=>{const r=await get();expect(r.status).toBe(200);expect(r.headers.get("cache-control")).toContain("no-store");expect(await r.json()).toMatchObject({scope:{workspaceId:"team",projectId:"portfolio",principalId:"reader",deploymentId:"d-1",role:"viewer"},page:{source:"runtime",after:0},result:{serving:{state:"unverified"}}});
+ expect(p.store.mock.calls[0]?.slice(1)).toEqual([{workspaceId:"team",actorId:"reader",role:"viewer"},{workspaceId:"team",projectId:"portfolio",environmentId:"staging",deploymentId:"d-1",revisionId:"r-1",operationId:"op-1"},"runtime",0]);expect(p.boot).not.toHaveBeenCalled();expect("POST" in handler).toBe(false);});
+ it("denies foreign or repeated query, expired user, non-human auth and unknown cursor",async()=>{for(const x of [{workspace:"other"},{principal:"else"},{after:"-1"},{after:"9999999999999999"},{source:"all"}])expect((await get(x)).status).toBeGreaterThanOrEqual(400);
+ expect((await get({},{},"&operation=op-1")).status).toBe(404);expect((await get({},{authorization:"Bearer synthetic"})).status).toBe(403);p.signed=false;expect((await get()).status).toBeGreaterThanOrEqual(400);expect(p.store).not.toHaveBeenCalled();});
+ it("foreign environment returns neutral unavailable, not an empty success",async()=>{p.store.mockResolvedValueOnce(null);const r=await get({env:"another-env"});expect(r.status).toBe(404);expect(await r.json()).toEqual({error:"Unavailable"});});
+});

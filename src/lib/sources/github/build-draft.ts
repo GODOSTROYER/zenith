@@ -1,3 +1,4 @@
+import {githubExecutionRequirements} from "./execution-requirements";
 /**
  * Review an immutable GitHub source revision, then stage ONLY that source on
  * the selected draft web service. Nothing here constructs or dispatches a build.
@@ -100,7 +101,7 @@ export function createGithubBuildDraftReview(deps: ReadPorts) {
       context(service.source.contextDir) === pinned.contextDir && service.source.contextDigest === pinned.contextDigest;
     if(deps.hasStagedWitness && (!inspection.plan || !Array.isArray(inspection.plan.services) || importRuntimeAdmission(inspection,root,proof.dockerfile).issue))
       return {preview:blocked("Inspect a single supported web process at this app root before reviewing its build source.")};
-    const sourceWitness:InspectedStagedGithubSource={...scope,bindingId:source.bindingId,bindingVersion:attached.bindingVersion,
+    const sourceWitness:InspectedStagedGithubSource={...scope,requirements:githubExecutionRequirements(inspection,root),bindingId:source.bindingId,bindingVersion:attached.bindingVersion,
       repositoryId:source.repositoryId,sourceVersion:source.version,repository:`${identity.owner}/${identity.repo}`,branch:source.ref,
       root,commitSha:pinned.ref,dockerfile:pinned.dockerfile,contextDir:pinned.contextDir,contextDigest:pinned.contextDigest};
     const current=same && (!deps.hasStagedWitness || await deps.hasStagedWitness(sourceWitness));
@@ -109,7 +110,7 @@ export function createGithubBuildDraftReview(deps: ReadPorts) {
       serviceId: service.id, repository: source.repository, trackedRef: source.ref, appRoot: root,
       before: { ref: service.source.ref, dockerfile: service.source.dockerfile, contextDir: service.source.contextDir },
       pinned, draftDigest,
-      reviewDigest: digest({ format: "zenith.github-build-draft.v1", ...scope, draftDigest, attachmentDigest, pinned }),
+      reviewDigest: digest({ format: "zenith.github-build-draft.v1", ...scope, draftDigest, attachmentDigest, pinned,requirements:sourceWitness.requirements }),
     } };
   }
   return {

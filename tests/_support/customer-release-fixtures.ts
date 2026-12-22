@@ -1,8 +1,10 @@
 /** Test fixture only. Requires a genuine local PGlite engine. Cannot target a PostgreSQL URL
- * or install authority. Caller supplies separately seeded product/project/environment rows. */
+ * or install authority on an arbitrary DB. An attested newly allocated loopback
+ * test cluster is also accepted. Caller supplies the distinct product rows. */
 import {PGlite} from "@electric-sql/pglite";
 import type {PlatformDbHandle} from "@/lib/controlplane/db/executor";
 import {isOpenedPlatformDbHandle} from "@/lib/controlplane/db/open";
+import {ownedFixturePgEndpoint} from "../../scripts/ops/fixtures/beta-release-intake/temporary-postgres";
 import type {AwsBetaScope} from "@/lib/beta/aws-target";
 
 export type CustomerReviewFixture={
@@ -11,7 +13,7 @@ export type CustomerReviewFixture={
 };
 export async function seedSyntheticCustomerReview(db:PGlite|PlatformDbHandle,input:CustomerReviewFixture):Promise<void>{
   const direct=db instanceof PGlite;
-  if(process.env.NODE_ENV!=="test"||(!direct&&!isOpenedPlatformDbHandle(db,"pglite")))throw new Error("In-memory test engine required.");
+  if(process.env.NODE_ENV!=="test"||(!direct&&!isOpenedPlatformDbHandle(db,"pglite")&&!ownedFixturePgEndpoint(db)))throw new Error("A test-owned local engine is required.");
   const sql=async(s:string,args:unknown[]=[])=>{if(direct)return(await (db as PGlite).query(s,args)).rows;return (db as PlatformDbHandle).query(s,args);};
   const {scope,productId,nativeId,region,accountId}=input;
   const control=input.controlAccount??"111111111111",managed=input.managedAccount??"222222222222",mode=input.mode??"aws_assume_role";

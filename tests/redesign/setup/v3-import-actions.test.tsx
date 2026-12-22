@@ -27,7 +27,7 @@ function deferred() {
   return { promise, resolve };
 }
 /** Calls are to the real HTTP client/entry components. This fixture never contacts a GitHub or cloud endpoint. */
-function fixture(options: { initial?: Saved; emptyBranches?: boolean; attachGate?: ReturnType<typeof deferred> } = {}) {
+function fixture(options: { initial?: Saved; emptyBranches?: boolean; health?: string; attachGate?: ReturnType<typeof deferred> } = {}) {
   let source = options.initial ?? null, version = source?.version ?? 0, empty = !!options.emptyBranches;
   const writes: Array<{url: string; body: Record<string, unknown>}> = [], reads: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -46,7 +46,7 @@ function fixture(options: { initial?: Saved; emptyBranches?: boolean; attachGate
     reads.push(path);
     if (path.endsWith("/binding")) return reply({ appConfigured: true, nextCursor: null, bindings: [{ bindingId: "b", owner: "acme", repo: "web", repositoryId: 7, version: 1, state: "connected" }] });
     if (path.endsWith("/branches")) return reply({ defaultBranch: empty ? undefined : "main", nextCursor: null, branches: empty ? [] : ["main", "release"].map(name => ({ name, protected: false, commitSha: sha })) });
-    if (path.endsWith("/inspect")) return reply({ viaBinding: true, bindingId: "b", owner: "acme", repo: "web", repositoryId: 7, bindingVersion: 1, commitSha: sha, truncated: false, unknowns: [], plan, runtimePreview: {draftState:"new",detected:{port:8080,hasHealthPath:false}}, reviewChecks:{reasons:[],draftChecked:true},
+    if (path.endsWith("/inspect")) return reply({ viaBinding: true, bindingId: "b", owner: "acme", repo: "web", repositoryId: 7, bindingVersion: 1, commitSha: sha, truncated: false, unknowns: [], plan, runtimePreview: {draftState:"new",detected:{port:8080,hasHealthPath:!!options.health,healthPath:options.health}}, reviewChecks:{reasons:[],draftChecked:true},
       candidates: [{ root: "", strategy: "dockerfile", dockerfile: "Dockerfile", confidence: "high", note: "" }],
       buildSource: { repo: "acme/web", ref: sha, dockerfile: "Dockerfile", contextDir: "", contextDigest: "b".repeat(64) } });
     if (path.endsWith("/project-source")) return reply({ version, source });
@@ -81,6 +81,13 @@ describe("V3 first import: actions visible to a first-time workspace admin", () 
     expect(stage.mock.calls.map(c=>c[0])).toEqual(["system.addService"]);
     expect(stage.mock.calls[0][1].input).toMatchObject({ projectId: "p", kind: "web", ref: sha });
     expect(push.mock.calls).toEqual([["/p/portfolio/setup/review"]]);
+  });
+  it("does not silently save a detected health probe and stages it only on an explicit checked Add to draft",async()=>{
+    const f=fixture({health:"/healthz"});stage.mockResolvedValue({ok:true});const page=await openScreen();
+    const box=Array.from(page.querySelectorAll("label")).find(label=>label.textContent?.includes("Use detected health path /healthz"))?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(box).toBeDefined();expect(box?.checked).toBe(false);expect(f.writes).toHaveLength(0);
+    await act(async()=>box!.click());expect(box?.checked).toBe(true);expect(stage).not.toHaveBeenCalled();
+    await click(page,/^Add to draft$/i);expect(stage).toHaveBeenCalledOnce();expect(stage.mock.calls[0][1].input.healthPath).toBe("/healthz");
   });
   it("resumes a partial save without posting another attach or leaving the failed screen", async () => {
     const f = fixture(); stage.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ ok: true }); const page = await openScreen();

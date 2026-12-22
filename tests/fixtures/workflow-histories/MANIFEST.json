@@ -16,6 +16,8 @@
     "destroy-happy.json": "1d0853dcfae54faf979bcc3b107a94b3f436a972336cbd1b1ce9f4a24cdacb7e",
     "destroy-mixed-release-wait.json": "c4cbefc16960fa64d583c73ef3f38604ce855638d4045c9cd5134b0b0fca3eca",
     "destroy-plan-changed.json": "c6ba1c556f19f44f2d779a56e12b1970a0a0f511033be6f7a0d46e6a834dbc77",
+    "explicit-release-observed-stages.json": "48973d8eb44c71eee6660524e9c3d4c43d5938b3871cd091401c411847b5c58b",
+    "explicit-release-retained-rollback.json": "2891655682619324ab2dff7a5f17827b4a78a0d2545a4ddd97d20b07d36136aa",
     "mixed-parent-all-children-succeed.json": "bb82ad99b19a7178f389aa7ed6bcb7950caa1509fa2fc575e167a810c88a75a9",
     "mixed-parent-child-fails.json": "c133604935bc7d3e611df26354a9dba3621904171b0c6c2d5449af83904a738d",
     "reconcile-auto-repair.json": "4b842220b14fbe2561b4445f19627b7526849f2db4d90c2b5f958dc157336638",

@@ -5,6 +5,7 @@
  * tables; GitHub receipts remain in the SAME local SQL
  * DB throughout. No HTTP intake or live dispatch is assumed or constructed.
  */
+import {ownedFixturePgEndpoint} from "../../../scripts/ops/fixtures/beta-release-intake/temporary-postgres";
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {expect} from "vitest";
@@ -30,7 +31,11 @@ const file=(n:string)=>readFile(join(process.cwd(),"supabase","migrations",n),"u
 export async function localGateDb() {
   // No connection string from the caller or environment, and no on-disk DB.
   const sql=await openPlatformDb({kind:"pglite",migrate:false});
-  try{
+  try { await migrateReleaseFixture(sql); return sql; } catch(e){await sql.close();throw e;}
+}
+const checkLocal=(s:PlatformDbHandle)=>{if(!((s.kind==="pglite"&&s.identity==="pglite://:memory:")||ownedFixturePgEndpoint(s)))throw Error("An owned disposable local SQL fixture is required");};
+export async function migrateReleaseFixture(sql:PlatformDbHandle){
+    checkLocal(sql);
     await sql.exec("create role anon nologin;create role authenticated nologin;create role service_role nologin bypassrls;create role supabase_auth_admin nologin;");
     await migratePlatformDb(sql); // canonical v69, including source receipt RLS & ACL
     for(const migration of ["0001_system_of_record.sql","0032_reviewed_deployment_outbox.sql",
@@ -38,11 +43,9 @@ export async function localGateDb() {
       "0038_beta_release_observations.sql","0039_managed_aws_assignment.sql","0040_beta_customer_target_authority.sql"]){
       await sql.exec(await file(migration));
     }
-    return sql;
-  }catch(e){await sql.close();throw e;}
 }
-const checkLocal=(s:PlatformDbHandle)=>{if(s.kind!=="pglite"||s.identity!=="pglite://:memory:")throw Error("An in-memory SQL fixture is required");};
-export async function seedNativeTwoModeGate(sql:PlatformDbHandle,groups:ReadonlyArray<{l:Group;project:Project;environment:Environment;connection:CloudConnection}>) {
+export type NativeFixtureGroups=ReadonlyArray<{l:Group;project:Project;environment:Environment;connection:CloudConnection}>;
+export async function mirrorStagedProjects(sql:PlatformDbHandle,groups:NativeFixtureGroups) {
   checkLocal(sql);
   for(const {l,project,environment,connection} of groups){
     await sql.query("insert into public.workspaces(id,workspace_id,slug,name) values($1,$1,$1,'Portfolio beta fixture')",[l.w]);
@@ -56,6 +59,9 @@ export async function seedNativeTwoModeGate(sql:PlatformDbHandle,groups:Readonly
       [e.id,e.workspace_id,e.project_id,e.class,e.connection_id,JSON.stringify(e.data),e.created_at,e.deployed_revision_id,e.active_deployment_id]);
     expect(await reviewReleaseIntake(sql,subject(l),scope(l))).toMatchObject({ok:false,code:"policy_unavailable",dispatchEnabled:false});
   }
+ }
+export async function seedNativeTwoModeGate(sql:PlatformDbHandle,groups:NativeFixtureGroups) {
+  await mirrorStagedProjects(sql,groups);
   await sql.query("insert into public.beta_release_limits(dimension,key,version,enabled,build_slots,runtime_tasks,exposure_milli_usd,per_release_milli_usd,valid_until) values('global','all',1,true,2,4,4000,2000,clock_timestamp()+interval '1 hour')");
   for(const {l} of groups){
     await sql.query("insert into public.beta_release_limits(dimension,key,version,enabled,build_slots,runtime_tasks,exposure_milli_usd,per_release_milli_usd,valid_until) values('workspace',$1,1,true,1,2,2000,2000,clock_timestamp()+interval '1 hour')",[l.w]);

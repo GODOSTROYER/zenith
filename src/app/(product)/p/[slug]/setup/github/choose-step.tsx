@@ -43,6 +43,7 @@ import {
 import { ensureImportSource, ImportReviewError, targetAttached, type ImportTarget } from "@/lib/view/github-import";
 import { githubImportIdentity } from "@/lib/sources/github/import-identity";
 import { importRuntimeAdmission } from "@/lib/view/import-runtime-admission";
+import { safeImportHealthLabel } from "@/lib/view/import-health-label";
 import { AccountIcon } from "./parts";
 
 type Loaded<T> = { status: "idle" } | { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: T };
@@ -111,6 +112,7 @@ export function ChooseStep({
   const [startupSource, setStartupSource] = useState<ProjectSourceView | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
+  const [confirmedHealthSelection,setConfirmedHealthSelection]=useState<string>();
   const [confirmedPortSelection, setConfirmedPortSelection] = useState<string>();
   const inFlight = useRef(false);
   const scopeTicket = useRef({ active: false });
@@ -244,6 +246,9 @@ export function ChooseStep({
   const portSelection = suggestedPort !== undefined && inspection.status === "ready"
     ? JSON.stringify([workspaceId, project.id, bindingId, branch, root, candidateRoot, attempt, inspection.data.bindingVersion, inspection.data.commitSha, suggestedPort])
     : undefined;
+  const suggestedHealth=draftState==="new"&&!admission?.issue&&data?.buildSource ? safeImportHealthLabel(runtime?.detected?.healthPath) : undefined;
+  const healthSelection=suggestedHealth&&data ? JSON.stringify([workspaceId,project.id,bindingId,branch,root,candidateRoot,attempt,data.bindingVersion,data.commitSha,suggestedHealth]) : undefined;
+  const useSuggestedHealth=!!healthSelection&&healthSelection===confirmedHealthSelection;
   const useSuggestedPort = portSelection !== undefined && portSelection === confirmedPortSelection;
   const resolved = (() => {
     if (inspection.status !== "ready" || !check?.candidate || !repository || !branch) return undefined;
@@ -295,6 +300,7 @@ export function ChooseStep({
           repo: `https://github.com/${repository.fullName}`, ref: proof?.ref ?? branch,
           ...(candidate.dockerfile ? { dockerfile: candidate.dockerfile } : {}),
           ...(useSuggestedPort && suggestedPort !== undefined ? { port: suggestedPort } : {}),
+          ...(useSuggestedHealth && suggestedHealth ? { healthPath:suggestedHealth } : {}),
           githubImport: { bindingId, branch, root: candidate.root, sourceVersion: saved.version, bindingVersion: checked.bindingVersion, ...(proof ? { proof: { contextDir: proof.contextDir, contextDigest: proof.contextDigest } } : {}) },
         },
         scope: { projectId: project.id },
@@ -393,7 +399,7 @@ export function ChooseStep({
               check={check}
               stageable={!blocked && !busy}
               idleHint={emptyBranchList ? "Waiting for the first branch." : undefined}
-              portControl={admitted && suggestedPort !== undefined && (
+              portControl={admitted && <>{suggestedPort !== undefined && (
                 <label className="mt-3 flex items-start gap-2.5 rounded-ctl bg-inset px-3 py-2 text-[13px] text-ink">
                   <input type="checkbox" aria-describedby={portHintId} className="mt-0.5" checked={useSuggestedPort} disabled={busy}
                     onChange={event => setConfirmedPortSelection(event.target.checked ? portSelection : undefined)} />
@@ -401,7 +407,7 @@ export function ChooseStep({
                     <span id={portHintId} className="block text-xs text-ink-mute">{useSuggestedPort ? "This port will be saved in the new service draft." : "Leave off to use port 3000 in the new draft."}</span>
                   </span>
                 </label>
-              )}
+              )}{suggestedHealth&&<label className="mt-2 flex items-center gap-2.5 rounded-ctl bg-inset px-3 py-2 text-[13px] text-ink"><input type="checkbox" checked={useSuggestedHealth} disabled={busy} onChange={e=>setConfirmedHealthSelection(e.target.checked?healthSelection:undefined)} /><span>Use detected health path <b className="font-medium">{suggestedHealth}</b></span></label>}</>}
               draftPortLabel={draftPortLabel} effectiveDraftPort={effectiveDraftPort}
               projectId={project.id} projectSlug={project.slug} environmentId={selectedEnvId} bindingId={bindingId} branch={branch}
               root={root}

@@ -26,3 +26,4 @@ export { reconcileSweepWorkflow } from "./reconcileSweep";
 export { criticalMaintenanceWorkflow } from "./criticalMaintenance";
 export { codingAgentRunWorkflow } from "./codingAgent";
 export { mixedParentWorkflow } from "./mixedParent";
+export { explicitAwsReleaseWorkflow } from "./explicitAwsRelease";

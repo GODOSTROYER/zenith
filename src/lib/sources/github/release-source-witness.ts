@@ -3,6 +3,7 @@
  * or grants deployment authority. Consumers lock/verify the live local grant in their
  * own product+platform transaction, and the isolated fetcher separately verifies GitHub. */
 import { z } from "zod";
+import {requirementsSchema} from "./execution-requirements";
 import { digest } from "@/lib/controlplane/digest";
 import type { Sql } from "@/lib/controlplane/types";
 import { githubBuildRepository } from "@/lib/view/github-build-draft";
@@ -17,7 +18,7 @@ const ref = z.string().min(1).max(250).regex(/^[a-zA-Z0-9._+@/-]+$/).refine(s=>!
 const scope = {workspaceId:id,projectId:id,serviceId:id};
 const repository = z.string().min(3).max(140).refine(s=>githubBuildRepository(s)===s);
 const recipe = z.object({...scope,repository,commitSha:sha,dockerfile:path,contextDir:dir,contextDigest:hash});
-const observed = recipe.extend({bindingId:id,bindingVersion:epoch,sourceVersion:epoch,repositoryId:epoch,branch:ref,root:dir});
+const observed = recipe.extend({bindingId:id,bindingVersion:epoch,sourceVersion:epoch,repositoryId:epoch,branch:ref,root:dir,requirements:requirementsSchema.optional()});
 const witnessSchema = observed.extend({ format:z.literal('zenith.staged-github-source.v1'), appId:id,installationId:epoch }).strict();
 export type StagedGithubSourceWitness=z.infer<typeof witnessSchema>;
 export type InspectedStagedGithubSource=z.infer<typeof observed>;

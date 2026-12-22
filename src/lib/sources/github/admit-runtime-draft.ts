@@ -1,3 +1,4 @@
+import {githubExecutionRequirements} from "./execution-requirements";
 import type { NextRequest } from "next/server";
 import { createHash } from "node:crypto";
 import type { ActionRun } from "@/lib/actions/core";
@@ -5,6 +6,7 @@ import { githubImportIdentity } from "./import-identity";
 import { githubBuildRepository, githubBuildServices } from "@/lib/view/github-build-draft";
 import { retainStagedGithubSource } from "./release-source-witness";
 import { z } from "zod";
+import {safeImportHealthLabel} from "@/lib/view/import-health-label";
 import { browserCaller, freshBrowserAdmin, safeFailure } from "@/app/api/platform/v1/github/_lib/admin";
 import { platformDb } from "@/lib/controlplane/db/open";
 import { ApiError } from "@/lib/server/errors";
@@ -18,7 +20,7 @@ const id=z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 const epoch=z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const body=z.object({
   projectId:id,name:z.string().min(1).max(100),kind:z.literal("web"),repo:z.string().regex(/^https:\/\/github\.com\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/),
-  ref:z.string().regex(/^[a-f0-9]{40}$/),dockerfile:z.string().min(1).max(250),port:z.number().int().min(1).max(65535).optional(),
+  ref:z.string().regex(/^[a-f0-9]{40}$/),dockerfile:z.string().min(1).max(250),port:z.number().int().min(1).max(65535).optional(),healthPath:z.string().min(1).max(140).optional(),
   githubImport:z.object({bindingId:id,branch:z.string().min(1).max(250),root:z.string().max(200),bindingVersion:epoch,sourceVersion:epoch,
     proof:z.object({contextDir:z.string().max(200),contextDigest:z.string().regex(/^[a-f0-9]{64}$/)}).strict()}).strict(),
 }).strict();
@@ -42,6 +44,10 @@ export function verifyRuntimeDraft(input:SubmittedRuntimeDraft,saved:{version:nu
   const admission=importRuntimeAdmission(observed,g.root,candidate.dockerfile);
   if(admission.issue) throw new ApiError(admission.issue,409);
   if(input.port!==undefined && input.port!==admission.detectedPort) throw stale();
+  if(input.healthPath!==undefined){
+    const web=observed.plan.services.filter(s=>s.root===g.root&&s.kind==='web');
+    if(web.length!==1||safeImportHealthLabel(web[0].healthPath)!==input.healthPath)throw stale();
+  }
 }
 
 /** Only the guided GitHub variant of system.addService uses this boundary.
@@ -93,7 +99,7 @@ export async function withGithubRuntimeDraft<T extends ActionRun>(req:NextReques
   if(!canonicalRepo || !match || match.source.ref!==recipe.ref || match.source.dockerfile!==recipe.dockerfile || match.source.contextDir!==recipe.contextDir || match.source.contextDigest!==recipe.contextDigest) throw stale();
   try {
     await retainStagedGithubSource(sql,{workspaceId:caller.workspaceId,projectId:draft.projectId,serviceId,
-      bindingId:g.bindingId,bindingVersion:g.bindingVersion,sourceVersion:g.sourceVersion,repositoryId:before.source!.repositoryId,
+      requirements:githubExecutionRequirements(inspected,g.root),bindingId:g.bindingId,bindingVersion:g.bindingVersion,sourceVersion:g.sourceVersion,repositoryId:before.source!.repositoryId,
       repository:canonicalRepo,branch:g.branch,root:g.root,commitSha:recipe.ref,dockerfile:recipe.dockerfile,contextDir:recipe.contextDir,contextDigest:recipe.contextDigest},validateScope);
   } catch(error) {
     if(error instanceof ApiError) throw error;

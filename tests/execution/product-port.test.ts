@@ -114,6 +114,17 @@ describe("held product receipt is not an executable deployment", () => {
   });
 });
 
+describe("explicit execution belongs to the trusted publication transaction", () => {
+  it("generic workers cannot mark a release serving, attach an unverified URL or read its private revision", async () => {
+    seed({deployments:[deployment({executor:"workflow",executionProtocol:"explicit-v1"})],deployedRevisionId:REV1,activeDeploymentId:DEP});
+    await expect(port.recordOutputs({...base,outputs:[{key:"url",label:"URL",value:"https://example.test",kind:"url"}]})).rejects.toMatchObject({code:"deployment_not_found"});
+    await expect(port.commitOutcome({...base,outcome:"succeeded"})).rejects.toMatchObject({code:"deployment_not_found"});
+    expect(await port.loadRevision({...base,revisionId:REV2})).toBeNull();
+    expect(q.environment(ENVIRONMENT)).toMatchObject({deployedRevisionId:REV1,activeDeploymentId:DEP});
+    expect(deploymentNow().outputs).toEqual([]); expect(readEvents(DEP)).toEqual([]);
+  });
+});
+
 describe("loadContext", () => {
   it("returns workspace, project, environment (provider from the connection), the requested revision's manifest and the deployment", async () => {
     const ctx = await port.loadContext({ workspaceId: WS, environmentId: ENVIRONMENT, revisionId: REV2, deploymentId: DEP });

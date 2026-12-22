@@ -32,6 +32,8 @@ import { createProductionCodingAgentActivities } from "@/lib/coding-agent/activi
 import { startAnalysisMaintenance } from "@/lib/coding-agent/lifecycle";
 import { anthropicKeyPresent } from "@/lib/coding-agent/anthropic";
 import { criticalJobHealth } from "@/lib/platform/critical-jobs";
+import { createExplicitReleaseActivities } from "@/lib/beta/execution-protocol/activities";
+import { startExplicitExecutionRelay } from "@/lib/beta/execution-protocol/relay";
 import type { RegisteredWorkerActivities } from "@/lib/workflows/types";
 import { listDrivers } from "@/lib/drivers/types";
 import { loadPolicyEngine } from "@/lib/policy";
@@ -72,6 +74,7 @@ async function main(): Promise<void> {
   let reconcileClient: Awaited<ReturnType<typeof openReconcileWorkerClient>> | undefined;
   let monitor: ReturnType<typeof reconcileWorkerMonitor> | undefined;
   let workerRun: Promise<void> | undefined;
+  let stopExecutionRelay: (()=>void)|undefined;
   let analysisMaintenance: ReturnType<typeof startAnalysisMaintenance> | undefined;
   failureCategory = "health-listener";
   const endpoint = await startHealthServer({ port: healthPortFromEnv(), checks: {
@@ -109,7 +112,7 @@ async function main(): Promise<void> {
     failureCategory = "plan-directory";
     await mkdir(planDir, { recursive: true, mode: 0o700 });
     failureCategory = "activity-composition";
-    const activities: RegisteredWorkerActivities = { ...createActivities({ db, workerIdentity: config.identity, planDir, sourceBundles: { azureStorage: createAzureSourceStorageResolver(db) }, ports: { heartbeat: (detail) => Context.current().heartbeat(detail), activitySignal: () => Context.current().cancellationSignal } }), ...sweep.activities, ...createCriticalMaintenanceActivities(db), ...createProductionCodingAgentActivities(db), ...createMixedActivities({ db }) };
+    const activities: RegisteredWorkerActivities = { ...createActivities({ db, workerIdentity: config.identity, planDir, sourceBundles: { azureStorage: createAzureSourceStorageResolver(db) }, ports: { heartbeat: (detail) => Context.current().heartbeat(detail), activitySignal: () => Context.current().cancellationSignal } }), ...sweep.activities, ...createCriticalMaintenanceActivities(db), ...createProductionCodingAgentActivities(db), ...createMixedActivities({ db }), ...createExplicitReleaseActivities(db,config.identity) };
     failureCategory = "temporal-runtime";
     Runtime.install({ logger: new DefaultLogger(config.logLevel) });
 
@@ -145,6 +148,7 @@ async function main(): Promise<void> {
     reconcileClient = await openReconcileWorkerClient(config, dataConverter);
     failureCategory = "reconcile-pollers";
     await awaitReconcilePollers(worker, reconcileClient.client, config, pollingStartedAt);
+    stopExecutionRelay=startExplicitExecutionRelay(db,config.identity,()=>!stopping() && worker?.getState()==="RUNNING");
     analysisMaintenance = startAnalysisMaintenance(db, config.identity, () => !stopping() && worker?.getState() === "RUNNING" && anthropicKeyPresent(),
       () => log("warn", "analysis maintenance unavailable; check control store"));
     if (stopping()) throw new ExecutionStartupError("Worker stopped before durable reconciliation preparation.");
@@ -204,7 +208,8 @@ async function main(): Promise<void> {
     opsSampler?.stop();
     // A failed shutdown or close must not strand another owned resource.
     try {
-      // Drain before closing the client or database used by activities.
+      stopExecutionRelay?.();
+    // Drain before closing the client or database used by activities.
       if (worker?.getState() === "RUNNING") worker.shutdown();
       await workerRun?.catch(() => undefined);
     }

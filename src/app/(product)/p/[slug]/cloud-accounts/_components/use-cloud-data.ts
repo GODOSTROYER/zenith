@@ -47,6 +47,7 @@ export function useCloudData(awsPicker = false) {
     connections,
     views: awsPicker ? undefined : platform.data?.connections, pickerViews,
     role: boot ? boot.role : undefined,
+    principalId: boot?.auth?.configured===true ? boot.user?.id : undefined,
     workspace: boot?.workspace,
     project: project?.project,
     env: boot && project?.project.workspaceId === boot.workspace.id ? project.selectedEnv : undefined,

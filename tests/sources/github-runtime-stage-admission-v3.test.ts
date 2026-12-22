@@ -74,6 +74,14 @@ describe("real system.addService HTTP admission for guided Github imports",()=>{
     const again=await post({...submitted,port:undefined});
     expect(await again.json()).toMatchObject({result:{ok:true}});expect(services()).toHaveLength(1);expect(services()[0].port).toBe(8080);
   });
+  it("saves the detected health path only after an explicit, exact choice; an existing service is never overwritten",async()=>{
+    const observation=structuredClone(inspect);observation.plan.services[0].healthPath="/healthz";state.inspect.mockResolvedValue(observation);
+    expect((await post({...submitted,healthPath:"/readyz"})).status).toBe(409);expect(services()).toHaveLength(0);
+    const first=await post({...submitted,healthPath:"/healthz"});expect((await first.json()).result.ok).toBe(true);expect(services()[0].healthPath).toBe("/healthz");
+    { const fresh=structuredClone(observation);fresh.plan.services[0].healthPath="/readyz";state.inspect.mockResolvedValue(fresh);
+     const changed=await post({...submitted,healthPath:"/readyz"});expect((await changed.json()).result?.ok).not.toBe(true);expect(services()[0].healthPath).toBe("/healthz");}
+    expect(db().deployments).toHaveLength(0);
+  });
   it("persists only a successful explicit stage and refuses any other project, service or recipe",async()=>{
     const sql=state.db!;
     expect((await post(submitted,projectId,"plan")).status).toBe(200);

@@ -422,6 +422,8 @@ export interface RequestedDeploymentPlacement {
 
 export interface Deployment {
   readonly requestedPlacement?: RequestedDeploymentPlacement;
+  /** Native explicit release protocol: only its independently fenced publish transaction may project outcomes. */
+  readonly executionProtocol?: "explicit-v1";
   id: string;
   projectId: string;
   environmentId: string;

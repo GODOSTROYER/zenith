@@ -39,6 +39,8 @@ export interface TarEntry {
   path: string;
   /** file content; ignored for directories and links */
   bytes?: Buffer;
+  /** Normal test-file permissions; for example, a compiled, read-only runtime. */
+  mode?: 0o644 | 0o755;
   type?: TarEntryType;
   linkname?: string;
   /** override the size header without changing the payload (truncation tests) */
@@ -63,7 +65,7 @@ const writeOctal = (block: Buffer, value: number, offset: number, length: number
 function header(entry: TarEntry, size: number): Buffer {
   const block = Buffer.alloc(BLOCK, 0);
   writeString(block, entry.path, 0, 100);
-  writeOctal(block, 0o644, 100, 8);
+  writeOctal(block, entry.mode ?? 0o644, 100, 8);
   writeOctal(block, 0, 108, 8);
   writeOctal(block, 0, 116, 8);
   writeOctal(block, entry.declaredSize ?? size, 124, 12);

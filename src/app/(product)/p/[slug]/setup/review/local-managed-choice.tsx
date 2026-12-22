@@ -10,16 +10,16 @@ const choice=z.object({
   ok:z.literal(true),dispatchEnabled:z.literal(false),state:z.enum(['selected','available']),mode:z.literal('zenith-managed'),
   workspaceId:id,principalId:id,projectId:id,environmentId:id,region:z.enum(AWS_CONNECTION_REGIONS),
   previousDestination:z.enum(['local-sandbox','unconnected-aws']),previousRegion:z.union([z.literal('local'),z.enum(AWS_CONNECTION_REGIONS)]),
-  bindingVersion:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  requestEnabled:z.boolean().optional(),bindingVersion:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   choiceDigest:z.string().regex(/^[a-f0-9]{64}$/),validUntil:z.iso.datetime()
 }).refine(v=>v.previousDestination==='local-sandbox'?v.previousRegion==='local':v.previousRegion===v.region);
 type Receipt=z.infer<typeof choice>;
-const path='/api/beta/release-rehearsal';
 const cls='rounded-md border border-line px-3 py-1.5 text-sm font-medium disabled:opacity-60';
 const previousLabel={'local-sandbox':'Local Sandbox','unconnected-aws':'Unconnected AWS destination'} as const;
 
 /** Independently reviewed local operator assignment. Opening/reading never sets the environment's desired owner. */
-export function LocalManagedChoice({scope,disabled,invalidateReview,onBusy}:{scope:Scope;disabled:boolean;invalidateReview:()=>void;onBusy:(pending:boolean)=>void}) {
+export function LocalManagedChoice({scope,disabled,invalidateReview,onBusy,hosted=false,onSelected}:{scope:Scope;disabled:boolean;invalidateReview:()=>void;onBusy:(pending:boolean)=>void;hosted?:boolean;onSelected?:()=>void}) {
+  const path=hosted?'/api/beta/execution-requests':'/api/beta/release-rehearsal';
   const [value,setValue]=useState<Receipt|null>(null),[note,setNote]=useState(''),[pending,setPending]=useState(false),[expired,setExpired]=useState(false);
   const flight=useRef<AbortController|null>(null);
   useEffect(()=>()=>{flight.current?.abort();},[]);
@@ -29,7 +29,7 @@ export function LocalManagedChoice({scope,disabled,invalidateReview,onBusy}:{sco
     const timer=setTimeout(()=>setExpired(true),Math.min(ms,2147483647));return()=>clearTimeout(timer);
   },[value]);
   async function run(write:boolean){
-    if(flight.current||disabled||write&&(!value||value.state!=='available'||Date.parse(value.validUntil)<=Date.now()))return;
+    if(flight.current||disabled||write&&(!value||value.state!=='available'||(hosted&&value.requestEnabled!==true)||Date.parse(value.validUntil)<=Date.now()))return;
     if(write)invalidateReview();
     const c=new AbortController();flight.current=c;setPending(true);onBusy(true);setNote('');
     let deadline:ReturnType<typeof setTimeout>|undefined,timedOut=false;
@@ -52,7 +52,7 @@ export function LocalManagedChoice({scope,disabled,invalidateReview,onBusy}:{sco
       if(write&&(next.state!=='selected'||!value||next.region!==value.region||next.choiceDigest!==value.choiceDigest||next.previousDestination!==value.previousDestination||next.previousRegion!==value.previousRegion||next.bindingVersion!==value.bindingVersion)){
         setValue(null);setNote('Selection was not confirmed. Check the destination again.');return;
       }
-      setExpired(Date.parse(next.validUntil)<=Date.now());setValue(next);setNote('');
+      setExpired(Date.parse(next.validUntil)<=Date.now());setValue(next);setNote('');if(write)onSelected?.();
     }catch{if(flight.current===c&&(!c.signal.aborted||timedOut)){setValue(null);setNote(write?'Selection was not confirmed. Check the destination again.':'The managed destination could not be checked.');}}
     finally{clearTimeout(deadline);if(flight.current===c&&(!c.signal.aborted||timedOut)){flight.current=null;setPending(false);onBusy(false);}}
   }
@@ -67,7 +67,7 @@ export function LocalManagedChoice({scope,disabled,invalidateReview,onBusy}:{sco
       {value?.state==='available'&&value.previousDestination==='local-sandbox'&&<p>Only this unused environment changes destination. The shared local Sandbox connection stays available.</p>}
       <p role="status">{pending?'Checking destination…':note||(value?expired?'The assignment expired. Check it again.':value.state==='selected'?'Selected for this environment only. Review the release separately.':'Assignment verified. It has not been selected.':'')}</p>
       {note==='Verify your authenticator before selecting a destination.'&&<a href="/account/mfa/challenge" className="underline">Verify authenticator</a>}
-      {value?.state==='available'&&!expired?<button className={cls} disabled={pending||disabled} onClick={()=>void run(true)}>Use Zenith-managed AWS</button>:
+      {hosted&&value?.state==='available'&&value.requestEnabled!==true?<p>Read-only review. Saving this destination is not enabled.</p>:value?.state==='available'&&!expired?<button className={cls} disabled={pending||disabled} onClick={()=>void run(true)}>Use Zenith-managed AWS</button>:
         <button className={cls} disabled={pending||disabled} onClick={()=>void run(false)}>Check managed destination</button>}
     </div>
   </details>;

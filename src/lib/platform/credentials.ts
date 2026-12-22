@@ -461,6 +461,7 @@ export function platformCredentialBroker(db: Sql, options: PlatformCredentialOpt
       // Workspace is available here, so non-AWS lookups are tenant-scoped in SQL.
       const grant = req?.grant;
       if (!grant?.ws || !grant.op) throw new CredentialDeniedError("No usable capability grant.", { reason: "grant_invalid" });
+      if(grant.constraints?.customerStageDigest!==undefined||grant.aud?.startsWith("customer-stage:"))throw new CredentialDeniedError("Explicit releases do not use general provider sessions.",{reason:"grant_invalid"});
       const connection = await repos.connections.get(db, grant.ws, req.connectionId);
       const base = { workspaceId: grant.ws, operationId: grant.op, projectId: grant.proj, environmentId: grant.env, resourceId: grant.res, correlationId: grant.op };
       const deny = async (reason: DenialReason, message: string): Promise<never> => {

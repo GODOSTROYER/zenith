@@ -14,18 +14,19 @@ import type { AutonomyLevel } from "@/lib/policy";
 import { textArray } from "../sql";
 import { assertDefaultMcpProductTopology, assertFinalMcpProductTopology, captureMcpDeployAuthority, requiresMcpDeployAuthority, MCP_DEPLOY_AUTHORITY } from "./workflow-start-deploy-authority";
 
-export type WorkflowStartKind = "deploy" | "destroy" | "dayTwo" | "remediation" | "teardownReview" | "mixedParent";
+export type WorkflowStartKind = "deploy" | "destroy" | "dayTwo" | "remediation" | "teardownReview" | "mixedParent" | "explicitRelease";
 export type ScalarArguments = Readonly<Record<string, string | boolean>>;
 export const WORKFLOW_START_TYPES = Object.freeze({
   deploy: "infrastructureDeployWorkflow", destroy: "infrastructureDestroyWorkflow",
   dayTwo: "dayTwoOperationWorkflow", remediation: "remediationWorkflow", teardownReview: "teardownReviewWorkflow",
-  mixedParent: "mixedParentWorkflow",
+  mixedParent: "mixedParentWorkflow", explicitRelease: "explicitAwsReleaseWorkflow",
 });
 const FIELDS: Readonly<Record<WorkflowStartKind, readonly string[]>> = {
   deploy: ["workspaceId","operationId","projectId","environmentId","revisionId","deploymentId","connectionId","preApproved","build"],
   destroy: ["workspaceId","operationId","environmentId"], dayTwo: ["workspaceId","operationId","environmentId","capability"],
   remediation: ["workspaceId","operationId","environmentId","incidentId"], teardownReview: ["workspaceId","operationId"],
   mixedParent: ["workspaceId","operationId","environmentId","parentPlanId"],
+  explicitRelease: ["workspaceId","operationId","projectId","environmentId","deploymentId","revisionId"],
 };
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 const HEX = /^[a-f0-9]{64}$/;
@@ -134,7 +135,12 @@ function bind(request: StartRequest, op: Operation): StartBinding {
     || digest(op.proposal.input ?? null) !== op.input_digest || (op.workflow_id !== null && op.workflow_id !== workflowId(request))) return refuse();
   const args = request.arguments, input = op.proposal.input;
   if (request.kind !== "teardownReview" && args.environmentId !== op.environment_id) return refuse();
-  if (request.kind === "deploy") {
+  // A native explicit AWS release cannot be downgraded to a generic apply or reach its old apply-before-build workflow.
+  if ((input?.executionProtocol === "explicit-v1") !== (request.kind === "explicitRelease")) return refuse();
+  if (request.kind === "explicitRelease") {
+    if (op.capability !== "deployment.deploy" || op.principal.kind !== "user" || args.projectId !== op.project_id
+      || args.deploymentId !== input?.deploymentId || args.revisionId !== input?.revisionId) return refuse();
+  } else if (request.kind === "deploy") {
     // A mixed parent operation is a deploy-capability proposal that only the parent workflow may run (PROD-MIX-02): never the single-provider deploy workflow.
     if (input?.mixedParentPlanId !== undefined || input?.mixedParentReviewOf !== undefined) return refuse();
     if (!["deployment.deploy","deployment.rollback","infrastructure.apply"].includes(op.capability)
@@ -336,6 +342,12 @@ async function preparePrivate(sql:Sql,input:StartRequest,isolatedDependencies?:A
     if (sourceRequired && !owningProduct) return refuse();
     const source = sourceRequired ? await currentMcpAuthority(tx, op) : undefined;
     const {proof,settings}=await approval(tx,op,isolatedDependencies);
+    if (request.kind === "explicitRelease") {
+      const {assertReleaseStartAuthority}=await import("@/lib/beta/execution-protocol/worker-authority");
+      const a=request.arguments;
+      await assertReleaseStartAuthority(tx,{workspaceId:id(a.workspaceId),projectId:id(a.projectId),environmentId:id(a.environmentId),
+        operationId:id(a.operationId),deploymentId:id(a.deploymentId),revisionId:id(a.revisionId)},request.namespace,request.endpointDigest,request.taskQueue);
+    }
     if (sourceRequired && !isolatedDependencies) {
       try { await assertFinalMcpProductTopology(sql, tx); } catch { return refuse(); }
     }
@@ -379,6 +391,12 @@ async function claimPrivate(sql:Sql,input:StartRequest,isolatedDependencies?:Aut
     const source = sourceRequired ? await currentMcpAuthority(tx, op) : undefined;
     // No caller proof/callback: resolve the actual broker after the last lock wait.
     const {proof,settings}=await approval(tx,op,isolatedDependencies);
+    if (request.kind === "explicitRelease") {
+      const {assertReleaseStartAuthority}=await import("@/lib/beta/execution-protocol/worker-authority");
+      const a=request.arguments;
+      await assertReleaseStartAuthority(tx,{workspaceId:id(a.workspaceId),projectId:id(a.projectId),environmentId:id(a.environmentId),
+        operationId:id(a.operationId),deploymentId:id(a.deploymentId),revisionId:id(a.revisionId)},request.namespace,request.endpointDigest,request.taskQueue);
+    }
     if (sourceRequired && !isolatedDependencies) {
       try { await assertFinalMcpProductTopology(sql, tx); } catch { return refuse(); }
     }

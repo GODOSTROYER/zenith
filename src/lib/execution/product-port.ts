@@ -125,7 +125,7 @@ function ownedDeployment(workspaceId: string, environmentId: string, deploymentI
   const d = q.deployment(deploymentId);
   const env = d ? q.environment(d.environmentId) : undefined;
   const project = env ? q.project(env.projectId) : undefined;
-  if (!d || d.guidedReviewHeld || d.environmentId !== environmentId || !project || project.workspaceId !== workspaceId) {
+  if (!d || d.guidedReviewHeld || d.executionProtocol === "explicit-v1" || d.environmentId !== environmentId || !project || project.workspaceId !== workspaceId) {
     throw new ProductNotFoundError("deployment_not_found", "The deployment was not found in this environment.");
   }
   return d;
@@ -133,7 +133,7 @@ function ownedDeployment(workspaceId: string, environmentId: string, deploymentI
 
 // A held snapshot grants no executor capability, even when a caller supplies only the revision.
 function isHeldRevision(projectId: string, revisionId: string): boolean {
-  return db().deployments.some((d) => d.projectId === projectId && d.revisionId === revisionId && d.guidedReviewHeld === true);
+  return db().deployments.some((d) => d.projectId === projectId && d.revisionId === revisionId && (d.guidedReviewHeld === true || d.executionProtocol === "explicit-v1"));
 }
 
 function setDeploymentStatus(d: Deployment, status: DeploymentStatus, at: string): Promise<void> {

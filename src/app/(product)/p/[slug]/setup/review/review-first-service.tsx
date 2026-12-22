@@ -37,13 +37,15 @@ import { money } from "@/lib/view/cost";
 import { serviceKindOf } from "@/lib/view/service-kind";
 import { deployControl, reviewCardModel } from "@/lib/view/setup-first-service";
 import { LinkButton } from "../_parts/link-button";
+import {LocalManagedChoice} from "./local-managed-choice";
+import {ExecutionRequest} from "./execution-request";
 import { LocalReleaseRehearsal } from "./local-release-rehearsal";
 import { ReviewRepositoryChecks } from "./repository-checks";
 
 /** How long a just-added node may be missing from the payload before "nothing to deploy" is the truth. */
 const ADDED_GRACE_MS = 8000;
 
-export function ReviewFirstService({localRehearsal=false}:{localRehearsal?:boolean}={}) {
+export function ReviewFirstService({localRehearsal=false,privateAws=false,executionEnabled=false}:{localRehearsal?:boolean;privateAws?:boolean;executionEnabled?:boolean}={}) {
   const { data, env, projectId } = useSelectedEnv();
   const { boot } = useShell();
   const href = useProjectHref();
@@ -85,6 +87,10 @@ export function ReviewFirstService({localRehearsal=false}:{localRehearsal?:boole
   const envId = env?.id;
   const deployedRevisionId = env?.deployedRevisionId ?? null;
   const connectionId = env?.connectionId;
+  const [destinationBusyKey,setDestinationBusyKey]=useState<string>();
+  const destinationKey=JSON.stringify([boot?.workspace?.id,boot?.user?.id,boot?.role,projectId,envId,env?.connectionId,env?.managementMode]);
+  const destinationBusy=destinationBusyKey===destinationKey;
+  const awsEntry=privateAws && (env?.target?.provider==="aws" || boot?.connections.some(c=>c.id===connectionId&&c.provider==="aws"));
   const environmentHash = env ? contentHash(env) : undefined;
   const manifestHash = data.manifestHash;
   const cardToken = envId ? data.deployReviewTokens?.[envId] : undefined;
@@ -93,7 +99,7 @@ export function ReviewFirstService({localRehearsal=false}:{localRehearsal?:boole
   const plan = checked?.key === cardKey ? checked.plan : undefined;
   const planError = !cardToken ? "The project has not supplied a current review. Refresh to load the latest draft." : checked?.key === cardKey ? checked.error : undefined;
   useEffect(() => {
-    if (!envId || !connectionId || !environmentHash || !manifestHash || !cardToken) return;
+    if (awsEntry || !envId || !connectionId || !environmentHash || !manifestHash || !cardToken) return;
     let alive = true;
     planAction("deploy.plan", {
       scope: { projectId, environmentId: envId },
@@ -111,7 +117,7 @@ export function ReviewFirstService({localRehearsal=false}:{localRehearsal?:boole
         setChecked({ key: cardKey, error: `${message}${fix ? ` ${fix}` : ""}` });
       });
     return () => { alive = false; };
-  }, [cardKey, cardToken, projectId, envId, manifestHash, deployedRevisionId, connectionId, environmentHash]);
+  }, [awsEntry, cardKey, cardToken, projectId, envId, manifestHash, deployedRevisionId, connectionId, environmentHash]);
 
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
@@ -203,7 +209,7 @@ export function ReviewFirstService({localRehearsal=false}:{localRehearsal?:boole
 
   const deploy = async () => {
     const token = plan?.reviewedDeployment?.token;
-    if (sending.current || control.disabled || !token) return;
+    if (awsEntry || destinationBusy || sending.current || control.disabled || !token) return;
     sending.current = true;
     setBusy(true);
     setFailure(undefined);
@@ -247,11 +253,11 @@ export function ReviewFirstService({localRehearsal=false}:{localRehearsal?:boole
               </LinkButton>
             }
             primary={
-              <Button
+              awsEntry ? undefined : <Button
                 variant="primary"
                 size="md"
                 busy={busy}
-                disabled={control.disabled}
+                disabled={control.disabled||destinationBusy}
                 disabledReason={control.disabledReason}
                 data-tour="deploy-service"
                 onClick={deploy}
@@ -260,7 +266,7 @@ export function ReviewFirstService({localRehearsal=false}:{localRehearsal?:boole
               </Button>
             }
           />
-          {control.disabled && control.disabledReason && !control.awaitingTyping && (
+          {!awsEntry && control.disabled && control.disabledReason && !control.awaitingTyping && (
             <p className="text-center text-[13px] text-ink-mute">{control.disabledReason}</p>
           )}
         </div>
@@ -338,6 +344,15 @@ export function ReviewFirstService({localRehearsal=false}:{localRehearsal?:boole
         </div>
       </DetailCard>
 
+      {privateAws && executionEnabled && !localRehearsal && boot?.auth?.configured===true && boot.user?.id && boot.workspace?.id===data.project.workspaceId &&
+        data.project.id===projectId && env.projectId===projectId && boot.role==="admin" &&
+        (!env.connectionId || boot.connections.some(c=>c.id===env.connectionId&&c.workspaceId===boot.workspace.id&&c.provider==="sandbox")) &&
+        <div className="mt-4"><LocalManagedChoice key={JSON.stringify([boot.workspace.id,boot.user.id,boot.role,projectId,env.id,environmentHash])} hosted
+         scope={{workspaceId:boot.workspace.id,principalId:boot.user.id,projectId,environmentId:env.id}} disabled={busy} invalidateReview={()=>setChecked(undefined)}
+         onSelected={refresh} onBusy={pending=>setDestinationBusyKey(key=>pending?destinationKey:key===destinationKey?undefined:key)}/></div>}
+      {awsEntry && <div className="mt-4">{boot?.user?.id && boot?.auth.configured===true && boot.workspace?.id===data.project.workspaceId && data.project.id===projectId && env.projectId===projectId && (boot.role==="admin"||boot.role==="editor") ?
+        <ExecutionRequest key={JSON.stringify([boot.user.id,boot.role,env.id,projectId,cardKey])} gateOpen={executionEnabled&&!destinationBusy} envName={env.name} slug={data.project.slug}
+        scope={{workspaceId:boot.workspace.id,principalId:boot.user.id,projectId,environmentId:env.id}} /> : <p>Workspace deployment access is required.</p>}</div>}
       <ReviewRepositoryChecks workspaceId={data.project.workspaceId} projectId={projectId} environmentId={env.id}
         draftHash={manifestHash} services={working.services} admin={boot?.role === "admin"} />
       {localRehearsal && boot?.auth?.configured===true && boot.user?.id && boot.workspace?.id && boot.workspace.id===data.project.workspaceId &&
@@ -345,7 +360,7 @@ export function ReviewFirstService({localRehearsal=false}:{localRehearsal?:boole
         (boot.role==="admin"||boot.role==="editor") && <LocalReleaseRehearsal
           key={JSON.stringify([boot.workspace.id,boot.user.id,boot.role,projectId,env.id,cardKey])}
           scope={{workspaceId:boot.workspace.id,principalId:boot.user.id,projectId,environmentId:env.id}} historyHref={href("deploys")} projectSlug={data.project.slug} canSelectManaged={boot.role==="admin"} />}
-      {(control.approvalNote || control.needsTyping || failure) && (
+      {!awsEntry && (control.approvalNote || control.needsTyping || failure) && (
         <div className="mt-4 space-y-3">
           {control.approvalNote && (
             <Callout tone="info" compact>

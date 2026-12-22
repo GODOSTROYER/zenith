@@ -25,7 +25,14 @@ export async function readCustomerReleaseWitness(tx:Pick<Sql,"query">,scope:AwsB
   if(installed.length!==1||installed[0].installed!==true)return null;
   const rows=await tx.query<{receipt:unknown}>("select zenith_beta_customer.read_witness($1,$2,$3) as receipt",[workspaceId,projectId,environmentId]);
   if(rows.length!==1)return null;
-  const parsed=raw.safeParse(rows[0].receipt);if(!parsed.success)return null;
+  return customerReleaseWitnessOf(scope,rows[0].receipt);
+}
+
+/** Same native frame validator for the current release record and the separate admin-only
+ * pristine destination proposal. A candidate may NEVER be used at execution. */
+export function customerReleaseWitnessOf(scope:AwsBetaScope,frame:unknown):CustomerReleaseWitness|null{
+  const {workspaceId,projectId,environmentId}=scope;
+  const parsed=raw.safeParse(frame);if(!parsed.success)return null;
   const {target,controlAccount,managedAccount,checkedAt,validUntil,...facts}=parsed.data;
   if(target.workspaceId!==workspaceId||target.projectId!==projectId||target.environmentId!==environmentId||
     new Set([target.accountId,controlAccount,managedAccount]).size!==3||Date.parse(validUntil)<=Math.max(Date.parse(checkedAt),Date.now()))return null;

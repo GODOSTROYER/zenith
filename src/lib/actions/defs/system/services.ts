@@ -94,7 +94,7 @@ manifestAction<AddService>({
         const previous = existing.source;
         if (existing.kind !== kind || previous.type !== "git" || previous.repo !== source.repo || previous.ref !== source.ref ||
           previous.dockerfile !== source.dockerfile || previous.contextDir !== source.contextDir || previous.contextDigest !== source.contextDigest ||
-          (input.port !== undefined && existing.port !== input.port))
+          (input.port !== undefined && existing.port !== input.port) || (input.healthPath !== undefined && existing.healthPath !== input.healthPath))
           return refuse("A service for this GitHub import already exists with different source or build settings. Review the existing draft; nothing was overwritten.");
         return { next, what: `Keeps existing draft service "${existing.name}"`, data: { serviceId: existing.id, name: existing.name, alreadyImported: true } };
       }

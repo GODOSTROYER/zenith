@@ -131,4 +131,5 @@ export const REGISTERED_WORKFLOW_TYPES = [
   "criticalMaintenanceWorkflow",
   "codingAgentRunWorkflow",
   "mixedParentWorkflow",
+  "explicitAwsReleaseWorkflow",
 ] as const;

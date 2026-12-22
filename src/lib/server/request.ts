@@ -178,6 +178,8 @@ export interface RouteOptions {
   accountGuidePreferenceWrite?: true;
   /** Only the explicitly enabled loopback rehearsal POST: ledger-only; no provider boot or membership adoption. */
   localReleaseRehearsalWrite?: true;
+  /** Native explicit intake only. A separate outbox, not a request-side runtime boot, owns all provider work. */
+  betaExecutionIntakeWrite?: true;
   /** Transport-specific error body, including refusals before the handler. */
   errorResponse?: (error: unknown) => Response | undefined;
   /**
@@ -267,7 +269,10 @@ export function route<P extends Record<string, string> = Record<string, string>>
         const localRehearsalWrite=options.localReleaseRehearsalWrite===true && !access && req.method==="POST" && req.nextUrl.pathname==="/api/beta/release-rehearsal" &&
           (await import("@/lib/beta/local-release-rehearsal")).localReleaseRehearsalEnabled();
         if(options.localReleaseRehearsalWrite&&!localRehearsalWrite) throw new ApiError("Unavailable rehearsal operation.",403);
-        if (!guidePreferenceWrite && !localRehearsalWrite && (!options.storedRecordReadOnly || req.method.toUpperCase() !== "GET")) {
+        const executionIntakeWrite=options.betaExecutionIntakeWrite===true && !access && req.method==="POST" && req.nextUrl.pathname==="/api/beta/execution-requests" &&
+          (await import("@/lib/beta/execution-ingress")).executionIngress()?.origin===req.nextUrl.origin;
+        if(options.betaExecutionIntakeWrite&&!executionIntakeWrite) throw new ApiError("Unavailable execution request.",403);
+        if (!guidePreferenceWrite && !localRehearsalWrite && !executionIntakeWrite && (!options.storedRecordReadOnly || req.method.toUpperCase() !== "GET")) {
           const { ensureBoot } = await import("@/lib/server/boot");
           await ensureBoot();
         }
@@ -289,7 +294,7 @@ export function route<P extends Record<string, string> = Record<string, string>>
             // browser membership helpers (which can accept invitations).
             if (options.existingMembershipRead && (req.method !== "GET" || !options.storedRecordReadOnly || access))
               throw new ApiError("This is a browser-only, read-only endpoint.", 403);
-            const state: RequestState = { ...(access ? { user: null } : await resolveRequest(req, options.existingMembershipRead || guidePreferenceWrite || localRehearsalWrite)), snapshot };
+            const state: RequestState = { ...(access ? { user: null } : await resolveRequest(req, options.existingMembershipRead || guidePreferenceWrite || localRehearsalWrite || executionIntakeWrite)), snapshot };
             // The workspace is known now: apply its rate and concurrency quota (throws BackpressureError).
             await scope!.bindWorkspace(state.workspace?.id);
             const result = await requestState.run(state, async () => {

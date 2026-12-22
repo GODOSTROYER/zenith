@@ -38,6 +38,8 @@ export interface HistoryScenario {
   activityCounts?: Record<string, number>;
   /** Actual completed results for activities whose failure the workflow may suppress. */
   completedActivityResults?: Record<string, Record<string, unknown>>;
+  /** Match each completed activity result to its actual scheduled stage; never infer retention from a final status. */
+  stageSequence?: {activity: string; expected: readonly (readonly [string,string])[]};
   /** Retry attempts are recorded by the fake wrapper, not separate scheduled events. */
   fakeActivityCounts?: Record<string, number>;
   run(h: Harness): Promise<WorkflowHandle[]>;
@@ -73,6 +75,46 @@ async function startAndWait(h: Harness, type: string, workflowId: string, arg: u
 }
 
 export const WORKFLOW_HISTORY_SCENARIOS: readonly HistoryScenario[] = [
+  {
+    id: "explicit-release-observed-stages",
+    workflowType: WORKFLOW_TYPES.explicitRelease,
+    covers: "synthetic ordered build, publish, provision, rollout and independently verified stage results; no provider",
+    outcome: { result: { state: "verified" } },
+    activityCounts: { advanceExplicitRelease: 5, markExplicitReconciliation: 0 },
+    run: (h) => {
+      let ordinal = 0;
+      const steps = ["build", "publish", "provision", "rollout", "verify"];
+      install(h, { advanceExplicitRelease: async (i: {stage: string}) =>
+        i.stage === steps[ordinal++] ? "observed" : "reconciliation_required", markExplicitReconciliation: async () => undefined });
+      return h.run(async () => {
+        const operationId = uniqueId("ope");
+        return [await startAndWait(h, WORKFLOW_TYPES.explicitRelease, WORKFLOW_ID(operationId), {
+          workspaceId: "ws-1", projectId: "proj-1", environmentId: "env-1",
+          deploymentId: "deployment-1", revisionId: "revision-1", operationId,
+        })];
+      });
+    },
+  },
+  {
+    id: "explicit-release-retained-rollback",
+    workflowType: WORKFLOW_TYPES.explicitRelease,
+    covers: "synthetic retained build and publish checks, followed by new provision, rollout and verification on an independent restore operation; no provider",
+    outcome: { result: { state: "verified" } },
+    activityCounts: { advanceExplicitRelease: 5, markExplicitReconciliation: 0 },
+    stageSequence: { activity: "advanceExplicitRelease", expected: [["build","retained"],["publish","retained"],["provision","observed"],["rollout","observed"],["verify","observed"]] },
+    run: (h) => {
+      install(h, { advanceExplicitRelease: async ({stage}: {stage:string}) =>
+        stage === "build" || stage === "publish" ? "retained" : "observed",
+        markExplicitReconciliation: async () => undefined });
+      return h.run(async () => {
+        const operationId = uniqueId("restore");
+        return [await startAndWait(h, WORKFLOW_TYPES.explicitRelease, WORKFLOW_ID(operationId), {
+          workspaceId: "ws-1", projectId: "proj-1", environmentId: "env-1", operationId,
+          deploymentId: "restored-deployment", revisionId: "restored-revision",
+        })];
+      });
+    },
+  },
   {
     id: "deploy-happy-build",
     workflowType: WORKFLOW_TYPES.deploy,

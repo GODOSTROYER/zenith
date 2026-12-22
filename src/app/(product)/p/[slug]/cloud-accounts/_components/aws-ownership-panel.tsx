@@ -35,7 +35,8 @@ function NamedAccounts({model,healthHref,onSelect}:{model:AwsOwnershipModel;heal
 }
 
 /** Present only authorized actions. Merely viewing an account never selects or deploys it. */
-export function AwsOwnershipPanel({model,connectHref,healthHref,onSelect}:{
+export function AwsOwnershipPanel({model,connectHref,healthHref,onSelect,managedReviewHref}:{
+  managedReviewHref?:string;
   model:AwsOwnershipModel;connectHref:string;healthHref:(id:string)=>string;onSelect:(id:string)=>void;
 }) {
   const groupId = useId();
@@ -64,10 +65,10 @@ export function AwsOwnershipPanel({model,connectHref,healthHref,onSelect}:{
         </div>
         {!empty && <NamedAccounts model={model} healthHref={healthHref} onSelect={onSelect}/>}
       </section>
-      <button type="button" disabled className="flex w-full cursor-not-allowed items-center gap-3 border-t border-line px-5 py-3 text-left text-ink-mute sm:px-6">
+      {managedReviewHref?<Link href={managedReviewHref} className="flex items-center gap-3 border-t border-line px-5 py-3 text-ink focus-visible:outline-2 sm:px-6"><Mark kind="zenith" size={20}/><span className="flex-1 text-sm font-medium">Zenith-managed AWS</span><span className="text-xs">Review a managed destination</span></Link>:<button type="button" disabled className="flex w-full cursor-not-allowed items-center gap-3 border-t border-line px-5 py-3 text-left text-ink-mute sm:px-6">
         <span aria-hidden="true" className="inline-flex h-6 w-6 shrink-0 items-center justify-center opacity-65 saturate-0"><Mark kind="zenith" size={20}/></span>
         <span className="min-w-0 flex-1 text-sm font-medium">Zenith-managed AWS</span><span className="text-xs">Unavailable in beta</span>
-      </button>
+      </button>}
       </section>
       {model.upcoming.length>0 && <section aria-labelledby={groupId+"-title"} className="border-t border-line bg-bg2 px-5 py-3.5 sm:px-6">
         <div className="flex items-center justify-between gap-3"><h3 id={groupId+"-title"} className="text-xs font-medium text-ink-mute">Other providers</h3><span id={groupId+"-availability"}><Chip tone="neutral">Coming soon</Chip></span></div>

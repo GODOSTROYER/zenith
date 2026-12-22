@@ -27,6 +27,7 @@ import { ApprovalView } from "./approval-view";
 import { ResultView } from "./result-view";
 import { CompactRunView, RunView } from "./run-view";
 import { InspectionView } from "./inspection-view";
+import {ExplicitReleaseView} from "@/components/deploy/run/explicit-release-view";
 import { HeldReleaseView } from "./held-release-view";
 import { StoppedView } from "./stopped-view";
 
@@ -117,7 +118,8 @@ function ScopedDeploymentPage({deploymentId,scope}:{deploymentId:string;scope:De
   const params = useSearchParams();
   const run = useDeploymentRun(deploymentId,scope);
   const held = run.deployment?.guidedReviewHeld === true;
-  const facts = useReleaseFacts(held ? null : run.deployment);
+  const explicit=run.deployment?.executionProtocol==="explicit-v1";
+  const facts = useReleaseFacts(held||explicit ? null : run.deployment);
   const requested=!!params.get("section");
 
   if (!run.deployment || run.error) {
@@ -128,6 +130,7 @@ function ScopedDeploymentPage({deploymentId,scope}:{deploymentId:string;scope:De
   const intent=inspectionIntent(params,deployment.environmentId);
   if (deployment.id!==deploymentId || deployment.projectId!==scope.projectId || !scope.environmentIds.includes(deployment.environmentId) || intent==="invalid") return <MissingState error={{status:404}} onRetry={run.refresh} requested={requested}/>;
   if (held) return <HeldReleaseView key={JSON.stringify([deployment.id,deployment.revisionId,deployment.status])} deployment={deployment} scope={scope} intent={intent} refresh={run.refresh}/>;
+  if (explicit) return <ExplicitReleaseView deployment={deployment}/>;
   if (!facts || deployment.projectId!==facts.projectId || facts.environment?.id!==deployment.environmentId || facts.environment?.projectId!==facts.projectId) return <MissingState error={{status:404}} onRetry={run.refresh} requested={requested}/>;
   if(intent==="recovery"&&!canInspectRecovery(deployment,facts.environment))
     return <UnavailableRecovery href={releaseLinks(facts.slug,deployment.environmentId,deployment.id).returnToSummary}/>;

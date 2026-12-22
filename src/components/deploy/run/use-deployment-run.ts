@@ -77,7 +77,7 @@ export function useDeploymentRun(deploymentId: string,scope?:DeploymentRunScope)
   const queued = useRef<RunLogLine[]>([]);
   const highSeq=useRef(-1), allowed=useRef(false);
   const held=selected?.guidedReviewHeld===true;
-  const streamAllowed=!!selected&&!held&&!scope?.readOnly&&!TERMINAL.has(selected.status)&&!(patch.status&&TERMINAL.has(patch.status));
+  const streamAllowed=!!selected&&selected.executionProtocol!=="explicit-v1"&&!held&&!scope?.readOnly&&!TERMINAL.has(selected.status)&&!(patch.status&&TERMINAL.has(patch.status));
   useLayoutEffect(()=>{allowed.current=streamAllowed;return()=>{allowed.current=false;};},[streamAllowed]);
   const flushTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 

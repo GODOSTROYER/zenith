@@ -122,6 +122,11 @@ MIGRATIONS=(
   "0038_beta_release_observations.sql"
   "0039_managed_aws_assignment.sql"
   "0040_beta_customer_target_authority.sql"
+  "0041_explicit_execution.sql"
+  "0042_beta_execution_configuration.sql"
+  "0043_verified_release_observations.sql"
+  "0044_beta_customer_execution.sql"
+  "0045_managed_execution_qualification.sql"
 )
 
 if [ -z "${SUPABASE_DB_URL:-}" ]; then

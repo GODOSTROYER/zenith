@@ -1,3 +1,4 @@
+import {customerWorkflowRef,customerStageAudience} from '@/lib/beta/customer-execution/workflow-ref';
 /**
  * Worker adapter over the capability broker's SAME evaluation/signing pipeline.
  * Read grants may only attenuate to plan/observe. Mutation grants require a
@@ -8,6 +9,7 @@
  * policy and approval checks; exact reviewed targets are signed server-side.
  */
 import { randomUUID } from "node:crypto";
+import type {StageClaim} from "@/lib/beta/execution-protocol/contracts";
 import { platformBroker, isDefaultPlatformBrokerFor, type Broker } from "@/lib/capabilities/platform";
 import { capability, isCapability } from "@/lib/capabilities/catalog";
 import { loadDestroyPlan } from "@/lib/capabilities/destroy-plan";
@@ -82,6 +84,28 @@ export async function isDefaultCurrentDispatchRequirement(snapshot: unknown, sql
     && await readCurrentDispatchRequirement(snapshot, sql, workspaceId, operationId) !== undefined;
 }
 
+// Exact JS object identity, not caller JSON or a workflow argument. No general bearer escapes the specialized scope.
+const scopedCustomerRequests=new WeakMap<object,{db:Sql;op:string;fence:number;cap:string;aud:string;digest:string}>();
+/** The only explicit release grant origin. Returned value is an audit id/deadline, never a JWS.
+ * The worker still validates the stage before each AWS operation. It cannot present this grant
+ * to any ordinary provider driver. */
+export async function authorizeCustomerStageActivity(db:Sql,c:StageClaim,worker:string,write:boolean){
+ const {Context}=await import('@temporalio/activity');const a=Context.current().info;
+ if(c.mode!=='customer-owned'||!a.workflowExecution||a.workflowExecution.workflowId!=='op-'+c.operationId||a.workflowType!=='explicitAwsReleaseWorkflow'||a.activityType!=='advanceExplicitRelease')throw new StepFailedError('Explicit worker activity unavailable.');
+ const {readAuthorizedStage}=await import('@/lib/beta/execution-protocol/stages');
+ const {nativeFence,observedStart}=await import('@/lib/beta/execution-protocol/worker-authority');
+ const check=()=>db.tx(async tx=>!!await readAuthorizedStage(tx,c)&&!!await nativeFence(tx,c,worker)&&!!await observedStart(tx,customerWorkflowRef(c),a.workflowExecution!.runId));
+ if(!await check())throw new StepFailedError('Explicit execution authority unavailable.');
+ const {capability:cap,scopeDigest:d,audience:aud}=customerStageAudience(c,write);
+ const durationSec=Math.min(60,Math.floor((Date.parse(c.validUntil)-Date.now())/1000));if(durationSec<1)throw new StepFailedError('Explicit execution authority expired.');
+ const opts={capability:cap,durationSec};
+ scopedCustomerRequests.set(opts,{db,op:c.operationId,fence:c.operationFence,cap,aud,digest:d});
+ try{
+  const r=await createExecutionBroker(db).issueGrant(c.operationId,aud,{scope:'env:'+c.environmentId,fenceToken:c.operationFence},opts);
+  if(r.claims.aud!==aud||r.claims.constraints?.customerStageDigest!==d||!await check())throw new StepFailedError('Scoped activity grant unavailable.');
+  return {id:r.claims.jti,expiresAt:Math.min(r.claims.exp*1000,Date.parse(c.validUntil))};
+ }finally{scopedCustomerRequests.delete(opts);}
+}
 export function createExecutionBroker(db: Sql, getBroker: BrokerFactory = platformBroker): BrokerPort {
   const ops = createOperationsPort(db);
   const load = async (id: string): Promise<OperationRecord> => {
@@ -251,6 +275,12 @@ export function createExecutionBroker(db: Sql, getBroker: BrokerFactory = platfo
     issueGrant: (id, audience, fence, opts) => workerStoreScope(async () => {
       const op = await load(id);
       if (op.status !== "running") throw new StepFailedError("Only a running operation can receive an activity grant.");
+      const proposal=op.proposal as {input?:{executionProtocol?:unknown}}|null;
+      // The ordinary worker grant is much broader than one fenced, externally recorded stage.
+      const origin=opts?scopedCustomerRequests.get(opts):undefined;
+      if(proposal?.input?.executionProtocol==="explicit-v1"){
+       if(!origin||origin.db!==db||getBroker!==platformBroker||origin.op!==op.id||origin.fence!==fence?.fenceToken||origin.cap!==opts?.capability||origin.aud!==audience) throw new StepFailedError("Explicit releases do not accept general activity grants.");
+      }else if(origin)throw new StepFailedError("Scoped activity grant requires an explicit release.");
       const cap = opts?.capability ?? op.capability;
       const secretSync = cap === "secret.write" && ["deployment.deploy", "infrastructure.apply", "deployment.rollback"].includes(op.capability);
       if (!isCapability(cap) || (cap !== op.capability && !secretSync && !["infrastructure.plan", "infrastructure.observe"].includes(cap))) throw new StepFailedError("Requested grant does not attenuate this operation.");
@@ -259,6 +289,7 @@ export function createExecutionBroker(db: Sql, getBroker: BrokerFactory = platfo
       // a caller flag or an operation match cannot originate this active held-attempt capability.
       const cleanupOrigin=cap==="infrastructure.destroy"?await readNativeCleanupOwnerGrantOrigin(db,id,cap,audience,fence):undefined;
       const broker = await getBroker();
+      if(origin&&!isDefaultPlatformBrokerFor(broker,db)) throw new StepFailedError("Scoped activity requires the canonical operation store.");
       const facts = cap === op.capability || secretSync ? await latestFacts(op) : undefined;
       const replicaRepair = cap === "drift.repair";
       const bindingDigest = replicaRepair ? await repairReview(op) : undefined;
@@ -284,6 +315,10 @@ export function createExecutionBroker(db: Sql, getBroker: BrokerFactory = platfo
         await repos.leases.assertFence(db, fence.scope, fence.fenceToken);
       }
       let constraints = decision.constraints;
+      if(origin){
+       if(Object.keys(constraints??{}).some(k=>k!=="grantDurationSec")) throw new StepFailedError("Scoped activity cannot enforce that policy restriction.");
+       constraints={...constraints,customerStageDigest:origin.digest};
+      }
       if (replicaRepair) {
         if (decision.outcome !== "require_approval" || !decision.approval) throw new StepFailedError("Replica repair requires current human approval.");
         // Unknown restrictions cannot be ignored by this narrowly scoped adapter.

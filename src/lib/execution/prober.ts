@@ -144,7 +144,7 @@ const safeCode = (err: unknown): string | undefined => {
  * `ca` and `port` exist so tests can talk to a local TLS server with its own certificate;
  * production wiring passes neither (system trust store, port 443).
  */
-export function httpsTransport(opts: { ca?: string | Buffer | (string | Buffer)[]; port?: number } = {}): ProbeTransport {
+export function httpsTransport(opts: { ca?: string | Buffer | (string | Buffer)[]; port?: number; albTraceRoot?: string } = {}): ProbeTransport {
   return ({ ip, family, host, path, timeoutMs, maxBodyBytes }) =>
     new Promise<RawResponse>((resolve, reject) => {
       const started = performance.now();
@@ -162,7 +162,7 @@ export function httpsTransport(opts: { ca?: string | Buffer | (string | Buffer)[
         path,
         agent: false,
         servername: host,
-        headers: { Host: host, "User-Agent": "zenith-verify/1", Accept: "*/*", "Accept-Encoding": "identity", Connection: "close" },
+        headers: { ...(opts.albTraceRoot && /^1-[0-9a-f]{8}-[0-9a-f]{24}$/.test(opts.albTraceRoot) ? { "X-Amzn-Trace-Id": "Root=" + opts.albTraceRoot } : {}), Host: host, "User-Agent": "zenith-verify/1", Accept: "*/*", "Accept-Encoding": "identity", Connection: "close" },
         // Never resolve again: the address was resolved and validated once, before this call.
         lookup: (_hostname, options, callback) => {
           if ((options as { all?: boolean } | undefined)?.all) (callback as unknown as (e: null, a: { address: string; family: number }[]) => void)(null, [{ address: ip, family }]);

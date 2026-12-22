@@ -12,13 +12,20 @@ vi.mock("next/navigation",()=>({useSearchParams:()=>new URLSearchParams(state.qu
 vi.mock("next/link",()=>({default:({children,prefetch:_prefetch,...rest}:React.ComponentProps<"a">&{prefetch?:boolean})=><a {...rest}>{children}</a>}));
 vi.mock("@/components/deploy/run/use-deployment-run",()=>({useDeploymentRun:(_id:string,scope:{principalId:string;readOnly:boolean})=>(state.scopeCalls.push(scope),{deployment:state.hasData?{id:state.runId,projectId:state.project,environmentId:state.envId,status:state.status,revisionId:"r3",previousRevisionId:state.previous,createdAt:"2026-10-20T06:00:00.000Z",endedAt:"2026-10-20T06:02:00.000Z",actor:{type:"user",id:"u",name:"Demo"},steps:[],outputs:[],logs:[],changeSummary:"Edited site"}:null,error:state.readError?{status:403,message:"PRIVATE_SCOPE_DIAGNOSTIC"}:undefined,loading:state.loading,logs:[],streamOpen:false,refresh:vi.fn()})}));
 vi.mock("@/components/deploy/run/use-release-facts",()=>({useReleaseFacts:()=>({environment:{id:state.factsEnvId,projectId:state.factsProject,deployedRevisionId:state.live,name:"Staging"},envName:"Staging",isProd:false,envSimulated:false,revisionNumber:3,previousNumber:2,liveNumber:2,isLiveNow:state.live==="r3",outcome:{},slug:"portfolio",projectId:state.factsProject,title:"Attempt 3"})}));
-vi.mock("@/components/shell/shell-context",async orig=>({...await orig<typeof import("@/components/shell/shell-context")>(),useShell:()=>({boot:{user:{id:state.principal},workspace:{id:state.workspace},role:state.role},catalog:[]})}));
+vi.mock("@/components/shell/shell-context",async orig=>{
+ const scopedShell=()=>({boot:{user:{id:state.principal},workspace:{id:state.workspace},role:state.role},catalog:[]});
+ return {...await orig<typeof import("@/components/shell/shell-context")>(),useShell:scopedShell,useShellOptional:scopedShell};
+});
 vi.mock("@/components/shell/project-context",async orig=>({...await orig<typeof import("@/components/shell/project-context")>(),useProjectDataOptional:()=>({project:{id:"project",workspaceId:state.workspaceOfProject},environments:[{id:"env",projectId:"project"}]})}));
 vi.mock("@/components/shell/use-project-href",async orig=>({...await orig<typeof import("@/components/shell/use-project-href")>(),useProjectHref:()=>((path:string)=>"/p/portfolio/"+path)}));
 vi.mock("@/app/(product)/p/[slug]/deploys/[deploymentId]/release-details",()=>({useRecordedRelease:()=>({}),useReleaseDetails:()=>({estimates:{},snapshotsLoading:false,snapshotsUnavailable:false,approval:undefined}),ReleaseDetailsCard:()=>null}));
 vi.mock("@/app/(product)/p/[slug]/deploys/[deploymentId]/release-trace",()=>({ReleaseTrace:()=>null}));
 const render=()=> <main><DeploymentPage deploymentId="attempt"/><button>Other work</button></main>;
-beforeEach(()=>{seed();vi.stubGlobal("fetch",vi.fn(async(input,init)=>{const path=String(input),method=(init?.method??"GET").toUpperCase();if(method==="GET")state.reads.push(path);else state.writes.push(method+" "+path);return new Response(JSON.stringify({deploymentId:"attempt",view:"activity",origin:"engine-journal",lines:[]}),{status:200});}));});
+beforeEach(()=>{seed();vi.stubGlobal("fetch",vi.fn(async(input,init)=>{
+ const path=String(input),url=new URL(path,"http://fixture.invalid"),method=(init?.method??"GET").toUpperCase();if(method==="GET")state.reads.push(path);else state.writes.push(method+" "+path);
+ if(method==="GET" && url.pathname==="/api/deployments/attempt/logs")return Response.json({scope:{workspaceId:state.workspace,principalId:state.principal,role:state.role,projectId:"project",environmentId:"env",deploymentId:"attempt",revisionId:"r3"},deploymentId:"attempt",view:url.searchParams.get("view"),origin:"engine-journal",providerOutput:"not-collected",runStatus:state.status,buildStep:null,limited:false,partial:false,checkedAt:new Date().toISOString(),lines:[{seq:1,ts:"2026-10-20T06:00:31.000Z",stepId:"step-ready",stream:"info",line:"A recorded fixture note"}]});
+ return Response.json({error:{message:"Read not available."}},{status:404});
+}));});
 afterEach(()=>vi.unstubAllGlobals());
 it("builds distinct exact destinations and rejects duplicate/mismatching section bindings",()=>{
  const a=releaseLinks("my team","env/a","d/3",3);
@@ -39,7 +46,10 @@ it("direct recovery is a focused native heading with no preselected remedy, no p
 it.each(["failed","planning"])("journal intent on %s opens only the exact stored run and moves focus to its real heading",async status=>{
  state.status=status;state.query=route("log");const h=mount(render());await flush();const j=h.querySelector<HTMLElement>("h2#deployment-log")!;
  expect(j.textContent).toBe("Recorded run journal");expect(document.activeElement).toBe(j);expect(j.closest("section")?.hidden).toBe(false);
- expect(button(h,"Hide recorded run journal").getAttribute("aria-expanded")).toBe("true");expect(state.reads.some(s=>s.startsWith("/api/deployments/attempt/logs?view="))).toBe(true);
+ expect(button(h,"Hide recorded run journal").getAttribute("aria-expanded")).toBe("true");
+ const journal=state.reads.find(s=>s.startsWith("/api/deployments/attempt/logs?"));expect(journal).toBeTruthy();
+ expect(Object.fromEntries(new URL(journal!,"http://fixture.invalid").searchParams)).toEqual({view:"deployment",workspace:"ws",principal:"actor",project:"project",env:"env",revision:"r3"});
+ await flush();expect(text(h)).toContain("A recorded fixture note");expect(text(h)).toContain("1 loaded entry");
  expect(state.writes).toEqual([]);expect(h.querySelector("#deployment-recovery")).toBeNull();
 });
 it("an actor moving to another control while data loads is not displaced; authority loss flushes run details, not a raw diagnostic",async()=>{

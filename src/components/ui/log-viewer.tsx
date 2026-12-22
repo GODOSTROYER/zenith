@@ -1,6 +1,9 @@
 "use client";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Download, Search } from "lucide-react";
+import {RecordedLogViewer} from "./recorded-log-viewer";
+import {splitMatches} from "./log-matches";
+export {splitMatches} from "./log-matches";
 import { cx } from "@/lib/format";
 import { Button } from "./button";
 import { EmptyState } from "./empty-state";
@@ -21,6 +24,8 @@ export interface LogLine {
   line: string;
   /** ISO timestamp, rendered as a local time gutter when present */
   ts?: string;
+  /** Proven relationship to an explicitly failed step, not the severity of this message. */
+  fromFailedStep?: boolean;
 }
 
 export interface LogViewerProps {
@@ -30,6 +35,9 @@ export interface LogViewerProps {
   /** hard cap on rendered lines (oldest dropped) */
   maxLines?: number;
   emptyMessage?: string;
+  /** Archive-only empty title and optional read-window instruction, written by the scoped source. */
+  emptyTitle?: string;
+  recordedBounds?:string;
   /** accessible name for the log region, e.g. "api logs" */
   label?: string;
   /** filename for the download button; omit to hide the button */
@@ -70,26 +78,6 @@ function levelOf(line: string): Level | undefined {
   return raw as Level;
 }
 
-/**
- * Split a line around every case-insensitive occurrence of `needle`, so the
- * search can mark what it matched instead of leaving the reader to find it.
- * Exported for its test; the empty needle returns the line untouched.
- */
-export function splitMatches(line: string, needle: string): { text: string; hit: boolean }[] {
-  if (!needle) return [{ text: line, hit: false }];
-  const hay = line.toLowerCase();
-  const find = needle.toLowerCase();
-  const out: { text: string; hit: boolean }[] = [];
-  let at = 0;
-  for (let i = hay.indexOf(find); i !== -1; i = hay.indexOf(find, at)) {
-    if (i > at) out.push({ text: line.slice(at, i), hit: false });
-    out.push({ text: line.slice(i, i + needle.length), hit: true });
-    at = i + needle.length;
-  }
-  if (at < line.length) out.push({ text: line.slice(at), hit: false });
-  return out;
-}
-
 const localTime = (iso?: string) => {
   if (!iso) return "";
   const d = new Date(iso);
@@ -110,7 +98,11 @@ const localTime = (iso?: string) => {
  * The stream and level filters are built from the lines actually present, so
  * the control is never offered where it would do nothing.
  */
-export function LogViewer({
+export function LogViewer(props:LogViewerProps) {
+  if(props.recordedOutput)return <RecordedLogViewer {...props}/>;
+  return <LiveLogViewer {...props}/>;
+}
+function LiveLogViewer({
   lines,
   height = 320,
   maxLines = 500,

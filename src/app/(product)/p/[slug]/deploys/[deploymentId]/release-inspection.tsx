@@ -114,7 +114,7 @@ export function ReleaseInspection({ deployment: d, facts, logs, onRecovery, focu
 
       <section id={logId} aria-labelledby="deployment-log" hidden={!logsOpen} className="mb-8">
         <h2 id="deployment-log" ref={journalTitle} tabIndex={-1} className="mb-3 rounded-sm text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">Recorded run journal</h2>
-        {logsOpen && <DeploymentLogPanel key={d.id} deploymentId={d.id} />}
+        {logsOpen && <DeploymentLogPanel key={d.id} deploymentId={d.id} projectId={d.projectId} environmentId={d.environmentId} revisionId={d.revisionId} headingProvided />}
       </section>
       <TwoColumn
         asideLabel="Release details"

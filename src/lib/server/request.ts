@@ -170,6 +170,8 @@ export interface IntegrationRequestAccess {
 }
 
 export interface RouteOptions {
+  /** A GET that reads stored records only: no runtime registration, resume, jobs or provider initialization. Same admission/session/store/permissions. */
+  storedRecordReadOnly?: true;
   /** Transport-specific error body, including refusals before the handler. */
   errorResponse?: (error: unknown) => Response | undefined;
   /**
@@ -254,8 +256,10 @@ export function route<P extends Record<string, string> = Record<string, string>>
         }
         // Server-rendered reads also use context helpers. Only API handling
         // needs to load/resume the action and provider runtime.
-        const { ensureBoot } = await import("@/lib/server/boot");
-        await ensureBoot();
+        if (!options.storedRecordReadOnly || req.method.toUpperCase() !== "GET") {
+          const { ensureBoot } = await import("@/lib/server/boot");
+          await ensureBoot();
+        }
         // BEFORE the actor is resolved, and therefore before the handler: on
         // Postgres, `resolveRequest` is itself a store read.
         const snapshot = await prefetch(req, access);

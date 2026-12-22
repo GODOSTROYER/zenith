@@ -38,6 +38,10 @@ describe("selected deployment visual receipt",()=>{
     const secret="sk_live_unusableCredentialOnly";const n=receipt({...run,id:secret},releaseLinks("portfolio","staging",secret,3).journal,links.recovery);
     expect(n.querySelectorAll("a")).toHaveLength(0);expect(n.innerHTML).not.toContain(secret);
   });
+  it("keeps links for valid, long opaque attempt keys not suitable as copy",()=>{
+    const opaque="record-"+Array.from({length:80},(_,i)=>(i%16).toString(16)).join(""), l=releaseLinks("portfolio","staging",opaque,3);
+    const el=receipt({...run,id:opaque},l.journal,l.recovery);expect([...el.querySelectorAll("a")].map(a=>a.getAttribute("href"))).toEqual([l.journal,l.recovery]);expect(el.textContent).not.toContain(opaque);expect(el.querySelector("summary")?.textContent).toContain("…89abcdef");
+  });
   it("keeps a missing requested account unknown even when the current target is known",()=>{
     const n=document.createElement("div");n.innerHTML=renderToStaticMarkup(<AttemptTargetReceipt requested={unknown} current={{state:"recorded",label:"Studio Europe",provider:"AWS",region:"eu-west-1"}}/>);
     expect([...n.querySelectorAll("dt")].map(t=>t.textContent)).toEqual(["Requested for this attempt","Configured now"]);expect(n.querySelector("dd")?.textContent).toBe("Target not recorded for this attempt.");expect(n.querySelectorAll("dd")[1].textContent).toContain("Studio Europe");expect(n.querySelector("summary")?.textContent).toContain("Request not recorded");

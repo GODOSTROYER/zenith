@@ -26,7 +26,7 @@ export function EnvironmentState({ resources, drift, hasCursor = false }: { reso
     (r.runtime && freshness(r.runtime.observedAt ?? "", now) !== "recent"));
   const oldReport = matchingReport && freshness(matchingReport.computedAt, now) !== "recent";
 
-  return <section aria-label="Stored resource records" className="space-y-5">
+  return <section id="resource-records" tabIndex={-1} aria-label="Stored resource records" className="space-y-5">
     {(oldReading || oldReport) && <Callout tone="warn" title="Some stored readings may be stale">
       A timestamp is older than 15 minutes, missing, or cannot be trusted. Reloading rereads Zenith’s records, not the cloud.
     </Callout>}

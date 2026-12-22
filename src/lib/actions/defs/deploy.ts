@@ -533,7 +533,8 @@ defineAction<DeploymentApproval>({
     const profileBlock = env && privateDeployBlock(env);
     if (profileBlock) return { summary: "Approval cannot start a deployment.", blocked: profileBlock, details: [], warnings: [], costDeltaUsd: 0, risk: "high", requiresApproval: true };
     const retryBlock = await retryApprovalBlock(ctx, d, env);
-    if (d.guidedReviewHeld || d.executor === "workflow") {
+    if (d.retryOf && retryBlock) return { summary: "This retry is no longer safe to approve.", blocked: retryBlock, details: [], warnings: [], costDeltaUsd: 0, risk: "high", requiresApproval: true };
+    if (!d.retryOf && (d.guidedReviewHeld || d.executor === "workflow")) {
       const plan = await workflowApprovalPlan(ctx, d);
       if (separation.blocked) plan.blocked = separation.blocked;
       if (separation.selfApproved) plan.details.push("Self-approved (sole admin): recorded in the audit summary.");
@@ -577,16 +578,22 @@ defineAction<DeploymentApproval>({
         summary: "You started this production deployment, so someone else has to approve it.",
         error: separation.blocked,
       };
-    if (deployment.guidedReviewHeld || deployment.executor === "workflow") {
+    // A local retry must never fall through to a workflow, including across awaited storage reads.
+    const originalRetryId = deployment.retryOf;
+    if (originalRetryId) {
+      const retryBlock = await retryApprovalBlock(ctx, deployment, q.environment(deployment.environmentId));
+      if (retryBlock) return { ok: false, summary: "The retry is no longer safe to approve.", error: retryBlock };
+    } else if (deployment.guidedReviewHeld || deployment.executor === "workflow") {
       const result = await approveWorkflowDeployment(ctx, deployment, input.planDigest, input.semanticsDigest);
       if (result.ok && separation.selfApproved) result.summary += " Self-approved (sole admin).";
       return result;
     }
-    const retryBlock = await retryApprovalBlock(ctx, deployment, q.environment(deployment.environmentId));
-    if (retryBlock) return { ok: false, summary: "The retry is no longer safe to approve.", error: retryBlock };
     const engine = await getEngine();
-    if (deployment.retryOf) {
-      const stale = sandboxRetryRefusal(ctx, deployment, q.environment(deployment.environmentId), "approve");
+    if (originalRetryId || deployment.retryOf) {
+      const current = q.deployment(deployment.id);
+      if (!originalRetryId || !current || current.retryOf !== originalRetryId || current.revisionId !== deployment.revisionId)
+        return { ok: false, summary: "The retry record changed. Review the selected attempt again." };
+      const stale = sandboxRetryRefusal(ctx, current, q.environment(current.environmentId), "approve");
       if (stale) return { ok: false, summary: "The retry is no longer safe to approve.", error: stale };
     }
     const d = await engine.approve(deployment.id);

@@ -57,6 +57,16 @@ function transport(input:RequestInfo|URL,init?:RequestInit):Promise<Response>{
     const rows=u.searchParams.get("status")==="succeeded"?context.runs.filter(r=>r.status==="succeeded"):context.runs;
     return Promise.resolve(json({scope,deployments:rows,total:rows.length}));
   }
+  // Screen 15 extends the read-only recovery destination with one GET. This
+  // scoped AWS refusal may explain the option; it must not run or plan it.
+  const eligibility=/^\/api\/deployments\/([\w-]+)\/retry-eligibility$/.exec(u.pathname);
+  if(eligibility){
+    const run=context.runs.find(r=>r.id===eligibility[1]);
+    expect(run).toBeDefined();
+    for(const [k,v] of Object.entries({workspace:ws,principal:who,project:pid,env:eid,revision:run!.revisionId})) expect(u.searchParams.get(k)).toBe(v);
+    return Promise.resolve(json({scope:{...scope,principalId:who,role:"admin",deploymentId:eligibility[1],revisionId:run!.revisionId},
+      code:"unsupported-target",checkedAt:clock,validUntil:new Date(Date.parse(clock)+30000).toISOString()}));
+  }
   const detail=/^\/api\/deployments\/([\w-]+)$/.exec(u.pathname);
   if(detail){const wanted=detail[1],d=context.runs.find(r=>r.id===(state.wrongRun?recent:wanted));
     return Promise.resolve(d?json({scope:{...scope,deploymentId:wanted},deployment:state.foreignEnv?{...d,environmentId:"another-env"}:d}):json({error:{message:"Unavailable"}},404));}
@@ -66,8 +76,11 @@ function transport(input:RequestInfo|URL,init?:RequestInit):Promise<Response>{
     return Promise.resolve(json({error:{message:"No estimate for this recorded revision"}},404));
   if(u.pathname==="/api/projects/"+pid+"/audit"){expect(u.searchParams.get("env")).toBe(eid);return Promise.resolve(json({events:[]}));}
   const log=/^\/api\/deployments\/([\w-]+)\/logs$/.exec(u.pathname);
-  if(log){const id=log[1],view=u.searchParams.get("view");return Promise.resolve(json({deploymentId:id,view,origin:"workflow-journal",providerOutput:"not-collected",runStatus:"failed",buildStep:null,
-    limited:false,lines:[{seq:1,ts:clock,stepId:"s2",stream:"info",line:id===old?"Original attempt recorded":"Retry attempt recorded"}]}));}
+  if(log){const id=log[1],view=u.searchParams.get("view"),run=context.runs.find(d=>d.id===id);
+    expect(run).toBeDefined();
+    for(const [k,v] of Object.entries({workspace:ws,principal:who,project:pid,env:eid,revision:run!.revisionId}))expect(u.searchParams.get(k)).toBe(v);
+    return Promise.resolve(json({scope:{...scope,principalId:who,role:"admin",deploymentId:id,revisionId:run!.revisionId},deploymentId:id,view,origin:"workflow-journal",providerOutput:"not-collected",runStatus:"failed",buildStep:null,
+      checkedAt:clock,partial:false,limited:false,lines:[{seq:1,ts:clock,stepId:"s2",stream:"info",line:id===old?"Original attempt recorded":"Retry attempt recorded"}]}));}
   unknown.push(u.pathname);throw Error("Unexpected synthetic route: "+u.pathname);
 }
 let fetcher:ReturnType<typeof vi.fn<typeof transport>>;

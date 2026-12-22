@@ -3,7 +3,7 @@
  * Plan-first confirm: the dialog that fetches an ActionPlan, shows what will
  * happen and what it costs, and only then offers the button that does it.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect,useRef, useState, type ReactNode } from "react";
 import { Ban } from "lucide-react";
 import type { ActionPlan, ActionResult } from "@/lib/actions/core";
 import { ApiError, executeAction, planAction } from "@/lib/client/api";
@@ -11,6 +11,7 @@ import { useShell } from "@/components/shell/shell-context";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Chip } from "@/components/ui/chip";
+import {confirmedRetryRun,retryPlanPresentation} from "@/lib/view/retry-plan-presentation";
 import { expectsCreateReview,reviewedCreateInput,reviewedCreateKey } from "@/lib/view/environment-create-review";
 import { CostDelta } from "@/components/ui/cost-delta";
 import { Dialog } from "@/components/ui/dialog";
@@ -56,7 +57,7 @@ function BlockedNote({ children }: { children: ReactNode }) {
 }
 
 /** The plan itself, inside the confirm dialog below. Not used anywhere else. */
-function PlanBody({ plan,createRecord=false,targetChange=false }: { plan: ActionPlan;createRecord?:boolean;targetChange?:boolean }) {
+function PlanBody({ plan,createRecord=false,targetChange=false,localRetry=false }: { plan: ActionPlan;createRecord?:boolean;targetChange?:boolean;localRetry?:boolean }) {
   const { boot } = useShell();
   const shortfall = roleShortfall(plan.requiredRole, boot?.role);
   const receipt=createRecord ? plan.reviewedEnvironmentCreate : undefined;
@@ -80,7 +81,8 @@ function PlanBody({ plan,createRecord=false,targetChange=false }: { plan: Action
       <div className="flex flex-wrap items-center gap-2">
         {!createRecord && !targetChange && <RiskBadge level={plan.risk} />}
         {plan.requiredRole && ((!createRecord && !targetChange) || shortfall) && <RoleChip required={plan.requiredRole} shortfall={shortfall} />}
-        {!createRecord && !targetChange && <Chip tone={plan.costDeltaUsd === 0 ? "neutral" : plan.costDeltaUsd > 0 ? "warn" : "ok"}>
+        {localRetry && !plan.blocked && <Chip tone="neutral">Local simulation</Chip>}
+        {!createRecord && !targetChange && !localRetry && <Chip tone={plan.costDeltaUsd === 0 ? "neutral" : plan.costDeltaUsd > 0 ? "warn" : "ok"}>
           <CostDelta usd={plan.costDeltaUsd} bare /> est./mo
         </Chip>}
         {plan.requiresApproval && <Chip tone="prod">Approval required</Chip>}
@@ -112,6 +114,8 @@ export interface ActionConfirmProps {
   title: string;
   description?: ReactNode;
   confirmLabel: string;
+  /** Optional live scope/expiry guard before an explicit confirmation; never replaces server validation. */
+  beforeConfirm?:()=>boolean;
   danger?: boolean;
   /** when set, the operator must type this exact string to enable confirm */
   typeToConfirm?: string;
@@ -144,12 +148,16 @@ export function ActionConfirm({
   title,
   description,
   confirmLabel,
+  beforeConfirm,
   danger,
   typeToConfirm,
   children,
   blockedFix,
   onDone,
 }: ActionConfirmProps) {
+  const retry=actionId==="deploy.retry";
+  const submitting=useRef(false);
+  const retryFailure=()=>new Error("Zenith could not confirm this retry. Close the review and check the recorded attempt again.");
   const toasts = useSafeToasts();
   const refresh = useRefreshAfterAction();
   const [plan, setPlan] = useState<ActionPlan>();
@@ -166,12 +174,12 @@ export function ActionConfirm({
     setError(undefined);
     setTyped("");
     planAction(actionId, { input: JSON.parse(inputKey), scope: JSON.parse(scopeKey) })
-      .then((p) => alive && setPlan(p))
-      .catch((e: unknown) => alive && setError(e));
+      .then((p) => alive && setPlan(retry ? retryPlanPresentation(p,(JSON.parse(inputKey) as {expectedApprovalRequired?:unknown}).expectedApprovalRequired) : p))
+      .catch((e: unknown) => alive && setError(retry ? retryFailure() : e));
     return () => {
       alive = false;
     };
-  }, [open, actionId, inputKey, scopeKey]);
+  }, [open, actionId, inputKey, scopeKey, retry]);
 
   const needsTyping = typeToConfirm ? typed.trim() !== typeToConfirm : false;
   /** The server already knows this input would be refused. Say so, don't offer it. */
@@ -184,12 +192,18 @@ export function ActionConfirm({
   const refused = Boolean(blocked) || error !== undefined;
 
   const confirm = async () => {
-    if (busy || !plan || blocked || needsTyping || ((guardedCreate || guardedTarget) && error)) return;
+    if (busy || submitting.current || !plan || blocked || needsTyping || ((guardedCreate || guardedTarget || retry) && error) || (beforeConfirm && !beforeConfirm())) return;
+    submitting.current=true;
     setBusy(true);
     try {
       const idem=targetToken ? "env-target-"+targetToken : reviewedCreateKey(actionId,plan);
       const result = await executeAction(actionId, { input:targetToken && input && typeof input==="object" ? {...input,expectedTargetChangeToken:targetToken} : reviewedCreateInput(actionId,input,plan), scope,...(idem ? {idempotencyKey:idem} : {}) });
-      toasts.push({
+      if (beforeConfirm && !beforeConfirm()) return;
+      if(retry && result.ok && !confirmedRetryRun(input,result.data)){
+        setError(new Error("Zenith could not identify the new run. Check the deployment history before retrying."));
+        return;
+      }
+      toasts.push(retry ? {kind:result.ok?"ok":"err",title:result.ok?"A new local retry was recorded.":"The retry could not be confirmed."} : {
         kind: result.ok ? "ok" : "err",
         title: result.summary,
         body: result.ok ? undefined : result.error,
@@ -202,13 +216,16 @@ export function ActionConfirm({
         onDone?.(result);
         onClose();
       } else {
-        setError(new ApiError(result.summary, 400, result.error));
+        setError(retry ? retryFailure() : new ApiError(result.summary, 400, result.error));
       }
     } catch (e) {
-      setError(e);
-      const { message, fix } = errorText(e);
+      if (beforeConfirm && !beforeConfirm()) return;
+      const safeError=retry?retryFailure():e;
+      setError(safeError);
+      const { message, fix } = errorText(safeError);
       toasts.push({ kind: "err", title: message, body: fix });
     } finally {
+      submitting.current=false;
       setBusy(false);
     }
   };
@@ -229,7 +246,7 @@ export function ActionConfirm({
           <Button
             variant={danger ? "danger" : "primary"}
             busy={busy}
-            disabled={!plan || Boolean(blocked) || needsTyping || ((guardedCreate || guardedTarget) && !!error)}
+            disabled={!plan || Boolean(blocked) || needsTyping || ((guardedCreate || guardedTarget || retry) && !!error)}
             disabledReason={
               !plan
                 ? "Waiting for the plan — the preview has to load before anything runs."
@@ -256,7 +273,7 @@ export function ActionConfirm({
             <Skeleton height={12} width="85%" />
           </div>
         ) : null}
-        {plan ? <PlanBody plan={blocked && !plan.blocked ? {...plan,blocked} : plan} createRecord={guardedCreate} targetChange={guardedTarget} /> : null}
+        {plan ? <PlanBody plan={blocked && !plan.blocked ? {...plan,blocked} : plan} createRecord={guardedCreate} targetChange={guardedTarget} localRetry={retry} /> : null}
         {refused && blockedFix ? (
           <div className="flex flex-wrap items-center gap-2">{blockedFix}</div>
         ) : null}

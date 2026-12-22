@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionContext } from "@/lib/actions/core";
+import {snapshotRequestedPlacement} from "@/lib/view/recorded-deployment-target";
 import type { Deployment, Manifest } from "@/lib/domain/types";
 import { tempDataDir } from "../_support/data-dir";
 
@@ -40,6 +41,9 @@ beforeEach(() => {
     revisions: [{ id:"r1",projectId:"p",number:1,manifest:structuredClone(snapshot),message:"Record",createdAt:at,author:editor }],
     deployments: [structuredClone(stopped)],
   });
+  // Model the genuine request-time row. Legacy attempts did not persist a target and must not be retried.
+  Object.assign(q.deployment(stopped.id)!,{requestedPlacement:snapshotRequestedPlacement(stopped,"w",q.project("p"),q.environment("e")!,q.revision("r1")!,db().connections)});
+
 });
 
 const input = { deploymentId: stopped.id };
@@ -79,8 +83,9 @@ describe("immutable retries on a local Sandbox", () => {
   });
 
   it("refuses foreign workspace or environment, viewer, and cloud attempts", async () => {
-    expect((await plan({...ctx,workspaceId:"other"})).plan?.blocked).toContain("does not exist");
-    expect((await plan({...ctx,environmentId:"another"})).plan?.blocked).toContain("selected project and environment");
+    const unavailable="The selected deployment is not available in this project and environment.";
+    expect((await plan({...ctx,workspaceId:"other"})).plan?.blocked).toBe(unavailable);
+    expect((await plan({...ctx,environmentId:"another"})).plan?.blocked).toBe(unavailable);
     expect((await exec({...ctx,actor:{...editor,id:"viewer"}})).result?.error).toContain("role_denied");
     q.connection("s")!.provider="aws";
     expect((await plan()).plan?.blocked).toContain("local Sandbox connection");
@@ -105,7 +110,76 @@ describe("immutable retries on a local Sandbox", () => {
     const id=(pending.result?.data as {deploymentId:string}).deploymentId;
     q.environment("e")!.deployedRevisionId="r2";
     const decision=await runAction("deploy.approve",{...ctx,actor:owner},{deploymentId:id},{mode:"execute"});
-    expect(decision.result?.error).toContain("live revision changed");
+    expect(decision.result?.error).toContain("recorded revision changed");
     expect(q.deployment(id)?.status).toBe("awaiting_approval");
+  });
+});
+
+describe("exact original local placement is required for a retry and its approval",()=>{
+  it("only regards the immutable request as historical evidence; a current healthy Sandbox alone is insufficient", async()=>{
+    const d=q.deployment(stopped.id)!, receipt=d.requestedPlacement!;
+    for(const [change,expected] of [
+      [undefined,"not recorded"],
+      [{...receipt,workspaceId:"elsewhere"},"not recorded"],
+      [{...receipt,deploymentId:"another"},"not recorded"],
+      [{...receipt,provider:"aws",region:"us-east-1",targetRecordId:"previous-customer-cloud"},"local Sandbox"],
+      [{...receipt,region:"other-local-region"},"no longer matches"],
+      [{...receipt,targetRecordId:"previous-sandbox"},"no longer matches"],
+    ] as const){
+      Object.assign(d,{requestedPlacement:change});
+      expect((await plan()).plan?.blocked).toContain(expected);
+      expect((await exec()).result).toMatchObject({ok:false,error:expect.stringContaining(expected)});
+    }
+    Object.assign(d,{requestedPlacement:receipt,executor:"unrecognized-runtime"});
+    expect((await plan()).plan?.blocked).toContain("local Sandbox");
+    expect((await exec()).result?.ok).toBe(false);
+    expect(db().deployments.map(run=>run.id)).toEqual([stopped.id]);
+  });
+  it("withdraws a positive local plan after sandbox reassignment, subsequent revocation or membership loss",async()=>{
+    const v=q.environment("e")!,c=q.connection("s")!,copy={...c,id:"sandbox-b"};
+    expect((await plan()).plan?.blocked).toBeUndefined();
+    db().connections.push(copy);v.connectionId=copy.id;
+    expect((await exec()).result?.error).toContain("no longer matches");v.connectionId=c.id;
+    c.revokedAt=at;
+    expect((await exec()).result?.error).toContain("local Sandbox");delete c.revokedAt;
+    db().members.find(m=>m.id===editor.id)!.role="viewer";
+    expect((await exec()).result?.ok).toBe(false);
+    expect(db().deployments).toHaveLength(1);
+  });
+  it("does not infer an editor from an absent, duplicate, other-workspace or integration identity",async()=>{
+    const {sandboxRetryGate}=await import("@/lib/actions/defs/retry-sandbox-guard");
+    const env=q.environment("e")!,d=q.deployment(stopped.id)!;
+    vi.stubEnv("ZENITH_DEMO_MODE","0");
+    try{
+      const ed=db().members.find(m=>m.id===editor.id)!;
+      db().members.push({...ed,role:"admin"});
+      expect(sandboxRetryGate(ctx,d,env,"retry")?.code).toBe("editor-required");
+      db().members.splice(0,db().members.length,{...ed,workspaceId:"other"});
+      for(const id of [editor.id,"local"])
+        expect(sandboxRetryGate({...ctx,actor:{...editor,id}},d,env,"retry")?.code).toBe("editor-required");
+      db().members.push({...ed,workspaceId:ctx.workspaceId});
+      expect(sandboxRetryGate({...ctx,actor:{...editor,type:"navigator"}},d,env,"retry")?.code).toBe("editor-required");
+    }finally{vi.unstubAllEnvs();}
+  });
+  it("requires the stopped parent and pending child to share the exact saved local origin at production approval",async()=>{
+    const pending=await exec();expect(pending.result?.ok).toBe(true);
+    const id=(pending.result!.data as {deploymentId:string}).deploymentId,original=q.deployment(stopped.id)!;
+    Object.assign(original,{requestedPlacement:undefined});
+    const denied=await runAction("deploy.approve",{...ctx,actor:owner},{deploymentId:id},{mode:"execute"});
+    expect(denied.result?.error).toContain("not recorded");expect(q.deployment(id)?.status).toBe("awaiting_approval");
+    expect(db().deployments).toHaveLength(2);
+  });
+  it("an inconsistent stored local retry cannot transition into a provider workflow at review or confirmation",async()=>{
+    const pending=await exec();expect(pending.result?.ok).toBe(true);
+    const id=(pending.result!.data as {deploymentId:string}).deploymentId,row=q.deployment(id)!;
+    row.executor="workflow";row.operationId="recorded-foreign-path";
+    const cloud=vi.fn(()=>{throw Error("No external calls permitted");});vi.stubGlobal("fetch",cloud);
+    try{
+      const review=await runAction("deploy.approve",{...ctx,actor:owner},{deploymentId:id},{mode:"plan"});
+      const result=await runAction("deploy.approve",{...ctx,actor:owner},{deploymentId:id},{mode:"execute"});
+      expect(review.plan?.blocked).toContain("local Sandbox");
+      expect(result.result?.error).toContain("local Sandbox");expect(row.status).toBe("awaiting_approval");
+      expect(cloud).not.toHaveBeenCalled();
+    }finally{vi.unstubAllGlobals();}
   });
 });

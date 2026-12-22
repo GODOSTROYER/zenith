@@ -59,10 +59,13 @@ export interface RecoveryAttemptEvidence {
   timeSource?: "step-ended" | "attempt-ended" | "attempt-started" | "attempt-created";
   stage?: "build" | "deploy" | "verify";
   httpStatus?: number;
+  checkKind?: "readiness"|"health"|"verification"|"liveness"|"http";
   recordedState: "none" | "loading" | "unavailable" | "known";
 }
 export interface RecoverySignalProps {
   attemptEvidence?: RecoveryAttemptEvidence;
+  /** The stopped view presents the exact journal once in its adjacent evidence navigation. */
+  separateEvidenceNav?: boolean;
   recordedAddress?: {host:string;state:"configured"|"reported"|"rehearsal"};
   phases: readonly DeployPhase[];
   status: "failed" | "cancelled" | "rolled_back";
@@ -144,12 +147,14 @@ function hostLabel(raw?:string) {
   if(!raw || raw.length>255 || /[\s\\/@?#%]/.test(raw))return undefined;
   try {const host=new URL("https://"+raw).host;return host===raw.toLowerCase() ? host : undefined;}catch{return undefined;}
 }
-function RecordedAttempt({phases,status,revision,recorded,environment,journal,recordedHref,recordedAddress,secondary,compact,rehearsal,production,evidence}:RecoverySignalProps&{evidence:RecoveryAttemptEvidence}) {
+function RecordedAttempt({phases,status,revision,recorded,environment,journal,recordedHref,recordedAddress,secondary,compact,rehearsal,production,evidence,separateEvidenceNav}:RecoverySignalProps&{evidence:RecoveryAttemptEvidence}) {
   const attempted=rev(revision), historic=evidence.recordedState==="known" ? rev(recorded) : null;
   const failed=status==="failed" ? phases.find(p=>p.key===evidence.stage && p.steps.some(s=>s.status==="failed")) : undefined;
   const title=status==="cancelled" ? "Deploy cancelled" : status==="rolled_back" ? "Rollback recorded" :
     failed ? ({build:"Build failed",deploy:"Deploy failed",verify:"Verification failed"} as const)[failed.key] : "Deployment failed";
   const code=failed?.key==="verify" && typeof evidence.httpStatus==="number" && Number.isInteger(evidence.httpStatus) && evidence.httpStatus>=400 && evidence.httpStatus<=599 ? evidence.httpStatus : null;
+  const checkLabels={readiness:"Readiness check returned",health:"Health check returned",verification:"Verification check returned",liveness:"Liveness check returned",http:"HTTP check returned"};
+  const checkLabel=separateEvidenceNav && evidence.checkKind && Object.hasOwn(checkLabels,evidence.checkKind) ? checkLabels[evidence.checkKind] : "Recorded check:";
   const recordLabel=historic ? "Revision "+historic : evidence.recordedState==="none" ? "No release recorded" :
     evidence.recordedState==="loading" ? "Reading recorded release…" : "Recorded release unavailable";
   const log=localHref(journal), target=historic ? localHref(recordedHref) : undefined;
@@ -167,7 +172,7 @@ function RecordedAttempt({phases,status,revision,recorded,environment,journal,re
           {rehearsal && <span className="text-xs text-ink-mute">Rehearsal · not published</span>}
         </p>
         <h2 className="text-[25px] font-semibold leading-tight tracking-[-.035em] text-ink">{title}</h2>
-        {code && <p className="mt-1.5 text-[13px] leading-snug text-ink-mute">Recorded check: <strong className="font-semibold text-err">HTTP {code}</strong></p>}
+        {code && <p className="mt-1.5 text-[13px] leading-snug text-ink-mute">{checkLabel} <strong className="font-semibold text-err">HTTP {code}</strong></p>}
         <div className="mt-1"><AttemptTime evidence={evidence}/></div>
       </div>
       <RecoveryTrack phases={phases} recordedOnly/>
@@ -179,11 +184,11 @@ function RecordedAttempt({phases,status,revision,recorded,environment,journal,re
         <p className="mt-1 max-w-[34ch] text-xs leading-relaxed text-ink-mute">{serving}</p>
       </div>
     </div>
-    <footer className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line px-5 py-2 sm:px-6">
+    {!separateEvidenceNav && <footer className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line px-5 py-2 sm:px-6">
       {log ? <Link href={log} aria-label={`View run log for ${status==="cancelled" ? "cancelled" : status==="failed" ? "failed" : "recorded"} attempt${attempted ? ", Revision "+attempted:""}`} className={cx(focus,"inline-flex min-h-10 items-center gap-2 text-[13px] font-semibold text-signal-text underline-offset-4 hover:underline")}>
         <SquareTerminal size={15} aria-hidden="true"/> View run log
       </Link> : <p className="text-[13px] text-ink-mute">Run log link unavailable</p>}
       {secondary}
-    </footer>
+    </footer>}
   </section>;
 }

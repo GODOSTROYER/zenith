@@ -257,6 +257,10 @@ export function restSync(req: RestRequest): RestResult {
   return { rows, total: countFrom(reply.range) };
 }
 
+/** Emitted only by our local reader for an oversized *successful* response, never by a remote error message. */
+export class RestResponseByteLimitError extends Error {
+  constructor(message="The database response exceeded the requested byte limit"){super(message);this.name="RestResponseByteLimitError";}
+}
 /** Bound the actual streamed bytes; Content-Length need not be present or decoded. */
 async function boundedResponseText(response: Response, cap: number): Promise<string> {
   if (!Number.isSafeInteger(cap) || cap < 1) throw new Error("Invalid database response limit");
@@ -272,7 +276,8 @@ async function boundedResponseText(response: Response, cap: number): Promise<str
       bytes += value.byteLength;
       if (bytes > cap) {
         void reader.cancel().catch(() => undefined);
-        throw new Error("The database response exceeded the requested byte limit");
+        if(response.ok) throw new RestResponseByteLimitError();
+        throw new Error(`HTTP ${response.status}: unsuccessful database response exceeded the requested byte limit`);
       }
       text += decoder.decode(value, { stream: true });
     }
@@ -360,6 +365,7 @@ export async function restAsync(
     if (options.signal?.aborted) throw options.signal.reason ?? error;
     if (timedOut)
       throw storeError(req.table, req.op, `the database did not answer within ${timeoutMs} ms`);
+    if (error instanceof RestResponseByteLimitError) throw new RestResponseByteLimitError(storeError(req.table,req.op,error.message).message);
     if (error instanceof Error && error.message.startsWith("Postgres store could not ")) throw error;
     const message = error instanceof Error ? error.message : String(error);
     throw storeError(req.table, req.op, message);

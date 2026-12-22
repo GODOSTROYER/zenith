@@ -159,3 +159,60 @@ describe("recorded deployment journal, via the real scoped handler", () => {
     expect((await call("run-a", query)).status).toBe(400);
   });
 });
+
+const scoped=(view:"deployment"|"build"="deployment",cursor?:string)=>"?"+new URLSearchParams({view,workspace:"workspace-a",principal:lee.id,project:"a",env:"env-run-a",revision:"rev-run-a",...(cursor?{cursor}:{})});
+describe("V3 journal continuation and authority",()=>{
+ it("pins a stable end despite appends, prepends disjoint older seqs with scoped cursor echoes, and never claims provider logs",async()=>{
+  write(Array.from({length:235},(_,i)=>log(i,"snapshot event "+i)));
+  const first=await(await call("run-a",scoped())).json();
+  expect(first.scope).toEqual({workspaceId:"workspace-a",principalId:lee.id,role:"viewer",projectId:"a",environmentId:"env-run-a",revisionId:"rev-run-a",deploymentId:"run-a"});
+  expect(first.lines.map((r:{seq:number})=>r.seq)).toEqual(Array.from({length:100},(_,i)=>135+i));
+  expect(Number.isFinite(Date.parse(first.checkedAt))).toBe(true);expect(first.nextCursor).toMatch(/^f1_[a-f0-9]{32}$/);
+  writeFileSync(file,JSON.stringify(log(235,"appended after snapshot"))+"\n",{flag:"a"});
+  const next=await(await call("run-a",scoped("deployment",first.nextCursor))).json();
+  expect(next.cursor).toBe(first.nextCursor);expect(next.lines.map((r:{seq:number})=>r.seq)).toEqual(Array.from({length:100},(_,i)=>35+i));
+  const end=await(await call("run-a",scoped("deployment",next.nextCursor))).json();expect(end.lines).toHaveLength(35);expect(end.nextCursor).toBeUndefined();expect(end.limited).toBe(false);
+  expect(JSON.stringify([next,end])).not.toContain("appended after snapshot");
+ });
+ it("never accepts a different actor/tab/run or truncated file under a previous file cursor; neutral diagnostic only",async()=>{
+  write(Array.from({length:104},(_,i)=>log(i,"retained private input")));
+  const first=await(await call("run-a",scoped())).json(),token=first.nextCursor;
+  for (const path of [scoped("build",token),scoped("deployment","f1_unknown")]){
+   const r=await call("run-a",path);expect(r.status).toBe(409);expect(await r.json()).toEqual({error:{message:"Refresh the journal snapshot."}});}
+  expect((await call("run-a",scoped("deployment",token)+"&revision=foreign")).status).toBe(400);
+  expect((await call("run-a",scoped("deployment",token).replace("principal=lee","principal=noa"))).status).toBe(404);
+  db().members.find(m=>m.id===lee.id)!.role="editor";expect((await call("run-a",scoped("deployment",token))).status).toBe(409);
+  db().members.find(m=>m.id===lee.id)!.role="viewer";write([log(0,"changed")]);expect((await call("run-a",scoped("deployment",token))).status).toBe(409);
+ });
+ it("can page past a large unrelated segment using bounded byte windows; never reads it as this deployment or leaks its size/position",async()=>{
+  write([log(1,"older selected entry"),...Array.from({length:270},(_,i)=>log(i+11,"other subject "+"x".repeat(3000),{deploymentId:"run-b"})),log(400,"newest selected entry")]);
+  let page=await(await call("run-a",scoped())).json();
+  const texts=page.lines.map((r:{line:string})=>r.line);
+  expect(texts).toEqual(["newest selected entry"]);expect(page.nextCursor).toMatch(/^f1_[a-f0-9]{32}$/);
+  for(let n=0;page.nextCursor&&n<6;n++){page=await(await call("run-a",scoped("deployment",page.nextCursor))).json();texts.push(...page.lines.map((r:{line:string})=>r.line));}
+  expect(texts).toEqual(["newest selected entry","older selected entry"]);expect(page.nextCursor).toBeUndefined();
+  expect(JSON.stringify(page)).not.toMatch(/other subject|fileSize|offset|inode/);
+ });
+ it("marks only a matching, unambiguous failed step, even when another log says ERROR or reports a HTTP code",async()=>{
+  const d=db().deployments.find(d=>d.id==="run-a")!;d.steps[0].status="failed";
+  write([log(1,"plain note tied to failed step"),log(2,"ERROR 503 from another step",{stepId:"step-deploy"})]);
+  const p=await(await call("run-a",scoped())).json();expect(p.lines[0].fromFailedStep).toBe(true);expect(p.lines[1]).not.toHaveProperty("fromFailedStep");
+  d.steps.push({...d.steps[0]});expect((await(await call("run-a",scoped())).json()).lines[0]).not.toHaveProperty("fromFailedStep");
+ });
+ it("drops previously readable evidence if actor admission changes after the physical read starts",async()=>{
+  write([log(1,"DO_NOT_RELEASE_AFTER_REVOKE")]);
+  const journalFile=await import("@/lib/server/deployment-journal-file");const orig=journalFile.readFileJournalPage;
+  let allow!:()=>void,seen!:()=>void;
+  const started=new Promise<void>(r=>{seen=r;});const wait=new Promise<void>(r=>{allow=r;});
+  const spy=vi.spyOn(journalFile,"readFileJournalPage").mockImplementationOnce(async(...args)=>{seen();await wait;return orig(...args);});
+  try{const inFlight=call("run-a",scoped());await started;db().members=db().members.filter(m=>m.id!==lee.id);allow();
+    const r=await inFlight;expect(r.status).toBe(404);expect(await r.text()).not.toMatch(/DO_NOT_RELEASE|lines|checkedAt/);
+  }finally{allow();spy.mockRestore();}
+ });
+});
+
+it("distinguishes an actual retained-text clip from a short human note that ends with an ellipsis",async()=>{
+ write([log(0,"Human wrote…")]);const whole=await(await call("run-a",scoped())).json();expect(whole.partial).toBe(false);expect(whole.limited).toBe(false);
+ write([log(0,"ordinary build progress. ".repeat(140))]);const clipped=await(await call("run-a",scoped())).json();
+ expect(clipped.lines[0].line.endsWith("…")).toBe(true);expect(clipped.partial).toBe(true);expect(clipped.limited).toBe(true);
+});

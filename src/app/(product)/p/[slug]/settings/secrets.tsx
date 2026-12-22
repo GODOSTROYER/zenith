@@ -31,7 +31,7 @@ import { ActionConfirm, ErrorNote } from "@/components/screens/shared";
 import { useGate } from "./access";
 
 const REDEPLOY_NOTE =
-  "Services already running keep the copy they were given at deploy time. They pick a new value up on the next deploy, not now.";
+  "Services already running keep the copy they were given at deploy time. A next deployment may require separately qualified secret delivery.";
 
 /** Custody scope is independent of which environment happened to be selected. */
 function rotationScope(ref:string):string{

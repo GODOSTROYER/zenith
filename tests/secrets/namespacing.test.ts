@@ -200,7 +200,7 @@ describe("sharing one value is explicit, and removal never destroys it", () => {
     expect(envRef("worker", "DATABASE_URL")).toBe(workerRef);
   });
 
-  it("warns that a rotation of a shared reference re-credentials everything on it", async () => {
+  it("warns that rotation changes the shared stored source without guaranteeing delivery", async () => {
     const preview = await plan("system.rotateSecret", {
       serviceId: "worker",
       key: "DATABASE_URL",
@@ -208,6 +208,9 @@ describe("sharing one value is explicit, and removal never destroys it", () => {
     });
     expect(preview.warnings.join(" ")).toMatch(/is shared/i);
     expect(preview.warnings.join(" ")).toContain("Atlas/gateway.DATABASE_URL");
+    expect(preview.details.join(" ")).toContain("share the replaced stored source");
+    expect(preview.warnings.join(" ")).toContain("separately qualified secret delivery");
+    expect(preview.details.join(" ")).not.toContain("all of them get the new value");
   });
 
   it("keeps the stored value when another service still references it", async () => {

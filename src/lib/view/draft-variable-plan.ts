@@ -2,7 +2,7 @@ import type { ActionPlan } from "@/lib/actions/core";
 import { isManifestConfigKey } from "@/lib/view/service-config-comparison";
 
 export const VARIABLE_PLAN_BLOCKED = "This change cannot be applied. Check your access, the draft entry and the workspace secret store, then review again.";
-export const PROJECT_SECRET_SCOPE_NOTICE = "This is a project-shared secret, not an environment-specific value.";
+export const PROJECT_SECRET_SCOPE_NOTICE = "This is a shared secret, not an environment-specific value. Every service in this workspace using the reference can be affected.";
 const REQUIRED_APPROVAL = "Approval is required. This panel cannot authorize the change.";
 const INCOMPLETE = "The plan includes consequences this panel cannot safely summarize. Nothing can be applied here.";
 
@@ -27,7 +27,7 @@ export function privateVariablePlan(action:string,input:Record<string,unknown>,p
  switch(r.operation){
   case "set-literal": details.push("The literal is saved in the project draft, not the secret store."); break;
   case "remove-literal": details.push("Removes this explicit key from the service draft."); break;
-  case "record-reference": details.push("Records a project-shared reference, not an environment-specific value. No value is stored or verified."); break;
+  case "record-reference": details.push("Records a shared reference, not an environment-specific value. No value is stored or verified."); break;
   case "store-secret":
     if(r.stored!=="new"&&r.stored!=="replaced")return {...fallback,blocked:INCOMPLETE};
     details.push(r.stored==="new"?"Writes the value to the workspace secret store and records the reference.":"Replaces the stored value and records its reference in the service draft.");
@@ -48,8 +48,8 @@ export function privateVariablePlan(action:string,input:Record<string,unknown>,p
  // not inherit consent just because their count matches a previous version.
  const covered=(w:string)=>{
    if(r.operation==="rotate-secret"||r.operation==="store-secret"){
-     if(w==="Services already running keep the copy they were given at deploy time. They pick this up on the next deploy, not now.")return true;
-     if(r.shared && r.operation==="rotate-secret" && w.includes(" is shared. Rotating it re-credentials ")&&w.endsWith("give that one its own reference with system.setSecret first."))return true;
+     if(w==="Services already running keep the copy they were given at deploy time. A next deployment may require separately qualified secret delivery."||w==="Services already running keep the copy they were given at deploy time. They pick this up on the next deploy, not now.")return true;
+     if(r.shared && r.operation==="rotate-secret" && (w.includes(" is shared. Replacing its stored source affects ")||w.includes(" is shared. Rotating it re-credentials "))&&w.endsWith("give that one its own reference with system.setSecret first."))return true;
      if(r.shared && r.operation==="store-secret" && w.includes(" also read ")&&w.endsWith("Store it under a reference of its own instead if that is not what you mean."))return true;
      if(r.replacesLiteral&&r.operation==="store-secret"&&w.includes(" currently holds a plaintext value on ")&&w.endsWith("the old one survives only in revisions already recorded."))return true;
    }

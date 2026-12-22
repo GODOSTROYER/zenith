@@ -209,7 +209,7 @@ async function heldLine(ctx: ActionContext, ref: string): Promise<string> {
 }
 
 const REDEPLOY_NOTE =
-  "Services already running keep the copy they were given at deploy time. They pick this up on the next deploy, not now.";
+  "Services already running keep the copy they were given at deploy time. A next deployment may require separately qualified secret delivery.";
 
 const SetSecret = z.object({
   projectId: z.string().optional(),
@@ -319,7 +319,7 @@ manifestAction<SetSecret>({
         warnings: [
           ...(shared.length
             ? [
-                `${listConsumers(shared)} also read ${ref}. This writes the value they will get on their next deploy — check that is the credential you mean for all of them.`,
+                `${listConsumers(shared)} also read ${ref}. This replaces their shared stored source — check that is the credential you mean for all of them.`,
               ]
             : []),
           `Revisions already recorded still contain the plaintext — this cannot change the past. Rotate the credential at its source if it has been exposed.`,
@@ -366,7 +366,7 @@ manifestAction<SetSecret>({
         warnings: [
           ...(shared.length
             ? [
-                `${listConsumers(shared)} also read ${ref}, so this replaces the value for ${shared.length === 1 ? "it" : "them"} too, at their next deploy. Store it under a reference of its own instead if that is not what you mean.`,
+                `${listConsumers(shared)} also read ${ref}, so this replaces the shared stored source for ${shared.length === 1 ? "it" : "them"} too. Store it under a reference of its own instead if that is not what you mean.`,
               ]
             : []),
           ...(plaintext !== undefined
@@ -500,7 +500,7 @@ defineAction<RotateSecret>({
           `Set the first value with system.setSecret on the variable that references it.`,
       };
 
-    // Everything that reads this reference gets the new value. Usually that is
+    // Everything that reads this reference shares the stored source. Usually that is
     // one variable — a generated reference names one service — but a shared
     // reference, or a legacy `vault:<KEY>` from before references carried
     // identity, can be several, and a rotation is the moment to say so.
@@ -517,12 +517,12 @@ defineAction<RotateSecret>({
         `The manifest, the working copy and every revision are untouched — they hold the reference, never the value.`,
         readers.length <= 1
           ? `${readers.length === 1 ? readers[0].label : "Nothing in this workspace"} reads ${ref}, so nothing else changes.`
-          : `${readers.length} variables read ${ref} and all of them get the new value: ${listConsumers(readers)}.`,
+          : `${readers.length} variables read ${ref} and all of them share the replaced stored source: ${listConsumers(readers)}.`,
       ],
       warnings: [
         ...(readers.length > 1
           ? [
-              `${ref} is shared. Rotating it re-credentials ${listConsumers(readers)} together — if only one of them should change, give that one its own reference with system.setSecret first.`,
+              `${ref} is shared. Replacing its stored source affects ${listConsumers(readers)} together — if only one of them should change, give that one its own reference with system.setSecret first.`,
             ]
           : []),
         REDEPLOY_NOTE,

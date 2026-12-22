@@ -74,7 +74,7 @@ describe("draft configuration editing, distinct from the read-only historical co
  });
  it("identifies project-shared custody before entering a value and in Add, Set and Rotate reviews without applying",async()=>{
   const h=mount(pane({segment:"secrets"}));
-  const notice="This is a project-shared secret, not an environment-specific value.";
+  const notice="This is a shared secret, not an environment-specific value. Every service in this workspace using the reference can be affected.";
   const description=(f:HTMLInputElement)=>document.getElementById(f.getAttribute("aria-describedby")!)?.textContent;
   const add=field(h,"Secret value");expect(description(add)).toBe(notice);
   click(button(h,"Rotate API_KEY"));const f=field(h,"New secret value for API_KEY");expect(description(f)).toBe(notice);
@@ -87,7 +87,7 @@ describe("draft configuration editing, distinct from the read-only historical co
     expect(view.details).toContain(notice);expect(view.details.join(' ')).not.toContain("ephemeral");
   }
   const ref=privateVariablePlan("system.setSecret",input,raw({...scopeFields,...input,operation:"record-reference",coveredWarnings:0}));
-  expect(ref.details.join(' ')).toMatch(/project-shared reference.*No value is stored or verified/);
+  expect(ref.details.join(' ')).toMatch(/shared reference.*No value is stored or verified/);
  });
  it("shows the actual irreversible structured consequence, never the source prose, and preserves real denial/unknown-warnings/approval gates",async()=>{
   const h=mount(pane({segment:"secrets"}));

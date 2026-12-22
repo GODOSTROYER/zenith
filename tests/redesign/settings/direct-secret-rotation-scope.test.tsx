@@ -23,6 +23,8 @@ describe('the direct workspace-secret Rotate flow',()=>{
     const hint=document.getElementById(field.getAttribute('aria-describedby')!)?.textContent;
     expect(hint).toContain(scope);expect(hint).toMatch(/every service that uses/);expect(hint).toContain('cannot be recovered');
     if(ref==='vault:OLD_KEY')expect(hint).not.toContain('project');
+    expect(h.textContent).toContain('separately qualified secret delivery');
+    expect(h.textContent).not.toContain('pick a new value up');
     type(field,'temporary-test-only');click(button(h,'Preview and rotate'));
     const dialog=h.querySelector('[role=dialog]')!;expect(dialog.textContent).toContain(scope);
     expect(dialog.textContent).not.toMatch(/temporary-test-only|vault:/);

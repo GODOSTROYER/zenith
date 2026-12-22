@@ -17,7 +17,7 @@ function attach() {
   const refresh=vi.fn();
   const requests=vi.fn(()=>{throw Error("The workspace account summary must not write network data");});
   vi.stubGlobal("fetch",requests);
-  const draw=(change:Partial<ComponentProps<typeof ConnectionsSection>>={})=>act(()=>root!.render(<ConnectionsSection {...blank} refresh={refresh} {...change}/>));
+  const draw=(change:Partial<ComponentProps<typeof ConnectionsSection>>={})=>act(()=>root!.render(<ConnectionsSection {...blank} refresh={refresh} reloadAccounts={refresh} {...change}/>));
   const live=()=>[...host!.querySelectorAll<HTMLElement>('[role="status"],[aria-live="polite"]')].filter(n=>n.textContent?.trim());
   return {host,draw,refresh,requests,live};
 }
@@ -40,10 +40,11 @@ describe("AWS project Settings → workspace account navigation",()=>{
   });
   it("a failed read exposes a keyboard-reachable retry and never says that no records exist",()=>{
     const x=attach();x.draw({loaded:false,error:new Error("Unavailable")});
-    const alert=x.host.querySelector<HTMLElement>('[role="alert"]');
-    expect(alert).toBeTruthy();expect(alert!.textContent).toMatch(/cloud accounts/i);
+    const alert=x.host.querySelectorAll<HTMLElement>('[role="alert"]');
+    expect(alert.length).toBeLessThanOrEqual(1);expect(alert[0]?.querySelector("button,summary")).toBeFalsy();
+    expect(x.host.textContent).toMatch(/couldn.t load workspace (?:cloud )?accounts/i);
     expect(x.host.textContent).not.toMatch(/no saved|no connections/i);
-    const retry=[...x.host.querySelectorAll<HTMLButtonElement>("button")].find(b=>/retry connections/i.test(b.textContent??""));
+    const retry=[...x.host.querySelectorAll<HTMLButtonElement>("button")].find(b=>/reload accounts/i.test(b.textContent??""));
     expect(retry?.disabled).toBe(false);retry!.focus();expect(document.activeElement).toBe(retry);
     act(()=>retry!.click());expect(x.refresh).toHaveBeenCalledTimes(1);expect(x.requests).not.toHaveBeenCalled();
   });

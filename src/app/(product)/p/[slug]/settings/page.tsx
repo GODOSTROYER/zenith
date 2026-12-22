@@ -9,7 +9,7 @@
  * through; and every mutation is plan-first, so what a button will do is
  * readable before it does it.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -23,11 +23,12 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSelectedEnv } from "@/components/screens/project-data";
-import { ActionConfirm, ErrorNote } from "@/components/screens/shared";
+import { ActionConfirm } from "@/components/screens/shared";
 import { useShell } from "@/components/shell/shell-context";
 import { useGate } from "./access";
 import { AlertChannelsSection } from "./settings-alerts";
 import { ConnectionsSection } from "./connections";
+import { ScopedWorkspaceConnections } from "./scoped-workspace-connections";
 import { EnvironmentsSection } from "./environments";
 import { BillingSection } from "./billing";
 import { MembersSection } from "./members";
@@ -48,6 +49,7 @@ const SECTIONS = [
   { id: "export", label: "Export" },
   { id: "danger", label: "Danger zone" },
 ];
+const ACCOUNT_RECOVERY_SECTION = SECTIONS.filter(s=>s.id==="connections");
 const ExportPanel = dynamic(() => import("@/components/screens/export-panel").then((m) => m.ExportPanel), {
   loading: () => <Skeleton height={120} />,
 });
@@ -64,7 +66,14 @@ export default function SettingsPage() {
   const [showBundle, setShowBundle] = useState(false);
   const scrollRoot = useRef<HTMLDivElement>(null);
 
-  const role = boot?.role;
+  const [lostScope,setLostScope]=useState<string>();
+  const principal=boot?.user?.id ?? (boot?.auth?.configured===false ? "local" : undefined);
+  const role=boot?.role;
+  const activeScope=JSON.stringify([principal,boot?.workspace.id,projectId,role]);
+  const hideProtected=boot?.awsPrivateBeta===true && (!principal || data?.project.workspaceId!==boot.workspace.id || lostScope===activeScope);
+  const onScopeLost=useCallback(()=>{
+    setLostScope(activeScope);setPending(null);setShowBundle(false);
+  },[activeScope]);
   const connections = useMemo(() => boot?.connections ?? [], [boot]);
   const providers = useMemo(() => providersOf(boot), [boot]);
   const providerById = useMemo(() => new Map(providers.map((p) => [p.id, p])), [providers]);
@@ -79,6 +88,9 @@ export default function SettingsPage() {
     if (target) document.getElementById(target)?.scrollIntoView({ block: "start" });
   }, [ready]);
 
+  // The real project frame owns the single common bootstrap/project recovery,
+  // including focus and authenticated retry. Never show stale editable children.
+  if (bootError) return null;
   if (!data)
     return (
       <div className="space-y-3 p-6">
@@ -103,23 +115,23 @@ export default function SettingsPage() {
   return (
     <div ref={scrollRoot} className={`product-page ${styles.page}`}>
       <div className={styles.inner}>
-      <PageHeading title="Settings" description="Workspace access, environment safeguards, and the connections behind your system." />
-      <div className={styles.scope}>
+      <div tabIndex={-1} data-settings-recovered-heading><PageHeading title="Settings" description="Workspace access, environment safeguards, and the connections behind your system." /></div>
+      {!hideProtected && <div className={styles.scope}>
         <span>Workspace <strong>{boot?.workspace.name ?? "Loading…"}</strong></span>
         <span>Project <strong>{data.project.name}</strong></span>
         <span>Your access <strong>{role ?? "Loading…"}</strong></span>
-      </div>
+      </div>}
       <div className={styles.layout}>
-      <SettingsNavigation sections={SECTIONS} scrollRoot={scrollRoot} />
+      <SettingsNavigation sections={hideProtected ? ACCOUNT_RECOVERY_SECTION : SECTIONS} scrollRoot={scrollRoot} />
 
       <div className={styles.content}>
+        {!hideProtected && <>
         {/* -------------------------------- workspace ----------------------- */}
         <section id="workspace" tabIndex={-1} className="space-y-4">
           <SectionHead
             title="Workspace"
             body="The shared identity for your projects, connections, and members."
           />
-          {bootError ? <ErrorNote error={bootError} /> : null}
           {!boot ? (
             <Skeleton height={120} />
           ) : (
@@ -165,27 +177,23 @@ export default function SettingsPage() {
           />
         </section>
 
+        </>}
         {/* ------------------------------ connections ----------------------- */}
         <section id="connections" tabIndex={-1} className="space-y-4">
           {boot && !boot.awsPrivateBeta && <SectionHead title="Connections"
             body="Provider connections shared by this workspace, with their last check and declared access." />}
-          <ConnectionsSection
-            awsOnly={boot?.awsPrivateBeta === true}
-            workspaceId={boot?.workspace.id}
-            accountsHref={boot && data.project.workspaceId === boot.workspace.id ? workspaceAccountsHref({
-              workspaceId: boot.workspace.id, projectId, environmentId: cloudReturnEnv,
-            }) : "/workspace/cloud-accounts"}
-            connections={connections}
-            providers={providers}
-            providerById={providerById}
-            loaded={!!boot}
-            error={bootError}
-            role={role}
-            projectId={projectId}
+          {boot?.awsPrivateBeta ? <ScopedWorkspaceConnections
+            workspaceId={boot.workspace.id} projectWorkspaceId={data.project.workspaceId} projectId={projectId} slug={slug}
+            principalId={principal} onScopeLost={onScopeLost}
+            environmentId={cloudReturnEnv} role={role} providers={providers} providerById={providerById} connections={connections}
             refresh={done}
-          />
+          /> : <ConnectionsSection workspaceId={boot?.workspace.id} accountsHref={boot && data.project.workspaceId === boot.workspace.id ? workspaceAccountsHref({
+            workspaceId: boot.workspace.id, projectId, environmentId: cloudReturnEnv,
+          }) : "/workspace/cloud-accounts"} connections={connections} providers={providers} providerById={providerById}
+            loaded={!!boot} error={undefined} role={role} projectId={projectId} refresh={done}/>}
         </section>
 
+        {!hideProtected && <>
         {/* -------------------------------- secrets ------------------------- */}
         <section id="secrets" tabIndex={-1} className="space-y-4">
           <SectionHead
@@ -287,12 +295,13 @@ export default function SettingsPage() {
             Deleting a single environment lives on its card under Environments.
           </p>
         </section>
+        </>}
       </div>
       </div>
       </div>
 
       {/* ------------------------------ confirmations ---------------------- */}
-      {pending?.kind === "renameWorkspace" && (
+      {!hideProtected && pending?.kind === "renameWorkspace" && (
         <ActionConfirm
           open
           onClose={() => setPending(null)}
@@ -304,7 +313,7 @@ export default function SettingsPage() {
         />
       )}
 
-      {pending?.kind === "deleteProject" && (
+      {!hideProtected && pending?.kind === "deleteProject" && (
         <ActionConfirm
           open
           onClose={() => setPending(null)}

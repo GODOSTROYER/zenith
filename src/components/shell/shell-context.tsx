@@ -67,6 +67,8 @@ export interface ShellData {
   loading: boolean;
   error: ApiError | undefined;
   refresh: () => void;
+  /** Read-only single-flight workspace refresh. */
+  reload?: () => Promise<boolean>;
   /** the action registry, as the server sees it — the source for requiredRole */
   catalog: ActionEntry[];
 }
@@ -105,12 +107,12 @@ export function ShellProvider({
   // an unchanged answer is the normal case, not a reason to ask less often;
   // with the default 4× ceiling that news arrived up to 40s late. The route
   // answers 304 with an ETag, so a quiet tab still costs a header exchange.
-  const { data, loading, error, refresh } = useJson<Bootstrap>("/api/bootstrap", 10_000, {
+  const { data, loading, error, refresh, reload } = useJson<Bootstrap>("/api/bootstrap", 10_000, {
     maxIdleSteps: 0,
   });
   const value = useMemo(() => ({
-    boot: data, loading, error, refresh, catalog: data?.catalog ?? catalog,
-  }), [data, loading, error, refresh, catalog]);
+    boot: data, loading, error, refresh, reload, catalog: data?.catalog ?? catalog,
+  }), [data, loading, error, refresh, reload, catalog]);
   return (
     <ShellContext.Provider value={value}>
       {children}

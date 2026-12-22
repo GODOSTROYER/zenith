@@ -2,18 +2,19 @@ import Link from "next/link";
 import { ChevronRight, Cloud } from "lucide-react";
 import type { Role } from "@/lib/actions/core";
 import type { CloudConnection } from "@/lib/domain/types";
-import { workspaceCloudInventory } from "@/lib/view/cloud-account-inventory";
+import type { Ref } from "react";
+import { workspaceCloudInventory, type WorkspaceCloudInventory } from "@/lib/view/cloud-account-inventory";
 import { hostingGate } from "@/lib/view/setup-connections";
 import type { ProviderInfo } from "./shared";
 
 const plural = (n: number, unit: string) => n + " " + unit + (n === 1 ? "" : "s");
 
 /** Read-only workspace inventory inside project settings. No assignment or cloud action here. */
-export function WorkspaceCloudOverview({ connections, providerById, href, role, workspaceId }: {
+export function WorkspaceCloudOverview({ connections, providerById, href, role, workspaceId, inventory: observed, headingRef }: {
   connections: CloudConnection[]; providerById: Map<string, ProviderInfo>; href: string;
-  role: Role | null | undefined; workspaceId?: string | null;
+  role: Role | null | undefined; workspaceId?: string | null; inventory?: WorkspaceCloudInventory; headingRef?: Ref<HTMLHeadingElement>;
 }) {
-  const inventory = workspaceCloudInventory({ workspaceId, connections, providers: [...providerById.values()] });
+  const inventory = observed ?? workspaceCloudInventory({ workspaceId, connections, providers: [...providerById.values()] });
   const known = inventory.state === "known";
   const canManage = known && role != null && !hostingGate(role) && providerById.get("aws")?.availability === "available";
   const state = !known ? "Inventory not confirmed" : inventory.savedAws
@@ -28,7 +29,7 @@ export function WorkspaceCloudOverview({ connections, providerById, href, role, 
   return <section aria-label="Workspace cloud accounts" className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-4 gap-y-3 rounded-panel border border-line bg-bg2 px-5 py-5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center sm:px-6">
     <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-card border border-line bg-bg1 text-ink"><Cloud size={21} strokeWidth={1.6}/></span>
     <div className="min-w-0">
-      <h2 className="text-[17px] font-semibold leading-snug tracking-tight text-ink">Workspace cloud accounts</h2>
+      <h2 tabIndex={headingRef ? -1 : undefined} ref={headingRef} className="text-[17px] font-semibold leading-snug tracking-tight text-ink">Workspace cloud accounts</h2>
       <p className="mt-1 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px] leading-snug">
         <span className="font-medium text-ink">{state}</span>
         {groups.length > 0 && <span className="text-ink-mute">{groups.join(" · ")}</span>}

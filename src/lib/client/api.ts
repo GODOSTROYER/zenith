@@ -1,4 +1,5 @@
 "use client";
+import { lostReadAccess } from "./read-recovery";
 /**
  * Client data layer — the ONLY way UI code talks to the API.
  * Screens and the Navigator UI import from here; nobody hand-rolls fetch
@@ -77,6 +78,8 @@ export interface Loadable<T> {
   loading: boolean;
   /** refetch immediately (e.g. after executing an action) */
   refresh: () => void;
+  /** A deliberate read-only retry. Joins pending work without queueing a second GET. */
+  reload?: () => Promise<boolean>;
 }
 
 /** How far polling backs off after consecutive unchanged responses. */
@@ -151,13 +154,16 @@ async function conditionalRead<T>(
     // without one (a proxy answering from its own cache) is re-asked plainly
     // rather than turned into an empty payload.
     if (cached) return { data: cached.body as T, unchanged: true };
-    return conditionalRead<T>(url, false, signal);
+    if (conditional) return conditionalRead<T>(url, false, signal);
+    throw new ApiError("A fresh response was unavailable.", 503);
   }
 
   const body = (await res.json().catch(() => ({}))) as T & {
     error?: { message: string; fix?: string };
   };
   if (!res.ok || body?.error) {
+    // The old authenticated representation must never satisfy a post-denial 304.
+    if (lostReadAccess({status:res.status})) etagCache.delete(url);
     const e = body?.error;
     throw new ApiError(e?.message ?? `Request failed (${res.status}).`, res.status, e?.fix);
   }
@@ -211,7 +217,13 @@ function readJson<T>(url: string): Read<T> {
       readers: 0,
       promise: undefined as unknown as SharedRead["promise"],
     };
-    entry.promise = conditionalRead<T>(url, true, controller.signal).finally(() => {
+    let timedOut=false;
+    const deadline=setTimeout(()=>{timedOut=true;controller.abort();},45_000);
+    entry.promise = conditionalRead<T>(url, true, controller.signal).catch(cause => {
+      if(timedOut) throw new ApiError("The read timed out.",504);
+      throw cause;
+    }).finally(() => {
+      clearTimeout(deadline);
       if (pendingReads.get(url) === entry) pendingReads.delete(url);
     });
     pendingReads.set(url, entry);
@@ -287,6 +299,8 @@ export function useJson<T>(
   const [error, setError] = useState<ApiError>();
   const [loading, setLoading] = useState(!!url);
   const refreshRef = useRef<() => void>(() => {});
+  const reloadRef = useRef<() => Promise<boolean>>(() => Promise.resolve(false));
+  const reload = useCallback(() => reloadRef.current(), []);
   const scheduleRef = useRef<() => void>(() => {});
   const intervalMs = useRef(refreshMs);
   intervalMs.current = refreshMs;
@@ -301,6 +315,8 @@ export function useJson<T>(
   useEffect(() => {
     let alive = true;
     let requesting = false;
+    let joined: Promise<boolean> | undefined;
+    let finish: ((ok:boolean) => void) | undefined;
     let queued = false;
     let idle = 0;
     let seen: string | undefined;
@@ -333,6 +349,8 @@ export function useJson<T>(
       clearTimeout(timer);
       requesting = true;
       queued = false;
+      let success=false;
+      joined = new Promise<boolean>(resolve => {finish=resolve;});
       const read = readJson<T>(url);
       inflight = read;
       try {
@@ -353,12 +371,17 @@ export function useJson<T>(
           }
         }
         setError(undefined);
+        success=true;
       } catch (cause) {
+        if (alive && !isAbort(cause) && lostReadAccess(cause as ApiError)) {
+          seen=undefined;setData(undefined);
+        }
         // A cancelled read is this hook going away, not the route failing.
         if (alive && !isAbort(cause)) setError(cause as ApiError);
       } finally {
         if (inflight === read) inflight = undefined;
         read.release();
+        finish?.(alive && success);finish=undefined;joined=undefined;
         requesting = false;
         if (alive) {
           setLoading(false);
@@ -371,6 +394,11 @@ export function useJson<T>(
     }
 
     refreshRef.current = () => { idle = 0; void run(); };
+    reloadRef.current = () => {
+      if (!alive || !url || isHidden()) return Promise.resolve(false);
+      if (!requesting) { idle=0; void run(); }
+      return joined ?? Promise.resolve(false);
+    };
     const onVisibility = () => {
       clearTimeout(timer);
       if (!isHidden()) { idle = 0; void run(); }
@@ -385,6 +413,8 @@ export function useJson<T>(
       inflight?.release();
       inflight = undefined;
       refreshRef.current = () => {};
+      finish?.(false);
+      reloadRef.current = () => Promise.resolve(false);
       scheduleRef.current = () => {};
       document.removeEventListener("visibilitychange", onVisibility);
     };
@@ -392,7 +422,7 @@ export function useJson<T>(
 
   useEffect(() => scheduleRef.current(), [refreshMs]);
 
-  return { data, error, loading, refresh };
+  return { data: lostReadAccess(error) ? undefined : data, error, loading, refresh, reload };
 }
 
 /**

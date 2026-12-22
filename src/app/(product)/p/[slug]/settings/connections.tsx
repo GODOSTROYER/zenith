@@ -3,8 +3,11 @@
  * Connections — every one lists the exact access it holds, and every control
  * that changes one is admin-gated before it is pressed.
  */
-import { useState } from "react";
-import { CircleAlert, Plug, Plus } from "lucide-react";
+import { useState, type Ref } from "react";
+import { classifyAccountReadFailure } from "@/lib/view/account-read-failure";
+import type { WorkspaceCloudInventory } from "@/lib/view/cloud-account-inventory";
+import { WorkspaceAccountRecovery } from "./workspace-account-recovery";
+import { Plug, Plus } from "lucide-react";
 import type { Role } from "@/lib/actions/core";
 import type { CloudConnection } from "@/lib/domain/types";
 import { Button } from "@/components/ui/button";
@@ -32,7 +35,7 @@ export function ConnectionsSection({
   providers,
   providerById,
   loaded,
-  error,
+  error, reloadAccounts, observedInventory, headingRef, readOnlyDetails = false,
   role,
   projectId,
   refresh,
@@ -45,6 +48,11 @@ export function ConnectionsSection({
   providerById: Map<string, ProviderInfo>;
   loaded: boolean;
   error: unknown;
+  /** A read-only retry. Never substitute the general post-mutation refresh. */
+  reloadAccounts?: () => void;
+  readOnlyDetails?: boolean;
+  observedInventory?: WorkspaceCloudInventory;
+  headingRef?: Ref<HTMLHeadingElement>;
   role: Role | null | undefined;
   projectId: string;
   refresh: () => void;
@@ -61,13 +69,8 @@ export function ConnectionsSection({
 
   // A failed read is not an empty workspace. Do not render opaque server
   // diagnostics, which may contain credential, account, or provider details.
-  if (error) return <section aria-label="Workspace cloud accounts" className="rounded-panel border border-line bg-bg2 px-5 py-4">
-    <h2 className="text-[17px] font-semibold">Workspace cloud accounts</h2>
-    <div className="mt-2 flex flex-wrap items-center gap-3"><CircleAlert size={16} aria-hidden className="shrink-0 text-warn"/>
-      <span role="alert" className="min-w-0 flex-1 text-[13px] text-ink-mute">Couldn’t load cloud accounts.</span>
-      <Button onClick={refresh} size="sm">Retry connections</Button>
-    </div>
-  </section>;
+  if (error) return <WorkspaceAccountRecovery kind={classifyAccountReadFailure(error)} pending={false} failedAgain={false}
+    onReload={reloadAccounts} loginHref="/login"/>;
   if (!loaded) return <section aria-label="Workspace cloud accounts" className="rounded-panel border border-line bg-bg2 px-5 py-4">
     <h2 className="text-[17px] font-semibold">Workspace cloud accounts</h2>
     <span role="status" className="sr-only">Loading workspace cloud accounts…</span>
@@ -75,14 +78,19 @@ export function ConnectionsSection({
   </section>;
 
   const visible = awsOnly ? connections.filter(c => !!workspaceId && c.workspaceId === workspaceId) : connections;
-  const list = visible.length > 0 && <div className="grid gap-3">
+  const list = visible.length > 0 && (readOnlyDetails ? <div className="space-y-2 text-xs text-ink-mute">
+    <p>From your last workspace read. Open workspace accounts for current details or changes.</p>
+    <ul className="grid gap-2">{visible.map(c=><li key={c.id} className="flex flex-wrap items-baseline gap-2">
+      <span className="font-medium text-ink">{c.label}</span><span>{c.provider} · {c.revokedAt ? "revoked" : c.status}</span>
+    </li>)}</ul>
+  </div> : <div className="grid gap-3">
     {visible.map((c) => <ConnectionCard key={c.id} connection={c} activationBlocked={awsOnly && (c.provider !== "aws" || providerById.get("aws")?.availability !== "available")}
       unusable={unusableReason(c, providerById)} role={role} onChecked={refresh}
       onDisconnect={() => setPending({ kind: "disconnect", connection: c })} />)}
-  </div>;
+  </div>);
   return (
     <div className="space-y-3">
-      {awsOnly && <WorkspaceCloudOverview connections={connections} providerById={providerById} workspaceId={workspaceId} href={accountsHref} role={role}/>}
+      {awsOnly && <WorkspaceCloudOverview inventory={observedInventory} headingRef={headingRef} connections={connections} providerById={providerById} workspaceId={workspaceId} href={accountsHref} role={role}/>}
       {awsOnly && list ? <details className="rounded-ctl text-[13px]">
         <summary className="w-fit cursor-pointer rounded-sm py-1 font-medium text-ink-mute focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">Saved connection details</summary>
         <div className="mt-2">{list}</div>

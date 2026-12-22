@@ -3,7 +3,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, URL as NodeURL } from "node:url";
 
 /** Test-only, opt-in. Add individual synthetic fixtures here; never pass in a real account or route. */
-const REVIEW_FIXTURES = ["github-import", "workspace-cloud-overview", "workspace-cloud-mixed", "workspace-aws-ownership", "project-aws-ownership"] as const;
+const REVIEW_FIXTURES = ["github-import", "workspace-cloud-overview", "workspace-cloud-mixed", "workspace-aws-ownership", "project-aws-ownership", "workspace-accounts-read-failure", "workspace-accounts-read-stale"] as const;
 export type ReviewFixture = typeof REVIEW_FIXTURES[number];
 
 export function captureReviewFragment(fixture: ReviewFixture, mounted: HTMLElement) {

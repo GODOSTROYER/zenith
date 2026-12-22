@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useSearchParams } from "next/navigation";
+import { lostReadAccess } from "@/lib/client/read-recovery";
 import { streamedPollMs, useEventStream, useJson, type ApiError } from "@/lib/client/api";
 import type { ValidationIssue } from "@/lib/domain/graph";
 import type {
@@ -106,14 +107,30 @@ const POLL_MS = 5000;
 /** Stable identity: useEventStream re-subscribes when this list changes. */
 const PROJECT_EVENTS = ["project"];
 
+export interface ProjectReadState {
+  loading:boolean; error:Pick<ApiError,"status">|undefined; slug:string; source:"workspace"|"project"; settingsEntry:boolean;
+  reload?:()=>Promise<boolean>;
+}
 export interface ProjectProviderProps {
   slug: string;
+  /** On Settings, a failed common read must never leave editable stale forms. */
+  settingsEntry?: boolean;
   /** rendered with the loading/error surface when the project is not available */
-  fallback: (state: { loading: boolean; error: ApiError | undefined; slug: string }) => ReactNode;
+  fallback: (state: ProjectReadState) => ReactNode;
   children: ReactNode;
 }
 
-export function ProjectProvider({ slug, fallback, children }: ProjectProviderProps) {
+export function ProjectProvider(props: ProjectProviderProps) {
+  const shell=useShell(), { slug, fallback,settingsEntry=false }=props;
+  if (lostReadAccess(shell.error) || (settingsEntry && (!shell.boot || shell.error))) {
+    return <>{fallback({slug,settingsEntry,source:"workspace",loading:shell.loading&&!shell.error,error:shell.error ? {status:shell.error.status} : undefined,reload:shell.reload})}</>;
+  }
+  // Same slug may exist in another workspace. No cached selected environment,
+  // SSE payload or role from an earlier session may become its initial state.
+  const identity=JSON.stringify([slug,shell.boot?.workspace?.id,shell.boot?.user?.id,shell.boot?.role]);
+  return <ProjectPayloadProvider key={identity} {...props}/>;
+}
+function ProjectPayloadProvider({ slug, fallback, children, settingsEntry=false }: ProjectProviderProps) {
   const { boot, refresh: refreshShell } = useShell();
   const url = `/api/projects/${encodeURIComponent(slug)}`;
 
@@ -127,19 +144,32 @@ export function ProjectProvider({ slug, fallback, children }: ProjectProviderPro
   const [data, setData] = useState<ProjectPayload>();
   const [live, setLive] = useState(false);
 
-  const { data: polled, error, loading, refresh: refreshProject } = useJson<ProjectPayload>(
+  const { data: polled, error, loading, refresh: refreshProject, reload: reloadProject } = useJson<ProjectPayload>(
     url,
     streamedPollMs(live, POLL_MS)
   );
+  const denied=lostReadAccess(error);
+  const matches=(p:ProjectPayload|undefined, workspaceId:string|undefined) =>
+    !!p && (p.project?.slug===slug || p.project?.id===slug) && (!workspaceId || p.project.workspaceId===workspaceId);
+  const workspaceId=boot?.workspace?.id;
+  const wrongScope=!!polled && !matches(polled,workspaceId);
+  const granted=!!polled && !wrongScope && !denied;
   useEffect(() => {
-    if (polled) setData(polled);
-  }, [polled]);
+    if (!polled || denied || (workspaceId && polled.project?.workspaceId!==workspaceId) || (polled.project?.slug!==slug && polled.project?.id!==slug)) {
+      setData(undefined);setLive(false);return;
+    }
+    setData(polled);
+  }, [polled,denied,workspaceId,slug]);
 
   const onPush = useCallback((_type: string, payload: unknown) => {
-    setData(payload as ProjectPayload);
+    const p=payload as ProjectPayload|undefined;
+    if (!granted || !p || (p.project?.slug!==slug && p.project?.id!==slug) || (workspaceId && p.project?.workspaceId!==workspaceId)) return;
+    setData(p);
     setLive(true);
-  }, []);
-  const { connected } = useEventStream(`${url}/stream`, PROJECT_EVENTS, onPush);
+  }, [granted,slug,workspaceId]);
+  // An authenticated GET for this precise scope must precede the stream and
+  // it must be freshly re-established after access is denied.
+  const { connected } = useEventStream(granted ? `${url}/stream`:null, PROJECT_EVENTS, onPush);
   useEffect(() => {
     if (!connected) setLive(false); // errored or reconnecting: poll again
   }, [connected]);
@@ -210,7 +240,10 @@ export function ProjectProvider({ slug, fallback, children }: ProjectProviderPro
     };
   }, [data, envId, boot, setSelectedEnv, refresh]);
 
-  if (!value) return <>{fallback({ loading, error, slug })}</>;
+  if (!value || !granted || denied || (settingsEntry && error)) return <>{fallback({
+    loading:!error && !wrongScope && (loading || (!!polled && !data) || (!!data?.environments.length && !envId)),
+    error:wrongScope ? {status:404} : error ? {status:error.status} : undefined, slug, source:"project",settingsEntry,reload:reloadProject,
+  })}</>;
   return <ProjectContext.Provider value={value}>
     <Suspense fallback={null}><EnvironmentUrlSync select={setSelectedEnv} /></Suspense>
     {children}

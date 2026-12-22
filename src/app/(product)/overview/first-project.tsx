@@ -1,53 +1,69 @@
 "use client";
-/**
- * 02 First sign-in: admins start from GitHub; editors still have a usable
- * project-creation action instead of a disabled primary button.
- */
-import { useState } from "react";
+
+import { useId, useState, type Ref } from "react";
+import Link from "next/link";
+import { ArrowRight, ChevronDown, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
-import Link from "next/link";
 import { EmptyHero } from "@/components/ui/empty-hero";
+import { useWorkspaceEntryFocus } from "./use-workspace-entry-focus";
 import { WorkspaceEntryArt } from "./workspace-entry-art";
 import stage from "./workspace-entry.module.css";
-import { ImportGithubButton, NewProjectButton, NEW_PROJECT_HREF, useGithubImportAccess, useNewProjectShortfall } from "./new-project-button";
+import { ImportGithubButton, NewProjectButton, NEW_PROJECT_HREF, useWorkspaceFirstEntryAccess } from "./new-project-button";
 
-/** The blueprint gallery lives in onboarding's system step until 03 offers samples. */
-export const SAMPLE_PROJECTS_HREF = "/onboarding?step=3";
+/** A read-only catalog, not the provider-selection step of the setup wizard. */
+export const SAMPLE_PROJECTS_HREF="/samples";
+const focus="rounded-ctl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
+const quiet=focus+" inline-flex min-h-11 items-center gap-1.5 text-[13px] font-medium text-ink-mute underline decoration-line-strong underline-offset-4 hover:text-ink";
+const primary=focus+" inline-flex min-h-11 items-center gap-2 bg-signal px-5 text-[14px] font-semibold text-on-signal hover:bg-signal-strong";
 
-export function FirstProject() {
-  const shortfall = useNewProjectShortfall();
-  const importAccess = useGithubImportAccess();
-  const [open, setOpen] = useState(false);
-  if (shortfall) return <>
-    <EmptyHero className={stage.stage} illustration={<WorkspaceEntryArt />} title="No projects shared yet"
-      primary={<Button variant="primary" data-tour="get-access" onClick={()=>setOpen(true)}>How to get access</Button>}>
-      Your team&rsquo;s projects will appear here when a workspace admin creates one.
+function SampleLink(){return <Link href={SAMPLE_PROJECTS_HREF} prefetch={false} className={quiet}>Browse sample projects <ArrowRight size={13} aria-hidden="true"/></Link>;}
+function GithubHelp(){
+  return <details className="group w-fit max-w-full">
+    <summary className={focus+" flex min-h-8 w-fit cursor-pointer list-none items-center gap-1.5 text-xs text-ink-mute hover:text-ink [&::-webkit-details-marker]:hidden"}>
+      <ChevronDown size={13} aria-hidden="true" className="transition-transform group-open:rotate-180 motion-reduce:transition-none"/>What happens on import?
+    </summary>
+    <p className="max-w-[50ch] pb-2 text-xs leading-5 text-ink-mute">Saving the project name creates an empty Sandbox environment record. GitHub sign-in doesn’t grant repository access: you choose repositories through the GitHub App. Review what Zenith detects before adding a service to your draft.</p>
+  </details>;
+}
+function ViewerEntry({headingRef}:{headingRef:Ref<HTMLHeadingElement>}){
+  const [open,setOpen]=useState(false);
+  return <>
+    <EmptyHero headingRef={headingRef} title="No projects in this workspace yet"
+      primary={<Button variant="primary" data-tour="get-access" onClick={()=>setOpen(true)}>How to get access</Button>}
+      footer={<div className="text-center"><SampleLink/></div>}>
+      You can view this workspace’s projects. Ask an admin if you need to create one.
     </EmptyHero>
     <Drawer open={open} onClose={()=>setOpen(false)} title="How to get access" footer={<Button block onClick={()=>setOpen(false)}>Done</Button>}>
-      <p className="text-sm leading-6 text-ink-mute">Your Viewer role can open projects in this workspace. To create one, ask an owner or admin to change your role to Developer. Access is workspace-wide today.</p>
-      <Link className="mt-4 inline-block text-sm font-medium text-signal-text hover:underline" href="/workspace/team">See workspace members</Link>
+      <p className="text-sm leading-6 text-ink-mute">Ask a workspace admin to give you editor access to create a project, or to connect a GitHub repository for you.</p>
+      <Link className={quiet+" mt-3"} href="/workspace/team" prefetch={false}>See workspace members <ArrowRight size={13} aria-hidden="true"/></Link>
     </Drawer>
   </>;
-  return (
-    <EmptyHero
-      className={stage.stage}
-      illustration={<WorkspaceEntryArt repository={importAccess === "allowed"} />}
-      title="Create your first project"
-      primary={importAccess === "checking" ? <p role="status" className="text-sm text-ink-mute">Checking your workspace access…</p>
-        : importAccess === "allowed" ? <ImportGithubButton size="lg" primary /> : <NewProjectButton size="lg" />}
-      footer={importAccess !== "checking" && <div className="space-y-2 text-sm text-ink-mute">
-        {importAccess === "restricted" && <p>Ask a workspace admin to import a GitHub repository.</p>}
-        <div className={`flex flex-wrap items-center justify-center gap-x-4 gap-y-1 ${stage.alternatives}`}>
-          {importAccess === "allowed" && <Link href={NEW_PROJECT_HREF} className="inline-flex min-h-11 items-center rounded-ctl underline underline-offset-4 hover:text-ink">Start without GitHub</Link>}
-          <Link href={SAMPLE_PROJECTS_HREF} className="inline-flex min-h-11 items-center rounded-ctl underline underline-offset-4 hover:text-ink">Explore sample projects</Link>
-        </div>
-      </div>}
-    >
-      {importAccess === "allowed" ? <>
-        <span className={stage.compactCopy}>Choose your repository and branch. Zenith will inspect the code and show you a draft before you decide whether to deploy.</span>
-        <span className={stage.desktopCopy}>Connect a repository. Review its deployment plan before you ship.</span>
-      </> : "Keep your app, database and services together in one place."}
-    </EmptyHero>
-  );
+}
+interface Props {expectedWorkspaceId?:string}
+export function FirstProject({expectedWorkspaceId}:Props={}) {
+  const access=useWorkspaceFirstEntryAccess(expectedWorkspaceId);
+  const {rememberRetry,headingRef}=useWorkspaceEntryFocus(expectedWorkspaceId,access.identityKey,access.state);
+  const reason=useId();
+  if(access.state==="admin")return <EmptyHero headingRef={headingRef} className={stage.stage} title="Create your first project"
+    illustration={<WorkspaceEntryArt repository/>} illustrationInteractive illustrationAfterCopy
+    primary={<ImportGithubButton size="lg" primary label="Start GitHub import" expectedWorkspaceId={expectedWorkspaceId}/>}
+    footer={<div className="space-y-1">
+      <div className={stage.alternatives}><Link href={NEW_PROJECT_HREF} prefetch={false} className={quiet}>Create an empty project</Link><SampleLink/></div>
+      <GithubHelp/>
+    </div>}>
+    Choose which repositories Zenith can read. Nothing deploys on import.
+  </EmptyHero>;
+  if(access.state==="editor")return <EmptyHero headingRef={headingRef} title="Create your first project"
+    primary={<NewProjectButton size="lg" label="Create a project" expectedWorkspaceId={expectedWorkspaceId}/>} footer={<div className="text-center"><SampleLink/></div>}>
+    Start with an empty project. A workspace admin can connect a GitHub repository later.
+  </EmptyHero>;
+  if(access.state==="viewer")return <ViewerEntry key={access.identityKey} headingRef={headingRef}/>;
+  const pending=access.state==="checking",denied=access.state==="denied",expired=denied&&!!access.signInHref;
+  return <EmptyHero headingRef={headingRef} title={pending?"Checking workspace access":expired?"Sign in to your workspace":denied?"Workspace access unavailable":"Workspace access couldn’t be loaded"}
+    primary={pending?undefined:expired?<Link className={primary} href={access.signInHref!} prefetch={false}>Sign in</Link>:
+      access.retry&&!denied?<button type="button" aria-describedby={reason} className={primary} onClick={e=>{rememberRetry(e.currentTarget);access.retry?.();}}><RotateCw size={15} aria-hidden="true"/>Reload workspace access</button>:undefined}
+    footer={<div className="text-center"><SampleLink/></div>}>
+    <span id={reason} role="status">{pending?"Checking which project actions are available.":expired?"Sign in again to see projects and import options.":denied?"Ask a workspace admin to check your access.":"Reload to check which project actions are available."}</span>
+  </EmptyHero>;
 }

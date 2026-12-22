@@ -5,6 +5,7 @@ import {ProjectsHome} from "@/app/(product)/overview/projects-home";
 import {emptyManifest} from "@/lib/domain/types";
 import type {HomeProject} from "@/lib/view/workspace-home-model";
 
+vi.mock("@/components/shell/shell-context",async orig=>({...await orig<typeof import("@/components/shell/shell-context")>(),useShellOptional:()=>({loading:false,boot:{role:"admin",auth:{configured:true},workspace:{id:"studio"},user:{id:"alex"},projects:[]}})}));
 vi.mock("next/link",()=>({default:(p:AnchorHTMLAttributes<HTMLAnchorElement>)=><a {...p}/>}));
 
 // jsdom runs inside Node, so it would otherwise tolerate the Node-only
@@ -16,7 +17,7 @@ const project=(id:string,name:string):HomeProject=>({id,name,slug:name.toLowerCa
 let root:Root|undefined,host:HTMLDivElement|undefined;
 function render(projects=[project("a","Atlas"),project("b","Kepler")]){
  host=document.createElement("div");document.body.append(host);root=createRoot(host);
- act(()=>root!.render(<ProjectsHome projects={projects} recent={[]} fallbackLabels={[]}/>));
+ act(()=>root!.render(<ProjectsHome expectedWorkspaceId="studio" expectedPrincipalId="alex" projects={projects} recent={[]} fallbackLabels={[]}/>));
  return host;
 }
 afterEach(()=>{act(()=>root?.unmount());host?.remove();localStorage.clear();});

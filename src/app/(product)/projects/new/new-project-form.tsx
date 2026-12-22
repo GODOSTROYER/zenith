@@ -22,23 +22,27 @@ import { Input } from "@/components/ui/input";
 import { api, ApiError, executeAction } from "@/lib/client/api";
 import { checkProjectName, PROJECT_NAME_MAX, suggestProjectName } from "@/lib/view/workspace-home-new-project";
 
+import {workspaceFirstEntryAccess} from "../../overview/new-project-button";
 import { isWorkspaceAdmin, NON_ADMIN_REASON, NOT_CONFIGURED_REASON } from "@/lib/view/setup-github";
 
 const TITLE_ID = "new-project-title";
 const ACTION_ID = "project.create";
 
 interface CreatedProject {
+  workspaceId?:string; principalId?:string;
   projectId?: string;
   slug?: string;
 }
 
-/** Probe only on an explicit import submit. An empty grant list is fine: the next screen can authorize the GitHub App. */
-async function requireGithubSetup(workspaceId: string, signal: AbortSignal) {
-  let status: { appConfigured?: unknown; bindings?: unknown } | null;
+/** Read configuration only after explicit submit: no repository grant or provider traffic. */
+async function requireGithubSetup(workspaceId: string, principalId: string, signal: AbortSignal) {
+  let status: { appConfigured?: unknown; workspaceId?:unknown; principalId?:unknown } | null;
+  const deadline=AbortSignal.timeout(8000);
   try {
-    status = await api("/api/platform/v1/github/binding?limit=1", {
-      signal, credentials: "same-origin", headers: { "x-zenith-workspace": workspaceId },
+    status = await api("/api/platform/v1/github/import-readiness?"+new URLSearchParams({workspace:workspaceId,principal:principalId}), {
+      signal:AbortSignal.any([signal,deadline]), cache:"no-store", credentials: "same-origin", headers: { "x-zenith-workspace": workspaceId },
     });
+    deadline.throwIfAborted();
   } catch (error) {
     if (signal.aborted) throw error;
     if (error instanceof ApiError && error.status === 401)
@@ -47,13 +51,22 @@ async function requireGithubSetup(workspaceId: string, signal: AbortSignal) {
       throw new ApiError("GitHub access was refused for this workspace.", 403, "Check your workspace admin access and try again. No project was created.");
     throw new ApiError("GitHub setup could not be checked.", 503, "No project was created. Keep your name here and retry.");
   }
-  if (!status || !Array.isArray(status.bindings) || typeof status.appConfigured !== "boolean")
+  if (!status || status.workspaceId!==workspaceId || status.principalId!==principalId || typeof status.appConfigured !== "boolean")
     throw new ApiError("GitHub setup returned an incomplete response.", 503, "No project was created. Try again once the connection service is available.");
   if (!status.appConfigured)
     throw new ApiError(NOT_CONFIGURED_REASON, 503, "No project was created. Ask a Zenith operator to configure the repository GitHub App; GitHub sign-in alone does not grant repository access.");
 }
 
 export function NewProjectForm({ githubImport = false }: { githubImport?: boolean } = {}) {
+  const shell=useShell(),{boot}=shell;
+  const access=workspaceFirstEntryAccess(shell,boot?.workspace.id);
+  const unconfirmed=!["admin","editor","viewer"].includes(access.state);
+  const principal=boot?.auth?.configured===true&&boot.auth.localDemo!==true?boot.user?.id:(boot?.auth?.configured===false&&boot.auth.localDemo===true&&boot.user===null?"local":undefined);
+  // A return to the same browser identity after another account is a fresh form, not an old pending grant.
+  const scope=JSON.stringify([boot?.workspace.id,principal,boot?.role,unconfirmed,githubImport]);
+  return <ScopedNewProjectForm key={scope} githubImport={githubImport} principal={principal} invalidScope={unconfirmed}/>;
+}
+function ScopedNewProjectForm({githubImport,principal,invalidScope}:{githubImport:boolean;principal?:string;invalidScope:boolean}) {
   const router = useRouter();
   const { boot, catalog } = useShell();
   const refresh = useRefreshAfterAction();
@@ -77,7 +90,7 @@ export function NewProjectForm({ githubImport = false }: { githubImport?: boolea
   );
   const check = checkProjectName(name, existing);
   const required = requiredRoleOf(catalog, ACTION_ID, "editor");
-  const shortfall = githubImport && !boot ? "Loading your workspace…" : githubImport && boot && !isWorkspaceAdmin(boot.role, boot.auth?.configured ?? true)
+  const shortfall = !boot ? "Loading your workspace…" : invalidScope || !principal ? "Your workspace access could not be confirmed. Reopen Overview to try again." : githubImport && boot && !isWorkspaceAdmin(boot.role, boot.auth?.configured ?? true)
     ? NON_ADMIN_REASON : roleShortfall(required, boot?.role, "Creating a project");
   const locked = Boolean(shortfall);
 
@@ -112,16 +125,15 @@ export function NewProjectForm({ githubImport = false }: { githubImport?: boolea
     submitting.current = true;
     setBusy(true);
     setError(null);
-    let controller: AbortController | undefined;
+    const controller = new AbortController();
+    preflight.current = controller;
     let createStarted = false;
     try {
       const workspaceId = boot?.workspace.id;
       if (githubImport) {
-        if (!workspaceId) throw new ApiError("Your workspace is not ready.", 409, "No project was created. Wait for the workspace to load.");
-        controller = new AbortController();
-        preflight.current = controller;
+        if (!workspaceId||!principal) throw new ApiError("Your workspace is not ready.", 409, "No project was created. Wait for the workspace to load.");
         setCheckingGithub(true);
-        await requireGithubSetup(workspaceId, controller.signal);
+        await requireGithubSetup(workspaceId, principal, controller.signal);
         if (controller.signal.aborted) throw new Error("Cancelled");
         setCheckingGithub(false);
       }
@@ -131,10 +143,11 @@ export function NewProjectForm({ githubImport = false }: { githubImport?: boolea
       // "We couldn't open this project".
       createStarted = true;
       const result = await executeAction(ACTION_ID, {
-        input: { name: name.trim(), ...(githubImport && workspaceId ? { expectedWorkspaceId: workspaceId } : {}) },
+        input: { name: name.trim(), ...(githubImport && workspaceId ? { expectedWorkspaceId: workspaceId,expectedPrincipalId:principal,startGithubImport:true } : {}) },
       });
+      if(controller.signal.aborted) return;
       const data = (result.data ?? {}) as CreatedProject;
-      if (githubImport && result.ok && (typeof data.slug !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(data.slug))) {
+      if (githubImport && result.ok && (data.workspaceId!==workspaceId || data.principalId!==principal || typeof data.projectId!=="string" || !/^[A-Za-z0-9_-]{1,100}$/.test(data.projectId) || typeof data.slug !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(data.slug))) {
         throw new Error("The project response did not include a usable slug.");
       }
       if (!result.ok || !data.slug) {
@@ -146,13 +159,14 @@ export function NewProjectForm({ githubImport = false }: { githubImport?: boolea
       // Stay busy: the page is leaving, a second press must not create twice.
       router.push(`/p/${encodeURIComponent(data.slug)}/setup${githubImport ? "/github" : ""}`);
     } catch (e) {
+      if(controller.signal.aborted)return;
       if (githubImport && createStarted && (!(e instanceof ApiError) || e.status >= 500)) {
         setCreationUnconfirmed(true);
         setError(new ApiError("Project creation could not be confirmed.", 503, "Open Overview to check for your project before starting another import."));
       } else if (!controller?.signal.aborted) setError(e);
       submitting.current = false; setBusy(false);
     } finally {
-      if (controller && preflight.current === controller) {
+      if (!controller.signal.aborted && preflight.current === controller) {
         preflight.current = null;
         setCheckingGithub(false);
       }
@@ -164,7 +178,7 @@ export function NewProjectForm({ githubImport = false }: { githubImport?: boolea
       <FocusedFlow
         title={githubImport ? "Import from GitHub" : "New project"}
         titleId={TITLE_ID}
-        subtitle={githubImport ? `Name your project${boot?.workspace.name ? ` in ${boot.workspace.name}` : ""}. Next, choose the repository and branch to import into its draft. Nothing deploys.` : "You can add services after you create the project."}
+        subtitle={githubImport ? `Name your project${boot?.workspace.name ? ` in ${boot.workspace.name}` : ""}. This saves a project with a sandbox environment. Next, choose a repository and branch. Nothing deploys.` : "You can add services after you create the project."}
         illustration={
           <IconTile tone="signal" size={46}>
             <FolderPlus />
@@ -174,7 +188,7 @@ export function NewProjectForm({ githubImport = false }: { githubImport?: boolea
         align="start"
         footer={
           <div className="space-y-4">
-            {checkingGithub && <p role="status" className="text-sm text-ink-mute">Checking GitHub App access before creating your project…</p>}
+            {checkingGithub && <p role="status" className="text-sm text-ink-mute">Checking GitHub App configuration before creating your project…</p>}
             {Boolean(error) && <ErrorNote error={error} />}
             {creationUnconfirmed && <Button variant="quiet" onClick={() => router.push("/overview")}>Check projects in Overview</Button>}
             <FlowActions

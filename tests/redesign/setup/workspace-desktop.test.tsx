@@ -4,12 +4,13 @@ import { WorkspaceEntryArt } from "@/app/(product)/overview/workspace-entry-art"
 import { placeCoach } from "@/components/ui/coach-mark";
 
 describe("first-project visual hierarchy", () => {
-  it("keeps the desktop diagram illustrative, without another Deploy action or announcement", () => {
+  it("exposes the manual four-step path once without presenting another Deploy control", () => {
     const host = document.createElement("div");
     host.innerHTML = renderToStaticMarkup(<WorkspaceEntryArt repository />);
     const art = host.firstElementChild!;
-    expect(art.getAttribute("aria-hidden")).toBe("true");
-    for (const label of ["Repository", "Plan", "Deploy"]) expect(art.textContent).toContain(label);
+    const list=art.querySelector('ol[aria-label="Steps from GitHub to deployment"]')!;
+    expect(list.closest('[aria-hidden=true]')).toBeNull();
+    expect([...list.querySelectorAll("li")].map(row=>[...row.children].filter(el=>el.getAttribute("aria-hidden")!=="true").map(el=>el.textContent).join(""))).toEqual(["Name a project","Choose a repository and branch","Review the draft","Approve deployment"]);
     expect(art.querySelector("a,button,[tabindex],[role=status]")).toBeNull();
     host.innerHTML = renderToStaticMarkup(<WorkspaceEntryArt />);
     expect(host.textContent).not.toContain("Deploy");

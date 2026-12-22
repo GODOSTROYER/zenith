@@ -172,6 +172,8 @@ export interface IntegrationRequestAccess {
 export interface RouteOptions {
   /** A GET that reads stored records only: no runtime registration, resume, jobs or provider initialization. Same admission/session/store/permissions. */
   storedRecordReadOnly?: true;
+  /** Opt-in read of existing membership only. Do not adopt an owner, accept an invite, or create a membership during a GET. */
+  existingMembershipRead?: true;
   /** Transport-specific error body, including refusals before the handler. */
   errorResponse?: (error: unknown) => Response | undefined;
   /**
@@ -276,7 +278,9 @@ export function route<P extends Record<string, string> = Record<string, string>>
             const { resolveRequest, routeGrant } = await import("@/lib/server/actor");
             // Integration principals are resolved by their transport, never by
             // browser membership helpers (which can accept invitations).
-            const state: RequestState = { ...(access ? { user: null } : await resolveRequest(req)), snapshot };
+            if (options.existingMembershipRead && (req.method !== "GET" || !options.storedRecordReadOnly || access))
+              throw new ApiError("This is a browser-only, read-only endpoint.", 403);
+            const state: RequestState = { ...(access ? { user: null } : await resolveRequest(req, options.existingMembershipRead)), snapshot };
             // The workspace is known now: apply its rate and concurrency quota (throws BackpressureError).
             await scope!.bindWorkspace(state.workspace?.id);
             const result = await requestState.run(state, async () => {

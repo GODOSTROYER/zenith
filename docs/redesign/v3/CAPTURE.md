@@ -36,3 +36,10 @@ Run the indicated Vitest file with the opt-in output directory above; each named
 | 14 · Selected deployment attempt | `tests/redesign/deploys/deployment-history-journey-v3.test.tsx` | `recovery-detail-attempt` (selected historical failure, requested vs current targets); `recovery-detail-unknown` (no verified failed stage or historical target). Real history navigation; recorded journal is not session or runtime output. |
 | 15 · Recovery options for a stopped attempt | `tests/redesign/deploys/stopped-deployment-journey-v3.test.tsx` | `recovery-stopped-aws` (no exact cloud retry); `recovery-stopped-sandbox` (eligible local Sandbox review). Read-only fixture views, not a live retry, IAM check or cleanup. |
 | 16 · Recorded run journal | `tests/redesign/deploys/recorded-journal-journey-v3.test.tsx` | `recorded-journal-incident` (redacted recorded workflow events, including a line from the failed step); `recorded-journal-empty` (skipped/finished build with no recorded notes). Search covers loaded entries only; this is not live provider or application output. |
+| 17 · First project and import recovery | `tests/redesign/setup/workspace-first-project-journey-v3.test.tsx` | `workspace-onboarding-start` (first project); `workspace-onboarding-resume` (return to its repository import); `workspace-onboarding-unavailable` (recover an access read). The linked `/samples` catalog is read-only. |
+
+For a rendered Vitest CSS-module class (e.g. the workspace entry hero), add
+`--module-css 'src/app/(product)/overview/workspace-entry.module.css'`.
+This uses the installed Next scope processor + Vitest’s stable class identifiers and
+refuses a module with no matching class in the captured DOM. Do not pass an
+uncompiled CSS module via `--css`: global selectors won't match the fixture.

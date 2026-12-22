@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { ArrowRight } from "lucide-react";
 import { cx } from "@/lib/format";
 
@@ -12,8 +12,10 @@ export interface EmptyHeroLink {
 export interface EmptyHeroProps {
   /** artwork above the title (the stacked-plus illustration on 02 and 04) */
   illustration?: ReactNode;
-  /** the artwork holds links, so it is not hidden from assistive technology */
+  /** The artwork conveys information or holds links, so it is not hidden from assistive technology. */
   illustrationInteractive?: boolean;
+  /** Put an explanatory diagram after the heading, description and action in reading order. */
+  illustrationAfterCopy?: boolean;
   /** "Create your first project" */
   title: ReactNode;
   /** one sentence under the title */
@@ -24,6 +26,8 @@ export interface EmptyHeroProps {
   secondary?: EmptyHeroLink;
   /** heading level; 1 when the hero is the page's only heading */
   headingLevel?: 1 | 2;
+  /** For explicit local retry hand-off only; never auto-focus an initial page. */
+  headingRef?: Ref<HTMLHeadingElement>;
   /** content under the actions (04's choice list) */
   footer?: ReactNode;
   className?: string;
@@ -33,11 +37,13 @@ export interface EmptyHeroProps {
 export function EmptyHero({
   illustration,
   illustrationInteractive = false,
+  illustrationAfterCopy = false,
   title,
   children,
   primary,
   secondary,
   headingLevel = 1,
+  headingRef,
   footer,
   className,
 }: EmptyHeroProps) {
@@ -50,15 +56,12 @@ export function EmptyHero({
       {secondary.label}
     </>
   );
+  const art = illustration ? <div aria-hidden={illustrationInteractive ? undefined : true} data-empty-art="" className="mb-7 flex w-full justify-center">{illustration}</div> : null;
   return (
     <section className={cx("mx-auto flex w-full max-w-[520px] flex-col items-center text-center", className)}>
-      {illustration && (
-        <div aria-hidden={illustrationInteractive ? undefined : true} data-empty-art="" className="mb-7 flex w-full justify-center">
-          {illustration}
-        </div>
-      )}
+      {!illustrationAfterCopy && art}
       <div className="contents" data-empty-copy="">
-        <Heading className="text-[26px] font-semibold leading-tight tracking-[-0.01em] text-ink sm:text-[32px]">
+        <Heading ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="text-[26px] font-semibold leading-tight tracking-[-0.01em] text-ink sm:text-[32px]">
           {title}
         </Heading>
         {children != null && (
@@ -81,6 +84,7 @@ export function EmptyHero({
         )}
         {footer && <div data-empty-footer="" className="mt-9 w-full text-left">{footer}</div>}
       </div>
+      {illustrationAfterCopy && art}
     </section>
   );
 }

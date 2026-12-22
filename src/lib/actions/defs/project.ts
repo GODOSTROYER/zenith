@@ -28,6 +28,7 @@ import { getEngine } from "./_engine";
 import { RETAIN_CLOUD_RECORDS } from "@/lib/domain/record-removal";
 import { recordRemovalBlock, recordRemovalReview } from "@/lib/server/record-removal";
 import { fmtUsd } from "@/lib/format";
+import {isSupabaseConfigured,isDemoMode} from "@/lib/supabase/env";
 import { clone, commit, manifestLossNote, planFromDiff, requireConnection, requireProject } from "./_shared";
 
 /**
@@ -98,6 +99,8 @@ function manifestSummary(m: AnyManifest): string {
 const CreateProject = z.object({
   /** Refusal guard, never a way to select/authorize another workspace. */
   expectedWorkspaceId: z.string().min(1).max(200).optional(),
+  expectedPrincipalId: z.string().min(1).max(100).optional(),
+  startGithubImport: z.literal(true).optional(),
   name: z.string().min(1, "give the project a name"),
   slug: z.string().optional(),
   /** create a first environment straight away (default: yes, a sandbox one) */
@@ -109,6 +112,18 @@ type CreateProject = z.infer<typeof CreateProject>;
 function checkCreateWorkspace(ctx: ActionContext, input: CreateProject) {
   if (input.expectedWorkspaceId !== undefined && input.expectedWorkspaceId !== ctx.workspaceId)
     throw new Error("Your active workspace changed. Reopen project setup in the intended workspace. No project was created.");
+  if(input.startGithubImport){
+    const m=db().members.filter(member=>member.workspaceId===ctx.workspaceId&&member.id===ctx.actor.id);
+    const demo=ctx.actor.id==="local"&&!isSupabaseConfigured()&&isDemoMode();
+    if(!input.expectedWorkspaceId||!input.expectedPrincipalId||ctx.integration||ctx.actor.type!=="user"||
+      input.expectedPrincipalId!==ctx.actor.id||!(m.length===1&&m[0].role==="admin"||m.length===0&&demo))
+      throw new Error("Your workspace admin access changed. No project was created.");
+    if(input.withEnvironment===false||input.connectionId)throw new Error("GitHub setup starts with a sandbox environment. No project was created.");
+    // A late/second submission must not silently allocate a second project under an unreviewed suffixed slug.
+    const proposed = slugify(input.slug ?? input.name, "project");
+    if (db().projects.some(p => p.workspaceId === ctx.workspaceId && p.slug === proposed))
+      throw new Error("This project name already exists in this workspace. Check Overview for the saved project or choose a different name. No project was created.");
+  }
 }
 
 defineAction<CreateProject>({
@@ -121,7 +136,7 @@ defineAction<CreateProject>({
   input: CreateProject,
   plan(ctx, input) {
     checkCreateWorkspace(ctx, input);
-    const project = newProject(ctx, input.name, input.slug, { type: "blank" }, emptyManifest());
+    const project = newProject(ctx, input.name, input.slug, input.startGithubImport?{type:"blank",setup:"github"}:{type:"blank"}, emptyManifest());
     const details = [`URL slug: /p/${project.slug}.`, "The system starts empty — add services and resources, or apply a blueprint."];
     if (input.withEnvironment !== false) {
       const { env, connection } = buildEnvironment(project, { connectionId: input.connectionId }, ctx, false);
@@ -138,7 +153,7 @@ defineAction<CreateProject>({
   },
   execute(ctx, input) {
     checkCreateWorkspace(ctx, input);
-    const project = newProject(ctx, input.name, input.slug, { type: "blank" }, emptyManifest());
+    const project = newProject(ctx, input.name, input.slug, input.startGithubImport?{type:"blank",setup:"github"}:{type:"blank"}, emptyManifest());
     // Resolve the connection BEFORE anything is written. A refused
     // connectionId must leave no half-created project behind — the store is
     // mutated only once every id in the request has been accepted.
@@ -153,7 +168,7 @@ defineAction<CreateProject>({
     return {
       ok: true,
       summary: `Created "${project.name}". Next: add what it runs, then deploy.`,
-      data: { projectId: project.id, slug: project.slug, environmentId },
+      data: { projectId: project.id, slug: project.slug, environmentId, ...(input.startGithubImport?{workspaceId:ctx.workspaceId,principalId:ctx.actor.id}:{}) },
     };
   },
 });

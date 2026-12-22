@@ -1,60 +1,44 @@
-/* Desktop editorial layout; on smaller screens the existing centred hero stays intact. */
-.artboard { display: contents; }
-.plot { display: contents; }
-.desktopCopy, .flow, .sight { display: none; }
-
+/* One static path, rendered after the hero heading; nothing here is a control. */
+.artboard { width: 100%; max-width: 26rem; min-width: 0; padding: 0 .25rem; text-align: left; }
+.stack { display: block; width: min(100%,21rem); height: auto; margin: 0 0 .8rem -.25rem; overflow: visible; }
+.wire { stroke: var(--ink-mute); }
+.paper { stroke: var(--ink-mute); fill: var(--bg2); }
+.draftInk { stroke: var(--ink-mute); }
+.seal { stroke: var(--signal-text); }
+.legend { display: flex; align-items: center; gap: .65rem; color: var(--ink-mute); font-size: .78rem; font-weight: 600; letter-spacing: .035em; }
+.legend > span { display: inline-block; width: 1.35rem; height: 2px; border-radius: 2px; background: var(--signal-text); }
+.flow { margin: .8rem 0 0; padding: 0; list-style: none; }
+.step { display: grid; grid-template-columns: 1.9rem minmax(0,1fr) 1.25rem; align-items: center; gap: .65rem; padding: .85rem 0; border-bottom: 1px solid var(--line); }
+.step:last-child { border-bottom: 0; }
+.number { color: var(--ink-mute); font-family: var(--font-mono),ui-monospace,monospace; font-variant-numeric: tabular-nums; font-size: .78rem; }
+.stepName { color: var(--ink); font-size: clamp(.93rem,1.25vw,1.125rem); line-height: 1.4; font-weight: 530; letter-spacing: -.022em; }
+.stepIcon { width: 1.05rem; height: 1.05rem; color: var(--ink-mute); stroke-width: 1.5; }
+.step:last-child .stepIcon { color: var(--signal-text); }
+.desktopCopy { display: none; }
+.stage .alternatives { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 1.1rem; }
+.stage .alternatives a { display: inline-flex; align-items: center; min-height: 44px; max-width: 100%; border-radius: 4px; color: var(--ink-mute); font-size: .875rem; text-decoration: underline; text-underline-offset: .25em; text-decoration-thickness: 1px; }
+.stage .alternatives a:hover { color: var(--ink); }
+.stage :is(a,button):focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.stage [data-empty-art] { margin: 2rem 0 0; }
 @media (min-width: 960px) {
-  .stage {
-    display: grid;
-    grid-template-columns: minmax(0,1fr) minmax(0,1.06fr);
-    align-items: center;
-    gap: clamp(26px,5vw,88px);
-    width: min(100%,1100px);
-    max-width: 1100px;
-    padding: 24px clamp(24px,3vw,54px);
-    text-align: left;
-  }
+  .stage { display: grid; grid-template-columns: minmax(0,1.04fr) minmax(0,1fr); align-items: center; gap: clamp(2.3rem,6vw,6rem); width: min(100%,1080px); max-width: 1080px; padding: 24px clamp(24px,3vw,54px); text-align: left; }
+  .stage:not(:has([data-workspace-entry-path])) { grid-template-columns: minmax(0,1fr); max-width: 730px; }
   .stage [data-empty-copy] { display: block; grid-column: 1; grid-row: 1; min-width: 0; }
-  .stage h1 {
-    max-width: 12ch; margin: 0;
-    font-size: clamp(42px,4.7vw,68px); line-height: 1.025; letter-spacing: -.058em;
-    font-weight: 620; text-wrap: balance;
-  }
-  .stage [data-empty-description] {
-    max-width: 34ch; margin: 20px 0 0; color: var(--ink-mute);
-    font-size: clamp(16px,1.3vw,18px); line-height: 1.55; letter-spacing: -.012em;
-  }
+  .stage h1 { max-width: 14ch; margin: 0; font-size: clamp(2.7rem,4.6vw,4rem); line-height: 1.03; letter-spacing: -.053em; font-weight: 620; text-wrap: balance; }
+  .stage [data-empty-description] { max-width: 38ch; margin: 1.1rem 0 0; color: var(--ink-mute); font-size: clamp(1rem,1.25vw,1.1rem); line-height: 1.55; letter-spacing: -.012em; }
   .compactCopy { display: none; } .desktopCopy { display: inline; }
-  .stage [data-empty-actions] { align-items: flex-start; margin-top: 30px; }
-  .stage [data-empty-actions] :is(a, button) { border-radius: 12px; min-height: 46px; }
-  .stage [data-empty-footer] { margin-top: 12px; }
-  .stage .alternatives { justify-content: flex-start; gap: 0 16px; }
-  .alternatives a { color: var(--ink-mute); font-size: 12.5px; text-decoration: none; }
-  .alternatives a:hover { color: var(--ink); text-decoration: underline; }
-  .stage [data-empty-art] { grid-column: 2; grid-row: 1; margin: 0; align-self: center; }
-  .artboard { display: block; width: 100%; max-width: 490px; }
-  .plot {
-    position: relative; display: grid; place-items: center; min-height: clamp(256px,27vw,360px);
-    isolation: isolate;
-  }
-  .plot::before {
-    content: ""; position: absolute; inset: 0; pointer-events: none; z-index: -1;
-    background-image: radial-gradient(circle, var(--line-strong) .75px, transparent .85px);
-    background-size: 20px 20px; opacity: .32;
-    mask-image: radial-gradient(ellipse, #000 10%, transparent 72%);
-  }
-  .plot > div { width: 100%; max-width: 450px; }
-  .sight { display: block; position: absolute; width: 11px; height: 11px; border-color: var(--line-strong); opacity: .65; }
-  .sight:nth-child(1) { top: 2%;left: 1%;border-left-width:1px;border-top-width:1px; }
-  .sight:nth-child(2) { top: 2%;right: 1%;border-right-width:1px;border-top-width:1px; }
-  .sight:nth-child(3) { bottom: 2%;left: 1%;border-left-width:1px;border-bottom-width:1px; }
-  .sight:nth-child(4) { bottom: 2%;right: 1%;border-right-width:1px;border-bottom-width:1px; }
-  .flow {
-    display: flex; justify-content: center; align-items: center; gap: clamp(10px,1.4vw,20px);
-    margin: 20px 0 0; color: var(--ink-faint); font-size: 12px; font-weight: 560;
-    font-variant-numeric: tabular-nums;
-  }
-  .flow span { display: inline-flex; align-items: center; gap: 7px; }
-  .flow span svg { width: 15px; height: 15px; stroke-width: 1.7; }
-  .flow > svg { width: 14px; height: 14px; color: var(--line-strong); }
+  .stage [data-empty-actions] { align-items: flex-start; margin-top: 1.5rem; }
+  .stage [data-empty-actions] :is(a,button) { border-radius: 12px; min-height: 46px; }
+  .stage [data-empty-footer] { margin-top: .65rem; }
+  .stage .alternatives { justify-content: flex-start; }
+  .stage [data-empty-art] { grid-column: 2; grid-row: 1; align-self: center; margin: 0; }
+  .artboard { padding: .5rem 0; }
+  .step { padding: 1.15rem 0; }
 }
+@media (forced-colors: active) {
+  .stage :is(a,button):focus-visible { outline-color: Highlight; }
+  .stage .alternatives a { color: LinkText; }
+  .legend > span { background: CanvasText; }
+  .wire,.draftInk,.seal {stroke: CanvasText;} .paper {stroke: CanvasText;fill:Canvas;}
+}
+/* Intentionally no entrance, loop, or reduced-motion exception: the reading path is always still. */

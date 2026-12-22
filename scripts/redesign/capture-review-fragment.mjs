@@ -5,16 +5,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import postcss from "postcss";
+import { reviewModuleCss } from "./review-module-css.mjs";
 import tailwind from "@tailwindcss/postcss";
 import { chromium } from "playwright";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { values: options } = parseArgs({ options: {
   html: {type:"string"}, out:{type:"string"}, document:{type:"string"}, disclosure:{type:"string"}, width:{type:"string",default:"1100"},
-  height:{type:"string",default:"800"}, "viewport-only":{type:"boolean",default:false}, "frame-width":{type:"string"}, theme:{type:"string",default:"dark"}, browser:{type:"string"}, css:{type:"string",multiple:true}, help:{type:"boolean"},
+  height:{type:"string",default:"800"}, "viewport-only":{type:"boolean",default:false}, "frame-width":{type:"string"}, theme:{type:"string",default:"dark"}, browser:{type:"string"}, css:{type:"string",multiple:true}, "module-css":{type:"string",multiple:true}, help:{type:"boolean"},
 }});
 if (options.help) {
-  console.log("Capture synthetic Vitest HTML with repository styles. --html /tmp/fixture.html --out /tmp/screen.png [--document /tmp/standalone.html] [--viewport-only] [--disclosure 'Visible summary title'] [--browser /path/to/chromium] [--width 1100 --height 800 --theme dark|light|amoled] [--frame-width 1008 (isolated component only)] [--css /path/to/component.css]");
+  console.log("Capture synthetic Vitest HTML with repository styles. --html /tmp/fixture.html --out /tmp/screen.png [--document /tmp/standalone.html] [--viewport-only] [--disclosure 'Visible summary title'] [--browser /path/to/chromium] [--width 1100 --height 800 --theme dark|light|amoled] [--frame-width 1008 (isolated component only)] [--css /path/to/global.css] [--module-css src/path/component.module.css]");
   process.exit(0);
 }
 const {html,out,width,height,theme,browser:executablePath,disclosure}=options;
@@ -52,7 +53,10 @@ markup=await replaceAsync(markup,/<img\b[^>]*>/gi,async m=>{
   const tag=m[0],src=tag.match(/\bsrc="([^"]*)"/i)?.[1]; if(!src)return tag;
   const asset=await inlineAsset(src.replace(/&amp;/g,"&"));return tag.replace(/\s+srcset="[^"]*"/gi,"").replace(/\bsrc="[^"]*"/i,`src="${asset}"`);
 });
-const extra=(await Promise.all((options.css??[]).map(cssPath=>fs.readFile(cssPath,"utf8")))).join("\n");
+const extra=(await Promise.all([
+  ...(options.css??[]).map(cssPath=>fs.readFile(cssPath,"utf8")),
+  ...(options["module-css"]??[]).map(cssPath=>reviewModuleCss(root,cssPath,markup)),
+])).join("\n");
 const csp="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src 'none'";
 const browser=await chromium.launch({headless:true,...(executablePath?{executablePath}:{})});
 try {

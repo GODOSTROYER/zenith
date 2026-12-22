@@ -83,7 +83,7 @@ export function HostingMarkers({ hosting }: { hosting: HostingView }) {
   );
 }
 
-export function ProjectCard({ project: p }: { project: HomeProject }) {
+export function ProjectCard({ project: p, resumeGithub = false }: { project: HomeProject; resumeGithub?: boolean }) {
   const empty = p.status === "empty";
   const word = PROJECT_STATUS_WORD[p.status];
   const tone = PROJECT_STATUS_TONE[p.status];
@@ -143,11 +143,13 @@ export function ProjectCard({ project: p }: { project: HomeProject }) {
       {empty ? (
         <footer className="flex items-end px-4 pb-4 pt-3 sm:items-center sm:px-5 sm:py-0 sm:h-16">
           <Link
-            href={`/p/${p.slug}/setup`}
-            className="relative z-[2] inline-flex items-center gap-2 rounded-ctl text-[14px] font-semibold text-signal-text hover:underline underline-offset-4 sm:flex sm:w-full sm:justify-between"
+            href={`/p/${p.slug}/setup${resumeGithub ? "/github" : ""}`}
+            prefetch={false}
+            aria-label={resumeGithub ? `Resume GitHub import for ${p.name}` : undefined}
+            className={cx("relative z-[2] inline-flex items-center gap-2 rounded-ctl text-[14px] font-semibold text-signal-text hover:underline underline-offset-4 sm:flex sm:w-full sm:justify-between", resumeGithub && "min-h-9 underline")}
           >
-            <span className="sm:hidden">Add a service</span>
-            <span className="hidden sm:inline">Add your first service</span>
+            {resumeGithub ? <span>Resume GitHub import</span> : <><span className="sm:hidden">Add a service</span>
+            <span className="hidden sm:inline">Add your first service</span></>}
             <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
           </Link>
         </footer>

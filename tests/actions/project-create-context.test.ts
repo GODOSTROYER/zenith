@@ -30,3 +30,22 @@ describe("project.create keeps the workspace reviewed before source import", () 
     expect(db().projects).toMatchObject([{ workspaceId: "w1", slug: "portfolio" }]);
   });
 });
+
+describe("explicit GitHub project start",()=>{
+ const input={name:"Portfolio",expectedWorkspaceId:"w1",expectedPrincipalId:"u1",startGithubImport:true};
+ it("saves a resumable blank-project origin, sandbox, and scoped result, not a grant or deployment",async()=>{
+  const r=await runAction("project.create",context,input,{mode:"execute"});
+  expect(r.result).toMatchObject({ok:true,data:{workspaceId:"w1",principalId:"u1",slug:"portfolio"}});
+  expect(db().projects[0]).toMatchObject({workspaceId:"w1",origin:{type:"blank",setup:"github"}});expect(db().environments[0]).toMatchObject({class:"sandbox"});
+  expect(db().deployments).toHaveLength(0);expect(db().revisions).toHaveLength(0);
+  const second=await runAction("project.create",context,input,{mode:"execute"});
+  expect(second.result?.ok).toBe(false);expect(second.result?.error).toContain("already exists");expect(db().projects).toHaveLength(1);expect(db().environments).toHaveLength(1);
+ });
+ it.each(["other-actor","other-workspace","editor","manual-account","no-environment","no-expected-actor"])("doesn't save an import intent or environment for %s",async(kind)=>{
+  if(kind==="editor")db().members[0].role="editor";
+  const changed={...input,...(kind==="other-actor"?{expectedPrincipalId:"other"}:kind==="other-workspace"?{expectedWorkspaceId:"w2"}:kind==="manual-account"?{connectionId:"manual"}:kind==="no-environment"?{withEnvironment:false}:kind==="no-expected-actor"?{expectedPrincipalId:undefined}:{})};
+  expect((await runAction("project.create",context,changed,{mode:"plan"})).plan?.blocked).toBeTruthy();
+  expect((await runAction("project.create",context,changed,{mode:"execute"})).result?.ok).toBe(false);
+  expect(db().projects).toHaveLength(0);expect(db().environments).toHaveLength(0);expect(db().connections).toHaveLength(0);
+ });
+});

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { db, runInStoreScope } from "@/lib/db/store";
-import { currentWorkspace } from "@/lib/server/context";
+import { currentWorkspaceEntryIdentity } from "@/lib/server/workspace";
 import { deriveWorkspaceHome } from "@/lib/server/workspace-home-estimate";
 import { EmptyHero } from "@/components/ui/empty-hero";
 import { StarterStackIllustration } from "@/components/marks/starter-stack";
@@ -24,7 +24,7 @@ const PRIMARY_LINK =
  *
  * `runInStoreScope` is what `route()` is for an API request: on Postgres it
  * prefetches the signed-in caller's workspace slice before the body runs, so
- * `currentWorkspace()` — itself a `db()` reader — and every read after it see
+ * the persisted membership read and every read after it see
  * one view that belongs to this person. Everything on the screen is derived
  * here, once, by `deriveWorkspaceHome`; the client parts only filter and lay out.
  */
@@ -35,7 +35,15 @@ export default async function OverviewPage() {
 async function renderOverview() {
   // The workspace the browser is in — the same resolution /api uses, so this
   // screen and the shell above it can never be looking at different ones.
-  const workspace = await currentWorkspace();
+  const {workspace,principalId,loginRequired} = await currentWorkspaceEntryIdentity();
+  if (!principalId) return (
+    <div className="flex min-h-full items-center justify-center bg-canvas px-5 py-16">
+      <EmptyHero title={loginRequired ? "Sign in to your workspace" : "Workspace access unavailable"}
+        primary={loginRequired ? <Link href="/login?next=%2Foverview" prefetch={false} className={PRIMARY_LINK}>Sign in</Link> : undefined}>
+        {loginRequired ? "Sign in again to see projects and import options." : "A workspace admin can help restore access."}
+      </EmptyHero>
+    </div>
+  );
 
   if (!workspace)
     return (
@@ -49,7 +57,7 @@ async function renderOverview() {
             </Link>
           }
         >
-          Zenith needs a workspace before it can hold projects, connections and history.
+          Create your own workspace, or ask an admin for an invitation.
         </EmptyHero>
       </div>
     );
@@ -60,7 +68,7 @@ async function renderOverview() {
     return (
       <div className="flex min-h-full items-center justify-center overflow-y-auto bg-canvas px-5 py-16">
         <LiveRefresh />
-        <FirstProject />
+        <FirstProject expectedWorkspaceId={workspace.id} />
       </div>
     );
 
@@ -68,7 +76,7 @@ async function renderOverview() {
     <div className="h-full overflow-y-auto">
       <LiveRefresh />
       <PageLayout width="view">
-        <ProjectsHome projects={home.projects} recent={home.recent} fallbackLabels={home.fallbackLabels} />
+        <ProjectsHome expectedWorkspaceId={workspace.id} expectedPrincipalId={principalId} projects={home.projects} recent={home.recent} fallbackLabels={home.fallbackLabels} />
       </PageLayout>
     </div>
   );

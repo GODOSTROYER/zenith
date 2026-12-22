@@ -161,15 +161,29 @@ export async function requireAdmin(req: NextRequest): Promise<Actor> {
  * request. `ensureMember` runs first because signing in is where a user joins:
  * resolving memberships before that would 404 the invited user's first visit.
  */
-export async function resolveRequest(req: NextRequest): Promise<RequestState> {
+export async function resolveRequest(req: NextRequest, existingMembershipRead = false): Promise<RequestState> {
   const cookie = req.cookies.get(WORKSPACE_COOKIE)?.value;
   // The Navigator's own HTTP calls carry no session — they are trusted because
   // the key never leaves this process — and act where the browser is.
+  if (existingMembershipRead && (req.headers.has("authorization") || req.headers.has("x-zenith-actor") || req.headers.has("x-zenith-actor-key")))
+    throw new ApiError("This read requires a browser session.", 403);
   if (isNavigator(req)) {
     const all = db().workspaces;
     return { user: null, workspace: all.find((w) => w.id === cookie) ?? all[0] };
   }
   const user = await sessionUserFromRequest(req);
+  if (existingMembershipRead) {
+    const workspace = pickWorkspace(cookie, user);
+    if (!user) {
+      refuseIfAuthUnconfigured();
+      if (!demoAuthActive()) throw new ApiError("Sign in to continue.", 401);
+      return {user, workspace}; // The route's browser caller independently checks actual local demo mode.
+    }
+    const members = db().members.filter(m => m.workspaceId === workspace?.id && m.id === user.id);
+    if (!workspace || members.length !== 1 || !["admin","editor","viewer"].includes(members[0].role))
+      throw new ApiError("Existing workspace membership is required.", 403);
+    return {user, workspace, member:members[0]};
+  }
   let denial: MemberDenial | undefined;
   if (user) {
     const outcome = ensureMember(user);

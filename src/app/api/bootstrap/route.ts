@@ -26,7 +26,8 @@ import {
   workspaceRole,
   workspacesFor,
 } from "@/lib/server/context";
-import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { hostedMode } from "@/lib/hosted/config";
+import { isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
 
 /**
  * A projection of a registry, computed on first use and kept.
@@ -132,8 +133,9 @@ export const GET = route(async (req) => {
   const d = db();
 
   /** the caller's own role *here* — every role-gated control in the UI reads this */
+  const configured = isSupabaseConfigured();
   const role: Role | null =
-    isSupabaseConfigured() && !user
+    configured && !user
       ? null
       : (state?.member?.role ?? workspaceRole(demoActor()));
 
@@ -186,7 +188,7 @@ export const GET = route(async (req) => {
     settings,
     user,
     role,
-    auth: { configured: isSupabaseConfigured() },
+    auth: { configured, ...(!configured && !hostedMode() && isDemoMode() ? { localDemo: true as const } : {}) },
     members: d.members.filter((m) => m.workspaceId === workspace.id),
   };
 

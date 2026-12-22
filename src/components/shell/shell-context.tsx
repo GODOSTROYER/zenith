@@ -46,7 +46,7 @@ export interface Bootstrap {
   user: { id: string; email: string; name: string } | null;
   /** the caller's own role — what every role-gated control should read */
   role: "admin" | "editor" | "viewer" | null;
-  auth: { configured: boolean };
+  auth: { configured: boolean; localDemo?: true };
   members: Member[];
 }
 

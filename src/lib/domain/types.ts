@@ -283,7 +283,7 @@ export interface Project {
   createdAt: string;
   /** how this project came to exist — shown in UI, used by importer */
   origin:
-    | { type: "blank" }
+    | { type: "blank"; setup?: "github" }
     | { type: "blueprint"; blueprint: string }
     | { type: "import"; source: "compose" | "dockerfile" | "git" | "terraform" }
     /** Applied from the Source page's static analysis of a GitHub commit (names only, no values). */

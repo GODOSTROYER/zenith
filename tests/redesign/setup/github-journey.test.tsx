@@ -9,7 +9,7 @@ import { ProjectsHome } from "@/app/(product)/overview/projects-home";
 
 const { push, run } = vi.hoisted(() => ({ push: vi.fn(), run: vi.fn() }));
 const router = { push, back: vi.fn() };
-const shell = { boot: { role: "admin", auth: { configured: true } } };
+const shell = { boot: { role: "admin", workspace:{id:"workspace",name:"Workspace"}, user:{id:"reviewer"}, auth: { configured: true } } };
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/overview", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => shell, useShellOptional: () => shell }));
 vi.mock("@/components/shell/project-context", () => { const read = () => ({ project: { workspaceId: "workspace", id: "project", slug: "portfolio", workingManifest: { version: 1, services: [], resources: [], bindings: [], routes: [] } } }); return { useProjectData: read, useProjectDataOptional: read }; });
@@ -42,29 +42,29 @@ afterEach(() => { shell.boot.role = "admin"; cleanup?.(); vi.unstubAllGlobals();
 
 describe("GitHub import from the user's entry point", () => {
   it("links both fresh and returning users directly into the project import flow", () => {
-    for (const el of [<FirstProject key="empty"/>, <ProjectsHome key="home" projects={[]} recent={[]} fallbackLabels={[]}/>]) {
+    for (const el of [<FirstProject key="empty" expectedWorkspaceId="workspace"/>, <ProjectsHome key="home" expectedWorkspaceId="workspace" expectedPrincipalId="reviewer" projects={[]} recent={[]} fallbackLabels={[]}/>]) {
       const host = render(el);
-      const link = [...host.querySelectorAll("a")].find(a => a.textContent === "Import from GitHub");
+      const link = [...host.querySelectorAll("a")].find(a => ["Start GitHub import","Import from GitHub"].includes(a.textContent || ""));
       expect(link?.getAttribute("href")).toBe("/projects/new?source=github");
       resetMount();
     }
   });
   it("offers one first action the actual role can use; never makes a viewer an import link", () => {
-    const admin = render(<FirstProject />);
-    expect(admin.querySelector("a")?.textContent).toBe("Import from GitHub");
+    const admin = render(<FirstProject expectedWorkspaceId="workspace" />);
+    expect(admin.querySelector("a")?.textContent).toBe("Start GitHub import");
     expect(admin.querySelector('[data-tour="first-github-import"]')?.getAttribute("href")).toBe("/projects/new?source=github");
     expect(admin.querySelector('[data-tour="new-project"]')).toBeNull();
     resetMount();
     shell.boot.role = "editor";
-    const editor = render(<FirstProject />);
-    expect(editor.querySelector("a")?.textContent).toBe("New project");
-    expect(editor.textContent).toContain("Ask a workspace admin");
+    const editor = render(<FirstProject expectedWorkspaceId="workspace" />);
+    expect(editor.querySelector("a")?.textContent).toBe("Create a project");
+    expect(editor.textContent).toContain("A workspace admin can connect a GitHub repository");
     expect(editor.querySelector('[data-tour="new-project"]')?.getAttribute("href")).toBe("/projects/new");
     expect(editor.querySelector('[data-tour="first-github-import"]')).toBeNull();
     expect(editor.querySelector('a[href*="source=github"]')).toBeNull();
     resetMount();
     shell.boot.role = "viewer";
-    const viewer = render(<FirstProject />);
+    const viewer = render(<FirstProject expectedWorkspaceId="workspace" />);
     expect(viewer.textContent).toContain("How to get access");
     expect(viewer.querySelector('[data-tour="get-access"]')).not.toBeNull();
     expect(viewer.querySelector('[data-tour="first-github-import"], [data-tour="new-project"]')).toBeNull();

@@ -11,13 +11,13 @@ import { HostingLabel, PRICE_TITLE, priceText, servicesWord } from "./project-ca
 /** name · status · hosting · count · price — shared by every row so the columns align */
 export const PROJECT_ROW_TEMPLATE = "minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr) auto";
 
-export function ProjectCardRow({ project: p }: { project: HomeProject }) {
+export function ProjectCardRow({ project: p, resumeGithub = false }: { project: HomeProject; resumeGithub?: boolean }) {
   const empty = p.status === "empty";
   const price = priceText(p);
   return (
     <li data-tour="project-card"><ListRow
       as="div"
-      href={empty ? `/p/${p.slug}/setup` : `/p/${p.slug}`}
+      href={empty ? `/p/${p.slug}/setup${resumeGithub ? "/github" : ""}` : `/p/${p.slug}`}
       template={PROJECT_ROW_TEMPLATE}
       title={p.name}
       columns={[
@@ -29,7 +29,7 @@ export function ProjectCardRow({ project: p }: { project: HomeProject }) {
       ]}
       trailing={
         empty ? (
-          <span className="font-semibold text-signal-text">Add your first service</span>
+          <span className={resumeGithub ? "font-semibold text-signal-text underline underline-offset-4" : "font-semibold text-signal-text"}>{resumeGithub ? "Resume GitHub import" : "Add your first service"}</span>
         ) : (
           <span
             className={p.basis === "deployed" ? "tnum font-medium text-ink" : undefined}

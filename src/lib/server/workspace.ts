@@ -11,6 +11,7 @@
 import { db, isPostgres } from "@/lib/db/store";
 import type { Workspace } from "@/lib/domain/types";
 import { postAuthDestination } from "@/lib/auth/destination";
+import { hostedMode } from "@/lib/hosted/config";
 import { getSessionUser, type SessionUser } from "@/lib/auth/session";
 import { isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
 import { ApiError } from "@/lib/server/errors";
@@ -131,6 +132,22 @@ export async function currentWorkspace(): Promise<Workspace | undefined> {
   const user = await getSessionUser();
   if (user) ensureMember(user);
   return pickWorkspace(await workspaceCookie(), user);
+}
+
+/** Scope one read of persisted board data to the same principal+workspace echoed by the client.
+ * Unlike the sign-in destination, inspecting the board does not claim a member or accept an invitation.
+ */
+export async function currentWorkspaceEntryIdentity(): Promise<{
+  workspace: Workspace | undefined; principalId?: string; loginRequired: boolean;
+}> {
+  const user = await getSessionUser();
+  const configured = isSupabaseConfigured();
+  // Keep local and hosted identity modes disjoint even if an upstream resolver is inconsistent.
+  if (user && !configured) return { workspace: undefined, loginRequired: false };
+  if (!user && (configured || hostedMode() || !isDemoMode())) {
+    return { workspace: undefined, loginRequired: configured };
+  }
+  return { workspace: pickWorkspace(await workspaceCookie(), user), principalId: user?.id ?? "local", loginRequired: false };
 }
 
 /**

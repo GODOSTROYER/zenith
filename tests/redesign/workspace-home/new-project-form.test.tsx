@@ -12,7 +12,8 @@ const push = vi.fn();
 const executeAction = vi.fn<(id: string, call: unknown) => Promise<ActionResult>>();
 const refresh = vi.fn();
 const bindings = vi.fn<typeof fetch>();
-const readyGithub = () => new Response(JSON.stringify({ appConfigured: true, bindings: [] }), { status: 200 });
+let principalId="owner-a";
+const readyGithub = () => new Response(JSON.stringify({ appConfigured: true, workspaceId:"ws-kepler",principalId }), { status: 200 });
 let role: "admin" | "editor" | "viewer" | null = "editor";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace: vi.fn(), back: vi.fn() }) }));
@@ -24,7 +25,7 @@ vi.mock("@/components/shell/shell-context", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/components/shell/shell-context")>();
   const shell = () => ({
     boot: {
-      role,
+      role, user:{id:principalId}, auth:{configured:true},
       workspace: { id: "ws-kepler", name: "Kepler Labs" },
       projects: [{ id: "p1", name: "Atlas", slug: "atlas" }],
     },
@@ -44,7 +45,7 @@ let root: Root | null = null;
 let host: HTMLElement | null = null;
 
 beforeEach(() => {
-  role = "editor";
+  role = "editor"; principalId="owner-a";
   bindings.mockReset().mockResolvedValue(readyGithub());
   vi.stubGlobal("fetch", bindings);
   push.mockReset();
@@ -174,32 +175,34 @@ describe("NewProjectForm", () => {
 
   it("carries explicit GitHub import intent through project creation and uses the actual created slug", async () => {
     role = "admin";
-    executeAction.mockResolvedValue({ ok: true, summary: "Created", data: { projectId: "p2", slug: "portfolio-2" } } as ActionResult);
+    executeAction.mockResolvedValue({ ok: true, summary: "Created", data: { projectId: "p2", slug: "portfolio-2",workspaceId:"ws-kepler",principalId:"owner-a" } } as ActionResult);
     const el = render(true);
     expect(el.querySelector("h1")?.textContent).toBe("Import from GitHub");
     type(el, "Portfolio");
     act(() => button(el, "Create project and choose repository").click());
     await settle();
     expect(executeAction).toHaveBeenCalledTimes(1);
-    expect(bindings).toHaveBeenCalledWith("/api/platform/v1/github/binding?limit=1", expect.objectContaining({
+    expect(bindings).toHaveBeenCalledWith("/api/platform/v1/github/import-readiness?workspace=ws-kepler&principal=owner-a", expect.objectContaining({
       credentials: "same-origin",
       headers: expect.objectContaining({ "x-zenith-workspace": "ws-kepler" }),
     }));
-    expect(executeAction).toHaveBeenCalledWith("project.create", { input: { name: "Portfolio", expectedWorkspaceId: "ws-kepler" } });
+    expect(executeAction).toHaveBeenCalledWith("project.create", { input: { name: "Portfolio", expectedWorkspaceId: "ws-kepler",expectedPrincipalId:"owner-a",startGithubImport:true } });
     expect(push).toHaveBeenCalledWith("/p/portfolio-2/setup/github");
   });
 
   it.each([
-    ["GitHub App is unconfigured", 200, { appConfigured: false, bindings: [] }, "isn't configured"],
+    ["GitHub App is unconfigured", 200, { appConfigured: false,workspaceId:"ws-kepler",principalId:"owner-a" }, "isn't configured"],
+    ["another workspace was returned", 200, { appConfigured:true,workspaceId:"another",principalId:"owner-a" }, "incomplete response"],
+    ["another principal was returned", 200, { appConfigured:true,workspaceId:"ws-kepler",principalId:"other" }, "incomplete response"],
     ["status payload is incomplete", 200, { bindings: [] }, "incomplete response"],
-    ["status payload is malformed", 200, { appConfigured: "false", bindings: [] }, "incomplete response"],
+    ["status payload is malformed", 200, { appConfigured: "false",workspaceId:"ws-kepler",principalId:"owner-a" }, "incomplete response"],
     ["session is expired", 401, {}, "Sign in again"],
     ["admin access was refused", 403, {}, "access was refused"],
     ["connection service is unavailable", 503, {}, "could not be checked"],
   ] as const)("does not create a project when %s; keeps the name for retry", async (_case, status, body, explanation) => {
     role = "admin";
     bindings.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
-    executeAction.mockResolvedValue({ ok: true, summary: "Created", data: { slug: "portfolio" } } as ActionResult);
+    executeAction.mockResolvedValue({ ok: true, summary: "Created", data: { projectId:"p2",slug: "portfolio",workspaceId:"ws-kepler",principalId:"owner-a" } } as ActionResult);
     const el = render(true);
     type(el, "Portfolio");
     act(() => button(el, "Create project and choose repository").click());
@@ -241,7 +244,7 @@ describe("NewProjectForm", () => {
     act(() => el.querySelector("form")!.requestSubmit());
     act(() => el.querySelector("form")!.requestSubmit());
     expect(bindings).toHaveBeenCalledTimes(1);
-    expect(text(el)).toContain("Checking GitHub App access");
+    expect(text(el)).toContain("Checking GitHub App configuration");
     act(() => button(el, "Cancel").click());
     const [, request] = bindings.mock.calls[0];
     expect(request?.signal?.aborted).toBe(true);
@@ -319,4 +322,21 @@ describe("NewProjectForm", () => {
     act(() => button(el, "Cancel").click());
     expect(push).toHaveBeenCalledWith("/overview");
   });
+});
+
+it("cannot navigate a late create from the prior actor after a same-workspace admin changes",async()=>{
+ role="admin";let finish!:(result:ActionResult)=>void;executeAction.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+ const el=render(true);type(el,"Portfolio");act(()=>el.querySelector("form")!.requestSubmit());await settle();
+ expect(executeAction).toHaveBeenCalledTimes(1);principalId="owner-b";
+ act(()=>root!.render(<NewProjectForm githubImport />));
+ await act(async()=>finish({ok:true,summary:"Created",data:{projectId:"pa",slug:"portfolio",workspaceId:"ws-kepler",principalId:"owner-a"}} as ActionResult));
+ expect(push).not.toHaveBeenCalled();expect(refresh).not.toHaveBeenCalled();expect(input(el).value).toBe("");
+});
+
+it("withdraws a pending ordinary project navigation after same-workspace subject changes",async()=>{
+ let finish!:(result:ActionResult)=>void;executeAction.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+ const el=render();type(el,"Ordinary");act(()=>el.querySelector("form")!.requestSubmit());await settle();
+ expect(executeAction).toHaveBeenCalledTimes(1);principalId="another";
+ act(()=>root!.render(<NewProjectForm/>));await act(async()=>finish({ok:true,summary:"Created",data:{projectId:"ordinary",slug:"ordinary"}} as ActionResult));
+ expect(push).not.toHaveBeenCalled();expect(refresh).not.toHaveBeenCalled();expect(input(el).value).toBe("");
 });

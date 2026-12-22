@@ -44,10 +44,10 @@ export function tourToOffer(input: {
   state: GuideState;
   tours: readonly TourDefinition[];
 }): GuideTourKey | null {
-  const { pathname, facts, state, tours } = input;
+  const { pathname, state, tours } = input;
   let id: GuideTourKey | null = null;
-  if (isOverviewRoute(pathname)) id = workspaceTourFor(facts);
-  else if (isCanvasRoute(pathname)) id = "canvas";
+  // Entering (or returning to) a workspace is not consent to open a guide.
+  if (isCanvasRoute(pathname)) id = "canvas";
   if (!id) return null;
   const def = tours.find((t) => t.id === id);
   if (!def || !def.route.test(pathname)) return null;
@@ -69,7 +69,13 @@ export function explainFromSearch(search: URLSearchParams): boolean {
 
 /** The first step at or after `from` whose anchor is on the page; -1 when none is. Dormant steps are skipped. */
 export function nextPresentStep(steps: readonly TourStep[], from: number, hasAnchor: HasAnchor): number {
-  for (let i = Math.max(0, from); i < steps.length; i++) if (hasAnchor(steps[i].anchor)) return i;
+  const seen = new Set<string>();
+  for (let i = 0; i < steps.length; i++) {
+    const anchor = steps[i].anchor;
+    if (seen.has(anchor) || !hasAnchor(anchor)) continue;
+    seen.add(anchor);
+    if (i >= Math.max(0, from)) return i;
+  }
   return -1;
 }
 
@@ -93,13 +99,17 @@ export interface StepView {
 export function stepView(def: TourDefinition, stored: number, hasAnchor: HasAnchor): StepView | null {
   const index = nextPresentStep(def.steps, stored, hasAnchor);
   if (index < 0) return null;
-  const present = def.steps.map((s, i) => (hasAnchor(s.anchor) ? i : -1)).filter((i) => i >= 0);
+  const present: number[] = [];
+  for (let at = nextPresentStep(def.steps, 0, hasAnchor); at >= 0; at = nextPresentStep(def.steps, at + 1, hasAnchor)) present.push(at);
   const current = present.indexOf(index) + 1;
   const last = present[present.length - 1] === index;
   const step = def.steps[index];
-  const primaryLabel =
-    step.primary ?? (index === 0 && def.firstPrimary ? def.firstPrimary : last ? "Done" : "Next");
-  const multi = def.steps.length > 1;
+  const workspace = def.audience !== "project";
+  const nextAnchor = def.steps[present[current]]?.anchor;
+  const primaryLabel = workspace
+    ? last ? "Got it" : nextAnchor === "workspace-usage" ? "Next: Usage" : nextAnchor === "workspace-settings" ? "Next: Settings" : "Next tip"
+    : step.primary ?? (index === 0 && def.firstPrimary ? def.firstPrimary : last ? "Done" : "Next");
+  const multi = present.length > 1;
   return {
     index,
     step,
@@ -107,7 +117,7 @@ export function stepView(def: TourDefinition, stored: number, hasAnchor: HasAnch
     total: present.length,
     last,
     primaryLabel,
-    skipLabel: multi ? (def.skipLabel ?? "Skip tour") : def.skipLabel,
+    skipLabel: multi ? (def.skipLabel ?? "Skip tour") : undefined,
   };
 }
 

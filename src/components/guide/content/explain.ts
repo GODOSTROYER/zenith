@@ -7,9 +7,16 @@
  * changes; in explain mode picking it runs nothing.
  */
 import type { ExplainEntry, ExplainScreen } from "../types";
+import { workspaceAccessGuidance } from "./workspace-access";
 
 export const EXPLAIN: Record<string, ExplainEntry> = {
   // F-shell — workspace top bar
+  "workspace-usage": {
+    title: "Usage", body: "Opens available project cost estimates, not a live cloud bill.",
+  },
+  "workspace-settings": {
+    title: "Settings", body: "Opens settings for this workspace. What you can change depends on your role.",
+  },
   "workspace-tabs": {
     title: "Workspace tabs",
     body: "Switch between Projects, Usage and Settings for this workspace. Changing tabs only changes what you see.",
@@ -20,7 +27,7 @@ export const EXPLAIN: Record<string, ExplainEntry> = {
   },
   "avatar-menu": {
     title: "Your account menu",
-    body: "Your account, invitations, theme, Take the tour and sign out. Nothing here changes your projects.",
+    body: "Find Restart workspace tour in your account menu to see workspace tips again. Opening the tour changes no project settings.",
   },
   // F-shell — project bar and toolbar
   "project-breadcrumb": {
@@ -32,8 +39,8 @@ export const EXPLAIN: Record<string, ExplainEntry> = {
     body: "Shows the environment the canvas and costs refer to, and lets you switch to another one. Switching changes only what you see.",
   },
   share: {
-    title: "Share",
-    body: "Copy a link to this project or manage who has access. People only get access once an owner invites them.",
+    title: "Project link",
+    body: "Copy a bookmark for existing workspace members. Copying the link doesn’t grant access.",
   },
   hosting: {
     title: "Hosting",
@@ -71,7 +78,7 @@ export const EXPLAIN: Record<string, ExplainEntry> = {
   // S1 — Projects and New project
   "first-github-import": {
     title: "Import from GitHub",
-    body: "Choose a repository and branch to inspect. Review the resulting draft before deploying anything.",
+    body: "Save a project name, then inspect an authorized GitHub repository and branch. Nothing deploys on import.",
   },
   "new-project": {
     title: "New project",
@@ -83,7 +90,7 @@ export const EXPLAIN: Record<string, ExplainEntry> = {
   },
   "get-access": {
     title: "How to get access",
-    body: "Explains how to be added to a project. A workspace owner invites you from Share on that project.",
+    body: workspaceAccessGuidance,
   },
   "project-name": {
     title: "Project name",

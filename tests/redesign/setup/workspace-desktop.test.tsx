@@ -34,10 +34,14 @@ describe("first-project visual hierarchy", () => {
     expect(mark.top + mark.arrow).toBe(action.top + action.height / 2);
   });
 
-  it("prioritises the control if no edge of the group fits inside the viewport", () => {
+  it("keeps the control and its neighbouring actions reachable when a narrow viewport cannot also fit the tip", () => {
     const screen = {width: 420, height: 640};
     const anchor = {left: 40, top: 190, width: 160, height: 44};
     const cluster = {left: 0, top: 0, width: 420, height: 640};
-    expect(placeCoach(anchor, tip, screen, "bottom", cluster)).toEqual(placeCoach(anchor, tip, screen, "bottom"));
+    const mark = placeCoach(anchor, tip, screen, "bottom", cluster);
+    expect(mark.top).toBeGreaterThan(cluster.top + cluster.height);
+    expect(mark.left).toBeGreaterThanOrEqual(0);
+    expect(mark.left + tip.width).toBeLessThanOrEqual(screen.width);
+    expect(mark.arrow).toBe(-1);
   });
 });

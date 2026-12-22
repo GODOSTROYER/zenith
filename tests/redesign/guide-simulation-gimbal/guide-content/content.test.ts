@@ -22,16 +22,16 @@ describe("tours", () => {
     }
   });
 
-  it("matches the drawn step counts, labels and first steps", () => {
-    expect(tour("workspace").steps).toHaveLength(4);
+  it("matches the eligible V3 workspace tips and unchanged canvas reference", () => {
+    expect(tour("workspace").steps).toHaveLength(3);
     expect(tour("projects").steps).toHaveLength(3);
     expect(tour("access").steps).toHaveLength(1);
     expect(tour("canvas").steps).toHaveLength(4);
-    expect(tour("workspace")).toMatchObject({ audience: "empty-workspace", firstPrimary: "Show me around", skipLabel: "Skip tour" });
-    expect(tour("workspace").steps[0]).toMatchObject({ anchor: "new-project", context: "Workspace", title: "Start your first project", drawn: true });
-    expect(tour("projects").steps[0]).toMatchObject({ anchor: "project-card", context: "Projects", title: "Open a project", drawn: true });
+    expect(tour("workspace")).toMatchObject({ audience: "empty-workspace", skipLabel: "Skip tour" });
+    expect(tour("workspace").steps[0]).toMatchObject({ anchor: "new-project", context: "Workspace tour", title: "Start with an empty project", drawn: false });
+    expect(tour("projects").steps[0]).toMatchObject({ anchor: "project-card", context: "Workspace tour", title: "Open a project", drawn: false });
     expect(tour("access").skipLabel).toBeUndefined();
-    expect(tour("access").steps[0]).toMatchObject({ anchor: "get-access", context: "Workspace access", title: "Ask your workspace owner", primary: "Got it" });
+    expect(tour("access").steps[0]).toMatchObject({ anchor: "get-access", context: "Workspace tour", title: "Project access comes from your workspace", primary: "Got it" });
     expect(tour("canvas").steps.map((s) => s.anchor)).toEqual(["canvas-node", "gimbal-pill", "add-service", "env-pill"]);
     expect(tour("canvas").steps[0]).toMatchObject({ context: "Canvas", title: "Start with a service", drawn: true });
   });
@@ -40,7 +40,7 @@ describe("tours", () => {
     const empty = tour("workspace");
     const original = empty.steps[0];
     const admin = tourForWorkspaceEntry(empty, new Set(["first-github-import", "workspace-tabs"]))!;
-    expect(admin.steps[0]).toMatchObject({ id: original.id, anchor: "first-github-import", title: "Import your first repository" });
+    expect(admin.steps[0]).toMatchObject({ id: original.id, anchor: "first-github-import", placement: "bottom", title: "Import starts a draft" });
     expect(admin.steps[0].body).toContain("nothing deploys on import");
     expect(admin.steps.slice(1)).toEqual(empty.steps.slice(1));
     // Resolving the admin tip never rewrites the shared editor definition.
@@ -52,8 +52,8 @@ describe("tours", () => {
     expect(EXPLAIN[id].title).toBe("Import from GitHub");
   });
 
-  it("only the drawn first steps are marked drawn", () => {
-    for (const t of TOURS) t.steps.forEach((s, i) => expect(s.drawn).toBe(i === 0));
+  it("keeps reference-v1 canvas copy separate from V3 workspace copy", () => {
+    for (const t of TOURS) t.steps.forEach((s, i) => expect(s.drawn).toBe(t.id === "canvas" && i === 0));
   });
 
   it("offers the workspace tours on /overview only", () => {

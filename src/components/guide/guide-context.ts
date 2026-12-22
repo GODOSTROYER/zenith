@@ -11,7 +11,9 @@ import type { TourId } from "./types";
 
 export interface GuideControls {
   /** start (or restart) a tour from its first step, if its anchors are on this screen */
-  startTour(id: TourId | "access"): void;
+  startTour(id: TourId | "access", opener?: HTMLElement | null): void;
+  /** Only when this signed workspace has an actual, eligible first target. */
+  canStartWorkspaceTour?: boolean;
   /** the tour currently showing, if any */
   activeTour: TourId | "access" | null;
   /** enter 56 Explain this screen — clicks are intercepted, nothing in the project changes */

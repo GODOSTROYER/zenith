@@ -19,6 +19,8 @@ export interface TourHook {
 
 export const TOUR_HOOKS: TourHook[] = [
   // F-shell
+  { id: "workspace-usage", owner: "F-shell", element: "The visible Usage link in the workspace navigation", status: "in tree" },
+  { id: "workspace-settings", owner: "F-shell", element: "The visible Settings link in the workspace navigation", status: "in tree" },
   { id: "workspace-tabs", owner: "F-shell", element: "The workspace tabs <nav> (Projects / Usage / Settings) in the workspace top bar — src/components/shell/workspace-tabs.tsx", status: "in tree" },
   { id: "ask-gimbal", owner: "F-shell", element: "The Ask Gimbal button in the top bar (AskGimbal variant \"button\")", status: "promised" },
   { id: "avatar-menu", owner: "F-shell", element: "The avatar button that opens the account menu, top bar right", status: "promised" },
@@ -36,9 +38,9 @@ export const TOUR_HOOKS: TourHook[] = [
   { id: "proposed-change", owner: "F-canvas", element: "The proposed-change chip, bottom centre of the canvas", status: "promised" },
   // S1
   { id: "first-github-import", owner: "S1", element: "The primary Import from GitHub link in a fresh workspace on /overview", status: "in tree" },
-  { id: "new-project", owner: "S1", element: "The New project button on /overview (the empty-workspace hero's button in 02/54 s1; the header button when populated)", status: "promised" },
-  { id: "project-card", owner: "S1", element: "The first project card in the /overview grid (the whole card link; Atlas in 54 s2)", status: "missing" },
-  { id: "get-access", owner: "S1", element: "The \"How to get access\" button in the \"No projects shared yet\" empty state on /overview (viewer without projects, 54 s3)", status: "missing" },
+  { id: "new-project", owner: "S1", element: "The New project button on /overview (the empty-workspace hero's button in 02/54 s1; the header button when populated)", status: "in tree" },
+  { id: "project-card", owner: "S1", element: "The first project card in the /overview grid (the project card or row in 54 s2)", status: "in tree" },
+  { id: "get-access", owner: "S1", element: "The \"How to get access\" button in the \"No projects in this workspace yet\" empty state on /overview (viewer without projects, 54 s3)", status: "in tree" },
   { id: "project-name", owner: "S1", element: "The Project name text input on /projects/new (03 / 55 s1)", status: "missing" },
   // S3
   { id: "first-service-options", owner: "S3", element: "The bordered list of first-service options (Import from GitHub, Add PostgreSQL, Connect Supabase, Use a Docker image) on /p/[slug]/setup — the list container, not one row", status: "missing" },

@@ -7,92 +7,53 @@
  * whose anchor is not on the page stays dormant and the engine skips it.
  */
 import type { TourDefinition, TourStep } from "../types";
+import { workspaceAccessGuidance } from "./workspace-access";
 
-/** Usage and Settings steps are shared by the empty and populated workspace tours. */
-const usageStep = (context: string): TourStep => ({
-  id: "usage",
-  anchor: "workspace-tabs",
-  context,
-  title: "Check usage",
-  body: "Usage shows the estimated monthly cost of each project, so you can see where spending comes from.",
-  placement: "bottom",
-  drawn: false,
-});
-
-const settingsStep = (context: string): TourStep => ({
-  id: "settings",
-  anchor: "workspace-tabs",
-  context,
-  title: "Manage your workspace",
-  body: "Settings is where owners invite people, set production approvals and connect cloud accounts.",
-  placement: "bottom",
-  drawn: false,
-});
+/** Navigation tips explain the named tab; reading a tip does not open the tab. */
+const usageStep: TourStep = {
+  id: "usage", anchor: "workspace-usage", context: "Workspace tour", title: "Read project estimates",
+  body: "Usage compares the monthly estimates available for your projects. An estimate isn’t a cloud bill.",
+  placement: "bottom", drawn: false,
+};
+const settingsStep: TourStep = {
+  id: "settings", anchor: "workspace-settings", context: "Workspace tour", title: "Find workspace settings",
+  body: "Find workspace members and cloud account settings here. What you can change depends on your role.",
+  placement: "bottom", drawn: false,
+};
 
 export const TOURS: TourDefinition[] = [
   {
-    id: "workspace",
-    route: /^\/overview$/,
-    audience: "empty-workspace",
-    firstPrimary: "Show me around",
-    skipLabel: "Skip tour",
+    id: "workspace", route: /^\/overview$/, audience: "empty-workspace", skipLabel: "Skip tour",
     steps: [
       {
-        id: "new-project",
-        anchor: "new-project",
-        context: "Workspace",
-        title: "Start your first project",
-        body: "Choose a name, then add a service. You’ll see the estimated cost before anything goes live.",
-        placement: "right",
-        drawn: true,
+        id: "new-project", anchor: "new-project", context: "Workspace tour",
+        title: "Start with an empty project",
+        body: "Saving a name creates an empty project. A workspace admin can connect GitHub later.",
+        placement: "right", drawn: false,
       },
-      usageStep("Workspace"),
-      settingsStep("Workspace"),
-      {
-        id: "avatar-menu",
-        anchor: "avatar-menu",
-        context: "Workspace",
-        title: "Find this tour again",
-        body: "Your account, theme and Take the tour are in this menu. You can restart the tour from here at any time.",
-        placement: "bottom",
-        drawn: false,
-      },
+      usageStep, settingsStep,
     ],
   },
   {
-    id: "projects",
-    route: /^\/overview$/,
-    audience: "populated-workspace",
-    skipLabel: "Skip tour",
+    id: "projects", route: /^\/overview$/, audience: "populated-workspace", skipLabel: "Skip tour",
     steps: [
       {
-        id: "open-project",
-        anchor: "project-card",
-        context: "Projects",
+        id: "open-project", anchor: "project-card", context: "Workspace tour",
         title: "Open a project",
-        body: "Open a project your team shared with you to see its services and recent deployments.",
-        placement: "right",
-        drawn: true,
+        body: "Open a workspace project to see its services and recorded deployments.",
+        placement: "right", drawn: false,
       },
-      usageStep("Projects"),
-      settingsStep("Projects"),
+      usageStep, settingsStep,
     ],
   },
   {
-    id: "access",
-    route: /^\/overview$/,
-    audience: "viewer-without-projects",
-    // single step: no skip label, primary "Got it"
+    id: "access", route: /^\/overview$/, audience: "viewer-without-projects",
     steps: [
       {
-        id: "ask-owner",
-        anchor: "get-access",
-        context: "Workspace access",
-        title: "Ask your workspace owner",
-        body: "Ask them to open Share on the project and invite you with the email you used to sign in.",
-        placement: "bottom",
-        primary: "Got it",
-        drawn: true,
+        id: "ask-owner", anchor: "get-access", context: "Workspace tour",
+        title: "Project access comes from your workspace",
+        body: workspaceAccessGuidance,
+        placement: "bottom", primary: "Got it", drawn: false,
       },
     ],
   },
@@ -153,8 +114,9 @@ export function tourForWorkspaceEntry(def: TourDefinition | undefined, anchors: 
   return { ...def, steps: [{
     ...first,
     anchor: "first-github-import",
-    title: "Import your first repository",
-    body: "Choose a GitHub repository and branch. Zenith inspects the code and drafts a plan for you to review; nothing deploys on import.",
+    placement: "bottom", // Leave the adjacent four-step workflow illustration and hero links visible.
+    title: "Import starts a draft",
+    body: "Choose a repository and branch. Review what Zenith finds; nothing deploys on import.",
     drawn: false,
   }, ...def.steps.slice(1)] };
 }

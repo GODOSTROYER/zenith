@@ -43,3 +43,12 @@ For a rendered Vitest CSS-module class (e.g. the workspace entry hero), add
 This uses the installed Next scope processor + Vitest’s stable class identifiers and
 refuses a module with no matching class in the captured DOM. Do not pass an
 uncompiled CSS module via `--css`: global selectors won't match the fixture.
+
+**18 · Optional workspace tour.** The GitHub, viewer and Usage fixtures are recorded from the actual top-level app shell, after someone explicitly requests the tour; native portals are included. The screenshot tool's `--coach-layout` is restricted to these fixtures. It measures the visible target/card in offline Chromium, applies the same exported production placement helper and restores the focus verified by the mounted test. DOM and product state come from the original React entry; jsdom-provided geometry is never presented as a browser measurement. Include `--module-css src/components/guide/guide.module.css` and the workspace entry module if present. No credentials, cloud or external navigation.
+
+The definitive screen-17 quiet first-project capture is emitted by the screen-18
+real-workspace tour fixture *before* opening it, so “Workspace tour” is present
+without an unsolicited overlay. Returning/failure states still come from the
+screen-17 suite. To replay native desktop/zoom checks run
+`node scripts/redesign/check-review-tour.mjs --document /tmp/18-compiled.html`
+with the same offline Chromium install.

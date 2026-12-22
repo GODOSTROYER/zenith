@@ -1,5 +1,5 @@
 import { db, flushPendingAsync, save } from "@/lib/db/store";
-import { parseGuidePreferences, type GuidePreferences, type GuideTourKey, type TourProgress } from "./progress";
+import { joinedGuideProgress, parseGuidePreferences, type GuidePreferences, type GuideTourKey, type TourProgress } from "./progress";
 
 /**
  * Versioned cosmetic preferences in the durable Product A store, never in
@@ -17,7 +17,8 @@ export async function saveGuidePreference(userId: string, workspaceId: string, t
   const name = key(userId, workspaceId);
   const old = readGuidePreferences(userId, workspaceId);
   if (onlyIfMissing && old[tour]) return old;
-  const next = { ...old, [tour]: progress };
+  const next = { ...old, [tour]: joinedGuideProgress(old[tour], progress) };
+  if (JSON.stringify(next) === JSON.stringify(old)) return old;
   db().settings[name] = next;
   save();
   await flushPendingAsync();

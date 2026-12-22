@@ -1,32 +1,54 @@
 .wash { position:fixed; inset:0; z-index:58; background:color-mix(in srgb,var(--bg0) 18%, transparent); pointer-events:none }
 .explain { position:fixed; right:30px; bottom:40px; z-index:64; width:min(352px,calc(100vw - 32px)); border:1px solid var(--coach-line); border-radius:12px; background:var(--coach); color:var(--on-coach); padding:14px 20px 16px; box-shadow:0 8px 24px #0003; outline:0 }
 .explain[data-moved="true"] { bottom:auto;top:164px }
-@media(max-width:767px){.coach,.explain{width:calc(100vw - 32px)!important;max-width:none!important;left:16px!important;right:auto!important;top:auto!important;bottom:max(16px,env(safe-area-inset-bottom))!important}.coach>span[aria-hidden]{display:none}.explain[data-moved="true"]{top:max(84px,env(safe-area-inset-top))!important;bottom:auto!important}}
+@media(max-width:767px){.coach:not(.workspaceCoach),.explain{width:calc(100vw - 32px)!important;max-width:none!important;left:16px!important;right:auto!important;top:auto!important;bottom:max(16px,env(safe-area-inset-bottom))!important}.coach>span[aria-hidden]{display:none}.explain[data-moved="true"]{top:max(84px,env(safe-area-inset-top))!important;bottom:auto!important}}
 
 .desktopGuideBody { display: none; }
-@media(min-width:960px){
-  .workspaceCoach {
-    padding:18px 19px 14px; border-radius:18px;
-    box-shadow:0 14px 38px #0004, 0 1px 3px #0002;
-  }
-  .workspaceCoach [data-coach-top] { align-items:center; }
-  .workspaceCoach [data-coach-top] p { gap:7px; font-size:11px; }
-  .workspaceCoach [data-coach-top] p > [aria-hidden]:not([data-coach-mark]) { margin:0 1px; }
-  .workspaceCoach [data-coach-mark] svg { height:20px; width:20px; }
-  .workspaceCoach [data-coach-close] { width:28px; height:28px; margin:-4px; border-radius:50%; }
-  .workspaceCoach [data-coach-close]:hover { background:var(--coach-line); }
-  .workspaceCoach [data-coach-progress] { display:flex; gap:4px; margin-top:13px; }
-  .workspaceCoach [data-coach-progress] i { height:2px; flex:1; background:var(--coach-line); border-radius:1px; }
-  .workspaceCoach [data-coach-progress] i[data-done] { background:var(--signal); }
-  .workspaceCoach h2 { margin-top:13px; font-size:18px; line-height:1.25; letter-spacing:-.025em; }
-  .workspaceCoach [data-coach-actions] { margin-top:14px; }
-  .workspaceCoach [data-coach-actions] button { font-size:12.5px; min-height:36px; height:auto; }
-  .workspaceCoach [data-coach-actions] button:first-child { padding-left:0; }
-  .workspaceCoach [data-coach-next] {
-    display:inline-flex; align-items:center; gap:8px; background:transparent;
-    color:var(--on-coach); border:1px solid var(--coach-line); border-radius:10px; padding:0 12px;
-  }
-  .workspaceCoach [data-coach-next]:hover { background:var(--coach-line); }
-  .workspaceCoach [data-coach-next-arrow] { display:inline; }
-  .mobileGuideBody { display:none; } .desktopGuideBody { display:inline; }
+
+/* Instruction, not another product action. The actual keyboard destination has a
+   solid double-edge focus treatment; the noninteractive landmark gets a quiet dash. */
+.workspaceCoach {
+  width: min(332px, calc(100vw - 24px));
+  max-height: min(31rem, calc(100dvh - 24px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 17px 19px 13px;
+  isolation: isolate;
+  border: 1px solid var(--coach-line);
+  border-radius: 16px;
+  box-shadow: 0 12px 32px #0003, 0 1px 3px #0003;
+}
+.workspaceCoach [data-coach-top] { align-items: center; }
+.workspaceCoach [data-coach-top] p { gap: 6px; font-size: 12px; line-height: 1.35; }
+.workspaceCoach [data-coach-top] p > [aria-hidden]:not([data-coach-mark]) { margin: 0 1px; }
+.workspaceCoach [data-coach-mark] svg { width: 18px; height: 18px; }
+.workspaceCoach [data-coach-close] { flex-shrink: 0; width: auto; min-width: 36px; min-height: 36px; height: auto; margin: -4px; padding: 4px; border-radius: 7px; }
+.coach [data-coach-close-text] { display: none; }
+.workspaceCoach [data-coach-close-text] { display: inline; font-size: 12px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.workspaceCoach [data-coach-close]:has([data-coach-close-text]) svg { display:none; }
+.workspaceCoach h2 { width: fit-content; max-width: 100%; margin: 12px 0 0; color: var(--on-coach); font-size: 19px; font-weight: 600; line-height: 1.23; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.workspaceCoach [data-coach-body] { margin-top: 7px; font-size: 14px; line-height: 1.5; }
+.workspaceCoach [data-coach-actions] { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 13px; }
+.workspaceCoach [data-coach-actions] button { min-height: 36px; height: auto; padding: 5px 10px; font-size: 13px; line-height: 1.35; }
+.workspaceCoach [data-coach-actions] button:not([data-coach-next]) { padding-left: 0; text-decoration: underline; text-underline-offset: 3px; }
+.workspaceCoach [data-coach-next] { display: inline-flex; justify-content: center; align-items: center; gap: 7px; border: 1px solid color-mix(in srgb, var(--on-coach) 42%, var(--coach)); border-radius: 9px; background: transparent; color: var(--on-coach); }
+.workspaceCoach [data-coach-next]:hover, .workspaceCoach [data-coach-close]:hover { background: var(--coach-line); }
+.workspaceCoach [data-coach-next-arrow] { display: inline; }
+.workspaceCoach [data-coach-progress], .workspaceCoach [data-coach-arrow] { display: none; }
+.workspaceCoach :is(button,a):focus-visible, .workspaceCoach h2:focus {
+  outline: 2px solid var(--on-coach); outline-offset: 3px;
+  border-radius: 5px; box-shadow: 0 0 0 2px var(--coach);
+}
+:global([data-coach-ring]):has(+ .workspaceCoach) {
+  border: 1px dashed var(--ink-mute); border-radius: 15px;
+  box-shadow: none; transition: none;
+}
+@media (min-width:960px) { .mobileGuideBody { display:none; } .desktopGuideBody { display:inline; } }
+@media (forced-colors:active) {
+  .workspaceCoach :is(button,a):focus-visible, .workspaceCoach h2:focus { outline: 2px solid Highlight; outline-offset: 3px; box-shadow:none; }
+  .workspaceCoach [data-coach-next] { border-color: ButtonText; }
+  :global([data-coach-ring]):has(+ .workspaceCoach) { border: 1px dashed GrayText; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .workspaceCoach, .workspaceCoach *, :global([data-coach-ring]):has(+ .workspaceCoach) { animation:none!important; transition:none!important; }
 }

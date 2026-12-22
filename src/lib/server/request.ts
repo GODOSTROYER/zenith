@@ -174,6 +174,8 @@ export interface RouteOptions {
   storedRecordReadOnly?: true;
   /** Opt-in read of existing membership only. Do not adopt an owner, accept an invite, or create a membership during a GET. */
   existingMembershipRead?: true;
+  /** An authenticated cosmetic account-guide PATCH: admission, live session, and durable commit still run; no deploy/provider boot or joining. */
+  accountGuidePreferenceWrite?: true;
   /** Transport-specific error body, including refusals before the handler. */
   errorResponse?: (error: unknown) => Response | undefined;
   /**
@@ -258,7 +260,9 @@ export function route<P extends Record<string, string> = Record<string, string>>
         }
         // Server-rendered reads also use context helpers. Only API handling
         // needs to load/resume the action and provider runtime.
-        if (!options.storedRecordReadOnly || req.method.toUpperCase() !== "GET") {
+        const guidePreferenceWrite=options.accountGuidePreferenceWrite === true && req.method === "PATCH" && req.nextUrl.pathname === "/api/account/guide" && !access;
+        if (options.accountGuidePreferenceWrite && !guidePreferenceWrite) throw new ApiError("Unavailable preference operation.",403);
+        if (!guidePreferenceWrite && (!options.storedRecordReadOnly || req.method.toUpperCase() !== "GET")) {
           const { ensureBoot } = await import("@/lib/server/boot");
           await ensureBoot();
         }
@@ -280,7 +284,7 @@ export function route<P extends Record<string, string> = Record<string, string>>
             // browser membership helpers (which can accept invitations).
             if (options.existingMembershipRead && (req.method !== "GET" || !options.storedRecordReadOnly || access))
               throw new ApiError("This is a browser-only, read-only endpoint.", 403);
-            const state: RequestState = { ...(access ? { user: null } : await resolveRequest(req, options.existingMembershipRead)), snapshot };
+            const state: RequestState = { ...(access ? { user: null } : await resolveRequest(req, options.existingMembershipRead || guidePreferenceWrite)), snapshot };
             // The workspace is known now: apply its rate and concurrency quota (throws BackpressureError).
             await scope!.bindWorkspace(state.workspace?.id);
             const result = await requestState.run(state, async () => {

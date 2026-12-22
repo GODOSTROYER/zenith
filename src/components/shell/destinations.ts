@@ -162,7 +162,7 @@ export const AVATAR_MENU: readonly WorkspaceDestination[] = [
   { id: "account", label: "Account", href: "/account", icon: UserRound, match: "section", description: "Name, password, sessions, your data" },
   { id: "invitations", label: "Your invitations", href: "/invite", icon: Mail, match: "section", description: "Invitations addressed to your email" },
   { id: "apps", label: "Hosted apps", href: "/apps", icon: AppWindow, match: "section", description: "Private apps published from this workspace" },
-  { id: "tour", label: "Take the tour", href: "/guide", icon: Compass, match: "section", description: "Gimbal's setup and screen guide" },
+  { id: "tour", label: "Restart workspace tour", href: "/guide", icon: Compass, match: "section", description: "See workspace tips again without changing a project" },
 ];
 
 /* ------------------------------- project level ------------------------------ */

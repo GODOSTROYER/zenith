@@ -67,7 +67,8 @@ describe("first workspace, real routed onboarding and resume",()=>{
     expect(link(main,/browse sample projects/i)?.getAttribute("href")).toBe("/samples");
     expect(text(main)).toMatch(/name (?:a|your|the) project/i);expect(text(main)).toMatch(/repository|\brepo\b/i);expect(text(main)).toMatch(/branch/i);expect(text(main)).toMatch(/review/i);expect(text(main)).toMatch(/deploy/i);
     expect(calls.filter(c=>!c.href.startsWith("/api/account/guide"))).toEqual([]);clean();
-    captureReviewFragment("workspace-onboarding-start",el);
+    // The final quiet desktop capture, including the optional guided-tour launcher,
+    // is produced once by workspace-tour-journey-v3 with real, visible desktop anchors.
   });
   it.each(["signed in","sign-in required","identity unavailable"])("only a confirmed member with no workspace is sent into setup: %s",async state=>{
     serverWorkspace=null;serverPerson=state==="signed in"?uid:undefined;loginRequired=state==="sign-in required";

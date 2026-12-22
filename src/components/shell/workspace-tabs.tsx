@@ -24,6 +24,7 @@ export function WorkspaceTabs({ variant = "bar", className }: { variant?: Worksp
           <Link
             key={tab.id}
             href={tab.href}
+            data-tour={tab.id === "usage" || tab.id === "settings" ? `workspace-${tab.id}` : undefined}
             aria-label={tab.label}
             title={tab.label}
             className="inline-flex h-9 w-9 items-center justify-center rounded-ctl text-ink-mute transition-colors hover:bg-inset hover:text-ink [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
@@ -50,6 +51,7 @@ export function WorkspaceTabs({ variant = "bar", className }: { variant?: Worksp
           <Link
             key={tab.id}
             href={tab.href}
+            data-tour={tab.id === "usage" || tab.id === "settings" ? `workspace-${tab.id}` : undefined}
             aria-current={active ? "page" : undefined}
             className={cx(
               "relative inline-flex items-center justify-center gap-2 px-3 text-[14px] font-medium outline-none",

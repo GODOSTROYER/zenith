@@ -12,10 +12,10 @@ import { chromium } from "playwright";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { values: options } = parseArgs({ options: {
   html: {type:"string"}, out:{type:"string"}, document:{type:"string"}, disclosure:{type:"string"}, width:{type:"string",default:"1100"},
-  height:{type:"string",default:"800"}, "viewport-only":{type:"boolean",default:false}, "frame-width":{type:"string"}, theme:{type:"string",default:"dark"}, browser:{type:"string"}, css:{type:"string",multiple:true}, "module-css":{type:"string",multiple:true}, help:{type:"boolean"},
+  height:{type:"string",default:"800"}, "viewport-only":{type:"boolean",default:false}, "frame-width":{type:"string"}, theme:{type:"string",default:"dark"}, browser:{type:"string"}, css:{type:"string",multiple:true}, "module-css":{type:"string",multiple:true}, "coach-layout":{type:"boolean",default:false}, help:{type:"boolean"},
 }});
 if (options.help) {
-  console.log("Capture synthetic Vitest HTML with repository styles. --html /tmp/fixture.html --out /tmp/screen.png [--document /tmp/standalone.html] [--viewport-only] [--disclosure 'Visible summary title'] [--browser /path/to/chromium] [--width 1100 --height 800 --theme dark|light|amoled] [--frame-width 1008 (isolated component only)] [--css /path/to/global.css] [--module-css src/path/component.module.css]");
+  console.log("Capture synthetic Vitest HTML with repository styles. --html /tmp/fixture.html --out /tmp/screen.png [--document /tmp/standalone.html] [--viewport-only] [--disclosure 'Visible summary title'] [--browser /path/to/chromium] [--width 1100 --height 800 --theme dark|light|amoled] [--frame-width 1008 (isolated component only)] [--css /path/to/global.css] [--module-css src/path/component.module.css] [--coach-layout (genuine open workspace-tour fixtures only)]");
   process.exit(0);
 }
 const {html,out,width,height,theme,browser:executablePath,disclosure}=options;
@@ -72,12 +72,19 @@ try {
     const summary=list.nth(matches[0]);if(!await summary.evaluate(el=>el.parentElement.open))await summary.click();
     await page.evaluate(()=>window.scrollTo(0,0));
   }
+  let coach;
+  if(options["coach-layout"]){
+    if (!["workspace-tour-optional.html","workspace-tour-viewer.html","workspace-tour-usage.html"].includes(path.basename(html))) throw Error("Only allowlisted, already-open synthetic workspace tour states may be reflowed.");
+    const {reflowReviewCoach}=await import("./reflow-review-coach.mjs");
+    coach=await reflowReviewCoach(page,root);
+  }
   const receipt=await page.evaluate(()=>({
     viewport:[innerWidth,innerHeight], contentHeight:document.documentElement.scrollHeight, horizontalOverflow:document.documentElement.scrollWidth>innerWidth,
     missingImages:[...document.images].filter(i=>i.complete&&!i.naturalWidth).length,
     openDisclosures:[...document.querySelectorAll("details[open] > summary")].map(s=>s.innerText),
     fontsReady:document.fonts.check("14px Manrope"),primaryActionBottom:document.querySelector("#github-draft-scope")?.parentElement?.getBoundingClientRect().bottom ?? null,
   }));
+  if(coach)receipt.coach=coach;
   if(receipt.horizontalOverflow || receipt.missingImages || !receipt.fontsReady)throw Error("Fixture failed geometry, assets or fonts check: "+JSON.stringify(receipt));
   if (options.document) {
     offRepo(options.document);

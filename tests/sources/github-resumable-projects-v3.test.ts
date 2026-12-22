@@ -19,7 +19,7 @@ const {GET}=await import("@/app/api/platform/v1/github/resumable-projects/route"
 const {uniqueGithubCandidates}=await import("@/lib/view/github-resume-projects");
 const ws=(id:string)=>({id,name:id,slug:id,createdAt:"2026-01-01"});
 function p(id:string,workspaceId="team",mark=true):Project{return {id,slug:id,name:"Private name "+id,workspaceId,workingManifest:emptyManifest(),createdAt:"2026-01-01",origin:mark?{type:"blank",setup:"github"}:{type:"blank"}};}
-function e(id:string):Environment{return{id:"env-"+id,name:"sandbox",projectId:id,class:"sandbox",region:"local",connectionId:"test",createdAt:"2026-01-01",policies:{approvalRequired:false}};}
+function e(id:string):Environment{return{id:"env-"+id,name:"sandbox",projectId:id,class:"sandbox",region:"local",connectionId:"test",baseDomain:"sandbox.example.test",createdAt:"2026-01-01",policies:{approvalRequired:false,allowStatefulDeletion:false}};}
 const read=(params="workspace=team&principal=owner",header="team")=>GET(new NextRequest("http://test/api/platform/v1/github/resumable-projects?"+params,{headers:{"x-zenith-workspace":header}}),{params:Promise.resolve({})});
 beforeAll(async()=>{
  probe.sql=await openPlatformDb({kind:"pglite"});const sql=probe.sql;

@@ -40,7 +40,8 @@ const request=(part:string, method:string, body?:unknown, workspace="ws-a", orig
     method, headers:{origin,"content-type":"application/json",cookie:"zenith-workspace="+workspace},
     ...(body===undefined?{}:{body:JSON.stringify(body)}),
   });
-const tour=(workspaceId="ws-a")=>({workspaceId,tour:"tips",progress:{status:"done",step:1,dismissed:["project-name"]}});
+const tour=(workspaceId="ws-a")=>({workspaceId,expectedPrincipalId:session.id,tour:"tips",intentId:"998a223d-b109-4b23-8077-f65c229f1a0f",progress:{status:"done",step:1,dismissed:["new-project-name"]}});
+const guideGet=(w="ws-a",p=session.id)=>"/api/account/guide?"+new URLSearchParams({workspaceId:w,expectedPrincipalId:p??"signed-out"});
 const bound=(env="env-a")=>({workspaceId:"ws-a",projectId:"project-a",environmentId:env});
 const member=(id:string,workspaceId:string)=>({id,workspaceId,name:id,email:id+"@example.test",role:"viewer" as const});
 
@@ -81,28 +82,45 @@ describe("Account guide",()=>{
   it("writes through to disk, reads back independently, and exposes own preference in account export",async()=>{
     let res=await write(request("/api/account/guide","PATCH",tour()),routeCtx);expect(res.status).toBe(200);
     expect(readdirSync(DATA).some(file=>file.endsWith(".json") && readFileSync(join(DATA,file),"utf8").includes("account-guide:v1:person-a:ws-a"))).toBe(true);
-    res=await read(request("/api/account/guide?workspaceId=ws-a","GET"),routeCtx);
-    expect(await res.json()).toEqual({progress:{tips:tour().progress}});
+    res=await read(request(guideGet(),"GET"),routeCtx);
+    expect(await res.json()).toEqual({workspaceId:"ws-a",principalId:"person-a",progress:{tips:tour().progress}});
     expect(buildAccountExport(member("person-a","ws-a")).workspaces.find(w=>w.workspace.id==="ws-a")?.guideProgress).toEqual({tips:tour().progress});
   });
   it("does not cross workspace or account; a caller-supplied identity is refused", async()=>{
     await write(request("/api/account/guide","PATCH",tour()),routeCtx);
     expect((await write(request("/api/account/guide","PATCH",tour("ws-b")),routeCtx)).status).toBe(409);
     expect((await write(request("/api/account/guide","PATCH",{...tour(),userId:"person-b"}),routeCtx)).status).toBe(400);
-    expect(await (await read(request("/api/account/guide?workspaceId=ws-b","GET",undefined,"ws-b"),routeCtx)).json()).toEqual({progress:{}});
+    expect(await (await read(request(guideGet("ws-b"),"GET",undefined,"ws-b"),routeCtx)).json()).toMatchObject({progress:{}});
     session.id="person-b";session.user.mockResolvedValue({data:{user:{id:"person-b"}},error:null});
-    expect(await (await read(request("/api/account/guide?workspaceId=ws-a","GET"),routeCtx)).json()).toEqual({progress:{}});
+    expect(await (await read(request(guideGet(),"GET"),routeCtx)).json()).toMatchObject({progress:{}});
   });
   it("migrates only missing tours, never overwriting a newer account choice",async()=>{
     await write(request("/api/account/guide","PATCH",tour()),routeCtx);
     const requestOld={...tour(),progress:{status:"skipped",step:0},onlyIfMissing:true};
-    expect(await (await write(request("/api/account/guide","PATCH",requestOld),routeCtx)).json()).toEqual({progress:{tips:tour().progress}});
+    expect(await (await write(request("/api/account/guide","PATCH",requestOld),routeCtx)).json()).toMatchObject({workspaceId:"ws-a",principalId:"person-a",intentId:requestOld.intentId,tour:"tips",progress:{tips:tour().progress}});
   });
   it("rejects signed-out and cross-origin writers",async()=>{
     expect((await write(request("/api/account/guide","PATCH",tour(),"ws-a","https://elsewhere.test"),routeCtx)).status).toBe(403);
     session.id=null;
     expect((await write(request("/api/account/guide","PATCH",tour()),routeCtx)).ok).toBe(false);
     expect(Object.keys(db().settings).some(k=>k.startsWith("account-guide:"))).toBe(false);
+  });
+  it("holds an old same-workspace write across a real subject switch, refuses unbound fields and never creates preferences for the new account",async()=>{
+    const before=tour();session.id="person-b";session.user.mockResolvedValue({data:{user:{id:"person-b"}},error:null});
+    expect((await write(request("/api/account/guide","PATCH",before),routeCtx)).status).toBe(409);
+    const oldRead=await read(request(guideGet("ws-a","person-a"),"GET"),routeCtx);expect(oldRead.status).toBe(409);expect(await oldRead.text()).not.toContain("progress");
+    expect((await write(request("/api/account/guide","PATCH",{...tour(),expectedPrincipalId:undefined}),routeCtx)).status).toBe(400);
+    expect((await write(request("/api/account/guide","PATCH",{...tour(),progress:{status:"done",step:1,dismissed:["sensitive.project/123"]}}),routeCtx)).status).toBe(400);
+    expect(Object.keys(db().settings).some(k=>k.startsWith("account-guide:"))).toBe(false);
+  });
+  it("an acknowledged Skip cannot be resurrected by an older step, and Finish remains cosmetic for only this tour",async()=>{
+    const writeProgress=async(status:string,step:number)=>{const command={...tour(),tour:"workspace",intentId:crypto.randomUUID(),progress:{status,step}};
+      const r=await write(request("/api/account/guide","PATCH",command),routeCtx);expect(r.status).toBe(200);expect(r.headers.get("cache-control")).toBe("no-store");
+      const ack=await r.json();expect(ack).toMatchObject({intentId:command.intentId,tour:"workspace",workspaceId:"ws-a",principalId:"person-a"});return ack.progress.workspace;};
+    const before=[db().projects.length,db().deployments.length,db().connections.length];
+    expect((await writeProgress("skipped",2)).status).toBe("skipped");expect((await writeProgress("in_progress",1)).status).toBe("skipped");
+    expect((await writeProgress("done",2)).status).toBe("done");expect((await writeProgress("skipped",0)).status).toBe("done");
+    expect([db().projects.length,db().deployments.length,db().connections.length]).toEqual(before);
   });
   it("purges only the deleted account's guide preferences", async()=>{
     await write(request("/api/account/guide","PATCH",tour()),routeCtx);

@@ -13,7 +13,9 @@ import { createPortal } from "react-dom";
 import { ArrowRight, X } from "lucide-react";
 import { cx } from "@/lib/format";
 
-export type CoachPlacement = "right" | "left" | "bottom" | "top";
+import {coachClearanceBounds,coachElementLayout,type CoachLayout,type CoachPlacement} from "./coach-placement";
+export {placeCoach} from "./coach-placement";
+export type {CoachPlacement} from "./coach-placement";
 
 export interface CoachAction {
   label: string;
@@ -22,10 +24,12 @@ export interface CoachAction {
 
 export interface CoachMarkProps {
   open: boolean;
-  /** ✕, Esc, and usually the secondary action ("Skip tour") */
+  /** Temporary close (button or Escape); explicit Skip/Finish are separate controller actions. */
   onClose: () => void;
   /** the element being explained: a ref, or a CSS selector resolved on open */
   anchor: RefObject<HTMLElement | null> | string | null;
+  /** Static, registered UI hook only, never a customer- or project-specific identifier. */
+  anchorId?: string;
   /** "Start your first project" */
   title: ReactNode;
   /** one or two sentences */
@@ -48,78 +52,19 @@ export interface CoachMarkProps {
   highlight?: boolean;
   /** accessible name of ✕ */
   closeLabel?: string;
+  /** Capture the deliberate launcher, even when it was in a menu which then unmounted. */
+  returnFocusTo?: HTMLElement | null;
+  /** Ref-backed authority/route guard from the signed controller; never restore into another person's view. */
+  canRestoreFocus?: () => boolean;
+  /** A changed real instruction moves focus to its new heading; passive refresh never re-announces it. */
+  focusStepKey?: string;
+  /** Ambient, unsolicited one-shot tips may render without interrupting typing. */
+  focusOnOpen?: boolean;
   className?: string;
 }
 
 const WIDTH = 352;
-const GAP = 14;
 const MARGIN = 12;
-const RING = 4;
-
-interface Layout {
-  top: number;
-  left: number;
-  side: CoachPlacement;
-  arrow: number;
-  ring: { top: number; left: number; width: number; height: number } | null;
-}
-
-const ORDER: Record<CoachPlacement, CoachPlacement[]> = {
-  right: ["right", "left", "bottom", "top"],
-  left: ["left", "right", "bottom", "top"],
-  bottom: ["bottom", "top", "right", "left"],
-  top: ["top", "bottom", "right", "left"],
-};
-
-/**
- * Where the card goes: the first side in preference order where it fits,
- * clamped into the viewport, plus the arrow offset along the touching edge.
- * Pure — exported for tests.
- */
-export function placeCoach(
-  anchor: { top: number; left: number; width: number; height: number },
-  card: { width: number; height: number },
-  viewport: { width: number; height: number },
-  prefer: CoachPlacement = "right",
-  clearance?: { top: number; left: number; width: number; height: number }
-): Omit<Layout, "ring"> {
-  const area = clearance ?? anchor;
-  const fits = (side: CoachPlacement) => {
-    if (side === "right") return area.left + area.width + GAP + card.width <= viewport.width - MARGIN;
-    if (side === "left") return area.left - GAP - card.width >= MARGIN;
-    if (side === "bottom") return area.top + area.height + GAP + card.height <= viewport.height - MARGIN;
-    return area.top - GAP - card.height >= MARGIN;
-  };
-  const freeSide = ORDER[prefer].find(fits);
-  // If no side clears a large group (short or zoomed viewport), prioritise
-  // the actual control instead of clamping a distant card over it.
-  if (!freeSide && clearance) return placeCoach(anchor, card, viewport, prefer);
-  const side = freeSide ?? "bottom";
-  const cx0 = anchor.left + anchor.width / 2;
-  const cy0 = anchor.top + anchor.height / 2;
-  let top: number;
-  let left: number;
-  if (side === "right" || side === "left") {
-    left = side === "right" ? area.left + area.width + GAP : area.left - GAP - card.width;
-    top = cy0 - card.height / 2;
-  } else {
-    top = side === "bottom" ? area.top + area.height + GAP : area.top - GAP - card.height;
-    left = cx0 - card.width / 2;
-  }
-  const maxLeft = Math.max(MARGIN, viewport.width - MARGIN - card.width);
-  const maxTop = Math.max(MARGIN, viewport.height - MARGIN - card.height);
-  left = Math.min(maxLeft, Math.max(MARGIN, left));
-  // Clamp into the viewport only while the anchor is on screen: an anchor
-  // scrolled out of view keeps its card beside it instead of pinning the card
-  // to the viewport edge, far from what it explains.
-  const anchorVisible = anchor.top + anchor.height > 0 && anchor.top < viewport.height;
-  if (anchorVisible) top = Math.min(maxTop, Math.max(MARGIN, top));
-  const arrow =
-    side === "right" || side === "left"
-      ? Math.min(card.height - 18, Math.max(18, cy0 - top))
-      : Math.min(card.width - 18, Math.max(18, cx0 - left));
-  return { top, left, side, arrow };
-}
 
 function resolve(anchor: CoachMarkProps["anchor"]): HTMLElement | null {
   if (!anchor) return null;
@@ -142,6 +87,7 @@ export function CoachMark({
   open,
   onClose,
   anchor,
+  anchorId,
   title,
   children,
   mark,
@@ -153,14 +99,17 @@ export function CoachMark({
   keepClear,
   highlight = true,
   closeLabel = "Close tip",
+  returnFocusTo,canRestoreFocus,focusStepKey,focusOnOpen=true,
   className,
 }: CoachMarkProps) {
   const id = useId();
   const titleId = `${id}-title`;
   const bodyId = `${id}-body`;
+  const contextId = `${id}-context`;
+  const heading=useRef<HTMLHeadingElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(false);
-  const [layout, setLayout] = useState<Layout | null>(null);
+  const [layout, setLayout] = useState<CoachLayout | null>(null);
   const close = useRef(onClose);
   useEffect(() => {
     close.current = onClose;
@@ -194,15 +143,8 @@ export function CoachMark({
     const sy = window.scrollY;
     // The ring and arrow always aim at the actionable control. On a spacious
     // first-run layout, keep the surrounding instructions and links visible too.
-    const group = keepClear ? el.closest(keepClear)?.getBoundingClientRect() : undefined;
-    const clearance = group && group.width > 0 && group.height > 0 ? group : undefined;
-    const at = placeCoach(rect, cardSize, { width: vw, height: vh }, clearance ? "bottom" : placement, clearance);
-    setLayout({
-      ...at,
-      top: at.top + sy,
-      left: at.left + sx,
-      ring: { top: r.top - RING + sy, left: r.left - RING + sx, width: r.width + RING * 2, height: r.height + RING * 2 },
-    });
+    const clearance = coachClearanceBounds(el,keepClear);
+    setLayout(coachElementLayout(rect,cardSize,{width:vw,height:vh},placement,clearance,{x:sx,y:sy}));
   }, [anchor, placement, keepClear]);
 
   useLayoutEffect(() => {
@@ -224,24 +166,56 @@ export function CoachMark({
     };
   }, [open, mounted, measure, anchor]);
 
-  // Focus in on open, back out on close; Esc closes.
-  useEffect(() => {
-    if (!open || !mounted) return;
-    const opener = document.activeElement as HTMLElement | null;
-    const box = card.current;
-    box?.focus({ preventScroll: true });
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      e.preventDefault();
-      close.current();
+  const latest=useRef({anchor,returnFocusTo,canRestoreFocus,focusOnOpen});
+  useLayoutEffect(()=>{latest.current={anchor,returnFocusTo,canRestoreFocus,focusOnOpen};},[anchor,returnFocusTo,canRestoreFocus,focusOnOpen]);
+  const ownership=useRef<{opener:HTMLElement|null;owns:boolean;lastStep?:string;sessionStarted:boolean}|null>(null);
+  const positioned=!!layout;
+  const stepKey=focusStepKey??(step?String(step.current):"tip");
+  useLayoutEffect(()=>{
+    if(!open||!mounted||!positioned||!card.current)return;
+    const box=card.current,doc=box.ownerDocument,initial=doc.activeElement;
+    const job={opener:latest.current.returnFocusTo??(initial instanceof HTMLElement?initial:null),owns:false,lastStep:undefined as string|undefined,sessionStarted:false};
+    ownership.current=job;
+    const onFocus=(e:FocusEvent)=>{if(e.target instanceof Node&&e.target!==doc.body)job.owns=box.contains(e.target);};
+    const onKey=(e:KeyboardEvent)=>{
+      // A non-modal hint doesn't consume Escape from an unrelated input or modal.
+      if(e.key!=="Escape"||e.defaultPrevented||!(box.contains(doc.activeElement)||(doc.activeElement===doc.body&&job.owns)))return;
+      e.preventDefault();close.current();
     };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      const focusInside = !box || box.contains(document.activeElement) || document.activeElement === document.body;
-      if (focusInside && opener?.isConnected) opener.focus({ preventScroll: true });
+    doc.addEventListener("focusin",onFocus);doc.addEventListener("keydown",onKey);
+    return ()=>{
+      doc.removeEventListener("focusin",onFocus);doc.removeEventListener("keydown",onKey);ownership.current=null;
+      if(!job.owns||!(box.contains(doc.activeElement)||doc.activeElement===doc.body)||latest.current.canRestoreFocus?.()===false)return;
+      const allowed=(el:HTMLElement|null|undefined):boolean=>{
+        if(!el||!el.isConnected||el===doc.body||el===doc.documentElement||box.contains(el)||!el.matches('a[href],button,input,select,textarea,summary,[tabindex]')||el.matches(':disabled,[aria-disabled=true]')||el.closest('[hidden],[inert],[aria-hidden=true]'))return false;
+        const style=doc.defaultView?.getComputedStyle(el);if(style?.visibility==="hidden"||style?.display==="none")return false;
+        return !doc.body.getClientRects().length||el.getClientRects().length>0;
+      };
+      const current=resolve(latest.current.anchor);
+      const fallback=allowed(current)?current:current?.querySelector<HTMLElement>('a[href],button:not(:disabled),[tabindex="0"],summary');
+      // If the real opener and its original action vanished *within the same
+      // admitted route*, use its already-focusable heading, never another view.
+      const neutral=latest.current.canRestoreFocus ? doc.querySelector<HTMLElement>('main h1[tabindex="-1"],[role="main"] h1[tabindex="-1"]') : null;
+      const target=allowed(job.opener)?job.opener:allowed(fallback)?fallback:allowed(neutral)?neutral:null;
+      target?.focus({preventScroll:true});
+      // Only an explicitly owned dismissal may bring its genuine launcher back into view.
+      if(target&&doc.activeElement===target){const rect=target.getBoundingClientRect();
+        if(rect.height>0&&(rect.bottom<=0||rect.top>=(doc.defaultView?.innerHeight??0)))target.scrollIntoView?.({block:"nearest",behavior:"instant"});}
     };
-  }, [open, mounted]);
+  },[open,mounted,positioned]);
+  useLayoutEffect(()=>{
+    const job=ownership.current,box=card.current,node=heading.current;if(!job||!box||!node||job.lastStep===stepKey)return;
+    const first=!job.sessionStarted;job.lastStep=stepKey;job.sessionStarted=true;
+    if((first&&!focusOnOpen)||(!first&&!job.owns))return;
+    // The keyed heading is an actual new focus target, so there is one
+    // semantic step announcement. No aria-live region repeats that instruction.
+    node.focus({preventScroll:true});job.owns=box.contains(document.activeElement);
+    const reveal=()=>{if(document.activeElement!==node||!box.isConnected)return;const rect=box.getBoundingClientRect();
+      const titleRect=node.getBoundingClientRect();
+      if(rect.height>0&&(rect.bottom<=0||rect.top>=window.innerHeight))box.scrollIntoView?.({block:"nearest",behavior:"instant"});
+      else if(titleRect.height>0&&(titleRect.bottom<=0||titleRect.top>=window.innerHeight))node.scrollIntoView?.({block:"nearest",behavior:"instant"});};
+    reveal();const frame=window.requestAnimationFrame?.(reveal);return ()=>{if(frame!==undefined)window.cancelAnimationFrame?.(frame);};
+  },[stepKey,open,mounted,positioned,focusOnOpen]);
 
   if (!open || !mounted) return null;
 
@@ -261,20 +235,21 @@ export function CoachMark({
     <>
       {highlight && layout?.ring && (
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute z-[60] rounded-[calc(var(--r-ctl)+4px)] border-[1.5px] border-signal motion-safe:transition-all motion-safe:duration-[var(--dur-fast)]"
+          aria-hidden="true" data-coach-ring=""
+          className="pointer-events-none absolute z-[60] rounded-[calc(var(--r-ctl)+4px)] border border-dashed border-line-strong"
           style={layout.ring}
         />
       )}
       <div
         ref={card}
+        data-coach-card="" data-coach-target={anchorId && /^[a-z0-9-]{1,64}$/.test(anchorId) ? `[data-tour="${anchorId}"]` : typeof anchor==="string" && /^\[data-tour="[a-z0-9-]{1,64}"\]$/.test(anchor) ? anchor : undefined} data-coach-placement={placement} data-coach-clearance={keepClear} data-coach-side={side}
         role="dialog"
         aria-modal="false"
-        aria-labelledby={titleId}
-        aria-describedby={children != null ? bodyId : undefined}
+        aria-labelledby={step&&context?contextId:titleId}
+        aria-describedby={!step&&children!=null?bodyId:undefined}
         tabIndex={-1}
         className={cx(
-          "absolute z-[61] w-[352px] max-w-[calc(100vw-24px)] rounded-card border border-coach-line bg-coach px-5 pb-3.5 pt-4 text-on-coach shadow-overlay outline-none",
+          "absolute z-[61] max-h-[calc(100dvh-24px)] overflow-y-auto w-[352px] max-w-[calc(100vw-24px)] rounded-card border border-coach-line bg-coach px-5 pb-3.5 pt-4 text-on-coach shadow-overlay outline-none",
           !layout && "invisible",
           className
         )}
@@ -283,7 +258,7 @@ export function CoachMark({
         {arrowStyle && (
           <span
             aria-hidden="true"
-            className="absolute h-2.5 w-2.5 rotate-45 bg-coach"
+            data-coach-arrow="" className="absolute h-2.5 w-2.5 rotate-45 bg-coach"
             style={arrowStyle}
           />
         )}
@@ -294,10 +269,10 @@ export function CoachMark({
                 {mark}
               </span>
             )}
-            {context != null && <span className="truncate">{context}</span>}
+            {context != null && <span id={contextId} data-coach-context="" className="truncate">{context}</span>}
             {context != null && step && <span aria-hidden="true" className="mx-2">·</span>}
             {step && (
-              <span className="shrink-0" data-coach-count="">
+              <span className="shrink-0" data-coach-count="" aria-hidden="true">
                 {step.current} of {step.total}
               </span>
             )}
@@ -310,16 +285,18 @@ export function CoachMark({
             className="-m-1.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-ctl text-on-coach/80 hover:text-on-coach [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
           >
             <X aria-hidden="true" className="h-4 w-4" />
+            <span className="hidden" data-coach-close-text="">{closeLabel}</span>
           </button>
         </div>
         {step && <span data-coach-progress="" className="hidden" aria-hidden="true">
           {Array.from({ length: step.total }, (_, i) => <i key={i} data-done={i < step.current ? "" : undefined} />)}
         </span>}
-        <h2 id={titleId} className="mt-3 text-[16px] font-semibold leading-6">
+        <h2 key={stepKey} id={titleId} ref={heading} data-coach-heading="" tabIndex={-1} aria-describedby={children!=null?bodyId:undefined} className="mt-3 rounded-sm text-[16px] font-semibold leading-6 focus:outline-2 focus:outline-offset-4 focus:outline-focus">
+          {step && <span className="sr-only">Step {step.current} of {step.total}: </span>}
           {title}
         </h2>
         {children != null && (
-          <div id={bodyId} className="mt-1 text-[14px] leading-[21px] text-on-coach/90">
+          <div id={bodyId} data-coach-body="" className="mt-1 text-[14px] leading-[21px] text-on-coach/90">
             {children}
           </div>
         )}

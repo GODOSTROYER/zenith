@@ -128,6 +128,7 @@ MIGRATIONS=(
   "0044_beta_customer_execution.sql"
   "0045_managed_execution_qualification.sql"
   "0046_external_connection_requests.sql"
+  "0047_environment_secret_custody.sql"
 )
 
 if [ -z "${SUPABASE_DB_URL:-}" ]; then

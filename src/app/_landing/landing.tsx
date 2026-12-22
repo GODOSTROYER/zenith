@@ -26,8 +26,11 @@ export interface ProviderRow {
  * FIRST VIEWPORT: The wordmark across the sky, the real CTA, the marks Zenith works with.
  * FORM: Few words, big rounded cards, one shared state, motion that reveals rather than decorates.
  */
-export function Landing(_props: { providers: ProviderRow[] }) {
-  const cta = useCta();
+export function Landing({ waitlistIntakeEnabled = false }: { providers: ProviderRow[]; waitlistIntakeEnabled?: boolean }) {
+  const entry = useCta();
+  const cta = entry.href === "/waitlist" && !entry.signedIn && !waitlistIntakeEnabled
+    ? { ...entry, label: "Check early access", waitlistDialog: false }
+    : entry;
   const page = useRef<HTMLDivElement>(null);
   useLandingNavigation(page);
   return (
@@ -40,10 +43,10 @@ export function Landing(_props: { providers: ProviderRow[] }) {
           {/* V2: the opening sky stays; one raised porcelain sheet slides over it and carries the whole new body. */}
           <div className="zenith-sheet" data-sheet>
             <span className="zenith-sheet-edge" data-sheet-edge aria-hidden="true" />
-            <V2Body href={cta.href} signedIn={Boolean(cta.signedIn)} />
+            <V2Body href={cta.href} signedIn={Boolean(cta.signedIn)} waitlistIntakeEnabled={waitlistIntakeEnabled} />
           </div>
         </main>
-        {cta.href === "/waitlist" && <LandingWaitlist signedIn={cta.signedIn} />}
+        {waitlistIntakeEnabled && cta.href === "/waitlist" && <LandingWaitlist signedIn={cta.signedIn} />}
       </div>
     </LandingExperienceProvider>
   );

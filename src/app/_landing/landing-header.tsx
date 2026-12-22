@@ -47,7 +47,7 @@ export function LandingHeader({ cta }: { cta: Cta }) {
         <div className="zenith-header-actions">
           {cta.signedIn ? <LandingCta cta={cta} className="zenith-header-cta" /> : <>
             <Link href="/login" className={`zenith-cta zenith-header-cta${visitorWaitlist ? " zenith-header-sign-in" : ""}`}>Sign in<ArrowUpRight size={18} aria-hidden="true" /></Link>
-            {visitorWaitlist && <GlassCta cta={{ ...cta, label: "Join waitlist" }} className="zenith-header-cta zenith-mobile-waitlist" onClick={() => setOpen(false)} />}
+            {visitorWaitlist && <GlassCta cta={{ ...cta, label: cta.waitlistDialog === false ? cta.label : "Join waitlist" }} className="zenith-header-cta zenith-mobile-waitlist" onClick={() => setOpen(false)} />}
           </>}
           <button ref={menuButton} type="button" className="zenith-icon-button zenith-menu-button" aria-expanded={open} aria-controls="zenith-mobile-nav" aria-label={open ? "Close navigation" : "Open navigation"} onClick={() => setOpen(!open)}>{open ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}</button>
         </div>

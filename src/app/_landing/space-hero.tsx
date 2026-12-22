@@ -184,7 +184,7 @@ export function SpaceHero({ cta }: { cta: Cta }) {
               </h1>
             </div>
             <div className={styles.bottom}>
-              <div className={styles.actions} data-hero-seq data-enter="3" data-hero-fade><GlassCta cta={cta} /><a href="#before" className={styles.ghost}>See the system <ArrowDown size={16} aria-hidden="true" /></a></div>
+              <div className={styles.actions} data-hero-seq data-enter="3" data-hero-fade><GlassCta cta={cta} /><a href="#overview" className={styles.ghost}>See the system <ArrowDown size={16} aria-hidden="true" /></a></div>
               <Tagline />
             </div>
           </>

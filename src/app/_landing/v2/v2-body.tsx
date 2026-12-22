@@ -5,7 +5,8 @@ import { BODY_HTML } from "./body.generated";
 import { startBody } from "./runtime.generated";
 import "./body.css";
 
-const MARKUP = { __html: BODY_HTML };
+const CLOSED_MARKUP = { __html: BODY_HTML };
+const OPEN_MARKUP = { __html: BODY_HTML.replaceAll("Check early access", "Join waitlist") };
 
 function entryLabel(href: string, signedIn: boolean) {
   switch (href) {
@@ -17,20 +18,20 @@ function entryLabel(href: string, signedIn: boolean) {
 }
 
 /** The checked-in design export has a plain /waitlist fallback before hydration. */
-export const V2Body = memo(function V2Body({ href, signedIn }: { href: string; signedIn: boolean }) {
+export const V2Body = memo(function V2Body({ href, signedIn, waitlistIntakeEnabled = false }: { href: string; signedIn: boolean; waitlistIntakeEnabled?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (root.current) return startBody(root.current);
-  }, []);
+  }, [waitlistIntakeEnabled]);
   useEffect(() => {
     const links = root.current?.querySelectorAll<HTMLAnchorElement>("[data-waitlist-trigger]");
     links?.forEach(link => {
       const label = link.querySelector("span") ?? link;
-      const defaultLabel = link.dataset.defaultLabel ?? (label.textContent?.trim() || "Join waitlist");
+      const defaultLabel = link.dataset.defaultLabel ?? (label.textContent?.trim() || "Check early access");
       link.dataset.defaultLabel = defaultLabel;
       link.setAttribute("href", href);
       label.textContent = entryLabel(href, signedIn) ?? defaultLabel;
     });
-  }, [href, signedIn]);
-  return <div ref={root} className="zj" dangerouslySetInnerHTML={MARKUP} />;
+  }, [href, signedIn, waitlistIntakeEnabled]);
+  return <div ref={root} className="zj" dangerouslySetInnerHTML={waitlistIntakeEnabled ? OPEN_MARKUP : CLOSED_MARKUP} />;
 });

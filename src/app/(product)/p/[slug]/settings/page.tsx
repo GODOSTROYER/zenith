@@ -170,6 +170,7 @@ export default function SettingsPage() {
             recordRemoval={data.recordRemoval}
             environments={data.environments}
             revisions={data.revisions}
+            recordedPlacements={boot?.recordedPlacements}
             deployments={boot?.deployments ?? []}
             connections={connections}
             providerById={providerById}

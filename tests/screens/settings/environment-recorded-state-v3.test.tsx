@@ -64,3 +64,15 @@ it("a denied read only shows neutral unavailability; no retry or leaked error",a
   vi.stubGlobal("fetch",vi.fn(()=>Promise.resolve(response(403,{error:{message:RAW}}))));
   const el=mount(<EnvironmentRecordedState env={env}/>);await settle();expect(text(el)).toContain("Runtime health unavailable.");expect(el.querySelector("button")).toBeNull();expect(el.innerHTML).not.toContain(RAW);
 });
+
+it("shows only the captured original target for the recorded revision when a later attempt fails; wrong scope stays unknown",async()=>{
+  vi.stubGlobal("fetch",vi.fn(async()=>response(200,snapshot())));
+  const saved={source:"request-v1" as const,deploymentId:"run-8",targetRecordId:"prior-account",workspaceId:"team-one",projectId:env.projectId,
+    environmentId:env.id,revisionId:env.deployedRevisionId!,provider:"aws" as const,label:"Original hosting",region:"us-east-1"};
+  const mutable={...env,connectionId:"new-account",region:"eu-west-1"};
+  const el=mount(<EnvironmentRecordedState workspaceId="team-one" recordedPlacement={saved} env={mutable} revision={rev} deployment={dep} projectSlug="atlas"/>);
+  await settle();expect(text(el)).toContain("Target requested for this run: Original hosting (AWS) · us-east-1.");
+  expect(text(el)).not.toMatch(/new-account|eu-west-1|currently serving/i);
+  rerender(el,<EnvironmentRecordedState workspaceId="another-team" recordedPlacement={saved} env={mutable} revision={rev} deployment={dep} projectSlug="atlas"/>);
+  expect(text(el)).toContain("Deployment target not recorded here.");expect(text(el)).not.toContain("Original hosting");
+});

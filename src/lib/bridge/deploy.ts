@@ -4,6 +4,7 @@
  * grants. Legacy Preview connections stay probe-free. No live AWS validation
  * has been performed by this bridge; readiness is prerequisite evidence only.
  */
+import { snapshotRequestedPlacement } from "@/lib/view/recorded-deployment-target";
 import type { ActionContext, ActionPlan, ActionResult } from "@/lib/actions/core";
 import { principalFromAction } from "@/lib/capabilities/action-bridge";
 import { db, q, save } from "@/lib/db/store";
@@ -79,6 +80,8 @@ async function proposeDeployment(input: StartInput, capability: "deployment.depl
   const hold = privateWorkflowBlock();
   if (hold) return { ok: false, summary: "Deployment was not proposed.", error: hold };
   const deploymentId = id();
+  const requestedPlacement=snapshotRequestedPlacement({id:deploymentId,projectId:env.projectId,environmentId:env.id,revisionId:revision.id},
+    ctx.workspaceId,q.project(env.projectId),env,revision,db().connections);
   try {
     const broker = await bridgeDeps().broker();
     const result = await broker.propose({
@@ -86,6 +89,7 @@ async function proposeDeployment(input: StartInput, capability: "deployment.depl
       idempotencyKey: `bridge-deploy-${deploymentId}`,
     }, principalFromAction(ctx), { via: viaAction(ctx), cost: { deltaUsdMonthly: changeset.totalCostDeltaUsd, projectedUsdMonthly: changeset.projectedMonthlyUsd } });
     const d: Deployment = {
+      requestedPlacement,
       id: deploymentId, projectId: env.projectId, environmentId: env.id, revisionId: revision.id,
       previousRevisionId: env.deployedRevisionId, executor: "workflow", operationId: result.operation.id,
       status: "planning", steps: plannedWorkflowSteps(), outputs: [], changeSummary,

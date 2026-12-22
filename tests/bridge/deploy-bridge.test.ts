@@ -76,6 +76,8 @@ describe("routing and proposals", () => {
     const begin = vi.spyOn(broker, "beginExecution"); const propose = vi.spyOn(broker, "propose");
     const result = await exec("deploy.apply"); expect(result.ok).toBe(true);
     const d = latest(); expect(d).toMatchObject({ executor: "workflow", status: "planning", operationId: expect.any(String), workflowStartedAt: expect.any(String) });
+    expect(d.requestedPlacement).toMatchObject({source:"request-v1",deploymentId:d.id,workspaceId:ctx.workspaceId,environmentId:ctx.environmentId,
+      projectId:ctx.projectId,revisionId:d.revisionId,provider:"aws",region:"us-east-1"});
     expect(d.steps).toHaveLength(15); expect(d.steps.every((s) => s.status === "pending")).toBe(true);
     expect(begin).toHaveBeenCalledExactlyOnceWith({ workspaceId: ctx.workspaceId, operationId: d.operationId, holder: `workflow:${d.operationId}`, audience: "worker", leaseMs: 300_000 });
     expect(gateway.startDeploy).toHaveBeenCalledExactlyOnceWith({ operationId: d.operationId, workspaceId: ctx.workspaceId, projectId: ctx.projectId, environmentId: ctx.environmentId, revisionId: d.revisionId, deploymentId: d.id, connectionId: "bridge-connection", preApproved: true, build: false });

@@ -12,6 +12,11 @@ import { emptyManifest, type CloudConnection, type Deployment } from "@/lib/doma
 import { tempDataDir } from "../_support/data-dir";
 
 tempDataDir("zenith-envlife-", { fast: true });
+// Route boot registers this adapter; this fixture calls runAction directly. Without
+// a registered valid target the activity gate is never exercised by the first tests.
+const { registerProvider }=await import("@/lib/providers/types");
+const { sandboxProvider }=await import("@/lib/providers/sandbox");
+registerProvider(sandboxProvider);
 const { runAction } = await import("@/lib/actions/core");
 const { db, resetDb, q, save } = await import("@/lib/db/store");
 await import("@/lib/actions/defs");
@@ -266,11 +271,13 @@ describe("env.setConnection", () => {
     expect(q.environment(otherId)!.connectionId).not.toBe(conn.id);
   });
 
-  it("says a disconnected connection will refuse deploys, without blocking the move", async () => {
+  it("refuses a disconnected connection at preview and apply without changing the saved target", async () => {
     const conn = secondConnection("disconnected");
     const preview = await plan("env.setConnection", { environmentId: envId, connectionId: conn.id });
-    expect(preview.blocked).toBeUndefined();
-    expect(preview.warnings.join(" ")).toContain("disconnected");
+    expect(preview.blocked).toMatch(/connection is unavailable/i);
+    const before=q.environment(envId)!.connectionId;
+    expect((await exec("env.setConnection",{environmentId:envId,connectionId:conn.id})).ok).toBe(false);
+    expect(q.environment(envId)!.connectionId).toBe(before);
   });
 
   it("blocks the connection it already uses and one that is not in the workspace", async () => {

@@ -49,7 +49,8 @@ it("plans and explicitly assigns the second exact product/control pair, without 
   expect(JSON.stringify(review)).not.toContain("123456789012");expect(review.summary).toContain("•••• 9012");
   expect(review.blocked).toBeUndefined();expect(review.details.join(" ")).toContain("region stays "+oldRegion);
   expect(env.connectionId).toBe(before);
-  expect((await action.execute(ctx,two.input)).ok).toBe(true);
+  expect((await action.execute(ctx,two.input)).ok).toBe(false);
+  expect((await action.execute(ctx,{...two.input,expectedTargetChangeToken:review.reviewedTargetChange?.token})).ok).toBe(true);
   expect(env.connectionId).toBe(two.product.id);expect(env.region).toBe(oldRegion);expect(db().deployments).toEqual([]);
 });
 it("a native revocation after review refuses direct apply even while the mirrored product still looks healthy",async()=>{
@@ -78,6 +79,55 @@ it("stored mismatch, missing platform verification, unavailable adapter/authorit
   setBridgeDepsForTests({connectionSql:async()=>{throw new Error("fixture unavailable");},credentialBroker:provider,providerBroker:provider});
   await check();expect(env.connectionId).toBe(before);
 });
+it("binds both displayed choices, cloud verification generation and workspace actor to the exact reviewed intent",async()=>{
+  const a=await target(),b=await target("ap-south-1"),env=db().environments[0];
+  env.connectionId=a.product.id;
+  const input={...b.input,reviewTargetChange:true};
+  const reviewed=await action.plan(ctx,input);
+  const token=reviewed.reviewedTargetChange!.token;
+  expect(token).toMatch(/^[a-f0-9]{64}$/);
+  const apply=()=>action.execute(ctx,{...input,expectedTargetChangeToken:token});
+  const initialA=a.product.label;
+  a.product.label="Previous renamed";expect((await apply()).ok).toBe(false);a.product.label=initialA;
+  const initialB=b.product.label;
+  b.product.label="Proposed renamed";expect((await apply()).ok).toBe(false);b.product.label=initialB;
+  env.connectionId="bridge-connection";expect((await apply()).ok).toBe(false);expect(env.connectionId).toBe("bridge-connection");
+  env.connectionId=a.product.id;
+  const admin=db().members.find(m=>m.id===ctx.actor.id)!;admin.role="editor";
+  expect(await apply()).toMatchObject({ok:false});admin.role="admin";
+  // Native generation changes even though the product mirror remains healthy and named identically.
+  await new Promise(resolve=>setTimeout(resolve,4));
+  await repos.connections.recordVerification(sql,{workspaceId:ctx.workspaceId,id:b.native,ok:true});
+  expect((await apply()).ok).toBe(false);
+  expect(env.connectionId).toBe(a.product.id);expect(db().deployments).toEqual([]);
+});
+it("refuses an indistinguishable or revoked alternate while leaving a revoked CURRENT target repairable",async()=>{
+  const a=await target(),b=await target(),env=db().environments[0];env.connectionId=a.product.id;
+  const input={...b.input,reviewTargetChange:true};
+  a.product.label=b.product.label;
+  const duplicate=await action.plan(ctx,input);
+  expect(duplicate.blocked).toMatch(/same displayed name/);expect(duplicate.reviewedTargetChange).toBeUndefined();
+  a.product.label="Old account";a.product.revokedAt="2026-12-01T00:00:00Z";
+  const reviewed=await action.plan(ctx,input);expect(reviewed.blocked).toBeUndefined();
+  const attempt={...input,expectedTargetChangeToken:reviewed.reviewedTargetChange!.token};
+  b.product.revokedAt="2026-12-01T01:00:00Z";
+  expect((await action.execute(ctx,attempt)).ok).toBe(false);expect(env.connectionId).toBe(a.product.id);
+});
+it("does not replay an earlier reviewed transition for a genuinely new A→B intent after A→B→A",async()=>{
+  const a=await target(),b=await target(),env=db().environments[0];env.connectionId=a.product.id;
+  const get=async(c:typeof a)=> (await action.plan(ctx,{...c.input,reviewTargetChange:true})).reviewedTargetChange!.token;
+  const move=async(c:typeof a,t:string)=>action.execute(ctx,{...c.input,reviewTargetChange:true,expectedTargetChangeToken:t});
+  const first=await get(b);
+  expect((await move(b,first)).ok).toBe(true);expect(env.connectionGeneration).toBe(1);
+  expect((await move(a,await get(a))).ok).toBe(true);expect(env.connectionGeneration).toBe(2);expect(env.connectionId).toBe(a.product.id);
+  const fresh=await get(b);expect(fresh).not.toBe(first);
+  expect((await move(b,first)).ok).toBe(false);expect(env.connectionId).toBe(a.product.id);
+  expect((await move(b,fresh)).ok).toBe(true);expect(env.connectionGeneration).toBe(3);expect(db().deployments).toEqual([]);
+  const {toRow}=await import("@/lib/db/postgres-store"),{adapterFor}=await import("@/lib/db/pg/registry");
+  const row=toRow("environments",env,ctx.workspaceId);
+  expect((row.data as Record<string,unknown>).connectionGeneration).toBe(3);
+  expect((adapterFor("environments").hydrate(row) as typeof env).connectionGeneration).toBe(3);
+});
 it("the shared evidence guard refuses malformed or misbound identities without returning account identifiers", async()=>{
   const {product,native}=await target(),p=(await repos.connections.get(sql,ctx.workspaceId,native))!;
   expect(confirmsCustomerAwsIdentity(ctx.workspaceId,product,p)).toBe(true);
@@ -87,4 +137,35 @@ it("the shared evidence guard refuses malformed or misbound identities without r
     {config:{...config(),region:"us-gov-west-1"}}];
   for(const patch of patches) expect(confirmsCustomerAwsIdentity(ctx.workspaceId,product,{...p,...patch})).toBe(false);
   expect(confirmsCustomerAwsIdentity(ctx.workspaceId,product,{...p,config:{...config(),mode:"aws_assume_role",externalId:"fixture-public-identifier"}})).toBe(true);
+});
+
+it("the desktop comparison uses the exact saved-target change preview, not a made-up move", async () => {
+  const { default: visibleFixture } = await import("../redesign/fixtures/environment-target-change-reviewed-plan-v3.json");
+  const project = db().projects[0], env = db().environments[0], existing = await target();
+  Object.assign(project, {name:"Portfolio",slug:"portfolio"});
+  Object.assign(env, {name:"Staging", connectionId:existing.product.id, region:"us-east-1"});
+  existing.product.label = "Studio AWS";
+  const index = ++counter, productId = "comparison-product-" + index, nativeId = "comparison-native-" + index;
+  db().connections.push({...existing.product,id:productId,label:"Portfolio AWS",platformConnectionId:nativeId});
+  const targetConfig: AwsConnectionConfig = {
+    ...config(), accountId:"000011112222", observeRoleArn:"arn:aws:iam::000011112222:role/UnitObserve",
+    deployRoleArn:"arn:aws:iam::000011112222:role/UnitDeploy",
+  };
+  await repos.connections.create(sql, {id:nativeId,workspaceId:ctx.workspaceId,legacyConnectionId:productId,config:targetConfig,createdBy:ctx.actor.id});
+  await repos.connections.recordVerification(sql, {workspaceId:ctx.workspaceId,id:nativeId,ok:true});
+  const {plan} = await runAction("env.setConnection", ctx, {
+    environmentId:env.id,connectionId:productId,reviewTargetChange:true,
+  }, {mode:"plan"});
+  expect(plan?.blocked).toBeUndefined();
+  const {reviewedTargetChange, ...visible} = plan!;
+  expect(visible).toEqual(visibleFixture);
+  expect(reviewedTargetChange?.token).toMatch(/^[a-f0-9]{64}$/);
+  expect(JSON.stringify(reviewedTargetChange?.current)).toContain("Studio AWS");
+  expect(JSON.stringify(reviewedTargetChange?.proposed)).toContain("Portfolio AWS");
+  expect(JSON.stringify(reviewedTargetChange?.current)).toContain("us-east-1");
+  expect(JSON.stringify(reviewedTargetChange?.proposed)).toContain("us-east-1");
+  expect(JSON.stringify(plan)).not.toMatch(/000011112222|123456789012|arn:aws|comparison-native-|comparison-product-/);
+  expect(env.connectionId).toBe(existing.product.id);
+  expect(db().deployments).toHaveLength(0);
+  expect(provider).not.toHaveBeenCalled();
 });

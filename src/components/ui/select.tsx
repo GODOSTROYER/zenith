@@ -18,6 +18,9 @@ export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   options: SelectOption[];
   /** Shown as a disabled first entry when the value is empty. */
   placeholder?: string;
+  /** False for choices with downstream effects: leaving or closing the popup
+   * never accepts the highlighted option. Explicit Enter, Space or click only. */
+  commitOnTab?: boolean;
 }
 
 const CONTROL = "ui-select flex h-10 w-full min-w-0 items-center gap-2 rounded-ctl border bg-bg2 px-3 text-left text-[14px] text-ink transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)] disabled:cursor-not-allowed disabled:opacity-55";
@@ -28,7 +31,7 @@ const CONTROL = "ui-select flex h-10 w-full min-w-0 items-center gap-2 rounded-c
  * submission, validation, resets, refs, and actual select change events.
  */
 const DropdownSelect = forwardRef<HTMLSelectElement, SelectProps>(function DropdownSelect(
-  { options, placeholder, className, id, value, defaultValue, disabled, autoFocus, tabIndex, style, ...rest },
+  { options, placeholder, commitOnTab = true, className, id, value, defaultValue, disabled, autoFocus, tabIndex, style, ...rest },
   ref,
 ) {
   const f = useFieldProps(id, rest);
@@ -191,13 +194,14 @@ const DropdownSelect = forwardRef<HTMLSelectElement, SelectProps>(function Dropd
       }
       return;
     }
-    if (event.key === "Tab") {
-      if (expanded) commit(active);
-      return; // Normal form tab order, never a modal focus trap.
-    }
-    if (event.altKey && event.key === "ArrowUp") {
-      event.preventDefault();
-      if (expanded) commit(active);
+    if (event.key === "Tab" || (event.altKey && event.key === "ArrowUp")) {
+      // Tab must retain normal focus traversal. Alternate+Up merely closes
+      // an explicit-choice picker, even when another option is highlighted.
+      if (event.key !== "Tab") event.preventDefault();
+      if (expanded) {
+        if (commitOnTab && active >= 0) commit(active);
+        else setOpen(false);
+      }
       return;
     }
     if (["ArrowDown", "ArrowUp", "Home", "End", "PageDown", "PageUp"].includes(event.key)) {
@@ -242,6 +246,7 @@ const DropdownSelect = forwardRef<HTMLSelectElement, SelectProps>(function Dropd
         ref={trigger}
         id={controlId}
         data-select-trigger=""
+        data-explicit-choice={!commitOnTab || undefined}
         type="button"
         role="combobox"
         aria-haspopup="listbox"
@@ -360,7 +365,8 @@ const DropdownSelect = forwardRef<HTMLSelectElement, SelectProps>(function Dropd
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select(props, ref) {
   const f = useFieldProps(props.id, props);
   if (!props.multiple && !(props.size && props.size > 1)) return <DropdownSelect {...props} ref={ref} />;
-  const { options, placeholder, className, ...rest } = props;
+  const { options, placeholder, className, commitOnTab: _dropdownOnly, ...rest } = props;
+  void _dropdownOnly; // Native multiple/size controls manage their own keyboard behavior.
   return <div className={cx("relative min-w-0", className)}>
     <select {...rest} ref={ref} id={f.id} aria-describedby={f["aria-describedby"]} aria-labelledby={f["aria-labelledby"]}
       aria-invalid={f["aria-invalid"]} aria-required={f["aria-required"]}

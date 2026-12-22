@@ -145,7 +145,7 @@ export function CloudAccountsScreen({ awsOnly = false }: { awsOnly?: boolean } =
           open
           onClose={() => setPending(null)}
           actionId="env.setConnection"
-          input={{ environmentId: env.id, connectionId: pending.connectionId }}
+          input={{ environmentId: env.id, connectionId: pending.connectionId,reviewTargetChange:true }}
           scope={{ projectId: env.projectId, environmentId: env.id }}
           title={`Use ${pending.label} for ${beta?.environmentName ?? env.name}’s next deployment?`}
           description="This changes the saved account for a future deployment. It does not deploy, move, or delete anything already running."

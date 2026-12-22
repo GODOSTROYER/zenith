@@ -143,7 +143,7 @@ describe("Settings → Environments: distinguish evidence and exit into the righ
     const option=[...document.querySelectorAll<HTMLElement>('[role="option"]')].find(o=>o.textContent?.includes("Production AWS"))!;
     expect(option).toBeTruthy();await click(option);expect(preview.disabled).toBe(false);
     await click(preview);
-    expect(plan).toHaveBeenCalledWith("env.setConnection",expect.objectContaining({input:{environmentId:stage,connectionId:"c-prod"},scope:{projectId:project,environmentId:stage}}));
+    expect(plan).toHaveBeenCalledWith("env.setConnection",expect.objectContaining({input:{environmentId:stage,connectionId:"c-prod",reviewTargetChange:true},scope:{projectId:project,environmentId:stage}}));
     state.targetGone=true;await act(async()=>{root!.render(<SettingsPage/>);});
     expect(document.querySelector('[role="dialog"]')).toBeNull();expect(execute).not.toHaveBeenCalled();
     state.targetGone=false;await act(async()=>{root!.render(<SettingsPage/>);});

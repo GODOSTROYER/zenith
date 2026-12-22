@@ -35,8 +35,10 @@ import {
   storedPreviewReviewAt,
 } from "@/lib/domain/preview-review";
 import { awsPrivateBetaEnabled, providerOperationBlock } from "@/lib/beta/profile";
+import { environmentTargetChangeCopy } from "@/lib/view/environment-target-change-copy";
+import { targetDisplay, indistinguishableTarget } from "@/lib/view/environment-target-identity";
 import { safeCloudLabel } from "@/lib/view/cloud-label";
-import { AWS_ASSIGNMENT_BLOCK, readAwsPlacementEvidence, readAwsPlacementGate } from "@/lib/connections/assignment";
+import { AWS_ASSIGNMENT_BLOCK, readAwsPlacementEvidence } from "@/lib/connections/assignment";
 import { requireConnection, requireEnvironment, requireProject } from "./_shared";
 
 /* ------------------------------- connections ------------------------------ */
@@ -736,96 +738,75 @@ defineAction<CloneEnv>({
 const SetConnection = z.object({
   environmentId: z.string().optional(),
   connectionId: z.string().min(1),
+  reviewTargetChange: z.literal(true).optional(),
+  expectedTargetChangeToken: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
 type SetConnection = z.infer<typeof SetConnection>;
+const TARGET_CHANGED = "This target review changed. Choose an available account and review again.";
 
-async function envSetConnection(ctx: ActionContext, input: SetConnection) {
-  const env = requireEnvironment(ctx, input.environmentId);
-  const matching = (id: string) => db().connections.filter(c => c.id === id && c.workspaceId === ctx.workspaceId);
-  const candidates = matching(input.connectionId), previous = matching(env.connectionId);
-  // If two same-workspace records claim one id, neither is a safe choice.
-  const next = candidates.length === 1 ? candidates[0] : undefined;
-  const current = previous.length === 1 ? previous[0] : undefined;
-  const nextLabel = safeCloudLabel(next?.label, "the selected connection");
-  const currentLabel = safeCloudLabel(current?.label, "the previous connection");
-  const profileBlock = next ? providerOperationBlock(next.provider) : undefined;
-  const scopedOtherEnvironment = (ctx.environmentId !== undefined && ctx.environmentId !== env.id) ||
-    (ctx.projectId !== undefined && requireProject(ctx).id !== env.projectId);
-  const busy = !next || profileBlock || scopedOtherEnvironment ? undefined : await environmentBusy(ctx, env.id);
+function observeTargetChange(ctx:ActionContext, input:SetConnection) {
+  const env=requireEnvironment(ctx,input.environmentId);
+  const project=requireProject(ctx,env.projectId);
+  const all=db().connections.filter(c=>c.workspaceId===ctx.workspaceId);
+  const unique=(id:string)=>{const match=all.filter(c=>c.id===id);return match.length===1 ? match[0] : undefined;};
+  const current=unique(env.connectionId), next=unique(input.connectionId);
+  const generation=env.connectionGeneration??0;
+  const realAws=awsPrivateBetaEnabled() && next?.provider==="aws";
+  const adapter=next && providerRegistry().get(next.provider);
+  const members=db().members.filter(x=>x.workspaceId===ctx.workspaceId && x.id===ctx.actor.id);
+  const liveRole=members.length===1 ? members[0].role : undefined;
+  let blocked:string|undefined;
+  if ((ctx.environmentId && ctx.environmentId!==env.id) || (ctx.projectId && requireProject(ctx).id!==project.id))
+    blocked="The selected project or environment changed. Reopen the intended environment.";
+  else if (!Number.isSafeInteger(generation) || generation<0 || generation>=Number.MAX_SAFE_INTEGER) blocked="The saved target history cannot be verified. Contact a workspace admin.";
+  else if (!next) blocked="That connection is not in this workspace or is ambiguous. Choose another saved account.";
+  else if (next.id===env.connectionId) blocked="This environment already has that account saved as its hosting connection.";
+  else if (realAws && (ctx.actor.type!=="user" || ctx.integration || liveRole!=="admin")) blocked="A current workspace admin must choose a customer AWS account.";
+  else if (providerOperationBlock(next.provider)) blocked=providerOperationBlock(next.provider);
+  else if (next.revokedAt || next.status!=="healthy" || adapter?.availability!=="available")
+    blocked=realAws ? AWS_ASSIGNMENT_BLOCK : "That connection is unavailable. Choose another available target or check Workspace accounts.";
+  else if (all.some(c=>c.id!==next.id && indistinguishableTarget(c,next))) blocked="These accounts have the same displayed name and region. Give them distinct labels in Workspace accounts before choosing.";
+  const currentDisplay=current ? targetDisplay(current) : undefined;
+  const proposed=next ? targetDisplay(next) : undefined;
+  const copy=environmentTargetChangeCopy({envName:env.name,currentLabel:currentDisplay?.label,currentRegion:currentDisplay?.region,
+    nextLabel:proposed?.label??"Selected connection",nextRegion:proposed?.region,envRegion:env.region,hasRecordedRevision:!!env.deployedRevisionId});
+  const identity=(c:CloudConnection|undefined)=>c ? [c.id,c.workspaceId,c.provider,c.label,c.region,c.status,c.revokedAt,c.platformConnectionId,c.createdAt,c.lastCheckedAt] : null;
+  const state=JSON.stringify([2,ctx.workspaceId,ctx.actor.type,ctx.actor.id,liveRole,project.id,env.id,env.name,env.connectionId,
+    env.region,env.managementMode,env.deployedRevisionId,env.activeDeploymentId,generation,identity(current),identity(next),realAws,adapter?.availability]);
+  return {env,next,currentDisplay,proposed,copy,realAws,blocked,state};
+}
 
-  let blocked: string | undefined;
-  if (!next || next.workspaceId !== ctx.workspaceId)
-    blocked = `Connection "${input.connectionId}" is not in this workspace. Pick one from Settings → Connections, or connect a cloud first.`;
-  else if (scopedOtherEnvironment) blocked = "The selected project or environment changed. Reopen the intended environment before changing its connection.";
-  else if (profileBlock) blocked = profileBlock;
-  else if (next.id === env.connectionId) blocked = `${env.name} already has ${nextLabel} saved as its hosting connection.`;
-  else if (busy)
-    blocked = busy.status === "authority_unavailable"
-      ? activityUnavailableMessage
-      : `A deployment is ${busy.status} on ${env.name} right now. Wait for it to finish, or cancel it on the Deploys page, then move the environment.`;
-  else if (awsPrivateBetaEnabled() && next.provider === "aws" && (
-    providerRegistry().get("aws")?.availability !== "available" || !await readAwsPlacementGate(ctx.workspaceId, next)
-  )) blocked = AWS_ASSIGNMENT_BLOCK;
-
-  const details: string[] = [];
-  const warnings: string[] = [];
-  if (next) {
-    const adapter = providerRegistry().get(next.provider);
-    details.push(
-      `Saves ${nextLabel} as the hosting connection for ${env.name}. This does not start a deployment.`,
-      `Anything already running through ${currentLabel} keeps running. Zenith does not migrate it, copy it or delete it.`,
-      next.region === env.region
-        ? `The environment stays in ${env.region}.`
-        : `The environment's region stays ${env.region} while ${nextLabel} operates in ${next.region}. Change it with the rename form if they should match.`
-    );
-    if (adapter && adapter.availability !== "available")
-      warnings.push(
-        `${adapter.displayName} is ${adapter.availability}: Zenith plans and exports for it, but a deploy to ${env.name} will be refused until it is available.`
-      );
-    if (next.status !== "healthy")
-      warnings.push(
-        `${nextLabel} is ${next.status}. Deploys through it are refused until a check passes — run Check on the connection.`
-      );
-    if (env.deployedRevisionId)
-      warnings.push(
-        `${env.name} has a recorded deployment (${liveRevision(env)}). Changing the saved connection does not move that deployment or verify where it is serving.`
-      );
-  }
-  return { env, current, next, nextLabel, details, warnings, blocked };
+/** The admission checks only read existing records. No provider operation is necessary to change a saved pointer.
+ * Re-check mutable product scope after asynchronous activity/control-plane evidence before writing synchronously. */
+async function withTargetChange<T>(ctx:ActionContext,input:SetConnection,apply:boolean,done:(observed:ReturnType<typeof observeTargetChange>,blocked:string|undefined, token:string)=>T) {
+  const initial=observeTargetChange(ctx,input);
+  if(initial.blocked || !initial.next) return done(initial,initial.blocked??TARGET_CHANGED,"");
+  const [busy,evidence]=await Promise.all([environmentBusy(ctx,initial.env.id),initial.realAws ? readAwsPlacementEvidence(ctx.workspaceId,initial.next) : Promise.resolve(undefined)]);
+  const state=observeTargetChange(ctx,input);
+  const token=createHash("sha256").update(JSON.stringify([state.state,evidence])).digest("hex");
+  const blocked=state.blocked ?? (state.state!==initial.state ? TARGET_CHANGED :
+    busy ? (busy.status==="authority_unavailable" ? activityUnavailableMessage : "A deployment is active. Wait for it to finish or cancel it on the Deploys page before changing the target.") :
+    state.realAws && !evidence ? AWS_ASSIGNMENT_BLOCK :
+    apply && (state.realAws || input.reviewTargetChange || input.expectedTargetChangeToken!==undefined) && input.expectedTargetChangeToken!==token ? TARGET_CHANGED : undefined);
+  return done(state,blocked,token);
 }
 
 defineAction<SetConnection>({
-  id: "env.setConnection",
-  title: "Move environment to another connection",
-  category: "environment",
-  risk: "medium",
-  requiredRole: "admin",
-  mutates: true,
-  input: SetConnection,
-  async plan(ctx, input) {
-    const { env, next, nextLabel, details, warnings, blocked } = await envSetConnection(ctx, input);
-    return {
-      summary: next
-        ? `Point "${env.name}" at ${nextLabel}.`
-        : `"${env.name}" cannot be pointed at that connection.`,
-      details,
-      costDeltaUsd: 0,
-      risk: "medium",
-      warnings,
-      requiresApproval: false,
-      blocked,
-    };
+  id:"env.setConnection",title:"Change the next deployment target",category:"environment",risk:"medium",requiredRole:"admin",mutates:true,input:SetConnection,
+  plan(ctx,input) {
+    return withTargetChange(ctx,input,false,(s,blocked,token)=>({
+      summary:blocked ? "The target cannot be changed." : s.copy.summary,details:blocked ? [] : s.copy.details,warnings:[],risk:"medium" as const,costDeltaUsd:0,requiresApproval:false,blocked,
+      ...(!blocked && s.proposed ? {reviewedTargetChange:{token,...(s.currentDisplay?{current:s.currentDisplay}:{}),proposed:s.proposed}} : {}),
+    }));
   },
-  async execute(ctx, input) {
-    const { env, next, nextLabel, blocked } = await envSetConnection(ctx, input);
-    if (blocked || !next) return { ok: false, summary: `"${env.name}" was not moved.`, error: blocked };
-    env.connectionId = next.id;
-    save();
-    return {
-      ok: true,
-      summary: `Saved ${nextLabel} as the hosting connection for ${env.name}. Nothing was deployed, moved, or deleted.`,
-      data: { environmentId: env.id, connectionId: next.id },
-    };
+  execute(ctx,input) {
+    return withTargetChange(ctx,input,true,(s,blocked)=>{
+      if(blocked || !s.next) return {ok:false,summary:"The saved target was not changed.",error:blocked??TARGET_CHANGED};
+      s.env.connectionId=s.next.id;
+      s.env.connectionGeneration=(s.env.connectionGeneration??0)+1;
+      save();
+      return {ok:true,summary:s.copy.receipt,data:{environmentId:s.env.id,connectionId:s.next.id}};
+    });
   },
 });
 

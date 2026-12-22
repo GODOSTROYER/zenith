@@ -72,7 +72,8 @@ describe("standalone local approval request", () => {
     expect(q.environment("ea")?.deployedRevisionId).toBeUndefined();
     const durable = JSON.parse(fs.readFileSync(path.join(storePath,"state.json"),"utf8"));
     expect(durable.revisions).toHaveLength(1);
-    expect(durable.deployments).toMatchObject([{id:resultId(a),status:"awaiting_approval"}]);
+    expect(durable.deployments).toMatchObject([{id:resultId(a),status:"awaiting_approval",
+      requestedPlacement:{source:"request-v1",workspaceId:"a",projectId:"pa",environmentId:"ea",deploymentId:resultId(a),provider:"sandbox"}}]);
   });
 
   it("refuses foreign or mismatched environment, Viewer and Navigator without writing a revision", async () => {

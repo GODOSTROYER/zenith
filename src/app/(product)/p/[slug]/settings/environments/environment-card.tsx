@@ -6,6 +6,7 @@
  */
 import Link from "next/link";
 import { useState } from "react";
+import { workspaceAccountsHref } from "@/lib/view/cloud-return";
 import { buildProjectHref } from "@/components/shell/use-project-href";
 import { environmentTargetEvidence } from "@/lib/view/environment-target-evidence";
 import { safeCloudLabel } from "@/lib/view/cloud-label";
@@ -42,6 +43,7 @@ const budgetText = (usd: number | undefined) => (usd ? String(usd) : "");
 
 export interface EnvironmentCardProps {
   workspaceId?:string; projectId?:string; projectSlug?:string; awsOnly?:boolean;
+  recordedPlacement?:import("@/lib/domain/types").RequestedDeploymentPlacement|null;
   env: Environment;
   connection: CloudConnection | undefined;
   connections: CloudConnection[];
@@ -56,7 +58,7 @@ export interface EnvironmentCardProps {
 }
 
 export function EnvironmentCard({
-  env, workspaceId, projectId, projectSlug, awsOnly=false,
+  env, recordedPlacement,workspaceId, projectId, projectSlug, awsOnly=false,
   connection: suppliedConnection,
   connections,
   providerById,
@@ -92,7 +94,7 @@ export function EnvironmentCard({
     reset: takeTheirBudget,
   } = useExternalValue(current, budgetText);
   const renameGate=gate(role,"env.update"), cloneGate=gate(role,"env.clone"), moveGate=gate(role,"env.setConnection");
-  const editor=useEnvironmentEditor(JSON.stringify([workspaceId,projectId,env.id,env.projectId,role,awsOnly,renameGate,cloneGate,moveGate]),
+  const editor=useEnvironmentEditor(JSON.stringify([workspaceId,projectId,env.id,env.projectId,env.connectionId,role,awsOnly,renameGate,cloneGate,moveGate]),
     {rename:!renameGate,clone:!cloneGate,move:!moveGate&&!awsOnly});
 
   const parsed = budget.trim() === "" ? null : Number(budget);
@@ -161,7 +163,7 @@ export function EnvironmentCard({
       }
     >
       <div className="grid gap-5 sm:grid-cols-2 sm:divide-x sm:divide-line">
-        <EnvironmentRecordedState env={env} revision={revision} deployment={deployment} projectSlug={scopeSlug} />
+        <EnvironmentRecordedState recordedPlacement={recordedPlacement} workspaceId={exactScope ? workspaceId : undefined} env={env} revision={revision} deployment={deployment} projectSlug={scopeSlug} />
         <div className="min-w-0"><EnvironmentTargetEvidence model={target}>
           {awsOnly && !moveGate && targetHref && connectionsLoaded ?
             <Link href={targetHref} className="inline-flex min-h-8 items-center rounded-ctl border border-control-line px-2.5 text-xs font-medium text-ink hover:bg-inset focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">Change deploy target</Link> :
@@ -226,10 +228,9 @@ export function EnvironmentCard({
           connections={connections}
           providerById={providerById}
           onCancel={editor.close}
-          onSubmit={(c) => {
-            editor.close();
-            onPending({ kind: "move", env, connection: c });
-          }}
+          canManageAccounts={!!exactScope && role==="admin"}
+          workspaceAccountsHref={exactScope && workspaceId && projectId ? workspaceAccountsHref({workspaceId,projectId,environmentId:env.id}) : undefined}
+          onSubmit={c=>onPending({kind:"move",env,connection:c})}
         />
       )}</div>
 

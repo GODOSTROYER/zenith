@@ -573,7 +573,9 @@ input, textarea { caret-color: var(--signal); }
 }
 
 @media (forced-colors: active) {
-  [data-import-source] .ui-select:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  /* Windows high contrast suppresses our box-shadow ring, including for invalid/revoked accounts. */
+  [data-import-source] .ui-select:focus-visible,
+  .ui-select[data-explicit-choice]:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
   .gimbal-status { color: CanvasText; }
   .gimbal-state-dot { background: CanvasText; }
 }

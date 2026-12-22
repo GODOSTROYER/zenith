@@ -14,6 +14,7 @@ const entry=(id:string,label:string,status:string)=>({id,label,workspaceId:work.
   region:"us-east-1",status,grantedPermissions:[],declaredPermissions:[],createdAt:"2026-01-01T00:00:00Z",lastCheckedAt:"2026-12-20T12:00:00Z"});
 const view=(id:string,suffix:string,status:string)=>({id:"platform-"+id,productId:id==="cb"?state.secondProduct:id,status,region:"us-east-1",accountSuffix:suffix,
   eligible:status==="verified",verifiedAt:"2026-12-20T12:00:00Z"});
+const targetReceipt="b".repeat(64);
 const providers=["aws","zenith","azure","gcp","oci"].map(id=>({id,displayName:({aws:"Amazon Web Services",zenith:"Zenith",azure:"Microsoft Azure",gcp:"Google Cloud",oci:"Oracle Cloud"} as Record<string,string>)[id],availability:id==="aws"?"available":"planned",regions:[{id:"us-east-1",label:"US East"}]}));
 const boot=()=>({workspace:work,projects:[project],environments:[stageEnv()],role:state.role,providers,
   connections:state.populated ? [entry("ca","Personal AWS","healthy"),entry("cb","Product AWS",state.secondState),
@@ -32,7 +33,7 @@ const link=(root:ParentNode,name:RegExp)=>[...root.querySelectorAll<HTMLAnchorEl
 afterEach(()=>vi.unstubAllGlobals());
 beforeEach(()=>{vi.stubGlobal("fetch",vi.fn(()=>{throw Error("No real provider reads or writes are allowed in this fixture.");}));Object.assign(state,{project:false,requested:"env-stage",role:"admin",populated:false,secondState:"healthy",secondPlatform:"verified",secondProduct:"cb",legacy:false});
   reads.mockClear();execute.mockReset().mockResolvedValue({ok:true,summary:"Test assignment reviewed."});
-  plan.mockReset().mockResolvedValue({summary:"Change the next deployment target.",warnings:[],details:[],requiredRole:"admin",costDeltaUsd:0,requiresApproval:false,risk:"low"});
+  plan.mockReset().mockResolvedValue({summary:"Change the next deployment target.",warnings:[],details:[],requiredRole:"admin",costDeltaUsd:0,requiresApproval:false,risk:"low",reviewedTargetChange:{token:targetReceipt,current:{label:"Personal AWS",region:"us-east-1"},proposed:{label:"Product AWS",region:"us-east-1"}}});
 });
 
 it("fresh workspace separates AWS ownership from upcoming cloud providers and offers one explicit setup route",()=>{
@@ -61,13 +62,13 @@ it("selecting the second named AWS record opens its real review dialog; only a s
   expect(plan).not.toHaveBeenCalled();expect(execute).not.toHaveBeenCalled();
   const use=action(host,/^Use (?:account:? )?Product AWS$/i);expect(use?.disabled).toBe(false);captureReviewFragment("project-aws-ownership",host);click(use!);await flush();
   expect(plan).toHaveBeenCalledOnce();
-  const expected={input:{environmentId:"env-stage",connectionId:"cb"},scope:{projectId:"p1",environmentId:"env-stage"}};
+  const expected={input:{environmentId:"env-stage",connectionId:"cb",reviewTargetChange:true},scope:{projectId:"p1",environmentId:"env-stage"}};
   expect(plan).toHaveBeenCalledWith("env.setConnection",expect.objectContaining(expected));
   expect(execute).not.toHaveBeenCalled();
   const dialog=document.querySelector("[role=dialog]") ?? document.querySelector("dialog") ?? document.body;
   expect(text(dialog)).toMatch(/Product AWS/i);const confirm=action(dialog,/^Use this account$/i);expect(confirm?.disabled).toBe(false);
   click(confirm!);await flush();expect(execute).toHaveBeenCalledOnce();
-  expect(execute).toHaveBeenCalledWith("env.setConnection",expect.objectContaining(expected));
+  expect(execute).toHaveBeenCalledWith("env.setConnection",expect.objectContaining({...expected,input:{...expected.input,expectedTargetChangeToken:targetReceipt}}));
 });
 it.each([{role:"viewer",secondState:"healthy",secondPlatform:"verified",requested:"env-stage"},
   {role:"admin",secondState:"degraded",secondPlatform:"verified",requested:"env-stage"},

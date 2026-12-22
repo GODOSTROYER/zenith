@@ -16,3 +16,17 @@ The `github-import` fixture exports the checked first-import state while its thr
 Ordinary tests do not write files. Only explicitly instrumented synthetic tests can call the helper. Do not use it with a signed-in browser, a customer dataset, actual credentials or non-fixture DOM. Outputs must stay outside the repository. The renderer runs offline; only source-controlled local fonts and images are inlined. It saves a PNG and JSON recording viewport, content height, wrap/asset checks, open panels and the import CTA position (if present). Inspect the PNG as well as the report. This detects layout regressions; it does not measure usability or straight-through production readiness.
 
 When capturing only an isolated component (rather than a complete screen), use `--frame-width 1008` with a viewport such as `--width 1440 --height 400` to match a comparison strip. The optional frame adds only neutral inset around the actual mounted markup, never product controls, headers or state. The geometry receipt records its width.
+
+## Fixture index
+
+Run the indicated Vitest file with the opt-in output directory above; each named fragment is written as `<name>.html`. The ordinary public UI does not expose this export. Optional second images are different states of the same real component, not additional screens. Modal examples should be rendered narrowly (e.g. `--frame-width 520`), not stretched to a full page.
+
+| Screen | Mounted test file | Fragment / state |
+| --- | --- | --- |
+| 01–04 · GitHub import | `tests/redesign/setup/github-journey.test.tsx` | `github-import` closed; for 02, 03 and 04 open `Environment variables`, `Before deployment`, and `Runtime & dependencies` respectively. |
+| 05 · Workspace account overview | `tests/redesign/setup/workspace-accounts-journey-v3.test.tsx`; `tests/screens/settings/workspace-accounts-copy-v3.test.tsx` | `workspace-cloud-overview` (empty); `workspace-cloud-mixed` (several records). |
+| 06 · AWS ownership | `tests/redesign/settings/cloud-ownership-journey-v3.test.tsx` | `workspace-aws-ownership` (workspace setup); `project-aws-ownership` (project selection). |
+| 07 · Account read recovery | `tests/redesign/setup/workspace-accounts-journey-v3.test.tsx` | `workspace-accounts-read-failure` (first read); `workspace-accounts-read-stale` (previous result separately attributed). |
+| 08 · Environment evidence | `tests/redesign/settings/environment-settings-journey-v3.test.tsx` | `environment-settings-evidence` (no dated connection check); `environment-settings-warning` (failed attempt and configured warnings). |
+| 09 · Create environment | `tests/redesign/settings/environment-create-journey-v3.test.tsx` | `environment-create-unavailable` (selection withdrawn); `environment-create-review` (record-only confirmation). |
+| 10 · Change next deploy target | `tests/redesign/settings/environment-target-change-v3.test.tsx` | `environment-target-change-unavailable` (alternate revoked); `environment-target-change-review` (reviewed reassignment). This is the inline compatibility path; the private AWS beta uses the separate project account chooser. |

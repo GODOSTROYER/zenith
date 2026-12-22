@@ -21,6 +21,9 @@ import { tempDataDir } from "../_support/data-dir";
 tempDataDir("zenith-bootstrap-redaction-");
 const { db, resetDb } = await import("@/lib/db/store");
 const { GET } = await import("@/app/api/bootstrap/route");
+// Transform the real boot graph during suite collection. The handler still
+// calls ensureBoot itself; no authorization, boot work or redaction is mocked.
+await import("@/lib/server/boot");
 
 /**
  * Distinctive on purpose: every assertion below is a substring search over the

@@ -158,6 +158,36 @@ describe("themed Select", () => {
     expect(document.activeElement?.id).toBe("next");
   });
 
+  it("intentional-choice mode leaves a stale or blank value intact on Tab, Shift+Tab, outside blur and Alt+Up", () => {
+    const changed = vi.fn();
+    const choices = [
+      {value:"", label:"Choose a target", disabled:true}, {value:"gone", label:"Unavailable target", disabled:true},
+      {value:"next", label:"Next account"}, {value:"other", label:"Other account"},
+    ];
+    for (const initial of ["gone",""]) {
+      render(<><Select commitOnTab={false} options={choices} value={initial} aria-label="Deploy target" onChange={changed}/><button id="next">Continue</button></>);
+      expect(trigger().hasAttribute("data-explicit-choice")).toBe(true);
+      click(trigger()); expect(activeLabel()).toBe("Next account"); expect(key("Tab").defaultPrevented).toBe(false);
+      expect(native().value).toBe(initial); expect(list()).toBeNull();
+      key("End"); expect(activeLabel()).toBe("Other account"); expect(key("Tab",{shiftKey:true}).defaultPrevented).toBe(false);
+      expect(native().value).toBe(initial);expect(list()).toBeNull();
+      key("End"); key("ArrowUp",{altKey:true}); expect(native().value).toBe(initial);expect(list()).toBeNull();
+      key("End"); key("Escape"); expect(native().value).toBe(initial);expect(list()).toBeNull();
+      act(()=>trigger().focus()); click(trigger());act(()=>host.querySelector<HTMLElement>("#next")!.focus());
+      expect(native().value).toBe(initial);expect(changed).not.toHaveBeenCalled();
+    }
+  });
+
+  it("explicit mode commits Enter, Space or pointer exactly once, leaving default-mode Tab behavior alone",()=>{
+    for(const operation of ["Enter","Space","click"]) {
+      const changed=vi.fn();
+      render(<Controlled key={operation} commitOnTab={false} onChange={changed}/>);
+      key("End");
+      if(operation==="click")click(option("Automatic"));else key(operation==="Space"?" ":operation);
+      expect(native().value).toBe("auto");expect(changed).toHaveBeenCalledTimes(1);expect(list()).toBeNull();
+    }
+  });
+
   it("supports PageDown/PageUp and scrolls the active descendant into view", () => {
     const scroll = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scroll });

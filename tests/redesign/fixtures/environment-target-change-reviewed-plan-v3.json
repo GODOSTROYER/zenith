@@ -1,0 +1,13 @@
+{
+  "summary": "Use Portfolio AWS for the next deployment to Staging.",
+  "details": [
+    "Current saved target: Studio AWS · us-east-1.",
+    "Proposed target: Portfolio AWS · us-east-1.",
+    "Only the next deployment target changes. Running resources stay where they are; nothing is deployed or deleted."
+  ],
+  "costDeltaUsd": 0,
+  "risk": "medium",
+  "warnings": [],
+  "requiresApproval": false,
+  "requiredRole": "admin"
+}

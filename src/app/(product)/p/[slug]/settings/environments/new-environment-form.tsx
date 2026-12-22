@@ -109,7 +109,7 @@ function FormDraft({targets,role,awsOnly,accountsHref,checkingAws=false,onSubmit
             </Field>
             <div ref={targetField} className="min-w-0">
               <Field label="Deploy target" required error={targetIssue} help={checkingAws && (!picked || pendingPick) ? "Reading saved AWS account details…" : picked && !stale && current?.kind==="sandbox" ? "Local rehearsal, not hosted compute." : undefined}>
-                <Select required value={stale ? OUTDATED : pendingPick ? "!reading-target" : picked?.id ?? ""} placeholder="Choose a target" onChange={e=>pick(e.target.value)}
+                <Select required commitOnTab={false} value={stale ? OUTDATED : pendingPick ? "!reading-target" : picked?.id ?? ""} placeholder="Choose a target" onChange={e=>pick(e.target.value)}
                   options={[...(stale ? [{value:OUTDATED,label:current?.selectable ? "Select target again" : "Connection unavailable",disabled:true}] : []),...(pendingPick ? [{value:"!reading-target",label:"Reading saved AWS account",disabled:true}] : []),...shownTargets.map(t=>({value:t.id,
                     label:t.selectable ? optionText(t) : ["Unavailable",optionText(t),t.reason].filter(Boolean).join(" · "),disabled:!t.selectable}))]}/>
               </Field>

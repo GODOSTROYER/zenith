@@ -58,6 +58,7 @@ export interface EnvironmentsSectionProps {
   revisions: RevisionMeta[];
   /** newest deployment per environment, from /api/bootstrap */
   deployments: Deployment[];
+  recordedPlacements?:Record<string,import("@/lib/domain/types").RequestedDeploymentPlacement>;
   connections: CloudConnection[];
   providerById: Map<string, ProviderInfo>;
   connectionsLoaded: boolean;
@@ -67,7 +68,7 @@ export interface EnvironmentsSectionProps {
 }
 
 export function EnvironmentsSection({
-  recordRemoval, workspaceId, projectSlug, awsOnly = false,
+  recordRemoval,recordedPlacements, workspaceId, projectSlug, awsOnly = false,
   environments,
   revisions,
   deployments,
@@ -127,7 +128,7 @@ export function EnvironmentsSection({
     if(p.kind==="move") {
       if(awsOnly || !connectionsLoaded || p.env.connectionId===p.connection.id) return false;
       const cand=matchingConnection(p.connection.id);
-      if(cand.length!==1 || cand[0].provider!==p.connection.provider || cand[0].workspaceId!==p.connection.workspaceId ||
+      if(cand.length!==1 || cand[0].label!==p.connection.label || cand[0].lastCheckedAt!==p.connection.lastCheckedAt || cand[0].provider!==p.connection.provider || cand[0].workspaceId!==p.connection.workspaceId ||
         cand[0].region!==p.connection.region || (cand[0].platformConnectionId??null)!==(p.connection.platformConnectionId??null) || unusableReason(cand[0],providerById)) return false;
     }
     return true;
@@ -147,6 +148,7 @@ export function EnvironmentsSection({
             providerById={providerById}
             connectionsLoaded={connectionsLoaded}
             revision={revisions.find((r) => r.id === e.deployedRevisionId)}
+            recordedPlacement={recordedPlacements ? (recordedPlacements[e.id] ?? null) : undefined}
             deployment={deployments.find((d) => d.projectId === projectId && d.environmentId === e.id)}
             canReviewRemoval={recordRemoval?.environments[e.id]}
             onlyOne={ownedEnvironments.length === 1}
@@ -288,11 +290,11 @@ export function EnvironmentsSection({
           open
           onClose={() => setPending(null)}
           actionId="env.setConnection"
-          input={{ environmentId: pending.env.id, connectionId: pending.connection.id }}
+          input={{ environmentId: pending.env.id, connectionId: pending.connection.id, reviewTargetChange:true }}
           scope={{ projectId, environmentId: pending.env.id }}
-          title={`Point ${pending.env.name} at ${pending.connection.label}`}
-          description="Nothing already running is moved, copied or deleted — this only changes where the next deploy goes."
-          confirmLabel="Move it"
+          title="Review target change"
+          confirmLabel="Use this account"
+          blockedFix={<button type="button" className="text-sm underline" onClick={()=>setPending(null)}>Choose another target</button>}
           onDone={done}
         />
       )}

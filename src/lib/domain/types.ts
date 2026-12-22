@@ -325,6 +325,9 @@ export interface Environment {
   name: string;
   class: EnvironmentClass;
   connectionId: string;
+  /** Increments on an explicit reassignment. Persisted in the existing environment
+   * data object. Missing on older rows means zero, not an unknown target. */
+  connectionGeneration?: number;
   region: string;
   /** revision currently live in this environment (undefined = never deployed) */
   deployedRevisionId?: string;
@@ -410,7 +413,15 @@ export interface Output {
   simulated?: boolean;
 }
 
+/** What Zenith recorded when this run was requested, not which resources
+ * subsequently served traffic. Legacy records deliberately lack this fact. */
+export interface RequestedDeploymentPlacement {
+  readonly source:"request-v1"; readonly deploymentId:string; readonly workspaceId:string; readonly projectId:string;
+  readonly environmentId:string; readonly revisionId:string; readonly targetRecordId:string; readonly provider:ProviderId; readonly label:string; readonly region:string;
+}
+
 export interface Deployment {
+  readonly requestedPlacement?: RequestedDeploymentPlacement;
   id: string;
   projectId: string;
   environmentId: string;

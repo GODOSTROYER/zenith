@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { TimeAgo } from "@/components/ui/time-ago";
 import { useEnvironmentHealth } from "@/lib/client/environment-health";
+import { recordedDeploymentTarget } from "@/lib/view/recorded-deployment-target";
 import { readDisposition } from "@/lib/client/read-recovery";
 import type { Deployment, DeploymentStatus, Environment } from "@/lib/domain/types";
 
@@ -20,15 +21,16 @@ const date = (s?: string): s is string => typeof s === "string"
   && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(s)
   && Number.isFinite(Date.parse(s));
 
-interface Props { env: Environment; revision?: RevisionMeta; deployment?: Deployment; projectSlug?: string }
+interface Props { recordedPlacement?:import("@/lib/domain/types").RequestedDeploymentPlacement|null;workspaceId?:string; env: Environment; revision?: RevisionMeta; deployment?: Deployment; projectSlug?: string }
 
 /** A saved result, not a current resource or public endpoint. The API currently supports local simulation only. */
-export function EnvironmentRecordedState({ env, revision, deployment, projectSlug }: Props) {
+export function EnvironmentRecordedState({ recordedPlacement,workspaceId, env, revision, deployment, projectSlug }: Props) {
   const health = useEnvironmentHealth(env.id, env.deployedRevisionId, 0);
   const attempt = deployment?.projectId === env.projectId && deployment.environmentId === env.id
     && safeId(deployment.id) && Object.hasOwn(statusLabels, deployment.status) ? deployment : undefined;
   const revisionNumber = revision && revision.id === env.deployedRevisionId && Number.isSafeInteger(revision.number) && revision.number > 0 ? revision.number : undefined;
   const landed = attempt && attempt.status === "succeeded" && attempt.revisionId === env.deployedRevisionId ? attempt : undefined;
+  const original=recordedDeploymentTarget(env,landed,workspaceId,recordedPlacement);
   // Only an explicit, correctly scoped simulation can contribute counts. Never display messages, service names or URLs.
   const snapshot = health.data?.environmentId === env.id && health.data?.revisionId === env.deployedRevisionId ? health.data : undefined;
   const simulated = snapshot?.state === "simulated" && snapshot.simulated && snapshot.source === "local_sandbox";
@@ -44,6 +46,9 @@ export function EnvironmentRecordedState({ env, revision, deployment, projectSlu
       {env.deployedRevisionId ? (revisionNumber ? "Revision " + revisionNumber : "Revision recorded · number unavailable") : "No recorded revision."}
       {landed && date(landed.endedAt) ? <span className="text-ink-mute"> · <TimeAgo iso={landed.endedAt} prefix="recorded"/></span> : null}
     </p>
+    {env.deployedRevisionId && <p className="mt-1.5 text-[12.5px] text-ink-mute">{original.state==="recorded"
+      ? `Target requested for this run: ${original.label}${original.label!==original.provider ? " ("+original.provider+")" : ""} · ${original.region}.`
+      : "Deployment target not recorded here."}</p>}
     {env.deployedRevisionId ? <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[12.5px] text-ink-mute">
       {health.error ? <><span>Runtime health unavailable.</span>{retry && <Button size="sm" variant="quiet" onClick={() => { if (health.reload) void health.reload(); else health.refresh(); }}>Reload health record</Button>}</>
         : health.loading ? <span>Reading health record…</span>

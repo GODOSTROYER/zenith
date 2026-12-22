@@ -40,6 +40,21 @@ describe("new beta connections and selections (offline)", () => {
     expect(JSON.stringify(db())).toBe(before);
   });
 
+  it("does not silently select the first AWS account from a provider/region plan",async()=>{
+    const env=db().environments[0], current=db().connections[0];
+    const a={...current,id:"saved-aws-a",label:"First AWS"},b={...current,id:"saved-aws-b",label:"Second AWS"};
+    db().connections.push(a,b);current.provider="sandbox";
+    const input={environmentId:env.id,provider:"aws",region:"us-east-1"};
+    const quote=getAction("env.setTarget"), original=JSON.stringify(env);
+    expect((await quote.plan(ctx,input)).blocked).toMatch(/choose the exact account/i);
+    expect(await quote.execute(ctx,input)).toMatchObject({ok:false});
+    expect(JSON.stringify(env)).toBe(original);
+    // When a specific one is already saved, reordering other accounts must not change it.
+    env.connectionId=b.id;const saved=env.connectionId;
+    expect((await quote.plan(ctx,input)).blocked).toBeUndefined();expect((await quote.execute(ctx,input)).ok).toBe(true);
+    expect(env.connectionId).toBe(saved);expect(env.connectionGeneration).toBeUndefined();
+  });
+
   it("shows a legacy account without allowing a new or rebound environment to target it", async () => {
     const legacy = { ...db().connections[0], id: "previous-target", provider: "zenith" as const, label: "Existing cluster" };
     db().connections.push(legacy);

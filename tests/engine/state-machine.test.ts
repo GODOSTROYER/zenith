@@ -158,6 +158,8 @@ test("a clean deployment walks the phases, publishes URLs and moves the environm
   const started = await start("rev1", "Initial deploy");
   expect(started.status).toBe("applying");
   expect(started.previousRevisionId).toBeUndefined();
+  expect(started.requestedPlacement).toMatchObject({source:"request-v1",deploymentId:started.id,workspaceId:"ws",projectId:"proj",
+    environmentId:ENV_ID,revisionId:"rev1",provider:"sandbox",label:"Local sandbox",region:"sim-a"});
 
   const d = await settle(started.id);
   expect(d.status).toBe("succeeded");

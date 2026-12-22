@@ -36,6 +36,7 @@ export interface Bootstrap {
   environments: Environment[];
   /** newest deployment per environment — the health source for map + overview */
   deployments: Deployment[];
+  recordedPlacements?: Record<string,import("@/lib/domain/types").RequestedDeploymentPlacement>;
   connections: CloudConnection[];
   providers: ProviderInfo[];
   /** Server-configured presentation for new hosting choices; stored connections remain visible. */

@@ -8,6 +8,9 @@ const { db, resetDb } = await import("@/lib/db/store");
 const { emptyManifest } = await import("@/lib/domain/types");
 const { actionRegistry } = await import("@/lib/actions/core");
 const { GET } = await import("@/app/api/bootstrap/route");
+// Transform the real boot graph during suite collection. The handler still
+// calls ensureBoot itself; no authorization, boot work or redaction is mocked.
+await import("@/lib/server/boot");
 
 beforeEach(() => {
   resetDb({
@@ -20,9 +23,10 @@ beforeEach(() => {
       { id: "env1", projectId: "p1" }, { id: "empty", projectId: "p1" }, { id: "env2", projectId: "p2" },
     ] as Environment[],
     deployments: [
-      { id: "old", environmentId: "env1", createdAt: "2026-01-01", status: "succeeded" },
-      { id: "other-workspace", environmentId: "env2", createdAt: "2026-03-01", status: "succeeded" },
-      { id: "latest", environmentId: "env1", createdAt: "2026-02-01", status: "failed" },
+      { id: "old", projectId: "p1", environmentId: "env1", createdAt: "2026-01-01", status: "succeeded" },
+      { id: "other-workspace", projectId: "p2", environmentId: "env2", createdAt: "2026-03-01", status: "succeeded" },
+      { id: "wrong-project-same-environment", projectId: "p2", environmentId: "env1", createdAt: "2026-04-01", status: "succeeded" },
+      { id: "latest", projectId: "p1", environmentId: "env1", createdAt: "2026-02-01", status: "failed" },
     ] as Deployment[],
     connections: [{
       id: "aws-old", workspaceId: "ws1", provider: "aws", label: "AWS", region: "us-east-1",
@@ -60,6 +64,26 @@ describe("workspace bootstrap", () => {
     expect(body.projects.map((p: Project) => p.id)).toEqual(["p1"]);
     expect(body.environments.map((e: Environment) => e.id)).toEqual(["env1", "empty"]);
     expect(body.deployments.map((d: Deployment) => d.id)).toEqual(["latest"]);
+  });
+
+  it("sends only the scoped request receipt for the recorded revision after a different attempt failed", async () => {
+    const env = db().environments.find((e) => e.id === "env1")!;
+    const prior = db().deployments.find((d) => d.id === "old")!;
+    env.deployedRevisionId = "recorded-revision";
+    const receipt = {
+      source: "request-v1", workspaceId: "ws1", deploymentId: "old",
+      projectId: "p1", environmentId: "env1", revisionId: env.deployedRevisionId,
+      targetRecordId: "customer-aws", provider: "aws", label: "Team", region: "us-east-1",
+    };
+    Object.assign(prior, {
+      revisionId: env.deployedRevisionId,
+      requestedPlacement: { ...receipt, rawProviderRole: "INTERNAL_TEST_MARKER" },
+    });
+    const body = await read();
+    expect(body.deployments.map((d: Deployment) => d.id)).toEqual(["latest"]);
+    expect(body.recordedPlacements).toEqual({ env1: receipt });
+    expect(JSON.stringify(body)).not.toContain("INTERNAL_TEST_MARKER");
+    expect(JSON.stringify(body.recordedPlacements)).not.toContain("wrong-project");
   });
 
   it("presents current declared access without rewriting the stored check snapshot", async () => {

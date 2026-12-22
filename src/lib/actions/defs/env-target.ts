@@ -13,7 +13,7 @@
  * environment keeps deploying through its current connection (Sandbox is a
  * rehearsal) and the plan says exactly what is missing.
  */
-import { providerOperationBlock } from "@/lib/beta/profile";
+import { awsPrivateBetaEnabled,providerOperationBlock } from "@/lib/beta/profile";
 import { z } from "zod";
 import { defineAction, roleOf, WORKSPACE_ROLE_RANK, type ActionContext } from "@/lib/actions/core";
 import { db, q, save } from "@/lib/db/store";
@@ -100,11 +100,16 @@ async function targetPlan(ctx: ActionContext, input: SetTarget) {
   const project = requireProject(ctx, env.projectId);
   const current = q.connection(env.connectionId);
   const isAdmin = WORKSPACE_ROLE_RANK[roleOf(ctx.actor, ctx.workspaceId)] >= WORKSPACE_ROLE_RANK.admin;
-  const candidate = connectionForTarget(ctx.workspaceId, input.provider);
+  // In the beta, a provider/region quote cannot implicitly choose a different
+  // account. Preserve the actual saved one when it already matches.
+  const beta=awsPrivateBetaEnabled();
+  const candidate=beta && current?.workspaceId===ctx.workspaceId && current.provider===input.provider
+    ? current : connectionForTarget(ctx.workspaceId,input.provider);
   const mode = input.managementMode ?? env.managementMode;
   // Fully managed runs on the zenith provider; manual never switches what executes.
   const switchTo = mode === "manual" ? undefined : candidate && candidate.id !== env.connectionId && isAdmin ? candidate : undefined;
-  const busy = switchTo ? await environmentBusy(ctx, env.id) : undefined;
+  const implicitBetaSwitch=beta && !!switchTo;
+  const busy = switchTo && !implicitBetaSwitch ? await environmentBusy(ctx, env.id) : undefined;
 
   const before = estimateManifestCost(project.workingManifest, environmentCostTarget(env), { envName: env.name, envClass: env.class });
   const afterTarget = costTargetFor({ region: input.region, target: { provider: input.provider, region: input.region, selectedAt: "" } }, switchTo?.provider ?? current?.provider, switchTo?.region ?? current?.region);
@@ -123,7 +128,12 @@ async function targetPlan(ctx: ActionContext, input: SetTarget) {
   if (input.managementMode && input.managementMode !== env.managementMode) details.push(`Management mode becomes ${MANAGEMENT_MODES[input.managementMode].title}.`);
 
   let blocked: string | undefined;
-  if (busy) blocked = busy.status === "authority_unavailable" ? activityUnavailableMessage : `A deployment is ${busy.status} on ${env.name}. Wait for it to finish, then change its target.`;
+  if (implicitBetaSwitch) {
+    blocked="Choose the exact account in this environment's Cloud accounts before saving this provider target.";
+    details.splice(0,details.length,blocked);
+  } else if (switchTo && (!Number.isSafeInteger(env.connectionGeneration??0) || (env.connectionGeneration??0)<0 || (env.connectionGeneration??0)>=Number.MAX_SAFE_INTEGER))
+    blocked="The saved target history cannot be verified. Contact a workspace admin.";
+  else if (busy) blocked = busy.status === "authority_unavailable" ? activityUnavailableMessage : `A deployment is ${busy.status} on ${env.name}. Wait for it to finish, then change its target.`;
   return { env, project, switchTo, before, after, details, blocked };
 }
 
@@ -157,7 +167,7 @@ defineAction<SetTarget>({
       monthlyUsd: after.totalUsd,
     };
     if (input.managementMode) env.managementMode = input.managementMode;
-    if (switchTo) { env.connectionId = switchTo.id; env.region = input.region; }
+    if (switchTo) { env.connectionId = switchTo.id; env.region = input.region; env.connectionGeneration=(env.connectionGeneration??0)+1; }
     save(env.projectId);
     return {
       ok: true,

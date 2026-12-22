@@ -4,14 +4,16 @@
  * connection — and the frame they share. Each one only reports what the
  * operator chose; the section turns that into a plan-first confirm.
  */
-import { ArrowLeftRight } from "lucide-react";
+import Link from "next/link";
+import { targetDisplay,indistinguishableTarget } from "@/lib/view/environment-target-identity";
+import { EnvironmentTargetComparison } from "./environment-target-comparison";
 import { useState, type ReactNode } from "react";
 import type { CloudConnection, Environment } from "@/lib/domain/types";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { connectionChoiceLabel, unusableReason, type ProviderInfo } from "../shared";
+import { type ProviderInfo } from "../shared";
 
 /* --------------------------------- forms ---------------------------------- */
 
@@ -145,64 +147,50 @@ export function CloneForm({
   );
 }
 
-export function MoveForm({
-  env,
-  connections,
-  providerById,
-  onCancel,
-  onSubmit,
-}: {
-  env: Environment;
-  connections: CloudConnection[];
-  providerById: Map<string, ProviderInfo>;
-  onCancel: () => void;
-  onSubmit: (connection: CloudConnection) => void;
+export function MoveForm({env,connections,providerById,onCancel,onSubmit,workspaceAccountsHref,canManageAccounts=false}:{
+  env: Environment; connections: CloudConnection[]; providerById: Map<string,ProviderInfo>; onCancel:()=>void;
+  onSubmit:(connection:CloudConnection)=>void; workspaceAccountsHref?:string; canManageAccounts?:boolean;
 }) {
-  const others = connections.filter((c) => c.id !== env.connectionId);
-  const [id, setId] = useState("");
-  const picked = others.find((c) => c.id === id);
-  const why = picked ? unusableReason(picked, providerById) : undefined;
-
-  return (
-    <InlineForm
-      label="Preview a deploy target change"
-      preview={() => { if (picked && !why) onSubmit(picked); }}
-      onCancel={onCancel}
-      submit={
-        <Button
-          disabled={!picked || !!why}
-          disabledReason={
-            why ?? (others.length
-              ? "Pick an available connection."
-              : "There is no other connection in this workspace. Open Connections first.")
-          }
-          type="submit"
-        >
-          Preview target change
-        </Button>
-      }
-    >
-      <Field
-        label={<span className="inline-flex items-center gap-2"><ArrowLeftRight size={15} aria-hidden/>Connection</span>}
-        help="The next deploy uses this account. Running resources stay put."
-        error={why ? `Unavailable: ${why}.` : id && !picked ? "The selected account is gone. Choose another." : undefined}
-      >
-        <Select
-          value={id}
-          onChange={(e) => setId(e.target.value)}
-          placeholder={others.length ? "Pick a connection" : "No other connection"}
-          options={[
-            ...(id && !picked ? [{ value: id, label: "Previously selected connection (unavailable)", disabled: true }] : []),
-            ...others.map((c) => {
-            const reason = unusableReason(c, providerById);
-            return {
-              value: c.id,
-              disabled: !!reason,
-              label: connectionChoiceLabel(c, providerById),
-            };
-          })]}
-        />
-      </Field>
-    </InlineForm>
-  );
+  const [choice,setChoice]=useState<{id:string;observed:string;display:ReturnType<typeof targetDisplay>;outdated?:boolean}>();
+  const id=choice?.id??"";
+  const byId=(id:string)=>connections.filter(c=>c.id===id);
+  const current=byId(env.connectionId).length===1 ? byId(env.connectionId)[0] : undefined;
+  const others=connections.filter((c,i,a)=>c.id!==env.connectionId && a.findIndex(item=>item.id===c.id)===i);
+  const proposed=others.find(c=>c.id===id);
+  const reason=(c:CloudConnection):string|undefined=>{
+    if(byId(c.id).length!==1 || connections.some(other=>other.id!==c.id && indistinguishableTarget(other,c))) return "Account identity is ambiguous. Choose a distinct account.";
+    if(c.revokedAt) return "Access was revoked. Choose another account.";
+    if(c.status!=="healthy") return "The connection has not passed its check. Choose another account.";
+    if(providerById.get(c.provider)?.availability!=="available") return "This provider is unavailable. Choose another account.";
+  };
+  const observation=(c:CloudConnection)=>JSON.stringify([c.id,c.workspaceId,c.label,c.region,c.provider,c.platformConnectionId,c.createdAt,c.lastCheckedAt,c.status,c.revokedAt]);
+  const changed=!!choice && (!proposed || !!reason(proposed) || observation(proposed)!==choice.observed);
+  if (choice && changed && !choice.outdated) setChoice({...choice,outdated:true});
+  const stale=!!choice && (changed || choice.outdated);
+  const why=stale ? proposed ? reason(proposed) ?? "This account changed. Choose the target again for a fresh review." : "This account is no longer available. Choose another." : undefined;
+  const outdatedValue="!outdated-target";
+  const optionLabel=(c:CloudConnection)=>{
+    const who=targetDisplay(c),why=reason(c);
+    const duplicate=others.some(o=>o.id!==c.id && targetDisplay(o).label.toLowerCase()===who.label.toLowerCase());
+    return [who.label, ...(duplicate && who.region ? [who.region] : []), ...(why ? [c.revokedAt ? "revoked" : "unavailable"] : [])].join(" · ");
+  };
+  const usable=others.filter(c=>!reason(c));
+  const recovery=!!why || usable.length===0;
+  return <InlineForm label="Change next deployment target" onCancel={onCancel}
+    preview={()=>{if(proposed && !why)onSubmit(proposed);}}
+    submit={<Button disabled={!proposed || !!why} disabledReason={why ?? (usable.length ? "Choose a proposed target first." : "No eligible alternate target is available.")} type="submit">Review target change</Button>}>
+    <h4 className="font-medium text-sm text-ink">Change next deployment target</h4>
+    <p className="mt-1 mb-3 text-[13px] text-ink-mute">Only future deployments use the new account. Running resources stay where they are.</p>
+    <EnvironmentTargetComparison current={current ? targetDisplay(current) : undefined} proposed={choice?.display} state={id ? why ? "unavailable" : "eligible" : "none"}/>
+    <div className="mt-3 max-w-[32rem]"><Field label="Replacement account" error={why} help={!why && !usable.length ? "No eligible alternate account is available in this workspace." : undefined}>
+      <Select commitOnTab={false} value={stale ? outdatedValue : id} onChange={e=>{
+        const candidate=others.find(c=>c.id===e.target.value);if(candidate && !reason(candidate))setChoice({id:candidate.id,display:targetDisplay(candidate),observed:observation(candidate)});
+      }} placeholder="Choose an account"
+        options={[...(stale ? [{value:outdatedValue,label:(choice?.display.label??"Previously selected account")+" · "+(proposed?.revokedAt ? "revoked" : "unavailable"),disabled:true}] : []),
+          ...others.map(c=>({value:c.id,label:optionLabel(c),disabled:!!reason(c)}))]}/>
+    </Field></div>
+    {recovery && <p className="mt-2 text-xs text-ink-mute">{canManageAccounts && workspaceAccountsHref ?
+      <Link href={workspaceAccountsHref} className="rounded-sm text-signal-text underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-focus">Manage workspace accounts</Link> :
+      "Ask a workspace admin to check the connection."}</p>}
+  </InlineForm>;
 }

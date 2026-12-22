@@ -30,6 +30,7 @@ import {
   readEvents,
   save,
 } from "@/lib/db/store";
+import { snapshotRequestedPlacement } from "@/lib/view/recorded-deployment-target";
 import { nextEventSeq } from "@/lib/db/pg/history";
 import {
   id,
@@ -798,8 +799,11 @@ async function start(input: StartDeploymentInput): Promise<Deployment> {
   };
 
   const createdAt = now();
+  const runId=id();
+  const project=q.project(input.projectId);
   const d: StoredDeployment = {
-    id: id(),
+    id: runId,
+    requestedPlacement:snapshotRequestedPlacement({id:runId,...input},project?.workspaceId,project,env,revision,db().connections),
     projectId: input.projectId,
     environmentId: input.environmentId,
     revisionId: input.revisionId,
@@ -876,8 +880,10 @@ function parkApproval(input: ParkApprovalInput): Deployment {
     throw new Error("The current revision cannot be verified for this project.");
   refuseWorkflowLease(env);
   const plan = sandboxProvider.planSteps(env, v1View(input.revision.manifest), previous && v1View(previous.manifest));
+  const runId=id();
   const d: StoredDeployment = {
-    id: id(), projectId: project.id, environmentId: env.id, revisionId: input.revision.id,
+    requestedPlacement:snapshotRequestedPlacement({id:runId,projectId:project.id,environmentId:env.id,revisionId:input.revision.id},input.workspaceId,project,env,input.revision,db().connections),
+    id: runId, projectId: project.id, environmentId: env.id, revisionId: input.revision.id,
     previousRevisionId: env.deployedRevisionId, status: "awaiting_approval",
     approvalOnlyConnectionId: connection.id, approvalOnlyEnvironmentDigest: digest(env), approvalOnlyRequesterRole: requesterRole,
     steps: plan.map((p, i) => ({

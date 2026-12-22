@@ -1,3 +1,4 @@
+import { workspaceDeploymentPlacement } from "@/lib/view/recorded-deployment-target";
 /**
  * Single call the app shell hydrates from.
  *
@@ -149,15 +150,7 @@ export const GET = route(async (req) => {
   const projectIds = new Set(projects.map((p) => p.id));
   const environments = d.environments.filter((e) => projectIds.has(e.projectId));
 
-  /** latest deployment per environment — the map/overview health source */
-  const environmentIds = new Set(environments.map((e) => e.id));
-  const latest = new Map<string, (typeof d.deployments)[number]>();
-  for (const deployment of d.deployments) {
-    if (!environmentIds.has(deployment.environmentId)) continue;
-    const previous = latest.get(deployment.environmentId);
-    if (!previous || previous.createdAt < deployment.createdAt) latest.set(deployment.environmentId, deployment);
-  }
-  const deployments = environments.map((e) => latest.get(e.id)).filter((dep) => dep !== undefined);
+  const {deployments,recordedPlacements}=workspaceDeploymentPlacement(workspace.id,environments,d.deployments);
 
   // Built as its own typed value so the compiler checks the allowlist rather
   // than an inline literal that a later `...` would quietly widen.
@@ -175,7 +168,7 @@ export const GET = route(async (req) => {
     workspaces,
     projects,
     environments,
-    deployments,
+    deployments,recordedPlacements,
     // Preserve grantedPermissions as the last preflight snapshot. The UI also
     // needs today's provider declaration, but deriving it here is metadata-only
     // and must never be presented as if a live cloud check just ran.

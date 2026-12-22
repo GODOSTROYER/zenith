@@ -471,7 +471,7 @@ it("keeps an explicit release outside legacy review, cancellation, retry, rollba
  const {workflowDeployment}=await import("./support");
  const {cancelWorkflowDeployment,workflowApprovalPlan}=await import("@/lib/bridge/lifecycle");
  const {setProjectedStatus,noteUnconfirmedDeployment,finishUnstartedDeployment,projectAcknowledgedStart}=await import("@/lib/bridge/projection");
- const x=workflowDeployment("awaiting_approval");x.executionProtocol="explicit-v1";
+ const seeded=workflowDeployment("awaiting_approval");const x:Deployment={...seeded,executionProtocol:"explicit-v1"};db().deployments=db().deployments.map(d=>d.id===x.id?x:d);
  const environment=q.environment(x.environmentId)!;environment.activeDeploymentId=x.id;
  const original=structuredClone(x);browser();
  for(const a of ["deploy.approve","deploy.cancel"]){

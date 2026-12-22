@@ -218,7 +218,7 @@ it("distinguishes an actual retained-text clip from a short human note that ends
 });
 
 it("does not serve legacy journal, SSE or rollback baseline for an explicit release, even to its viewer",async()=>{
- const d=db().deployments.find(x=>x.id==="run-a")!;d.executionProtocol="explicit-v1";
+ db().deployments=db().deployments.map(d=>d.id==="run-a"?{...d,executionProtocol:"explicit-v1" as const}:d);
  write([log(0,"only the canonical release journal may project this note")]);
  const {GET:baseline}=await import("@/app/api/deployments/[id]/rollback-baseline/route");
  for(const read of [GET,events,baseline]){const r=await call("run-a","",read);expect(r.status).toBe(404);expect(await r.text()).not.toContain("only the canonical");}

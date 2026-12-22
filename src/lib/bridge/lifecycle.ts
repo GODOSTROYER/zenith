@@ -10,11 +10,12 @@ import { isBrokerError } from "@/lib/capabilities/errors";
 import type { OperationView } from "@/lib/capabilities/types";
 import { approvalRoundOf } from "@/lib/controlplane/db/repos/operation-review";
 import type { Principal } from "@/lib/controlplane/types";
-import { db, q, revisionManifestAsync, save } from "@/lib/db/store";
+import { db, isPostgres, q, revisionManifestAsync, save } from "@/lib/db/store";
 import type { Deployment } from "@/lib/domain/types";
 import { isBackpressureError } from "@/lib/ops/errors";
 import { InvalidWorkflowInputError } from "@/lib/workflows/client";
 import { privateWorkflowBlock } from "@/lib/bridge/guided-beta-admission";
+import { cancelReviewedHold } from "@/lib/db/pg/cancel-reviewed-hold";
 import { bridgeDeps } from "@/lib/bridge/deps";
 import { failDeployment, finishUnstartedDeployment, noteUnconfirmedDeployment, setProjectedStatus } from "@/lib/bridge/projection";
 
@@ -227,7 +228,7 @@ export async function deliverPlanApproval(op: OperationView, approver?: Principa
 }
 
 export async function cancelWorkflowDeployment(ctx: ActionContext, d: Deployment): Promise<ActionResult> {
-  if (d.guidedReviewHeld) return { ...heldReviewRefusal(d), error: `${heldReviewMessage} Releasing its product-store reservation requires a separate transaction.` };
+  if (d.guidedReviewHeld) return isPostgres() ? cancelReviewedHold(ctx, d) : heldReviewRefusal(d);
   if (["succeeded", "failed", "cancelled", "rolled_back"].includes(d.status)) return { ok: false, summary: "Cancellation refused.", error: `This deployment is ${d.status}; it cannot be cancelled.` };
   try {
     const { broker, op } = await detailFor(ctx, d);

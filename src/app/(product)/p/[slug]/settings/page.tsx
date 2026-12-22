@@ -118,6 +118,7 @@ export default function SettingsPage() {
             <Skeleton height={120} />
           ) : (
             <WorkspaceCard
+              key={boot.workspace.id}
               workspace={boot.workspace}
               disabledReason={gate(role, "workspace.rename")}
               onRename={(name) =>
@@ -165,6 +166,7 @@ export default function SettingsPage() {
             body="Provider connections shared by this workspace, with their last check and declared access."
           />
           <ConnectionsSection
+            awsOnly={boot?.awsPrivateBeta === true}
             connections={connections}
             providers={providers}
             providerById={providerById}

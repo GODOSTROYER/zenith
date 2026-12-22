@@ -11,7 +11,7 @@ const router = { push, back: vi.fn() };
 const shell = { boot: { role: "admin", auth: { configured: true } } };
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/overview", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => shell, useShellOptional: () => shell }));
-vi.mock("@/components/shell/project-context", () => ({ useProjectData: () => ({ project: { workspaceId: "workspace", id: "project", slug: "portfolio" } }) }));
+vi.mock("@/components/shell/project-context", () => ({ useProjectData: () => ({ project: { workspaceId: "workspace", id: "project", slug: "portfolio", workingManifest: { version: 1, services: [], resources: [], bindings: [], routes: [] } } }) }));
 vi.mock("@/components/shell/use-project-href", () => ({ useProjectHref: () => (sub: string) => `/p/portfolio/${sub}` }));
 vi.mock("@/components/screens/use-run-action", () => ({ useRunAction: () => ({ run }) }));
 
@@ -36,7 +36,7 @@ const click = async (button: HTMLButtonElement) => {
   expect(button.disabled).toBe(false);
   await act(async () => { button.click(); });
 };
-afterEach(() => { cleanup?.(); vi.unstubAllGlobals(); push.mockReset(); run.mockReset(); });
+afterEach(() => { shell.boot.role = "admin"; cleanup?.(); vi.unstubAllGlobals(); push.mockReset(); run.mockReset(); });
 
 describe("GitHub import from the user's entry point", () => {
   it("links both fresh and returning users directly into the project import flow", () => {
@@ -46,6 +46,22 @@ describe("GitHub import from the user's entry point", () => {
       expect(link?.getAttribute("href")).toBe("/projects/new?source=github");
       cleanup?.(); cleanup = undefined;
     }
+  });
+  it("offers one first action the actual role can use; never makes a viewer an import link", () => {
+    const admin = render(<FirstProject />);
+    expect(admin.querySelector("a")?.textContent).toBe("Import from GitHub");
+    expect(admin.querySelector('[data-tour="new-project"]')?.getAttribute("href")).toBe("/projects/new");
+    cleanup?.(); cleanup = undefined;
+    shell.boot.role = "editor";
+    const editor = render(<FirstProject />);
+    expect(editor.querySelector("a")?.textContent).toBe("New project");
+    expect(editor.textContent).toContain("Ask a workspace admin");
+    expect(editor.querySelector('a[href*="source=github"]')).toBeNull();
+    cleanup?.(); cleanup = undefined;
+    shell.boot.role = "viewer";
+    const viewer = render(<FirstProject />);
+    expect(viewer.textContent).toContain("How to get access");
+    expect(viewer.querySelector('a[href^="/projects/new"]')).toBeNull();
   });
   it("finds a connected repository beyond page one, respects a non-main default, preserves selection when paging and resumes a partial write", async () => {
     const observed: string[] = [];
@@ -93,6 +109,10 @@ describe("GitHub import from the user's entry point", () => {
     expect(rec).not.toBeNull();
     expect(rec.querySelector("dl")?.textContent).toContain("Web service");
     expect(rec.querySelector("dl")?.textContent).toContain("PostgreSQL, MongoDB (keep external)");
+    expect(rec.querySelector("strong")?.textContent).toBe("acme/web");
+    expect(rec.textContent).toContain("1 detected variable not in this service draft: DATABASE_URL");
+    expect(rec.textContent).toContain("Choose a health endpoint");
+    expect(rec.textContent).toContain("Only an explicit Deploy from the reviewed plan");
     expect(rec.textContent).toContain("No database is provisioned and nothing deploys");
     expect(rec.textContent).toContain("defaults to port 3000");
     expect(el.textContent).toContain("Dockerfile detected");
@@ -116,9 +136,9 @@ describe("GitHub import from the user's entry point", () => {
     expect(portChoice.parentElement?.textContent).toContain("Use detected port 8080");
     await act(async () => { portChoice.click(); });
     expect(portChoice.checked).toBe(true);
-    await click(button(el, "Continue"));
+    await click(button(el, "Review draft"));
     expect(el.textContent).toContain("The source is attached.");
-    await click(button(el, "Continue"));
+    await click(button(el, "Review draft"));
     expect(run).toHaveBeenCalledTimes(2);
     expect(run.mock.calls[0][1]).toEqual(run.mock.calls[1][1]);
     expect(run.mock.calls[1][1].input).toMatchObject({ ref: commit, dockerfile: "Dockerfile", githubImport: { bindingId: "binding", branch: "production", proof: { contextDigest: digest } } });
@@ -158,7 +178,7 @@ describe("GitHub import from the user's entry point", () => {
     await act(async () => {});
     expect(el.textContent).toContain("Choose an app folder");
     expect(el.textContent).not.toContain("MongoDB");
-    expect(button(el, "Continue").disabled).toBe(true);
+    expect(button(el, "Review draft").disabled).toBe(true);
     const change = async (select: HTMLSelectElement, value: string) => act(async () => {
       select.value = value;
       select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -214,7 +234,7 @@ describe("GitHub import from the user's entry point", () => {
     vi.stubGlobal("fetch", read);
     const el = render(<ConnectGithub/>);
     await act(async () => {});
-    await click(button(el, "Continue"));
+    await click(button(el, "Review draft"));
     expect(el.textContent).toContain("The inspected revision or repository grant changed");
     expect(posts).toBe(0);
     expect(run).not.toHaveBeenCalled();

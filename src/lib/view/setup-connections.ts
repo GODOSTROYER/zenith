@@ -267,13 +267,15 @@ export interface CloudAccountsInput {
   role: WorkspaceRole | null | undefined;
 }
 
-/** Design providers first (Zenith, AWS, GCP, Azure); any other provider only when the workspace is connected to it. */
+/** Include installed upcoming clouds even before an account exists, plus existing connections. */
 export function cloudAccountProviderIds(
   providers: readonly Pick<ProviderLike, "id">[],
   connections: readonly Pick<ConnectionLike, "provider" | "revokedAt">[]
 ): string[] {
   const connected = new Set(connections.filter((c) => !c.revokedAt).map((c) => c.provider as string));
-  const extras = providers.map((p) => p.id).filter((id) => !(DESIGN_PROVIDERS as readonly string[]).includes(id) && connected.has(id));
+  const extras = providers.map((p) => p.id).filter((id) =>
+    !(DESIGN_PROVIDERS as readonly string[]).includes(id) && (connected.has(id) || isUpcomingCloudOption(id))
+  );
   for (const id of connected) if (!extras.includes(id) && !(DESIGN_PROVIDERS as readonly string[]).includes(id)) extras.push(id);
   return ["zenith", ...extras, "aws", "gcp", "azure"];
 }

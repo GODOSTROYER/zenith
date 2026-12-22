@@ -36,6 +36,12 @@ export function NewEnvironmentForm({
   const [mode, setMode] = useState<ManagementMode>();
   const createGate = gate(role, "env.create");
 
+  const selected = connections.find(c => c.id === connectionId);
+  const selectionIssue = !connectionId ? undefined : selected
+    ? unusableReason(selected, providerById)
+    : "This connection is no longer in the workspace. Choose another connection.";
+  const blocked = createGate ?? selectionIssue ?? (!name.trim() ? "Give the environment a name." : undefined);
+
   if (!open)
     return (
       <Button
@@ -68,6 +74,7 @@ export function NewEnvironmentForm({
         </Field>
         <Field
           label="Connection"
+          error={selectionIssue}
           help={
             usable.length === connections.length
               ? "Leave it blank to use the built-in sandbox."
@@ -79,6 +86,7 @@ export function NewEnvironmentForm({
             onChange={(e) => setConnectionId(e.target.value)}
             options={[
               { value: "", label: "Sandbox (default)" },
+              ...(connectionId && !selected ? [{ value: connectionId, label: "Previously selected connection (unavailable)", disabled: true }] : []),
               ...connections.map((c) => {
                 const why = unusableReason(c, providerById);
                 return {
@@ -100,10 +108,10 @@ export function NewEnvironmentForm({
       </fieldset>
       <div className="mt-4 flex gap-2">
         <Button
-          disabled={!name.trim()}
-          disabledReason="Give the environment a name."
+          disabled={!!blocked}
+          disabledReason={blocked}
           onClick={() =>
-            onSubmit({
+            !blocked && onSubmit({
               name: name.trim(),
               class: klass,
               connectionId: connectionId || undefined,

@@ -1,7 +1,7 @@
 "use client";
 /**
- * 02 First sign-in: the workspace has no projects yet. One action — New
- * project — and a way to start from a sample instead (the blueprint picker).
+ * 02 First sign-in: admins start from GitHub; editors still have a usable
+ * project-creation action instead of a disabled primary button.
  */
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -9,13 +9,14 @@ import { Drawer } from "@/components/ui/drawer";
 import Link from "next/link";
 import { EmptyHero } from "@/components/ui/empty-hero";
 import { StarterStackIllustration } from "@/components/marks/starter-stack";
-import { ImportGithubButton, NewProjectButton, useNewProjectShortfall } from "./new-project-button";
+import { ImportGithubButton, NewProjectButton, NEW_PROJECT_HREF, useGithubImportAccess, useNewProjectShortfall } from "./new-project-button";
 
 /** The blueprint gallery lives in onboarding's system step until 03 offers samples. */
 export const SAMPLE_PROJECTS_HREF = "/onboarding?step=3";
 
 export function FirstProject() {
   const shortfall = useNewProjectShortfall();
+  const importAccess = useGithubImportAccess();
   const [open, setOpen] = useState(false);
   if (shortfall) return <>
     <EmptyHero illustration={<StarterStackIllustration size="lg"/>} title="No projects shared yet"
@@ -31,13 +32,17 @@ export function FirstProject() {
     <EmptyHero
       illustration={<StarterStackIllustration size="lg" />}
       title="Create your first project"
-      primary={<div className="flex flex-wrap items-center justify-center gap-2"><NewProjectButton size="lg" /><ImportGithubButton size="lg" /></div>}
-      secondary={shortfall ? undefined : { label: "Explore sample projects", href: SAMPLE_PROJECTS_HREF }}
-      footer={
-        shortfall ? <p className="text-center text-[13.5px] leading-5 text-ink-mute">{shortfall}</p> : undefined
-      }
+      primary={importAccess === "checking" ? <p role="status" className="text-sm text-ink-mute">Checking your workspace access…</p>
+        : importAccess === "allowed" ? <ImportGithubButton size="lg" primary /> : <NewProjectButton size="lg" />}
+      footer={importAccess !== "checking" && <div className="space-y-2 text-sm text-ink-mute">
+        {importAccess === "restricted" && <p>Ask a workspace admin to import a GitHub repository.</p>}
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+          {importAccess === "allowed" && <Link href={NEW_PROJECT_HREF} data-tour="new-project" className="inline-flex min-h-11 items-center rounded-ctl underline underline-offset-4 hover:text-ink">Start without GitHub</Link>}
+          <Link href={SAMPLE_PROJECTS_HREF} className="inline-flex min-h-11 items-center rounded-ctl underline underline-offset-4 hover:text-ink">Explore sample projects</Link>
+        </div>
+      </div>}
     >
-      Keep your app, database and services together in one place.
+      {importAccess === "allowed" ? "Choose your repository and branch. Zenith will inspect the code and show you a draft before you decide whether to deploy." : "Keep your app, database and services together in one place."}
     </EmptyHero>
   );
 }

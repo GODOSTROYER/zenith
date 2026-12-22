@@ -1,5 +1,7 @@
 /** Persisted desired/observed/runtime and drift state; autonomy is read by the same broker as REST. */
 import Link from "next/link";
+import { awsPrivateBetaEnabled } from "@/lib/beta/profile";
+import { AwsOwnershipCheck } from "./aws-ownership-check";
 import { loadEnvironment, one, type Search } from "../../_lib/loaders";
 import { EvidenceNote, PageState } from "../../_components/page-state";
 import { EnvironmentState } from "./environment-state";
@@ -15,6 +17,7 @@ export default async function EnvironmentPage({ params, searchParams }: { params
   const name = context.environments.find((e) => e.id === id)?.name ?? id;
   return <div className="space-y-5"><h1 className="app-page-title">{name}</h1><EvidenceNote />
     <Link href={`/platform/environments/${encodeURIComponent(id)}/incidents`} className="text-signal hover:underline">Investigations</Link>
+    {context.role === "admin" && awsPrivateBetaEnabled() && <AwsOwnershipCheck key={`${context.workspaceId}:${id}`} workspaceId={context.workspaceId} environmentId={id} />}
     <EnvironmentState key={one(search, "cursor") ?? "first"} resources={data.resources} drift={data.drift} />
     {data.resources.nextCursor && <Link className="text-signal hover:underline" href={`/platform/environments/${encodeURIComponent(id)}?cursor=${encodeURIComponent(data.resources.nextCursor)}`}>Next resources</Link>}
     {one(search, "cursor") && <Link className="text-signal hover:underline" href={`/platform/environments/${encodeURIComponent(id)}`}>First resources</Link>}

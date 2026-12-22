@@ -85,6 +85,15 @@ describe("reported addresses on the legacy result card", () => {
     expect(releaseAddress([], atlas(), false, base.id)).not.toHaveProperty("previewHref");
     expect(releaseAddress([], null)).toBeNull();
   });
+  it("never displays provider credentials, paths, query values or arbitrary labels", () => {
+    const secret = "private-value";
+    const host = releaseAddress([{ ...url, label: "web — do-not-display", value: `https://app.test/path/${secret}?token=${secret}` }]);
+    expect(host?.host).toBe("app.test");
+    const withheld = releaseAddress([{ ...url, value: `https://user:${secret}@app.test` }]);
+    expect(withheld?.host).toBe("Address withheld");
+    expect(JSON.stringify(withheld)).not.toContain(secret);
+    expect(withheld).not.toHaveProperty("previewHref");
+  });
   it("keeps the same-run simulated service preview separate from public-site publication", () => {
     const local = { ...url, value: "/preview/deploy-1/web", simulated: true };
     expect(releaseAddress([local], null, true, "deploy-1")?.previewHref).toBe("/preview/deploy-1/web");

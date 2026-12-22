@@ -6,12 +6,13 @@ import OverviewPage from "@/app/(product)/p/[slug]/overview/page";
 import { DeploymentOutputRow } from "@/components/deploy/deployment-output-row";
 import { sourcePreview } from "@/lib/view/env-recovery-compare";
 
-const state = vi.hoisted(() => ({ workflow: false, rehearsal: false, outputs: [] as Output[], runRevision: "r2", status: "succeeded" }));
+const state = vi.hoisted(() => ({ historical: false, workflow: false, rehearsal: false, outputs: [] as Output[], runRevision: "r2", status: "succeeded" }));
 vi.mock("@/lib/client/project-views-running", () => ({
   useRunningSystem: () => {
     const running = { id: "r2", number: 2, manifest: atlas() };
     return { env: { id: "env", name: "Staging", deployedRevisionId: "r2" }, projectId: "project", slug: "atlas",
       running, deployed: true, data: { changesets: {}, revisions: [running] }, nodes: [], statuses: {}, provider: { simulated: state.rehearsal, id: state.rehearsal ? "sandbox" : "aws" },
+      recordedDeployment: state.historical ? { executor: "workflow", id: "run-r2", environmentId: "env", projectId: "project", revisionId: "r2", status: "succeeded", steps: [], outputs: [output()], changeSummary: "Baseline" } : undefined,
       latestDeployment: { executor: state.workflow ? "workflow" : "engine", id: "run", environmentId: "env", revisionId: state.runRevision, status: state.status, steps: [], outputs: state.outputs, changeSummary: "Deploy site" } };
   },
 }));
@@ -29,7 +30,7 @@ function output(fields: Partial<Output> = {}): Output {
 }
 
 describe("serving evidence at the Overview page entry", () => {
-  beforeEach(() => { Object.assign(state, { workflow: false, rehearsal: false, outputs: [], runRevision: "r2", status: "succeeded" }); });
+  beforeEach(() => { Object.assign(state, { historical: false, workflow: false, rehearsal: false, outputs: [], runRevision: "r2", status: "succeeded" }); });
   function header() {
     const el = render(<OverviewPage/>);
     expect([...el.querySelectorAll("a")].every(a => a.getAttribute("href")?.startsWith("/"))).toBe(true);
@@ -53,6 +54,24 @@ describe("serving evidence at the Overview page entry", () => {
     const h = header();
     expect(h.textContent).not.toContain("portfolio.example");
     expect(h.textContent).toContain("Configured route");
+  });
+  it("keeps the previous recorded release address and its details separate from a later stopped attempt", () => {
+    Object.assign(state, { historical: true, workflow: true, runRevision: "r3", status: "failed",
+      outputs: [output({ value: "https://failed.example" })] });
+    const page = render(<OverviewPage/>);
+    expect(page.textContent).toContain("Revision 2 is the recorded release");
+    expect(page.textContent).toContain("Reported address · serving not verified");
+    expect(page.textContent).toContain("portfolio.example");
+    expect(page.textContent).not.toContain("failed.example");
+    expect(Array.from(page.querySelectorAll("a")).find(a => a.textContent === "Stopped run log")?.getAttribute("href")).toMatch(/deploys\/run.*#deployment-log$/);
+    expect(Array.from(page.querySelectorAll("a")).find(a => a.textContent === "Recorded release details")?.getAttribute("href")).toContain("deploys/run-r2");
+    expect(page.querySelector('a[href^="https:"]')).toBeNull();
+  });
+  it("does not invent a previous run link while its record is missing", () => {
+    Object.assign(state, { runRevision: "r3", status: "cancelled" });
+    const page = render(<OverviewPage/>);
+    expect(page.textContent).toContain("Revision 2 is the recorded release");
+    expect(page.textContent).not.toContain("Recorded release details");
   });
   it("does not relabel a historical workflow as a Sandbox run after the provider changes", () => {
     Object.assign(state, { workflow: true, rehearsal: true, outputs: [output({ simulated: false })] });

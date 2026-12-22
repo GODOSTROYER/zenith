@@ -55,8 +55,9 @@ export function OverviewScreen() {
   const { env, projectId, slug, running, data, latestDeployment } = sys;
   const alerts = useProjectAlerts(projectId, env?.id);
 
-  const outputs = runningOutputs(latestDeployment, running?.id);
-  const rehearsal = !!latestDeployment && !!outputs && isDeploymentRehearsal(latestDeployment, sys.provider.id);
+  const recorded = sys.recordedDeployment ?? latestDeployment;
+  const outputs = runningOutputs(recorded, running?.id);
+  const rehearsal = !!recorded && !!outputs && isDeploymentRehearsal(recorded, sys.provider.id);
   const manifest = running?.manifest;
   const domain = manifest ? primaryDomain(manifest, outputs, rehearsal) : null;
   const changeset = env ? data.changesets[env.id] : undefined;
@@ -203,6 +204,17 @@ function OverviewBody({
           tone={outcome.tone}
           outcome={outcome.title}
         />
+      )}
+      {deployment && (deployment.status === "failed" || deployment.status === "cancelled") && (
+        <section aria-labelledby="recorded-release-heading" className="rounded-card border border-line bg-bg2 p-5">
+          <p className="text-[12px] font-semibold uppercase tracking-wide text-ink-mute">After this attempt</p>
+          <h2 id="recorded-release-heading" className="mt-2 text-[17px] font-semibold text-ink">Revision {running.number} is the recorded release</h2>
+          <p className="mt-2 text-[14px] leading-5 text-ink-mute">A deployment record does not confirm which revision is serving over HTTPS.</p>
+          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 border-t border-line pt-3 text-[13px] font-semibold text-signal-text">
+            <Link className="hover:underline" href={href(`deploys/${encodeURIComponent(deployment.id)}`, { view: "details", section: "log" }) + "#deployment-log"}>Stopped run log</Link>
+            {sys.recordedDeployment && <Link className="hover:underline" href={href(`deploys/${encodeURIComponent(sys.recordedDeployment.id)}`, { view: "details" })}>Recorded release details</Link>}
+          </div>
+        </section>
       )}
       {notice && (
         <NoticeCard

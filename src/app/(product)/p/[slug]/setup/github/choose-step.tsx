@@ -39,6 +39,9 @@ import {
   type SetupGithubModel,
 } from "@/lib/view/setup-github";
 import { ensureImportSource, ImportReviewError, targetAttached } from "@/lib/view/github-import";
+import { githubImportIdentity } from "@/lib/sources/github/import-identity";
+import { draftImportServiceId, importConfiguration } from "@/lib/view/import-configuration";
+import type { AnyManifest } from "@/lib/domain/types";
 import { AccountIcon, AccountTrailing, LinkedMarks } from "./parts";
 
 type Loaded<T> = { status: "idle" } | { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: T };
@@ -248,7 +251,7 @@ export function ChooseStep({
             }
             primary={
               <Button variant="primary" size="lg" busy={busy} disabled={Boolean(blocked)} disabledReason={blocked} onClick={() => void proceed()}>
-                Continue
+                Review draft
                 <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </Button>
             }
@@ -318,6 +321,7 @@ export function ChooseStep({
             <BuildResult
               inspection={inspection}
               check={check}
+              projectId={project.id} bindingId={bindingId} branch={branch} manifest={project.workingManifest}
               root={root}
               disabled={busy}
               onRoot={(value) => { setRoot(value); setFailure(undefined); setConfirmedPortSelection(undefined); }}
@@ -345,6 +349,7 @@ export function ChooseStep({
 }
 
 function BuildResult({
+  projectId, bindingId, branch, manifest,
   inspection,
   check,
   root,
@@ -352,6 +357,7 @@ function BuildResult({
   onRoot,
   onRetry,
 }: {
+  projectId: string; bindingId: string; branch?: string; manifest?: AnyManifest;
   inspection: Loaded<GithubInspection>;
   check: BuildCheck | undefined;
   root: string | undefined;
@@ -400,7 +406,8 @@ function BuildResult({
           />
         </Field>
       )}
-      <InfrastructureReview result={result} />
+      <InfrastructureReview result={result} branch={branch} root={check.candidate?.root} manifest={manifest}
+        identity={result.viaBinding && result.bindingId === bindingId && branch && check.candidate ? githubImportIdentity(projectId, bindingId, branch, check.candidate.root) : undefined} />
       {inspection.data.truncated && (
         <p className="text-[12px] text-warn">The repository exceeded an analysis limit; some folders were not checked.</p>
       )}
@@ -409,22 +416,45 @@ function BuildResult({
 }
 
 /** A static, commit-scoped read. Opening the details does not start an AI run or apply the plan. */
-function InfrastructureReview({ result }: { result: GithubInspection }) {
+function InfrastructureReview({ result, branch, root, identity, manifest }: {
+  result: GithubInspection; branch?: string; root?: string; identity?: string; manifest?: AnyManifest;
+}) {
+  const [draft, setDraft] = useState<{ identity: string; id: string }>();
+  useEffect(() => {
+    if (!identity) return;
+    let current = true;
+    draftImportServiceId(identity).then(id => { if (current) setDraft({ identity, id }); }).catch(() => { /* status remains Not checked */ });
+    return () => { current = false; };
+  }, [identity]);
   const plan = result.plan;
   if (!plan) return <p className="text-[13px] text-ink-mute">No infrastructure recommendation was returned for this commit. Only the build files were checked.</p>;
   if (plan.needsAppChoice) return null; // The folder picker explains the next step, not a guessed system.
   const unique = (values: string[]) => [...new Set(values)].join(", ");
   const services = unique(plan.services.map(s => serviceKindLabel(s.kind)));
+  const variables = importConfiguration(plan.envVars, root, identity ? manifest : undefined, identity && draft?.identity === identity ? draft.id : undefined);
+  const missing = variables.filter(v => v.status === "Not in service draft");
+  const unknowns = new Set([...plan.unknowns, ...result.unknowns]);
   const count = (n: number, label: string) => `${n} ${label}${n === 1 ? "" : "s"}`;
   const stores = unique(plan.datastores.map(d => `${datastoreLabel(d.kind)}${d.supportedInV1 ? "" : " (keep external)"}`));
   return <section aria-label="Infrastructure recommendation" className="space-y-2 border-t border-line pt-3 text-[13px]">
     <h3 className="font-semibold text-ink">Infrastructure recommendation</h3>
-    <p className="break-words text-ink-mute">{plan.root === undefined ? "Repository-wide" : plan.root === "" ? "Root app" : `App folder: ${plan.root}`} · commit <code>{result.commitSha.slice(0, 12)}</code></p>
+    <p className="break-words text-ink-mute"><strong className="text-ink">{result.owner}/{result.repo}</strong>{branch && <> · {branch}</>} · {plan.root === undefined ? "Repository-wide" : plan.root === "" ? "Root app" : `App folder: ${plan.root}`} · commit <code>{result.commitSha.slice(0, 12)}</code></p>
     <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[max-content_1fr]">
       <dt className="text-ink-mute">Runtime signals</dt><dd className="text-ink">{services || "None identified. Confirm how the app runs."}</dd>
       <dt className="text-ink-mute">Data dependencies</dt><dd className="text-ink">{stores || "None identified. Confirm whether the app stores data."}</dd>
     </dl>
-    <p className="text-ink-mute">Continue imports one web service into your draft. No database is provisioned and nothing deploys. A new web service defaults to port 3000 unless you confirm the detected port. Check the health path separately in the draft.</p>
+    <div className="rounded-ctl border border-line bg-bg2 p-3">
+      <h4 className="font-medium text-ink">Before you deploy</h4>
+      {missing.length > 0 ? <p className="mt-1 break-words text-ink">{count(missing.length, "detected variable")} not in this service draft: <code>{missing.map(v => v.name).join(", ")}</code>.</p>
+        : <p className="mt-1 text-ink-mute">{variables.length ? "Review the draft status of each detected variable below." : "No variable names were detected. This does not prove the app needs none."}</p>}
+      <ul className="mt-1 list-disc space-y-1 pl-5 text-ink-mute">
+        {plan.services.some(s => s.kind === "web" && !s.healthPath) && <li>Choose a health endpoint so Zenith can tell when the app is serving.</li>}
+        {plan.services.some(s => s.kind === "web" && !s.port) && <li>Confirm the web service’s listening port.</li>}
+        {plan.datastores.length > 0 && <li>Choose where the data dependencies run and stage their connection details.</li>}
+        {(unknowns.size > 0 || plan.risks.length > 0) && <li>Static inspection left {count(unknowns.size, "unknown")} and {count(plan.risks.length, "risk flag")}. Check the repository’s runtime requirements.</li>}
+      </ul>
+    </div>
+    <p className="text-ink-mute">Review draft adds one web service to the working copy. No database is provisioned and nothing deploys. A new web service defaults to port 3000 unless you confirm the detected port. Only an explicit Deploy from the reviewed plan can start a deployment.</p>
     <details key={`${result.commitSha}:${plan.root ?? ""}`}>
       <summary className="cursor-pointer font-medium text-signal-text">Review services, configuration and open decisions</summary>
       <div className="mt-3 space-y-3">
@@ -434,10 +464,10 @@ function InfrastructureReview({ result }: { result: GithubInspection }) {
               {s.kind === "web" && ` · ${s.port ? `port ${s.port}` : "port not determined"} · health check ${s.healthPath ? "detected; verify in draft" : "not determined"}`}</li>
           )}</ul></section>}
         <section><h4 className="font-medium">Configuration to supply</h4>
-          {plan.envVars.length ? <ul className="list-disc pl-5">{plan.envVars.map(v =>
-            <li key={v.name}><code>{v.name}</code>{v.classification === "secret" ? " · secret" : " · configuration"}</li>
+          {variables.length ? <ul className="list-disc pl-5">{variables.map(v =>
+            <li key={v.name}><code>{v.name}</code>{v.classification === "secret" ? " · secret" : " · configuration"} · {v.status}</li>
           )}</ul> : <p>No variable names detected. Confirm the app configuration before deployment.</p>}
-          {plan.datastores.length > 0 && <p>For every data dependency, confirm where it runs and supply its connection separately.</p>}
+          <p>These are names read from source, not a list of proven requirements. Draft status does not check live values, secret availability or environment overrides.</p>
           {plan.migrations.length > 0 && <p>Migration tools detected: {unique(plan.migrations.map(m => toolLabel(m.tool)))}. Review migrations separately; none run during import.</p>}
         </section>
         <section><h4 className="font-medium">Open decisions</h4>

@@ -108,7 +108,7 @@ try {
     if not exists (select from pg_roles where rolname='service_role') then create role service_role nologin; end if;
   end $$;`);
   await admin.unsafe(`create database ${database}`);
-  for (const f of ["0001_system_of_record.sql","0027_product_flush_atomic.sql","0032_reviewed_deployment_outbox.sql"]) {
+  for (const f of ["0001_system_of_record.sql","0027_product_flush_atomic.sql","0032_reviewed_deployment_outbox.sql","0034_cancel_reviewed_hold.sql","0035_held_manifest_preflight.sql"]) {
     await db.unsafe(await readFile(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8"));
   }
   const version = (await db`show server_version`)[0].server_version;
@@ -144,6 +144,8 @@ try {
   if (process.argv.slice(2).includes("--with-queue")) {
     const { checkLocalQueue } = await import("./ops/fixtures/reviewed-queue/independent-sessions.mjs");
     await checkLocalQueue({ db, clientA, clientB, fixture, invoke, req });
+    const { checkHeldPreflightRaces } = await import("./ops/fixtures/reviewed-queue/held-preflight-races.mjs");
+    await checkHeldPreflightRaces({ db, clientA, clientB, fixture, invoke, req });
   }
 } finally {
   await Promise.allSettled([clientA.end({timeout:1}), clientB.end({timeout:1}), db.end({timeout:1})]);

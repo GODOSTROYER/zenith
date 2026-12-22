@@ -47,6 +47,7 @@ vi.mock("@/lib/supabase/route", () => ({
 }));
 
 const { db, flush, resetDb } = await import("@/lib/db/store");
+const { GET: deploymentHistoryGet } = await import("@/app/api/environments/[id]/deployments/route");
 const { GET: deploymentEventsGet } = await import("@/app/api/deployments/[id]/events/route");
 const { GET: deploymentGet } = await import("@/app/api/deployments/[id]/route");
 const { GET: healthGet } = await import("@/app/api/health/[envId]/route");
@@ -154,6 +155,27 @@ interface ErrorBody {
 beforeEach(() => {
   seed();
   session.user = ada;
+});
+
+describe("recorded release lookup", () => {
+  const lookup = (environment: string, revision: string) => call(deploymentHistoryGet, `/api/environments/${environment}/deployments?recorded=${revision}&limit=1`, { id: environment });
+  it("does not substitute a failed redeploy, newer attempt or a row with the wrong owner", async () => {
+    db().environments.find(e => e.id === "env-a")!.deployedRevisionId = "rev-dep-a";
+    db().deployments.push(
+      { ...deployment("later", "pa", "env-a"), createdAt: "2026-01-05" },
+      { ...deployment("failed", "pa", "env-a"), status: "failed", revisionId: "rev-dep-a", createdAt: "2026-01-04" },
+      { ...deployment("wrong-owner", "pb", "env-a"), revisionId: "rev-dep-a", createdAt: "2026-01-03" });
+    const match = await lookup("env-a", "rev-dep-a");
+    expect(match.status).toBe(200);
+    expect(await match.json()).toMatchObject({scope: {workspaceId: "ws-a", projectId: "pa", environmentId: "env-a", revisionId: "rev-dep-a"}, total: 1, deployments: [{id: "dep-a"}]});
+    expect(await (await lookup("env-a", "rev-later")).json()).toMatchObject({total: 0, deployments: []});
+    expect((await lookup("env-b", "rev-dep-b")).status).toBe(404);
+  });
+  it("returns no result if no revision is recorded or its successful run is missing", async () => {
+    expect(await (await lookup("env-a", "rev-dep-a")).json()).toMatchObject({total: 0, deployments: []});
+    db().environments.find(e => e.id === "env-a")!.deployedRevisionId = "unknown";
+    expect(await (await lookup("env-a", "unknown")).json()).toMatchObject({total: 0, deployments: []});
+  });
 });
 
 describe("recorded alert detail scope", () => {

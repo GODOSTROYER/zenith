@@ -174,8 +174,10 @@ export function EnvironmentCard({
               </p>
               <p className="mt-1 text-[12.5px] text-ink-mute">
                 {unusable
-                  ? `Deploys are refused right now — ${unusable}.`
-                  : "Preflight passed the last time this connection was checked."}
+                  ? `This target is unavailable: ${unusable}.`
+                  : connection.lastCheckedAt
+                    ? "The saved connection check passed. This is not a deployment or a live health check."
+                    : "No connection check is recorded."}
               </p>
             </>
           ) : (
@@ -248,7 +250,7 @@ export function EnvironmentCard({
         )}
       </div>
 
-      {form === "move" && (
+      {form === "move" && !gate(role, "env.setConnection") && (
         <MoveForm
           env={env}
           connections={connections}
@@ -261,7 +263,7 @@ export function EnvironmentCard({
         />
       )}
 
-      {form === "rename" && (
+      {form === "rename" && !gate(role, "env.update") && (
         <RenameForm
           env={env}
           provider={connection ? providerById.get(connection.provider) : undefined}
@@ -273,7 +275,7 @@ export function EnvironmentCard({
         />
       )}
 
-      {form === "clone" && (
+      {form === "clone" && !gate(role, "env.clone") && (
         <CloneForm
           env={env}
           onCancel={() => setForm(null)}
@@ -350,8 +352,8 @@ export function EnvironmentCard({
                 {env.policies.approvalRequired
                   ? "Deploys wait at “awaiting approval” until a human approves them."
                   : isProd
-                    ? "Any deploy applies to production straight away."
-                    : "Deploys apply as soon as they start."}
+                    ? "No extra environment approval is required. Review and release checks still apply."
+                    : "This environment does not require an extra approval. Other release checks still apply."}
               </p>
             </div>
           </div>
@@ -407,7 +409,7 @@ function DeployedState({
 
   return (
     <div>
-      <p className="text-[13px] font-medium text-ink-mute">Deployed revision</p>
+      <p className="text-[13px] font-medium text-ink-mute">Recorded deployment</p>
       {env.deployedRevisionId ? (
         <>
           <p className="mt-2 text-[13px] text-ink">
@@ -460,15 +462,12 @@ function DeployedState({
         </>
       ) : (
         <p className="mt-2 text-[13px] text-ink-mute">
-          Never deployed.{" "}
-          {deployment
-            ? `The last deployment here ${deployment.status === "failed" ? "failed" : `ended ${deployment.status}`}.`
-            : "Nothing has ever run in this environment."}
+          No deployed revision is recorded for this environment.
         </p>
       )}
       {deployment && deployment.revisionId !== env.deployedRevisionId && (
         <p className="mt-1.5 text-[12.5px] text-ink-mute">
-          A newer deployment is {deployment.status}. Watch it on the Deploys page.
+          Latest deployment attempt: {deployment.status}. See Deploys for its history.
         </p>
       )}
     </div>

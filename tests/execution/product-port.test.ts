@@ -100,6 +100,20 @@ const deploymentNow = (): Deployment => q.deployment(DEP)!;
 
 beforeEach(() => seed());
 
+describe("held product receipt is not an executable deployment", () => {
+  it("refuses input reads, partial progress and terminal projections without changing the serving revision", async () => {
+    seed({ deployments: [deployment({ executor: "workflow", guidedReviewHeld: true })], deployedRevisionId: REV1, activeDeploymentId: DEP });
+    await expect(port.loadContext({ ...base, revisionId: REV2 })).rejects.toMatchObject({ code: "deployment_not_found" });
+    await expect(port.loadContext({ workspaceId: WS, environmentId: ENVIRONMENT, revisionId: REV2 })).rejects.toMatchObject({ code: "revision_not_found" });
+    expect(await port.loadRevision({ workspaceId: WS, environmentId: ENVIRONMENT, revisionId: REV2 })).toBeNull();
+    await expect(port.recordStep({ ...base, step: "build", status: "running" })).rejects.toMatchObject({ code: "deployment_not_found" });
+    await expect(port.commitOutcome({ ...base, outcome: "succeeded" })).rejects.toMatchObject({ code: "deployment_not_found" });
+    expect(deploymentNow()).toMatchObject({ status: "planning", steps: [] });
+    expect(q.environment(ENVIRONMENT)).toMatchObject({ deployedRevisionId: REV1, activeDeploymentId: DEP });
+    expect(readEvents(DEP)).toEqual([]);
+  });
+});
+
 describe("loadContext", () => {
   it("returns workspace, project, environment (provider from the connection), the requested revision's manifest and the deployment", async () => {
     const ctx = await port.loadContext({ workspaceId: WS, environmentId: ENVIRONMENT, revisionId: REV2, deploymentId: DEP });

@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { createHash } from "node:crypto";
+import { githubImportIdentity } from "@/lib/sources/github/import-identity";
 import {
   id,
   ServiceKind,
@@ -85,7 +86,7 @@ manifestAction<AddService>({
         if (!source.dockerfile || !/^[a-f0-9]{40}$/.test(source.ref)) return refuse("Inspect the exact commit and Dockerfile again before importing.");
         source = { ...source, ...proof };
       } else if (source.ref !== branch) return refuse("Without an inspected build proof, the draft must use the selected branch.");
-      importId = "git-" + createHash("sha256").update(JSON.stringify([project.id, bindingId, branch, root])).digest("hex").slice(0,32);
+      importId = "git-" + createHash("sha256").update(githubImportIdentity(project.id, bindingId, branch, root)).digest("hex").slice(0,32);
       const existing = next.services.find(s => s.id === importId);
       if (existing) {
         const previous = existing.source;

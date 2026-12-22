@@ -125,10 +125,15 @@ function ownedDeployment(workspaceId: string, environmentId: string, deploymentI
   const d = q.deployment(deploymentId);
   const env = d ? q.environment(d.environmentId) : undefined;
   const project = env ? q.project(env.projectId) : undefined;
-  if (!d || d.environmentId !== environmentId || !project || project.workspaceId !== workspaceId) {
+  if (!d || d.guidedReviewHeld || d.environmentId !== environmentId || !project || project.workspaceId !== workspaceId) {
     throw new ProductNotFoundError("deployment_not_found", "The deployment was not found in this environment.");
   }
   return d;
+}
+
+// A held snapshot grants no executor capability, even when a caller supplies only the revision.
+function isHeldRevision(projectId: string, revisionId: string): boolean {
+  return db().deployments.some((d) => d.projectId === projectId && d.revisionId === revisionId && d.guidedReviewHeld === true);
 }
 
 function setDeploymentStatus(d: Deployment, status: DeploymentStatus, at: string): Promise<void> {
@@ -167,15 +172,15 @@ export function createProductPort(options: ProductPortOptions = {}): ProductPort
         const connection = q.connection(env.connectionId);
         if (!connection || connection.workspaceId !== workspaceId) throw new ProductNotFoundError("connection_not_found", "The environment's connection was not found in this workspace.");
 
+        if (deploymentId) ownedDeployment(workspaceId, environmentId, deploymentId);
         let revision: ProductRevision | undefined;
         const wanted = revisionId ?? env.deployedRevisionId;
         if (wanted) {
           const row = q.revision(wanted);
-          if (!row || row.projectId !== project.id) throw new ProductNotFoundError("revision_not_found", "The revision was not found in this project.");
+          if (!row || row.projectId !== project.id || isHeldRevision(project.id, wanted)) throw new ProductNotFoundError("revision_not_found", "The revision was not found in this project.");
           const manifest = (await revisionManifestAsync(wanted)) ?? row.manifest;
           revision = { id: row.id, number: row.number, manifest };
         }
-        if (deploymentId) ownedDeployment(workspaceId, environmentId, deploymentId);
         return {
           workspace: { id: workspace.id, name: workspace.name, slug: workspace.slug },
           project: { id: project.id, name: project.name, slug: project.slug },
@@ -202,7 +207,7 @@ export function createProductPort(options: ProductPortOptions = {}): ProductPort
         const project = env ? q.project(env.projectId) : undefined;
         if (!env || !project || project.workspaceId !== workspaceId) return null;
         const row = q.revision(revisionId);
-        if (!row || row.projectId !== project.id) return null;
+        if (!row || row.projectId !== project.id || isHeldRevision(project.id, revisionId)) return null;
         return { id: row.id, number: row.number, manifest: (await revisionManifestAsync(revisionId)) ?? row.manifest };
       }),
 

@@ -16,7 +16,7 @@ export function sandboxRetryRefusal(ctx: ActionContext, d: Deployment, env: Envi
   if (ctx.actor.type !== "user" || ctx.integration)
     return "An editor must review an immutable retry directly in Zenith.";
   const connection = q.connection(env.connectionId);
-  if (isPostgres() || isServerless() || connection?.provider !== "sandbox" || connection.workspaceId !== ctx.workspaceId ||
+  if (d.guidedReviewHeld || isPostgres() || isServerless() || connection?.provider !== "sandbox" || connection.workspaceId !== ctx.workspaceId ||
     connection.status !== "healthy" || d.executor === "workflow" || d.operationId)
     return "Retrying the same revision is only available on a healthy, local Sandbox connection. For other providers, review the saved draft and use the normal deployment workflow.";
   if (stage === "retry" ? d.status !== "failed" && d.status !== "cancelled" : d.status !== "awaiting_approval")

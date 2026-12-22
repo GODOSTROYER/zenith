@@ -4,6 +4,8 @@
  * that changes one is admin-gated before it is pressed.
  */
 import { useState } from "react";
+import Link from "next/link";
+import { isAwsBetaTarget } from "@/lib/beta/profile";
 import { Plug, Plus } from "lucide-react";
 import type { Role } from "@/lib/actions/core";
 import type { CloudConnection } from "@/lib/domain/types";
@@ -25,6 +27,7 @@ type Pending =
   | { kind: "disconnect"; connection: CloudConnection };
 
 export function ConnectionsSection({
+  awsOnly = false,
   connections,
   providers,
   providerById,
@@ -34,6 +37,7 @@ export function ConnectionsSection({
   projectId,
   refresh,
 }: {
+  awsOnly?: boolean;
   connections: CloudConnection[];
   providers: ProviderInfo[];
   providerById: Map<string, ProviderInfo>;
@@ -47,21 +51,28 @@ export function ConnectionsSection({
   const gate = useGate();
   const managedGate = gate(role, "connection.createZenith");
   const offerManaged =
-    providerById.has("zenith") && !connections.some((c) => c.provider === "zenith" && !c.revokedAt);
+    !awsOnly && providerById.has("zenith") && !connections.some((c) => c.provider === "zenith" && !c.revokedAt);
   const done = () => {
     setPending(null);
     refresh();
   };
 
-  if (error) return <ErrorNote error={error} />;
+  if (error) return <div role="alert" className="space-y-2"><ErrorNote error={error} /><Button onClick={refresh} size="sm">Retry connections</Button></div>;
   if (!loaded) return <Skeleton height={120} />;
 
   return (
     <div className="space-y-4">
+      {awsOnly && (
+        <Card title="Cloud accounts" subtitle="Choose a hosting account for the AWS private beta. Connecting an account does not deploy your project.">
+          <Link href="/workspace/cloud-accounts" className="text-sm font-semibold text-signal-text underline underline-offset-4">
+            Open cloud accounts
+          </Link>
+        </Card>
+      )}
       {connections.length === 0 ? (
         <Card>
           <p className="text-[13px] text-ink-mute">
-            No connections in this workspace. Environments fall back to the built-in sandbox.
+            No connection records in this workspace.
           </p>
         </Card>
       ) : (
@@ -70,6 +81,7 @@ export function ConnectionsSection({
             <ConnectionCard
               key={c.id}
               connection={c}
+              activationBlocked={awsOnly && !isAwsBetaTarget(c.provider)}
               unusable={unusableReason(c, providerById)}
               role={role}
               onChecked={refresh}
@@ -79,11 +91,11 @@ export function ConnectionsSection({
         </div>
       )}
 
-      <NewConnectionForm
+      {!awsOnly && <NewConnectionForm
         providers={providers.filter((p) => p.id !== "zenith")}
         role={role}
         onSubmit={(provider, input) => setPending({ kind: "create", provider, input })}
-      />
+      />}
 
       {offerManaged && (
         <Card
@@ -102,7 +114,7 @@ export function ConnectionsSection({
         </Card>
       )}
 
-      {pending?.kind === "zenith" && (
+      {!awsOnly && pending?.kind === "zenith" && (
         <ActionConfirm
           open
           onClose={() => setPending(null)}
@@ -116,7 +128,7 @@ export function ConnectionsSection({
         />
       )}
 
-      {pending?.kind === "create" && (
+      {!awsOnly && pending?.kind === "create" && (
         <ActionConfirm
           open
           onClose={() => setPending(null)}
@@ -151,12 +163,14 @@ export function ConnectionsSection({
 }
 
 function ConnectionCard({
+  activationBlocked,
   connection,
   unusable,
   role,
   onChecked,
   onDisconnect,
 }: {
+  activationBlocked: boolean;
   connection: CloudConnection;
   /** why environments cannot deploy through it, when that is the case */
   unusable: string | undefined;
@@ -166,7 +180,8 @@ function ConnectionCard({
 }) {
   const gate = useGate();
   const { run, busy } = useRunAction(onChecked);
-  const checkGate = gate(role, "connection.check");
+  const checkGate = gate(role, "connection.check") ??
+    (activationBlocked ? "Existing account shown for reference. This provider cannot be activated in the AWS beta." : undefined);
   const disconnectGate = gate(role, "connection.disconnect");
 
   return (
@@ -322,11 +337,11 @@ function NewConnectionForm({
       </div>
       <div className="mt-4 flex gap-2">
         <Button
-          disabled={!provider || provider.availability === "planned"}
+          disabled={!!createGate || !provider || provider.availability === "planned"}
           disabledReason={
-            !provider
+            createGate ?? (!provider
               ? "Pick a provider."
-              : `${provider.displayName} is planned, not implemented — connecting it would do nothing.`
+              : `${provider.displayName} is planned, not implemented — connecting it would do nothing.`)
           }
           onClick={() =>
             provider &&

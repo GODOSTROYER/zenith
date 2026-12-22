@@ -5,14 +5,19 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const SCOPE = "zenith.disposable-aws-canary.scope/v1";
-export const OBS = "zenith.disposable-aws-canary.observation/v1";
-export const REVIEW = "zenith.disposable-aws-canary.review/v1";
+export const SCOPE = "zenith.disposable-aws-canary.scope/v2";
+export const OBS = "zenith.disposable-aws-canary.observation/v2";
+export const REVIEW = "zenith.disposable-aws-canary.review/v2";
 const DAY = 24 * 60 * 60 * 1000;
 const LIMIT = 32 * 1024;
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const shape = (obj, keys) => isObject(obj) && Object.keys(obj).length === keys.length && keys.every(k => Object.hasOwn(obj, k));
 const id = (s) => typeof s === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,95}$/.test(s);
+const image = value => typeof value === "string" && /^sha256:[a-f0-9]{64}$/.test(value);
+const resourceKeys = v => Array.isArray(v) && v.length > 0 && v.length <= 128 &&
+  v.every(id) && new Set(v).size === v.length;
+const sameKeys = (actual, expected) => resourceKeys(actual) && actual.length === expected.length &&
+  actual.every(key => expected.includes(key));
 const positive = (n) => Number.isSafeInteger(n) && n > 0;
 const sha = (s) => typeof s === "string" && /^[a-f0-9]{64}$/.test(s);
 const git = (s) => typeof s === "string" && /^[a-f0-9]{40}$/.test(s);
@@ -39,6 +44,8 @@ export function template() {
   return {
     format: SCOPE, purpose: "disposable-canary-only", dataProfile: "stateless", approvalId: null,
     runId: null, releaseCommit: null, releaseReceiptSha256: null, resourcePlanSha256: null, awsAccountId: null, region: null, workspaceId: null, environmentId: null,
+    projectId: null, ownershipMode: null, targetBindingId: null, targetBindingVersion: null, edgeObserverId: null,
+    candidateImageDigest: null, rollbackImageDigest: null, rollbackConfigDigest: null, expectedResourceKeys: [],
     serviceId: null, origin: null, sourceDatabaseId: null, restoreCopyId: null, candidateRevision: null, rollbackRevision: null, operator: null, reviewer: null,
     stopOwner: null, cleanupOwner: null, windowStart: null, windowEnd: null, ceilingUsdCents: null, maxActiveOperations: null,
   };
@@ -48,20 +55,26 @@ function validateScope(s, now) {
       !["stateless", "postgres-restore-copy"].includes(s.dataProfile)) return "scope-format";
   if (s.dataProfile === "stateless" ? s.sourceDatabaseId !== null || s.restoreCopyId !== null
     : !id(s.sourceDatabaseId) || !id(s.restoreCopyId) || s.sourceDatabaseId === s.restoreCopyId) return "scope-database";
-  const fields = ["approvalId","runId","workspaceId","environmentId","serviceId","candidateRevision","rollbackRevision",
+  const fields = ["approvalId","runId","workspaceId","projectId","environmentId","serviceId","edgeObserverId","targetBindingId","candidateRevision","rollbackRevision",
     "operator","reviewer","stopOwner","cleanupOwner"];
   if (!fields.every(k => id(s[k])) || s.operator.toLowerCase() === s.reviewer.toLowerCase() ||
       s.candidateRevision === s.rollbackRevision || !git(s.releaseCommit) || !sha(s.releaseReceiptSha256) || !sha(s.resourcePlanSha256) || !publicOrigin(s.origin) ||
       typeof s.awsAccountId !== "string" || !/^(?!0{12}$)\d{12}$/.test(s.awsAccountId) ||
       typeof s.region !== "string" || !/^[a-z]{2}(?:-[a-z]+)+-[1-9]\d*$/.test(s.region) ||
-      !positive(s.ceilingUsdCents) || !positive(s.maxActiveOperations)) return "scope-values";
+      !["customer-owned","zenith-managed"].includes(s.ownershipMode) || !positive(s.targetBindingVersion) ||
+      !image(s.candidateImageDigest) || !image(s.rollbackImageDigest) || !sha(s.rollbackConfigDigest) ||
+      !resourceKeys(s.expectedResourceKeys) || !positive(s.ceilingUsdCents) || !positive(s.maxActiveOperations)) return "scope-values";
   const start = when(s.windowStart), end = when(s.windowEnd);
   if (!Number.isFinite(now) || !Number.isFinite(start) || !Number.isFinite(end) || end <= start || end-start > DAY ||
       now < start || now >= end) return "scope-window";
   return null;
 }
-const https = (s, revision) => ({ finalOrigin: s.origin, tlsVerified: true, httpStatus: 200, followedRedirects: 0, servedRevision: revision });
-const target = s => Object.fromEntries(["runId","releaseCommit","awsAccountId","region","workspaceId","environmentId","serviceId"].map(k => [k,s[k]]));
+// The named operator records the trusted gateway's independently cross-checked
+// routing decision, not a revision header/body controlled by the workload.
+const https = (s, revision, imageDigest) => ({ finalOrigin:s.origin, tlsVerified:true,
+  httpStatus:200, followedRedirects:0, servedRevision:revision, servedImageDigest:imageDigest,
+  identitySource:"gateway-release-binding", edgeObserverId:s.edgeObserverId });
+const target = s => Object.fromEntries(["runId","releaseCommit","awsAccountId","region","workspaceId","projectId","environmentId","serviceId","ownershipMode","targetBindingId","targetBindingVersion"].map(k => [k,s[k]]));
 const zeroDrain = {queuedOperations:0, runningOperations:0, queuedRunnerJobs:0, activeRunnerJobs:0};
 // Facts are small, normalized readbacks, not an executable plan. No secret, free-form logs or response bodies.
 const CHECKS = {
@@ -69,9 +82,9 @@ const CHECKS = {
     access:"invite-only", data:"synthetic-only", maxActiveOperations:s.maxActiveOperations,
     quotaAtLimit:"refused-before-claim", maxAppInstances:1, resourcePlanSha256:s.resourcePlanSha256, stopBudgetUsdCents:s.ceilingUsdCents, budgetAlert:"routed", stopOwner:s.stopOwner,
   }) },
-  baseline: { source:"external-https", after:["controls"], facts:(f,s) => same(f,https(s,s.rollbackRevision)) },
-  provider: { source:"aws-resource-readback", after:["baseline"], facts:(f,s) => same(f,{ state:"ready", revision:s.candidateRevision, runningAppInstances:1 }) },
-  https: { source:"external-https", after:["provider"], facts:(f,s) => same(f,https(s,s.candidateRevision)) },
+  baseline: { source:"external-https", after:["controls"], facts:(f,s) => same(f,https(s,s.rollbackRevision,s.rollbackImageDigest)) },
+  provider: { source:"aws-resource-readback", after:["baseline"], facts:(f,s) => same(f,{ state:"ready", revision:s.candidateRevision, imageDigest:s.candidateImageDigest, runningAppInstances:1 }) },
+  https: { source:"external-https", after:["provider"], facts:(f,s) => same(f,https(s,s.candidateRevision,s.candidateImageDigest)) },
   database: { source:"disposable-postgres-readback", after:["provider"], facts:(f,s) =>
     shape(f,["sourceDatabaseId","restoredCopyId","seedFingerprint","readbackFingerprint","sourceBindingUnchanged"]) &&
     f.sourceDatabaseId === s.sourceDatabaseId && f.restoredCopyId === s.restoreCopyId &&
@@ -84,12 +97,12 @@ const CHECKS = {
       mode:f.mode, newDispatch:"refused-before-claim", drained:true, ...zeroDrain,
     }) },
   rollback: { source:"rollback-and-external-https", after:["pause"], facts:(f,s) => same(f,{
-    fromRevision:s.candidateRevision, targetRevision:s.rollbackRevision, providerRevision:s.rollbackRevision, ...https(s,s.rollbackRevision),
+    fromRevision:s.candidateRevision, targetRevision:s.rollbackRevision, providerRevision:s.rollbackRevision, providerImageDigest:s.rollbackImageDigest, restoredConfigDigest:s.rollbackConfigDigest, retainedSecretVersions:"resolved-exactly", ...https(s,s.rollbackRevision,s.rollbackImageDigest),
   }) },
   cleanup: { source:"operator-inventory-readback", after:["rollback"], facts:(f,s) =>
-    shape(f,["scope","cleanupOwner","remainingBillableResources","unknownResources","accruedUsdCents","costAsOf","postWindowCostOwner"]) &&
+    shape(f,["scope","cleanupOwner","absentResourceKeys","remainingBillableResources","unknownResources","accruedUsdCents","costAsOf","postWindowCostOwner"]) &&
     f.scope === "approved-account-region-and-global-dependencies" && f.cleanupOwner === s.cleanupOwner &&
-    f.remainingBillableResources === 0 && f.unknownResources === 0 && Number.isSafeInteger(f.accruedUsdCents) &&
+    sameKeys(f.absentResourceKeys,s.expectedResourceKeys) && f.remainingBillableResources === 0 && f.unknownResources === 0 && Number.isSafeInteger(f.accruedUsdCents) &&
     f.accruedUsdCents >= 0 && f.accruedUsdCents < s.ceilingUsdCents && f.postWindowCostOwner === s.cleanupOwner &&
     when(f.costAsOf) >= when(s.windowStart) },
 };

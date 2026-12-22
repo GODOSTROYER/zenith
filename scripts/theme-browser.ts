@@ -1,10 +1,12 @@
 /** Production theme gate. Build first, then npm run test:themes.
+ * For just the real open/closed landing states, run npm run test:themes -- --landing-only.
  * Uses the existing local demo and seed script in an isolated temporary store.
  * A missing browser or a failed check is a failure, never a skipped green gate.
  * Screenshots and JSON are retained for review; no deployment or auth is mocked.
  */
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -24,7 +26,7 @@ const COLORS = {
   amoled: { canvas: "rgb(0, 0, 0)", panel: "rgb(15, 14, 13)", ink: "rgb(232, 230, 227)", accent: "rgb(255, 94, 30)" },
 };
 // The landing page is outside the product shell and keeps its own palette.
-const LANDING = { ground: "rgb(8, 9, 13)", amoledPanel: "rgb(17, 19, 15)", amoledInk: "rgb(230, 230, 223)", amoledCard: "rgb(8, 9, 8)", card: "rgb(255, 208, 185)" };
+const LANDING = { ground: "rgb(8, 9, 13)", amoledPanel: "rgb(17, 19, 15)", amoledInk: "rgb(230, 230, 223)" };
 const VIEWPORTS = { desktop: { width: 1440, height: 1000 }, mobile: { width: 390, height: 844 } };
 const MISSING_ROUTE = "/__theme-verification-missing-page";
 const ROUTES = ["/overview", "/p/atlas", "/p/atlas/source", "/p/atlas/observe", "/p/atlas/navigator",
@@ -531,7 +533,7 @@ async function loadingChecks(page: Page, theme: Theme, label: string) {
   });
 }
 
-async function landingChecks(page: Page, theme: Theme, label: string) {
+async function landingChecks(page: Page, theme: Theme, label: string, intakeOpen: boolean) {
   // The local demo resolves /api/me to a workspace CTA. Hold its real response
   // to exercise the existing visitor/loading dialog; never replace auth data.
   let release!: () => void;
@@ -539,23 +541,46 @@ async function landingChecks(page: Page, theme: Theme, label: string) {
   const identity = /\/api\/me(?:\?|$)/;
   await page.route(identity, async (route) => { await gate; await route.continue(); });
   try {
-    await check(`${label}/landing-bento`, page, async () => {
-      await rendered(page, "/"); await themeApplied(page, theme);
-      const card = page.locator("#before[data-bento]");
-      const proposed = card.getByRole("button", { name: /^Proposed/ });
-      await proposed.click();
-      assert.equal(await proposed.getAttribute("aria-pressed"), "true");
-      assert((await card.getByRole("button", { name: /proposed addition/ }).count()) > 0);
-      await card.scrollIntoViewIfNeeded();
-      assert(await page.evaluate(() => scrollY > 100), "Below-fold bento must be in view");
-      assert.equal(await card.evaluate((el) => getComputedStyle(el).backgroundColor), theme === "amoled" ? LANDING.amoledCard : LANDING.card);
+    await check(`${label}/landing-${intakeOpen ? "open" : "closed"}-visitor-load`, page, async () => {
+      await rendered(page, "/");
+      await themeApplied(page, theme);
+      // The V2 runtime adds pf-js once it installs the Plan first interaction.
+      await page.locator("#plan-first.pf-js").waitFor({ state: "attached" });
+    });
+    if (!results.at(-1)?.ok) return;
+
+    if (!intakeOpen) await check(`${label}/landing-plan-keyboard`, page, async () => {
+      const tabs = page.getByRole("tablist", { name: "How a change reaches production" });
+      const infra = tabs.getByRole("tab", { name: "Infrastructure plan" });
+      const cost = tabs.getByRole("tab", { name: "Cost preview" });
+      const rollback = tabs.getByRole("tab", { name: "Rollbacks" });
+      await tabs.scrollIntoViewIfNeeded();
+      await infra.focus();
+      await infra.press("ArrowRight");
+      assert.equal(await cost.getAttribute("aria-selected"), "true");
+      assert(await cost.evaluate((el) => document.activeElement === el), "ArrowRight must move focus");
+      await page.getByRole("tabpanel", { name: "Cost preview" }).getByRole("heading", { name: "Know the cost before you ship" }).waitFor();
+      await cost.press("End");
+      assert.equal(await rollback.getAttribute("aria-selected"), "true");
+      assert.equal(await tabs.getByRole("tab", { selected: true }).count(), 1);
+      const example = page.getByRole("tabpanel", { name: "Rollbacks" }).getByText("Example rollout complete.", { exact: true });
+      await example.waitFor();
+      assert(await example.isVisible(), "Illustration must be labeled as an example");
     }, true);
-    await check(`${label}/landing-visitor-loading-dialog`, page, async () => {
+    await check(`${label}/landing-visitor-${intakeOpen ? "open-dialog" : "closed-intake"}`, page, async () => {
       await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
-      const trigger = page.locator('a[data-waitlist-trigger]:visible').first();
-      // Before React attaches, the trigger is a plain link to /waitlist.
-      const handle = await trigger.elementHandle();
-      await page.waitForFunction((el) => !!el && Object.keys(el).some((key) => key.startsWith("__reactProps$")), handle);
+      const trigger = page.locator('a[data-zenith-cta][href="/waitlist"]:visible').first();
+      if (!intakeOpen) {
+        assert.match(await trigger.innerText(), /Check early access/);
+        assert.equal(await trigger.getAttribute("aria-haspopup"), null);
+        await trigger.click();
+        await page.waitForURL((url) => url.pathname === "/waitlist");
+        await page.getByText(/New sign-ups are paused/).waitFor();
+        assert.equal(await page.getByRole("textbox", { name: /^Email$/ }).count(), 0);
+        assert.equal(await page.locator("dialog:modal").count(), 0);
+        return;
+      }
+      assert.equal(await trigger.getAttribute("aria-haspopup"), "dialog");
       await trigger.click();
       const dialog = page.locator("dialog:modal");
       await dialog.waitFor(); await withinViewport(dialog);
@@ -573,8 +598,8 @@ async function landingChecks(page: Page, theme: Theme, label: string) {
     }, true);
   } finally {
     await page.keyboard.press("Escape").catch(() => {});
-    const resumed = page.waitForResponse(identity, { timeout: 5000 }).catch(() => undefined);
-    release(); await resumed; await page.unroute(identity);
+    release();
+    await page.unrouteAll({ behavior: "wait" });
   }
 }
 
@@ -619,6 +644,15 @@ async function child(args: string[], env: NodeJS.ProcessEnv) {
   });
 }
 
+async function stopServer(server?: ChildProcess) {
+  if (!server || server.exitCode !== null || server.signalCode !== null || !server.pid) return;
+  await new Promise<void>((resolve) => {
+    const timeout = setTimeout(() => server.kill("SIGKILL"), 3000);
+    server.once("exit", () => { clearTimeout(timeout); resolve(); });
+    server.kill("SIGTERM");
+  });
+}
+
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "zenith-theme-"));
@@ -631,61 +665,68 @@ async function main() {
     const env: NodeJS.ProcessEnv = { ...process.env, ZENITH_DATA: data, ZENITH_STORE: "file", ZENITH_FAST: "1", ZENITH_AGENT_CONTROL: "0", NODE_ENV: "production", ZENITH_DEMO_MODE: "1",
       NEXT_PUBLIC_SUPABASE_URL: "", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "", NEXT_PUBLIC_SUPABASE_ANON_KEY: "", SUPABASE_SERVICE_ROLE_KEY: "" };
     delete env.ZENITH_HOSTED_STORE;
-    await child(["--import", "tsx", "scripts/seed.ts"], env);
-    const socket = net.createServer();
-    await new Promise<void>((resolve, reject) => { socket.once("error", reject); socket.listen(0, "127.0.0.1", resolve); });
-    const port = (socket.address() as net.AddressInfo).port;
-    await new Promise<void>((resolve) => socket.close(() => resolve()));
-    base = `http://127.0.0.1:${port}`;
-    const application = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)], { env, stdio: ["ignore", "pipe", "pipe"] });
-    server = application;
-    let startupError: Error | undefined;
-    application.once("error", (error) => { startupError = error; });
-    application.stdout.on("data", (chunk) => { serverLog += chunk; }); application.stderr.on("data", (chunk) => { serverLog += chunk; });
-    const deadline = Date.now() + 60_000;
-    for (;;) {
-      assert(!startupError && application.exitCode === null, `Production server exited: ${startupError ?? serverLog}`);
-      try { if ((await fetch(base + "/login", { signal: AbortSignal.timeout(2000) })).ok) break; } catch { /* Starting. */ }
-      assert(Date.now() < deadline, `Production server did not become ready: ${serverLog}`);
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-    const bootstrap = await fetch(base + "/api/bootstrap");
-    assert(bootstrap.ok && (await bootstrap.json()).auth?.configured === false,
-      "Build this gate's app without NEXT_PUBLIC_SUPABASE_* keys; it exercises the existing local demo");
-    for (const [device, viewport] of Object.entries(VIEWPORTS)) for (const theme of Object.keys(THEMES) as Theme[]) {
-      const context = await chrome.newContext({ viewport, reducedMotion: "reduce", colorScheme: "light", hasTouch: device === "mobile" });
-      const page = await context.newPage(); observe(page);
-      const label = `${device}/${theme}`;
-      await check(`${label}/select-persist`, page, async () => {
-        await rendered(page, "/login"); await choose(page, THEMES[theme]); await themeApplied(page, theme);
-        assert.equal(await page.evaluate(() => localStorage.getItem("zenith-theme")), theme);
-        await page.reload({ waitUntil: "domcontentloaded" }); await themeApplied(page, theme);
-        await page.getByRole("link", { name: "Continue in demo mode", exact: true }).click();
-        await page.waitForURL(base + "/overview"); await themeApplied(page, theme);
-      });
-      await prepaint(context, theme, label);
-      for (const route of ROUTES) await check(`${label}/${route === "/" ? "landing" : route.slice(1)}`, page, async () => {
-        if (route === "/integrations" || route === "/invite") await unavailableDemoRoute(page, route);
-        else await rendered(page, route);
-        await themeApplied(page, theme);
-        assert.equal(await page.locator("select:not([data-select-native]):visible").count(), 0, "Application dropdowns must use the themed UI");
-      }, SHOTS.has(route));
-      await interactions(page, theme, label, device === "mobile");
-      await landingChecks(page, theme, label);
-      if (device === "desktop" && theme === "amoled") await syncChecks(context);
-      const pageErrors = unexpected(page);
-      results.push({ name: `${label}/console-health`, ok: pageErrors.length === 0, detail: pageErrors.map((entry) => `${entry.text} ${entry.url ?? entry.stack ?? ""}`).join("\n") || undefined });
-      await context.close();
+    for (const intakeOpen of [false, true]) {
+      // Exercise actual server-side flags on separate loopback processes and stores.
+      // No auth data is fabricated; neither path submits the waitlist form.
+      const serverEnv = { ...env, ZENITH_DATA: path.join(data, intakeOpen ? "open" : "closed"),
+        ZENITH_WAITLIST_ENABLED: intakeOpen ? "1" : "0", ZENITH_WAITLIST_RATE_LIMIT_SECRET: randomUUID() };
+      fs.mkdirSync(serverEnv.ZENITH_DATA, { recursive: true });
+      await child(["--import", "tsx", "scripts/seed.ts"], serverEnv);
+      const socket = net.createServer();
+      await new Promise<void>((resolve, reject) => { socket.once("error", reject); socket.listen(0, "127.0.0.1", resolve); });
+      const port = (socket.address() as net.AddressInfo).port;
+      await new Promise<void>((resolve) => socket.close(() => resolve()));
+      base = `http://127.0.0.1:${port}`;
+      const application = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)], { env: serverEnv, stdio: ["ignore", "pipe", "pipe"] });
+      server = application;
+      let startupError: Error | undefined;
+      application.once("error", (error) => { startupError = error; });
+      application.stdout.on("data", (chunk) => { serverLog += chunk; }); application.stderr.on("data", (chunk) => { serverLog += chunk; });
+      const deadline = Date.now() + 60_000;
+      for (;;) {
+        assert(!startupError && application.exitCode === null, `Production server exited: ${startupError ?? serverLog}`);
+        try { if ((await fetch(base + "/login", { signal: AbortSignal.timeout(2000) })).ok) break; } catch { /* Starting. */ }
+        assert(Date.now() < deadline, `Production server did not become ready: ${serverLog}`);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      const bootstrap = await fetch(base + "/api/bootstrap");
+      assert(bootstrap.ok && (await bootstrap.json()).auth?.configured === false,
+        "Build this gate's app without NEXT_PUBLIC_SUPABASE_* keys; it exercises the existing local demo");
+      for (const [device, viewport] of Object.entries(VIEWPORTS)) for (const theme of Object.keys(THEMES) as Theme[]) {
+        const context = await chrome.newContext({ viewport, reducedMotion: "reduce", colorScheme: "light", hasTouch: device === "mobile" });
+        const page = await context.newPage(); observe(page);
+        const label = `${device}/${theme}`;
+        const full = !intakeOpen && !process.argv.includes("--landing-only");
+        await check(`${label}/${intakeOpen ? "open" : "closed"}-select-persist`, page, async () => {
+          await rendered(page, "/login"); await choose(page, THEMES[theme]); await themeApplied(page, theme);
+          assert.equal(await page.evaluate(() => localStorage.getItem("zenith-theme")), theme);
+          await page.reload({ waitUntil: "domcontentloaded" }); await themeApplied(page, theme);
+          if (!full) return;
+          await page.getByRole("link", { name: "Continue in demo mode", exact: true }).click();
+          await page.waitForURL(base + "/overview"); await themeApplied(page, theme);
+        });
+        if (full) await prepaint(context, theme, label);
+        if (full) for (const route of ROUTES) await check(`${label}/${route === "/" ? "landing" : route.slice(1)}`, page, async () => {
+          if (route === "/integrations" || route === "/invite") await unavailableDemoRoute(page, route);
+          else await rendered(page, route);
+          await themeApplied(page, theme);
+          assert.equal(await page.locator("select:not([data-select-native]):visible").count(), 0, "Application dropdowns must use the themed UI");
+        }, SHOTS.has(route));
+        if (full) await interactions(page, theme, label, device === "mobile");
+        await landingChecks(page, theme, label, intakeOpen);
+        if (full && device === "desktop" && theme === "amoled") await syncChecks(context);
+        const pageErrors = unexpected(page);
+        results.push({ name: `${label}/${intakeOpen ? "open" : "closed"}-console-health`, ok: pageErrors.length === 0, detail: pageErrors.map((entry) => `${entry.text} ${entry.url ?? entry.stack ?? ""}`).join("\n") || undefined });
+        await context.close();
+      }
+      await stopServer(server);
+      server = undefined;
     }
   } catch (error) {
     results.push({ name: "environment", ok: false, detail: String(error) });
   } finally {
     await chrome?.close();
-    if (server && server.exitCode === null) await new Promise<void>((resolve) => {
-      const timeout = setTimeout(() => server?.kill("SIGKILL"), 3000);
-      server!.once("exit", () => { clearTimeout(timeout); resolve(); });
-      server!.kill("SIGTERM");
-    });
+    await stopServer(server);
     fs.writeFileSync(path.join(OUT, "server.log"), serverLog);
     fs.writeFileSync(path.join(OUT, "results.json"), JSON.stringify({ date: new Date().toISOString(), browser: "installed Chromium via playwright-core", viewports: VIEWPORTS, results, console: consoleLog,
       limitations: ["Seeded local demo; authenticated Supabase/OAuth and hosted runtime details are not exercised.", "Screenshots are evidence for human review, not a pixel-diff baseline."] }, null, 2));

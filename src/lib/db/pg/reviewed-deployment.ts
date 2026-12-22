@@ -1,8 +1,8 @@
 /**
  * Product Postgres held reviewed-deployment reservation (migration 0032).
  *
- * There is deliberately no action / route / worker consumer wired to this
- * port. The guided beta still refuses every AWS proposal and dispatch. This
+ * The explicit, opt-in deploy.reserveReviewed action writes a held receipt.
+ * No worker starts from that receipt; the AWS proposal/dispatch guard is unchanged. This
  * module owns state at the product authority, not the platform broker.
  */
 import { z } from "zod";
@@ -33,6 +33,10 @@ const HoldRequest = z.strictObject({
   /** Null is an exact-identity lookup; SQL must never reserve from it. */
   witness: Witness.nullable(),
 });
+// Migration 0032 returns outcome "held" for a replay of an accepted command,
+// using its current ledger state. Never turn a cancelled tombstone into a
+// successful new hold (or reallocate a different operation).
+const CancelledReplay = z.strictObject({ outcome: z.literal("held"), state: z.literal("cancelled"), replayed: z.literal(true), deploymentId: Id, revisionId: Id, revisionNumber: z.number().int().positive() });
 const HoldResponse = z.discriminatedUnion("outcome", [
   z.strictObject({ outcome: z.literal("held"), state: z.literal("held"), replayed: z.boolean(), deploymentId: Id, revisionId: Id, revisionNumber: z.number().int().positive() }),
   z.strictObject({ outcome: z.enum(["denied", "invalid_input", "stale_review", "environment_busy", "target_unavailable", "unavailable"]) }),
@@ -40,6 +44,7 @@ const HoldResponse = z.discriminatedUnion("outcome", [
 
 export type ReviewedDeployHoldRequest = z.infer<typeof HoldRequest>;
 export type ReviewedDeployHoldReceipt = z.infer<typeof HoldResponse>
+  | { outcome: "cancelled"; deploymentId: string; revisionId: string; revisionNumber: number; replayed: true }
   | { outcome: "unconfirmed" };
 type HoldRpc = (request: ReviewedDeployHoldRequest) => Promise<unknown>;
 
@@ -48,7 +53,13 @@ export async function writeReviewedDeployHold(request: ReviewedDeployHoldRequest
   const input = HoldRequest.safeParse(request);
   if (!input.success) return { outcome: "invalid_input" };
   try {
-    const response = HoldResponse.safeParse(await rpc(input.data));
+    const raw = await rpc(input.data);
+    const terminal = CancelledReplay.safeParse(raw);
+    if (terminal.success) {
+      const { deploymentId, revisionId, revisionNumber } = terminal.data;
+      return { outcome: "cancelled", deploymentId, revisionId, revisionNumber, replayed: true };
+    }
+    const response = HoldResponse.safeParse(raw);
     return response.success ? response.data : { outcome: "unconfirmed" };
   } catch {
     return { outcome: "unconfirmed" };

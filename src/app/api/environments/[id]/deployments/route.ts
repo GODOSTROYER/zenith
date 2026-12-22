@@ -5,6 +5,7 @@
  * a hardcoded 50-row cap; this is the REST route that replaces it.
  *
  *   ?limit=50            1..200 (default 50)
+ *   ?recorded=<revision id>  only successful runs for the current recorded pointer
  *   ?cursor=<offset>     `nextCursor` from the previous page
  *   ?status=live         "live" | "terminal" | comma-separated DeploymentStatus
  */
@@ -44,8 +45,12 @@ export const GET = route<{ id: string }>(async (req, { id }) => {
       "Pick an environment from the project's environment switcher, or create one in Settings → Environments."
     );
 
+  const workspaceId = requireWorkspace().id;
+  const recorded = req.nextUrl.searchParams.get("recorded");
   const wanted = statusFilter(req.nextUrl.searchParams.get("status"));
-  const all = q.deploymentsOf(env.id).filter((d) => !wanted || wanted.has(d.status));
+  const all = q.deploymentsOf(env.id).filter((d) => d.projectId === env.projectId &&
+    (!wanted || wanted.has(d.status)) &&
+    (recorded === null || (Boolean(recorded) && env.deployedRevisionId === recorded && d.revisionId === recorded && d.status === "succeeded")));
   const limit = Math.min(Math.max(intParam(req, "limit", 50), 1), 200);
   const offset = Math.max(intParam(req, "cursor", 0), 0);
   const deployments = all.slice(offset, offset + limit);
@@ -53,6 +58,7 @@ export const GET = route<{ id: string }>(async (req, { id }) => {
 
   return {
     deployments,
+    ...(recorded !== null ? { scope: { workspaceId, projectId: env.projectId, environmentId: env.id, revisionId: env.deployedRevisionId ?? null } } : {}),
     /** total matching the filter, so the UI can say "50 of 214" honestly */
     total: all.length,
     nextCursor: next < all.length ? String(next) : undefined,

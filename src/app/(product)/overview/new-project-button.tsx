@@ -56,10 +56,15 @@ export function NewProjectButton({ size = "md", className }: { size?: "md" | "lg
 }
 
 /** Start from a repository without making new users find the first-service submenu. */
-export function ImportGithubButton({ size = "md" }: { size?: "md" | "lg" }) {
+export function useGithubImportAccess(): "checking" | "allowed" | "restricted" {
   const boot = useShellOptional()?.boot;
-  const allowed = Boolean(boot && isWorkspaceAdmin(boot.role, boot.auth?.configured ?? true));
+  if (!boot) return "checking";
+  return isWorkspaceAdmin(boot.role, boot.auth?.configured ?? true) ? "allowed" : "restricted";
+}
+
+export function ImportGithubButton({ size = "md", primary = false }: { size?: "md" | "lg"; primary?: boolean }) {
+  const access = useGithubImportAccess();
   const icon = <GitBranch aria-hidden="true" className="h-4 w-4" />;
-  if (!allowed) return <Button size={size} icon={icon} disabled disabledReason={boot ? NON_ADMIN_REASON : "Loading your workspace…"}>Import from GitHub</Button>;
-  return <Link href={GITHUB_PROJECT_IMPORT_HREF} className={cx("ui-button inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-ctl border border-line bg-bg2 font-semibold text-ink hover:bg-inset", SIZES[size])}>{icon}Import from GitHub</Link>;
+  if (access !== "allowed") return <Button size={size} icon={icon} disabled disabledReason={access === "checking" ? "Loading your workspace…" : NON_ADMIN_REASON}>Import from GitHub</Button>;
+  return <Link href={GITHUB_PROJECT_IMPORT_HREF} className={cx(primary ? PRIMARY_LINK : "ui-button inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-ctl border border-line bg-bg2 font-semibold text-ink hover:bg-inset", SIZES[size])}>{icon}Import from GitHub</Link>;
 }

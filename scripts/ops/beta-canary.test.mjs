@@ -20,28 +20,30 @@ function bundle(t, options = {}) {
     rmdirSync(dir);
   });
   const s = { ...template(), approvalId:"test-approval", runId:"run-local", releaseCommit:"a".repeat(40), releaseReceiptSha256:"1".repeat(64), resourcePlanSha256:"2".repeat(64),
+    projectId:"project-pilot", ownershipMode:"customer-owned", targetBindingId:"conn-a", targetBindingVersion:2, edgeObserverId:"edge-a",
+    candidateImageDigest:"sha256:"+"2".repeat(64), rollbackImageDigest:"sha256:"+"1".repeat(64), rollbackConfigDigest:"4".repeat(64), expectedResourceKeys:["service.web","route.public"],
     awsAccountId:"111111111111", region:"ap-south-1", workspaceId:"ws-pilot", environmentId:"env-pilot",
     serviceId:"portfolio", origin:"https://canary.zenith-unit.net", candidateRevision:"r2", rollbackRevision:"r1",
     operator:"operator-a", reviewer:"reviewer-b", stopOwner:"stop-c", cleanupOwner:"cleanup-d",
     windowStart:at(0), windowEnd:at(180), ceilingUsdCents:1000, maxActiveOperations:1, ...options.scope };
   const pins = {scopeFile:join(dir,"scope.json"),evidenceDir:dir,scopeDigest:store("scope",s)};
   const target = {runId:s.runId, releaseCommit:s.releaseCommit, awsAccountId:s.awsAccountId, region:s.region,
-    workspaceId:s.workspaceId, environmentId:s.environmentId, serviceId:s.serviceId};
-  const probe = rev => ({finalOrigin:s.origin, tlsVerified:true, httpStatus:200, followedRedirects:0, servedRevision:rev});
+    workspaceId:s.workspaceId, projectId:s.projectId, environmentId:s.environmentId, serviceId:s.serviceId, ownershipMode:s.ownershipMode, targetBindingId:s.targetBindingId, targetBindingVersion:s.targetBindingVersion};
+  const probe = rev => ({finalOrigin:s.origin, tlsVerified:true, httpStatus:200, followedRedirects:0, servedRevision:rev, servedImageDigest:rev==="r1"?s.rollbackImageDigest:s.candidateImageDigest, identitySource:"gateway-release-binding", edgeObserverId:s.edgeObserverId});
   const facts = {
     controls:["operator-control-readback",{access:"invite-only",data:"synthetic-only",maxActiveOperations:1,quotaAtLimit:"refused-before-claim",
       maxAppInstances:1,resourcePlanSha256:s.resourcePlanSha256,stopBudgetUsdCents:1000,budgetAlert:"routed",stopOwner:"stop-c"}],
     baseline:["external-https",probe("r1")],
-    provider:["aws-resource-readback",{state:"ready",revision:"r2",runningAppInstances:1}],
+    provider:["aws-resource-readback",{state:"ready",revision:"r2",imageDigest:s.candidateImageDigest,runningAppInstances:1}],
     https:["external-https",probe("r2")],
     database:["disposable-postgres-readback",{sourceDatabaseId:"db-a",restoredCopyId:"db-copy",seedFingerprint:"a".repeat(64),
       readbackFingerprint:"a".repeat(64),sourceBindingUnchanged:true}],
     telemetry:["operator-monitor-readback",{revision:"r2",matchingLogEvents:2,healthySamples:3,alertDelivery:"delivered-and-acknowledged",acknowledgedBy:"stop-c"}],
     pause:["zenith-ops-readback",{mode:"dispatch_paused",newDispatch:"refused-before-claim",drained:true,
       queuedOperations:0,runningOperations:0,queuedRunnerJobs:0,activeRunnerJobs:0}],
-    rollback:["rollback-and-external-https",{fromRevision:"r2",targetRevision:"r1",providerRevision:"r1",...probe("r1")}],
+    rollback:["rollback-and-external-https",{fromRevision:"r2",targetRevision:"r1",providerRevision:"r1",providerImageDigest:s.rollbackImageDigest,restoredConfigDigest:s.rollbackConfigDigest,retainedSecretVersions:"resolved-exactly",...probe("r1")}],
     cleanup:["operator-inventory-readback",{scope:"approved-account-region-and-global-dependencies",cleanupOwner:"cleanup-d",
-      remainingBillableResources:0,unknownResources:0,accruedUsdCents:42,costAsOf:at(7),postWindowCostOwner:"cleanup-d"}],
+      absentResourceKeys:["service.web","route.public"],remainingBillableResources:0,unknownResources:0,accruedUsdCents:42,costAsOf:at(7),postWindowCostOwner:"cleanup-d"}],
   };
   const review = {format:REVIEW,scopeDigest:pins.scopeDigest,outcome:"reviewed-canary-evidence",
     reviewedBy:s.reviewer,reviewedAt:at(110),observations:{}};
@@ -150,4 +152,25 @@ test("CLI template cannot pass; invalid invocation / missing evidence return non
   assert.equal(run("check","unused").status,2);
   const fail = run("check","nonexistent-scope","nonexistent-dir","a".repeat(64),"b".repeat(64));
   assert.equal(fail.status,1); assert.equal(JSON.parse(fail.stdout).status,"HOLD");
+});
+
+test("every gate is bound to one AWS mode, project and current target binding", t => {
+  for (const [k, value] of Object.entries({ownershipMode:"zenith-managed",projectId:"other",targetBindingId:"other",targetBindingVersion:1})) {
+    const {run} = bundle(t,{change:(gate,r)=>{if(gate==="https") r.target[k]=value;}});
+    assert.deepEqual(run().reasons,["https:wrong-scope-or-format"]);
+  }
+});
+for (const [gate,key,value] of [
+  ["https","identitySource","application-response-header"], ["https","edgeObserverId","other"], ["https","servedImageDigest","sha256:"+"1".repeat(64)],
+  ["provider","imageDigest","sha256:"+"1".repeat(64)], ["rollback","providerImageDigest","sha256:"+"2".repeat(64)],
+  ["rollback","restoredConfigDigest","7".repeat(64)], ["rollback","retainedSecretVersions","substituted-latest"],
+  ["cleanup","absentResourceKeys",[]], ["cleanup","absentResourceKeys",["service.web","service.web"]],
+  ["cleanup","absentResourceKeys",["service.web","route.other"]],
+]) test(`rejects unbound ${gate}.${key}: ${value}`, t=>{
+  const {run}=bundle(t,{change:(g,o)=>{if(g===gate)o.facts[key]=value;}});
+  assert.deepEqual(run().reasons,[gate+":criteria-not-met"]);
+});
+test("rejects unbound legacy v1 packets and missing expected inventory", t=>{
+  for(const scope of [{format:"zenith.disposable-aws-canary.scope/v1"},{expectedResourceKeys:[]},{expectedResourceKeys:["x","x"]}])
+    assert.equal(bundle(t,{scope}).run().status,"HOLD");
 });

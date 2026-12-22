@@ -165,13 +165,13 @@ export function MoveForm({
       onCancel={onCancel}
       submit={
         <Button
-          disabled={!picked}
+          disabled={!picked || !!why}
           disabledReason={
-            others.length
-              ? "Pick the connection this environment should deploy through."
-              : "There is no other connection in this workspace. Connect a cloud under Connections first."
+            why ?? (others.length
+              ? "Pick an available connection."
+              : "There is no other connection in this workspace. Open Connections first.")
           }
-          onClick={() => picked && onSubmit(picked)}
+          onClick={() => picked && !why && onSubmit(picked)}
         >
           Preview and move
         </Button>
@@ -186,15 +186,18 @@ export function MoveForm({
           value={id}
           onChange={(e) => setId(e.target.value)}
           placeholder={others.length ? "Pick a connection" : "No other connection"}
-          options={others.map((c) => {
+          options={[
+            ...(id && !picked ? [{ value: id, label: "Previously selected connection (unavailable)", disabled: true }] : []),
+            ...others.map((c) => {
             const reason = unusableReason(c, providerById);
             return {
               value: c.id,
+              disabled: !!reason,
               label: reason
                 ? `${c.label} · ${c.provider} — ${reason}`
                 : `${c.label} · ${c.provider}`,
             };
-          })}
+          })]}
         />
       </Field>
     </InlineForm>

@@ -1,4 +1,5 @@
 /** Pieces the Environments and Connections sections both read. */
+import { isAwsBetaTarget } from "@/lib/beta/profile";
 import type { DotStatus } from "@/components/ui/status-dot";
 import type { Bootstrap } from "@/components/shell/shell-context";
 import type { CloudConnection } from "@/lib/domain/types";
@@ -17,8 +18,14 @@ export interface ProviderInfo {
  * Correcting the shared type is its own item (dead-control row 43) — until then
  * this is the one place the difference is admitted out loud.
  */
-export const providersOf = (boot: Bootstrap | undefined): ProviderInfo[] =>
-  (boot?.providers ?? []) as unknown as ProviderInfo[];
+export const providersOf = (boot: Bootstrap | undefined): ProviderInfo[] => {
+  const providers = (boot?.providers ?? []) as unknown as ProviderInfo[];
+  // The registry describes every installed adapter. This beta permits fewer.
+  // Keep existing accounts readable without offering them as new targets.
+  return boot?.awsPrivateBeta
+    ? providers.map(p => isAwsBetaTarget(p.id) ? p : { ...p, availability: "planned" })
+    : providers;
+};
 
 export const CONN_DOT: Record<CloudConnection["status"], DotStatus> = {
   healthy: "ok",
@@ -43,7 +50,7 @@ export function unusableReason(
     return `this build has no ${connection.provider} adapter registered, so it cannot run a deployment`;
   if (p.availability === "preview")
     return `${p.displayName} is preview: Zenith plans and exports for it, but does not apply changes to it yet`;
-  if (p.availability === "planned") return `${p.displayName} is planned, not implemented`;
+  if (p.availability === "planned") return `${p.displayName} is unavailable for new deployments here`;
   if (connection.revokedAt)
     return "it was revoked and Zenith can no longer act through it — create a new connection under Platform, Connections";
   if (connection.status === "connecting")

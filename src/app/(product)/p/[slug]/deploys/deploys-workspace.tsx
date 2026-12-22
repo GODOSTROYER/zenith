@@ -328,6 +328,7 @@ export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus
                 revisionNumbers={revisionNumbers}
                 revisionMessages={revisionMessages}
                 liveRelease={selected.id === liveDeployment?.id}
+                recordedRevisionId={env.deployedRevisionId ?? null}
                 currentMonthlyUsd={cost?.currentMonthlyUsd}
                 pricingLabel={cost?.label}
                 onChanged={() => {

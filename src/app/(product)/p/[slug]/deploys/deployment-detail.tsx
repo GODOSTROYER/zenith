@@ -61,6 +61,8 @@ export interface DeploymentDetailProps {
   revisionMessages?: Map<string, string>;
   /** this deployment put the environment's running revision there */
   liveRelease?: boolean;
+  /** Environment pointer, distinct from the selected (possibly failed) release. */
+  recordedRevisionId?: string | null;
   /** today's running estimate for the environment, for the live release's before → after */
   currentMonthlyUsd?: number;
   /** pricing provenance for the estimate's tooltip */
@@ -80,6 +82,7 @@ export function DeploymentDetail({
   revisionNumbers,
   revisionMessages,
   liveRelease = false,
+  recordedRevisionId,
   currentMonthlyUsd,
   pricingLabel,
   openRunLog = false,
@@ -268,14 +271,17 @@ export function DeploymentDetail({
       {(dep.status === "failed" || dep.status === "cancelled") && (
         <Card
           title="This deployment stopped"
-          subtitle={
-            dep.status === "failed"
-              ? "Remaining steps were skipped. The environment is between two revisions until you roll back or deploy again."
-              : "It was cancelled. Steps that had already finished stayed applied. The environment is between two revisions until you roll back or deploy again."
-          }
+          subtitle={recordedRevisionId && revisionNumbers.has(recordedRevisionId)
+            ? `Zenith records Revision ${revisionNumbers.get(recordedRevisionId)} for ${envName}. That record does not verify the public endpoint or whether partial changes need cleanup.`
+            : recordedRevisionId === null
+              ? "No deployed revision is recorded. Check the run log for changes made before this attempt stopped."
+              : "The serving revision is unverified. Check the run log for changes made before this attempt stopped."}
         >
           {dep.error && <ErrorNote error={new Error(dep.error)} className="mb-3" />}
-          <Button
+          <div className="mb-4"><LinkButton variant="link" href={links.journal} arrow>Inspect recorded run log</LinkButton></div>
+          {dep.executor === "workflow" || (!!dep.previousRevisionId && recordedRevisionId === dep.previousRevisionId)
+            ? <LinkButton href={links.details}>Review recovery options</LinkButton>
+            : <Button
             variant="danger"
             disabled={!dep.previousRevisionId || !canRollback}
             disabledReason={
@@ -286,7 +292,7 @@ export function DeploymentDetail({
             onClick={() => setConfirm("rollback")}
           >
             {dep.previousRevisionId ? rollbackLabel : `Roll ${envName} back`}
-          </Button>
+          </Button>}
         </Card>
       )}
 
@@ -387,7 +393,7 @@ export function DeploymentDetail({
             emptyMessage={
               live
                 ? "Waiting for the first line — steps narrate as they run."
-                : "This deployment recorded no log lines."
+                : "No lines received in this view. Open the recorded run log to check retained events."
             }
           />
         </div>

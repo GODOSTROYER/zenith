@@ -18,6 +18,7 @@ import { useProjectData } from "@/components/shell/project-context";
 import { isSimulatedProvider } from "@/components/cost/cost-provenance";
 import { serviceStatus, type ServiceStatusView } from "@/lib/view/service-status";
 import { primaryServiceId, runningNodes, type RunningNode } from "@/lib/view/project-views-model";
+import { recordedReleaseRow, type ReleaseHistoryReply } from "@/lib/view/recorded-deployment";
 import type { NodeRef } from "@/lib/stubs/shared";
 
 /** Health polls at this base rate; `useJson` slows down while nothing changes. */
@@ -48,6 +49,8 @@ export interface RunningSystem {
   provider: { id: string | undefined; name: string; sandbox: boolean; simulated: boolean };
   /** newest deployment of this environment (from the bootstrap) */
   latestDeployment: Deployment | undefined;
+  /** Successful run for the environment’s recorded revision. Not proof of current serving. */
+  recordedDeployment?: Deployment;
   /** a stable "now" for time-aware stubs, captured when the screen mounted */
   now: string;
 }
@@ -92,6 +95,17 @@ export function useRunningSystem(): RunningSystem {
     [deployments, projectId, env?.id]
   );
 
+  const latestIsRecorded = !!deployedRevisionId && latestDeployment?.revisionId === deployedRevisionId &&
+    latestDeployment.status === "succeeded";
+  const workspaceId = boot?.workspace?.id;
+  // Bootstrap only retains the newest attempt. Fetch one historical row, scoped
+  // to the current environment pointer, not a page of unrelated release logs.
+  const scope = workspaceId && projectId && env?.id && deployedRevisionId
+    ? { workspaceId, projectId, environmentId: env.id, revisionId: deployedRevisionId } : undefined;
+  const history = useJson<ReleaseHistoryReply>(scope && !latestIsRecorded
+    ? `/api/environments/${encodeURIComponent(scope.environmentId)}/deployments?recorded=${encodeURIComponent(scope.revisionId)}&limit=1` : null);
+  const recordedDeployment = latestIsRecorded ? latestDeployment : recordedReleaseRow(scope, history.error ? undefined : history.data);
+
   return {
     data,
     env,
@@ -115,6 +129,7 @@ export function useRunningSystem(): RunningSystem {
       simulated: isSimulatedProvider(providerId),
     },
     latestDeployment,
+    recordedDeployment,
     now,
   };
 }

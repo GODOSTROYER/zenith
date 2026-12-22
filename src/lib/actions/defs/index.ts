@@ -17,6 +17,7 @@ import "./env";
 import "./env-target";
 import "./env-teardown";
 import "./deploy";
+import "./reserve-reviewed";
 import "./deploy-retry";
 import "./promote";
 import "./ops";

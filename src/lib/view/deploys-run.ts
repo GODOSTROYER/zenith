@@ -19,7 +19,7 @@
  */
 import type { Deployment, DeploymentStep, Output } from "@/lib/domain/types";
 import { roleReaches, type WorkspaceRole } from "@/lib/domain/roles";
-import { rehearsalPreviewHref } from "./serving-address";
+import { rehearsalPreviewHref, reportedHost } from "./serving-address";
 import { deployPhases, type DeployPhaseKey } from "./deploy-phases";
 import type { ManifestGraph } from "./manifest-shape";
 
@@ -84,14 +84,6 @@ export interface ReleaseAddress {
   source: "output" | "route";
 }
 
-const stripScheme = (v: string) => v.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/\/$/, "");
-
-/** The pretty part of an output label: "web — https://web.app" → "web.app". */
-function prettyOf(output: Output): string {
-  const tail = output.label.includes(" — ") ? output.label.slice(output.label.indexOf(" — ") + 3) : output.value;
-  return stripScheme(tail);
-}
-
 /**
  * The address a run or a result shows. A `url` output wins (what this
  * environment serves); then a `hostname` output; then the manifest's first
@@ -105,12 +97,14 @@ export function releaseAddress(
   envSimulated?: boolean,
   deploymentId?: string
 ): ReleaseAddress | null {
-  const url = outputs.find((o) => o.kind === "url") ?? outputs.find((o) => o.kind === "hostname");
-  if (url) {
-    const host = prettyOf(url);
-    const simulated = url.simulated ?? envSimulated ?? false;
-    // Same-origin preview owned by this run and service only. Never treat application output as a link.
+  // Labels can carry commands, private paths or signed query strings. Display
+  // only a parsed host from the provider value (or a validated local preview).
+  const candidates = [...outputs.filter((o) => o.kind === "url"), ...outputs.filter((o) => o.kind === "hostname")];
+  for (const url of candidates) {
     const preview = rehearsalPreviewHref(url, deploymentId);
+    const host = reportedHost(url) ?? (preview ? "Local rehearsal" : undefined);
+    if (!host) continue;
+    const simulated = url.simulated ?? envSimulated ?? false;
     return {
       host,
       ...(preview ? { previewHref: preview } : {}),
@@ -119,7 +113,7 @@ export function releaseAddress(
     };
   }
   const route = manifest?.routes?.[0];
-  if (!route) return null;
+  if (!route) return candidates.length ? { host: "Address withheld", simulated: candidates[0].simulated === true || envSimulated === true, source: "output" } : null;
   return {
     host: route.host,
     simulated: envSimulated ?? false,

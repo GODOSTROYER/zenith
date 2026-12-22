@@ -8,7 +8,7 @@ import { z } from "zod";
 import { awsPrivateBetaEnabled } from "@/lib/beta/profile";
 import { privateDeployBlock } from "@/lib/bridge/guided-beta-admission";
 import { existingReviewedOutcome, reviewedRevisionId, reviewToken, staleReview } from "./reviewed-deploy";
-import { defineAction, type ActionContext, type ActionPlan } from "@/lib/actions/core";
+import { defineAction, roleOf, type ActionContext, type ActionPlan } from "@/lib/actions/core";
 import { db, flushPendingAsync, isPostgres, q, revisionManifestAsync, save } from "@/lib/db/store";
 import { isDemoMode, isSupabaseConfigured } from "@/lib/supabase/env";
 import { isServerless } from "@/lib/serverless";
@@ -533,7 +533,7 @@ defineAction<DeploymentApproval>({
     const profileBlock = env && privateDeployBlock(env);
     if (profileBlock) return { summary: "Approval cannot start a deployment.", blocked: profileBlock, details: [], warnings: [], costDeltaUsd: 0, risk: "high", requiresApproval: true };
     const retryBlock = await retryApprovalBlock(ctx, d, env);
-    if (d.executor === "workflow") {
+    if (d.guidedReviewHeld || d.executor === "workflow") {
       const plan = await workflowApprovalPlan(ctx, d);
       if (separation.blocked) plan.blocked = separation.blocked;
       if (separation.selfApproved) plan.details.push("Self-approved (sole admin): recorded in the audit summary.");
@@ -577,7 +577,7 @@ defineAction<DeploymentApproval>({
         summary: "You started this production deployment, so someone else has to approve it.",
         error: separation.blocked,
       };
-    if (deployment.executor === "workflow") {
+    if (deployment.guidedReviewHeld || deployment.executor === "workflow") {
       const result = await approveWorkflowDeployment(ctx, deployment, input.planDigest, input.semanticsDigest);
       if (result.ok && separation.selfApproved) result.summary += " Self-approved (sole admin).";
       return result;
@@ -608,6 +608,13 @@ defineAction<DeploymentRef>({
   input: DeploymentRef,
   plan(ctx, input) {
     const d = requireDeployment(ctx, input.deploymentId);
+    if (d.guidedReviewHeld) {
+      const canRequest = ctx.actor.type === "user" && !ctx.integration && (d.actor.id === ctx.actor.id || roleOf(ctx.actor, ctx.workspaceId) === "admin");
+      return { summary: "Cancel the held reservation.", details: ["This releases the environment writer only if the database confirms the deployment was never dispatched. It does not signal a provider or change the serving revision."],
+        costDeltaUsd: 0, risk: "low", warnings: [], requiresApproval: false,
+        blocked: !isPostgres() || !canRequest ? "Use the original requester with edit access or a workspace admin on the shared product store." :
+          d.status !== "planning" ? `This reservation is already ${d.status}; reload its history.` : undefined };
+    }
     const done = d.steps.filter((s) => s.status === "done").length;
     const finished = ["succeeded", "failed", "cancelled", "rolled_back"].includes(d.status);
     return {
@@ -632,7 +639,7 @@ defineAction<DeploymentRef>({
     // Cancelling someone else's in-flight deployment leaves their environment
     // stranded between two revisions. Resolve inside the tenant first.
     const deployment = requireDeployment(ctx, input.deploymentId);
-    if (deployment.executor === "workflow") return cancelWorkflowDeployment(ctx, deployment);
+    if (deployment.guidedReviewHeld || deployment.executor === "workflow") return cancelWorkflowDeployment(ctx, deployment);
     const engine = await getEngine();
     const d = await engine.cancel(deployment.id);
     return { ok: true, summary: `Deployment cancelled after ${d.steps.filter((s) => s.status === "done").length} completed step(s).`, data: { deploymentId: d.id, status: d.status } };

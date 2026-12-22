@@ -92,3 +92,22 @@ describe("New environment connection dropdown", () => {
     expect(connectionControl().textContent).toContain("Team cloud");
   });
 });
+
+it("requires a new choice when a selected account disappears or loses eligibility", () => {
+  const submit = vi.fn();
+  const draw = (connections: CloudConnection[]) => act(() => root.render(<NewEnvironmentForm
+    connections={connections} providerById={providerById} role="admin" onSubmit={submit} />));
+  draw([connection]);
+  act(() => button("New environment").click()); enterName("qa");
+  draw([{ ...connection, status: "disconnected" }]);
+  expect(button("Preview and create").disabled).toBe(true);
+  draw([]);
+  expect(connectionControl().textContent).toContain("Previously selected connection");
+  expect(button("Preview and create").disabled).toBe(true);
+  act(() => button("Preview and create").click());
+  expect(submit).not.toHaveBeenCalled();
+  act(() => connectionControl().click());
+  act(() => option("Sandbox (default)").click());
+  act(() => button("Preview and create").click());
+  expect(submit).toHaveBeenLastCalledWith({ name: "qa", class: "staging", connectionId: undefined });
+});

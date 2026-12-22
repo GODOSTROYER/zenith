@@ -43,7 +43,7 @@ export async function retainStagedGithubSource(sql:Sql,input:InspectedStagedGith
     if(!w.success) throw stale();
     await authorize();
     await tx.query(`insert into platform.github_staged_source_witnesses(workspace_id,project_id,service_id,witness,receipt_digest)
-      values($1,$2,$3,$4::jsonb,$5) on conflict(workspace_id,project_id,service_id) do update set
+      values($1,$2,$3,$4::text::jsonb,$5) on conflict(workspace_id,project_id,service_id) do update set
       witness=excluded.witness,receipt_digest=excluded.receipt_digest,reviewed_at=clock_timestamp()
       where platform.github_staged_source_witnesses.receipt_digest<>excluded.receipt_digest`,
       [v.workspaceId,v.projectId,v.serviceId,JSON.stringify(w.data),digest(w.data)]);

@@ -8,7 +8,7 @@ import type { SourceInspection } from "@/lib/sources/github/inspect";
 import type { SourcePlan } from "@/lib/analysis/summary";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const c = { root:"", strategy:"dockerfile", dockerfile:"Dockerfile", confidence:"high", note:"" } as const;
+const c = { root:"", strategy:"dockerfile", needsDockerfile:false, dockerfile:"Dockerfile", confidence:"high", note:"" } as const;
 const branch = "portfolio-branch";
 const base: SourceInspection = {
   owner:"acme", repo:"web", repositoryId:7, bindingId:"grant", bindingVersion:1,

@@ -7,7 +7,7 @@ import { importInspectionResponse } from "@/lib/sources/github/import-inspection
 import { importRuntimeModel } from "@/lib/view/import-runtime";
 
 const root="apps/site";
-const candidate={root, strategy:"dockerfile",dockerfile:"apps/site/Dockerfile",confidence:"high",note:"not a display label"} as const;
+const candidate={root, strategy:"dockerfile", needsDockerfile:false,dockerfile:"apps/site/Dockerfile",confidence:"high",note:"not a display label"} as const;
 const plan:SourcePlan = {multiApp:false,needsAppChoice:false,root,apps:[],builds:[],services:[
   {name:"api",kind:"web",root,port:8080,healthPath:"/healthz",confidence:"high",startCommand:"SECRET_CMD"},
   {name:"worker",kind:"worker",root,confidence:"low"},

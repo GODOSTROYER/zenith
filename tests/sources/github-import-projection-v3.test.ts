@@ -41,7 +41,7 @@ const manifest=Manifest.parse({version:1,services:[
   {id,name:"web",kind:"web",source:{type:"image",image:"test"},env:[{key:"TOKEN",secretRef:"vault:SENTINEL_PRIVATE"},{key:"TITLE",value:"SENTINEL_PRIVATE_LITERAL"}]},
   {id:"other",name:"other",kind:"web",source:{type:"image",image:"test"},env:[{key:"SENTINEL_SIBLING_KEY",value:"SENTINEL_PRIVATE"}]}
 ]});
-const candidate={root:"",strategy:"dockerfile",dockerfile:"Dockerfile",confidence:"high",note:"SENTINEL_NOTE"} as const;
+const candidate={root:"",strategy:"dockerfile",dockerfile:"Dockerfile",needsDockerfile:false,confidence:"high",note:"SENTINEL_NOTE"} as const;
 const fixture: SourceInspection={owner:"acme",repo:"web",repositoryId:7,bindingId,bindingVersion:1,commitSha:"a".repeat(40),viaBinding:true,
   monorepo:false,truncated:false,execution:"static_only",candidates:[candidate],selected:candidate,unknowns:["SENTINEL_RAW"],plan:{
     apps:[],multiApp:false,needsAppChoice:false,services:[{name:"web",kind:"web",root:"",confidence:"high",startCommand:"SENTINEL_COMMAND",healthPath:"/SENTINEL_ENDPOINT"}],

@@ -1,9 +1,13 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ChooseStep } from "@/app/(product)/p/[slug]/setup/github/choose-step";
 import { setupGithubModel } from "@/lib/view/setup-github";
+import { importInspectionResponse } from "@/lib/sources/github/import-inspection";
+import { emptyManifest } from "@/lib/domain/types";
+import type { SourceInspection } from "@/lib/sources/github/inspect";
 
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { push, run } = vi.hoisted(() => ({ push: vi.fn(), run: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }), usePathname: () => "/p/portfolio/setup/github",
@@ -19,8 +23,26 @@ const sha = "a".repeat(40);
 const binding = { bindingId: "binding", repositoryId: 7, owner: "acme", repo: "web", version: 1, state: "connected" as const };
 const model = setupGithubModel({ role: "admin", authConfigured: true, binding: { status: "ready", appConfigured: true, bindings: [binding] }, requestedStep: "choose" });
 const ok = (value: unknown) => new Response(JSON.stringify(value), { status: 200, headers: { "content-type": "application/json" } });
-const inspected = { ...binding, viaBinding: true, bindingVersion: 1, commitSha: sha, candidates: [{ root: "", strategy: "dockerfile", dockerfile: "Dockerfile", confidence: "high", note: "" }],
-  monorepo: false, truncated: false, unknowns: [], buildSource: { repo: "acme/web", ref: sha, dockerfile: "Dockerfile", contextDir: "", contextDigest: "b".repeat(64) } };
+const candidate = { root: "", strategy: "dockerfile", dockerfile: "Dockerfile", confidence: "high", needsDockerfile: false, note: "" } as const;
+const sourceFixture: SourceInspection = {
+  ...binding, viaBinding: true, bindingVersion: 1, commitSha: sha, candidates: [candidate], selected: candidate,
+  execution: "static_only", monorepo: false, truncated: false, unknowns: [],
+  buildSource: { repo: "acme/web", ref: sha, dockerfile: "Dockerfile", contextDir: "", contextDigest: "b".repeat(64) },
+  plan: {root: "", multiApp: false, needsAppChoice: false, apps: [], services: [{name:"web",kind:"web",root:"",port:8080,healthPath:"/health",confidence:"high"}],
+    envVars: [], migrations: [], builds: [], datastores: [], risks: [], unknowns: []},
+};
+// Prepare realistic server responses before mounting; this test controls *when*
+ // the inspected branch settles, not the operating system's digest scheduling.
+const proofs = new Map<string, Awaited<ReturnType<typeof importInspectionResponse>>>();
+beforeAll(async () => {
+  for (const branch of ["main","develop"]) {
+    proofs.set(branch, await importInspectionResponse(sourceFixture, {projectId:"project",branch,manifest:emptyManifest()}));
+  }
+});
+const inspected = (branch:string) => {
+  const proof=proofs.get(branch); if (!proof) throw Error("Unexpected test branch: "+branch);
+  return proof;
+};
 const branchResponse = () => ok({ branches: ["main", "develop"].map(name => ({ name, protected: false, commitSha: sha })), defaultBranch: "main", nextCursor: null });
 
 let root: Root | undefined;
@@ -52,7 +74,7 @@ describe("first import accessible interaction", () => {
       const u = new URL(String(raw), "http://localhost");
       if (u.pathname.endsWith("/project-source")) return ok({ source: null, version: 0 });
       if (u.pathname.endsWith("/branches")) return ++reads === 1 ? ok({ branches: [], nextCursor: null }) : branchResponse();
-      if (u.pathname.endsWith("/inspect")) return ok(inspected);
+      if (u.pathname.endsWith("/inspect")) return ok(inspected(u.searchParams.get("ref") ?? "main"));
       throw Error("Unexpected fixture request: " + u.pathname);
     }));
     const el = await mount();
@@ -83,7 +105,7 @@ describe("first import accessible interaction", () => {
       if (u.pathname.endsWith("/inspect")) {
         const ref = u.searchParams.get("ref")!; refs.push(ref);
         if (ref === "develop") await new Promise<void>(done => { release = done; });
-        return ok(inspected);
+        return ok(inspected(u.searchParams.get("ref") ?? "main"));
       }
       throw Error("Unexpected fixture request: " + u.pathname);
     }));
@@ -120,7 +142,7 @@ it("keeps the repository picker usable and does not start the next write after s
   vi.stubGlobal("fetch", vi.fn(async (raw: RequestInfo | URL, init?: RequestInit) => {
     const u = new URL(String(raw), "http://localhost");
     if (u.pathname.endsWith("/branches")) return branchResponse();
-    if (u.pathname.endsWith("/inspect")) return ok(inspected);
+    if (u.pathname.endsWith("/inspect")) return ok(inspected(u.searchParams.get("ref") ?? "main"));
     if (u.pathname.endsWith("/project-source") && init?.method === "POST") {
       writes.push(u.pathname);
       const body = JSON.parse(String(init.body));

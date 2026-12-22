@@ -46,8 +46,8 @@ export function readBranches(
 /** Use the same browser-safe result (including the optional infrastructure plan) as Source. */
 type ProjectImportResponse = Awaited<ReturnType<typeof importInspectionResponse>>;
 /** Older responders can omit the projection: surface unverified, never infer from the client manifest. */
-export type GithubInspection = Omit<ProjectImportResponse,"plan"|"importConfiguration"> & {
-  plan?: ProjectImportResponse["plan"]; importConfiguration?: ProjectImportResponse["importConfiguration"];
+export type GithubInspection = Omit<ProjectImportResponse,"plan"|"importConfiguration"|"reviewChecks"|"runtimePreview"> & {
+  plan?: ProjectImportResponse["plan"]; importConfiguration?: ProjectImportResponse["importConfiguration"]; reviewChecks?: ProjectImportResponse["reviewChecks"]; runtimePreview?: ProjectImportResponse["runtimePreview"];
 };
 
 /** Static build detection on a connected repository at a ref (nothing is executed). */

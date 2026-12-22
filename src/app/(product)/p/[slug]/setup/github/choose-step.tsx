@@ -6,7 +6,7 @@
  * as `p/[slug]/repository` does) and adds the service to the draft with
  * `system.addService` (source git: repo / ref / dockerfile). Nothing deploys.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowRight, CheckCircle2, Info } from "lucide-react";
@@ -42,6 +42,7 @@ import {
 } from "@/lib/view/setup-github";
 import { ensureImportSource, ImportReviewError, targetAttached, type ImportTarget } from "@/lib/view/github-import";
 import { githubImportIdentity } from "@/lib/sources/github/import-identity";
+import { importRuntimeAdmission } from "@/lib/view/import-runtime-admission";
 import { AccountIcon } from "./parts";
 
 type Loaded<T> = { status: "idle" } | { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: T };
@@ -56,6 +57,9 @@ function inspectedTarget(
   if (!inspected.viaBinding || inspected.bindingId !== bindingId ||
     `${inspected.owner}/${inspected.repo}`.toLowerCase() !== fullName.toLowerCase())
     throw new ImportReviewError("The repository connection changed. Refresh the source and review it again.");
+  if (!Number.isSafeInteger(inspected.repositoryId) || inspected.repositoryId < 1 ||
+    typeof inspected.bindingVersion!=="number" || !Number.isSafeInteger(inspected.bindingVersion) || inspected.bindingVersion<1)
+    throw new ImportReviewError("The current repository grant could not be confirmed. Refresh the source before adding it.");
   const proof = inspected.buildSource;
   if (candidate.dockerfile && (!proof || proof.repo.toLowerCase() !== fullName.toLowerCase() ||
     proof.ref !== inspected.commitSha || proof.dockerfile !== candidate.dockerfile ||
@@ -85,6 +89,7 @@ export function ChooseStep({
 }) {
   const { project, selectedEnvId } = useGithubImportProject();
   const router = useRouter();
+  const portHintId = useId();
   const workspaceId = project.workspaceId;
   const { run } = useRunAction();
 
@@ -207,7 +212,7 @@ export function ChooseStep({
         if (controller.signal.aborted) return;
         const candidate = buildCheck(data).candidate;
         // Resolve a nested build context *before* any comparison/confirmation.
-        // Keep the full display plan; only the immutable proof is enriched.
+        // The second response supplies the app-scoped plan as well as its immutable proof.
         if (candidate?.dockerfile && !data.buildSource && candidate.root && !root) {
           const nested = await inspectRepository(workspaceId, {
             projectId: project.id, repository: repository.fullName, ref: branch, commit: data.commitSha, root: candidate.root, contextDir: inspectedContext,
@@ -217,7 +222,7 @@ export function ChooseStep({
             nested.bindingId !== data.bindingId || nested.repositoryId !== data.repositoryId)
             throw new ImportReviewError("The inspected revision or repository grant changed. Refresh and review before continuing.");
           inspectedTarget(project.id, bindingId, branch, repository.fullName, nested, candidate);
-          data = { ...data, buildSource: nested.buildSource };
+          data = { ...data, plan: nested.plan, buildSource: nested.buildSource, importConfiguration: nested.importConfiguration, reviewChecks: nested.reviewChecks, runtimePreview: nested.runtimePreview };
         }
         setInspection({ status: "ready", data });
       })
@@ -229,12 +234,13 @@ export function ChooseStep({
 
   const check: BuildCheck | undefined = inspection.status === "ready" ? buildCheck(inspection.data) : undefined;
   // Apply a static hint only after explicit confirmation for this exact source.
-  const plan = inspection.status === "ready" ? inspection.data.plan : undefined;
   const candidateRoot = check?.candidate?.root;
-  const web = plan?.services.filter(service => service.kind === "web" && service.root === candidateRoot);
-  const observedPort = check?.candidate?.dockerfile && web?.length === 1 && plan && !plan.needsAppChoice
-    && inspection.status === "ready" && !inspection.data.truncated ? web[0].port : undefined;
-  const suggestedPort = typeof observedPort === "number" && Number.isInteger(observedPort) && observedPort > 0 && observedPort <= 65535 ? observedPort : undefined;
+  const data = inspection.status==="ready" ? inspection.data : undefined;
+  const admission = data && check?.candidate ? importRuntimeAdmission(data,candidateRoot,check.candidate.strategy==="dockerfile" && !check.candidate.needsDockerfile ? check.candidate.dockerfile : undefined) : undefined;
+  const runtime = data?.runtimePreview;
+  const legacyChecked = data?.reviewChecks;
+  const draftState = runtime?.draftState ?? (legacyChecked?.draftChecked ? (legacyChecked.service ? "existing":"new") : "unknown");
+  const suggestedPort = draftState==="new" && !admission?.issue && data?.buildSource ? admission?.detectedPort : undefined;
   const portSelection = suggestedPort !== undefined && inspection.status === "ready"
     ? JSON.stringify([workspaceId, project.id, bindingId, branch, root, candidateRoot, attempt, inspection.data.bindingVersion, inspection.data.commitSha, suggestedPort])
     : undefined;
@@ -247,13 +253,18 @@ export function ChooseStep({
   const target = resolved?.target;
   const isAttached = target ? targetAttached(current, target) : false;
   const needsReplacement = !!(current && target && !isAttached);
+  const knownChanged = runtime?.reason==="staged-source-changed" || (!runtime && !!data?.importConfiguration?.serviceId && legacyChecked?.draftChecked===false);
+  const changedMessage=knownChanged ? "The staged service uses a different source or build context. Review its settings before adding this source." : undefined;
+  const admitted = !!target && !!admission && !admission.issue && !knownChanged;
+  const effectiveDraftPort=admitted ? (draftState==="existing" ? runtime?.draft?.port : draftState==="new" ? (useSuggestedPort ? suggestedPort : 3000) : undefined) : undefined;
+  const draftPortLabel=admitted ? effectiveDraftPort!==undefined ? "Draft port: "+effectiveDraftPort : draftState==="existing" && runtime?.draft ? "Draft port: not set" : "Draft port: not checked" : undefined;
   const actionLabel = isAttached ? "Continue draft" : needsReplacement ? "Replace source and add to draft" : "Add to draft";
   const emptyBranchList = branches.status === "ready" && !branches.data.length && !nextBranches;
   const emptyBranchHint = emptyBranchList ? "No branches yet. Push a first commit on GitHub or choose another repository, then retry." : undefined;
   const blocked = emptyBranchHint ?? access.selected ??
     (inspection.status === "error" ? "Refresh the build check before adding this source." : undefined) ??
     continueBlockedReason({ bindingId: repository && !repository.disabled ? bindingId : undefined, branch, check, checking: inspection.status === "loading" }) ??
-    resolved?.issue ?? (source.status === "loading" ? "Reading this project's source…" : source.status === "error" ? "Retry reading this project's source first." : undefined);
+    resolved?.issue ?? admission?.issue ?? changedMessage ?? (source.status === "loading" ? "Reading this project's source…" : source.status === "error" ? "Retry reading this project's source first." : undefined);
 
   const branchOptions = useMemo(() => {
     if (branches.status !== "ready") return [];
@@ -284,7 +295,7 @@ export function ChooseStep({
           repo: `https://github.com/${repository.fullName}`, ref: proof?.ref ?? branch,
           ...(candidate.dockerfile ? { dockerfile: candidate.dockerfile } : {}),
           ...(useSuggestedPort && suggestedPort !== undefined ? { port: suggestedPort } : {}),
-          githubImport: { bindingId, branch, root: candidate.root, ...(proof ? { proof: { contextDir: proof.contextDir, contextDigest: proof.contextDigest } } : {}) },
+          githubImport: { bindingId, branch, root: candidate.root, sourceVersion: saved.version, bindingVersion: checked.bindingVersion, ...(proof ? { proof: { contextDir: proof.contextDir, contextDigest: proof.contextDigest } } : {}) },
         },
         scope: { projectId: project.id },
       }, { silent: true });
@@ -380,17 +391,18 @@ export function ChooseStep({
             <BuildResult
               inspection={inspection}
               check={check}
+              stageable={!blocked && !busy}
               idleHint={emptyBranchList ? "Waiting for the first branch." : undefined}
-              portControl={suggestedPort !== undefined && (
+              portControl={admitted && suggestedPort !== undefined && (
                 <label className="mt-3 flex items-start gap-2.5 rounded-ctl bg-inset px-3 py-2 text-[13px] text-ink">
-                  <input type="checkbox" className="mt-0.5" checked={useSuggestedPort} disabled={busy}
+                  <input type="checkbox" aria-describedby={portHintId} className="mt-0.5" checked={useSuggestedPort} disabled={busy}
                     onChange={event => setConfirmedPortSelection(event.target.checked ? portSelection : undefined)} />
                   <span>Use detected port <b className="font-medium">{suggestedPort}</b>
-                    <span className="block text-xs text-ink-mute">Leave off to keep the draft port. A new service defaults to port 3000.</span>
+                    <span id={portHintId} className="block text-xs text-ink-mute">{useSuggestedPort ? "This port will be saved in the new service draft." : "Leave off to use port 3000 in the new draft."}</span>
                   </span>
                 </label>
               )}
-              draftPortLabel={suggestedPort === undefined ? undefined : useSuggestedPort ? `Use ${suggestedPort}` : isAttached ? "Keep draft port" : "New service: 3000"}
+              draftPortLabel={draftPortLabel} effectiveDraftPort={effectiveDraftPort}
               projectId={project.id} projectSlug={project.slug} environmentId={selectedEnvId} bindingId={bindingId} branch={branch}
               root={root}
               disabled={busy}
@@ -398,11 +410,11 @@ export function ChooseStep({
               onRetry={retry}
             />
             <div className="border-t border-line pt-4">
-              <p className="mb-2 text-xs text-ink-mute" id="github-draft-scope">Saves this source and one web service. Nothing deploys.</p>
+              <p className="mb-2 text-xs text-ink-mute" id="github-draft-scope">{admission?.issue || changedMessage ? "No source or service will be saved from this selection." : "Saves this source and one web service. Nothing deploys."}</p>
               {blocked && <p id="github-draft-blocked" className="mb-2 text-xs text-ink-mute">{blocked}</p>}
               <FlowActions layout="end" secondary={<Button variant="quiet" disabled={busy} disabledReason={busy ? "Finishing the draft save." : undefined} onClick={onCancel}>Cancel</Button>}
                 primary={<Button variant="primary" busy={busy} disabled={Boolean(blocked)} disabledReason={blocked} aria-describedby={blocked ? "github-draft-blocked github-draft-scope" : "github-draft-scope"} onClick={() => void proceed()}>{actionLabel}<ArrowRight aria-hidden="true" className="h-4 w-4" /></Button>} />
-              <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{busy ? "Saving the draft…" : failure || (inspection.status === "ready" ? (resolved?.issue ?? check?.title) : inspection.status === "error" ? "Build check unavailable" : inspection.status === "loading" ? "Inspecting source" : blocked ?? "")}</p>
+              <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{busy ? "Saving the draft…" : failure || (inspection.status === "ready" ? (resolved?.issue ?? admission?.issue ?? changedMessage ?? check?.title) : inspection.status === "error" ? "Build check unavailable" : inspection.status === "loading" ? "Inspecting source" : blocked ?? "")}</p>
               <div>{failure && <Callout className="mt-3" tone="err" actions={<Button size="sm" variant="quiet" onClick={retry}>Refresh source</Button>}>{failure}</Callout>}</div>
             </div>
           </section>
@@ -416,7 +428,7 @@ function BuildResult({
   projectId, projectSlug, environmentId, bindingId, branch,
   inspection,
   check,
-  idleHint, portControl, draftPortLabel,
+  idleHint, portControl, draftPortLabel, effectiveDraftPort, stageable,
   root,
   disabled,
   onRoot,
@@ -425,7 +437,7 @@ function BuildResult({
   projectId: string; projectSlug: string; environmentId?: string; bindingId: string; branch?: string;
   inspection: Loaded<GithubInspection>;
   check: BuildCheck | undefined;
-  idleHint?: string; portControl?: ReactNode; draftPortLabel?: string;
+  idleHint?: string; portControl?: ReactNode; draftPortLabel?: string; effectiveDraftPort?: number; stageable: boolean;
   root: string | undefined;
   disabled: boolean;
   onRoot: (root: string) => void;
@@ -471,7 +483,9 @@ function BuildResult({
           />
         </Field>
       )}
-      <InfrastructureReview key={JSON.stringify([result.bindingId, result.commitSha, branch, check.candidate?.root])} buildDetail={check.detail} portControl={portControl} draftPortLabel={draftPortLabel} result={result} branch={branch} root={check.candidate?.root} onRetry={onRetry}
+      <InfrastructureReview key={JSON.stringify([result.bindingId, result.commitSha, branch, check.candidate?.root])} buildDetail={check.detail} portControl={portControl} draftPortLabel={draftPortLabel} effectiveDraftPort={effectiveDraftPort} result={result} branch={branch} root={check.candidate?.root} onRetry={onRetry}
+        stageable={stageable}
+        serviceHref={result.importConfiguration?.state === "ready" && result.importConfiguration.serviceId ? buildProjectHref(projectSlug, "", {panel:"service",service:result.importConfiguration.serviceId,tab:"configuration"}, environmentId) : undefined}
         variablesHref={result.importConfiguration?.state === "ready" && result.importConfiguration.serviceId ? buildProjectHref(projectSlug, "", {panel:"service",service:result.importConfiguration.serviceId,tab:"variables"}, environmentId) : undefined}
         identity={result.viaBinding && result.bindingId === bindingId && branch && check.candidate ? githubImportIdentity(projectId, bindingId, branch, check.candidate.root) : undefined} />
       {inspection.data.truncated && (

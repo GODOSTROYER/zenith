@@ -37,6 +37,7 @@ import { money } from "@/lib/view/cost";
 import { serviceKindOf } from "@/lib/view/service-kind";
 import { deployControl, reviewCardModel } from "@/lib/view/setup-first-service";
 import { LinkButton } from "../_parts/link-button";
+import { ReviewRepositoryChecks } from "./repository-checks";
 
 /** How long a just-added node may be missing from the payload before "nothing to deploy" is the truth. */
 const ADDED_GRACE_MS = 8000;
@@ -332,6 +333,8 @@ export function ReviewFirstService() {
         </div>
       </DetailCard>
 
+      <ReviewRepositoryChecks workspaceId={data.project.workspaceId} projectId={projectId} environmentId={env.id}
+        draftHash={manifestHash} services={working.services} admin={boot?.role === "admin"} />
       {(control.approvalNote || control.needsTyping || failure) && (
         <div className="mt-4 space-y-3">
           {control.approvalNote && (

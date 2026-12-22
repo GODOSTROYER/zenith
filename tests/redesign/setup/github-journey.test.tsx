@@ -1,3 +1,4 @@
+import { captureReviewFragment } from "../capture-review-fragment";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -88,9 +89,9 @@ describe("GitHub import from the user's entry point", () => {
         : { branches: [{ name: "main", protected: false, commitSha: commit }], defaultBranch: "production", nextCursor: "2" });
       if (u.pathname.endsWith("/inspect")) {
         expect(u.searchParams.get("ref")).toBe("production");
-        return json({ owner: "acme", repo: "web", viaBinding: true, repositoryId: 7, bindingId: "binding", commitSha: commit,
+        return json({ owner: "acme", repo: "web", viaBinding: true, repositoryId: 7, bindingId: "binding", bindingVersion: 1, commitSha: commit,
           candidates: [{ root: "", strategy: "dockerfile", dockerfile: "Dockerfile", confidence: "high", note: "" }], monorepo: false, truncated: false, unknowns: [],
-          plan: infraPlan, importConfiguration: { state: "ready", rows: [{ name: "DATABASE_URL", classification: "secret", status: "Not staged" }] },
+          plan: infraPlan, runtimePreview:{draftState:"new",detected:{port:8080,hasHealthPath:false}}, reviewChecks: { reasons: ["database-owner"], draftChecked: true }, importConfiguration: { state: "ready", rows: [{ name: "DATABASE_URL", classification: "secret", status: "Not staged" }] },
           buildSource: { repo: "acme/web", ref: commit, dockerfile: "Dockerfile", contextDir: "", contextDigest: digest } });
       }
       if (u.pathname.endsWith("/project-source")) {
@@ -117,28 +118,34 @@ describe("GitHub import from the user's entry point", () => {
     expect(rec.querySelector("dl")?.textContent).toContain("PostgreSQL");
     expect(rec.querySelector("dl")?.textContent).toContain("acme/web");
     expect(rec.textContent).toContain("Dockerfile");
-    expect(rec.textContent).toContain("Deploy is a separate action");
-    expect(rec.textContent).toContain("No database is provisioned and nothing deploys");
-    expect(rec.textContent).toContain("defaults to port 3000");
+    expect(el.textContent).toMatch(/nothing deploys|does not deploy/i);
     expect(el.textContent).toContain("Dockerfile detected");
     expect(el.textContent).not.toContain("Ready to build");
     const panels = [...rec.querySelectorAll<HTMLDetailsElement>("details[name]")];
     expect(panels).toHaveLength(3);
     expect(new Set(panels.map(p => p.name)).size).toBe(1);
     expect(panels.every(p => !p.open)).toBe(true);
-    expect(panels.map(p => p.querySelector("summary")!.textContent)).toEqual([
-      "Runtime & dependenciesNew service: 3000","Environment variables1 not staged","Open decisions1 unknown",
+    captureReviewFragment("github-import", el);
+    expect(panels[0].querySelector("summary")?.textContent).toMatch(/runtime.*3000/i);
+    expect(panels.slice(1).map(p => p.querySelector("summary")!.textContent)).toEqual([
+      "Environment variables1 not staged","Before deployment3 checks",
     ]);
     const baselineReads = [...observed];
     for (const panel of panels) {
       await act(async () => { panel.querySelector("summary")!.click(); });
       expect(panel.open).toBe(true);
     }
-    expect(panels[0].textContent).toContain("Detected port 8080");
-    expect(panels[0].textContent).toContain("PostgreSQL, MongoDB (keep external)");
+    expect(panels[0].textContent).toMatch(/Detected port.{0,20}8080/i);
+    expect(panels[0].textContent).toMatch(/draft port.{0,20}3000/i);
+    expect(panels[0].textContent).toMatch(/PostgreSQL/i);
+    expect(panels[0].textContent).toMatch(/MongoDB.{0,90}external|external.{0,90}MongoDB/i);
     expect(panels[1].textContent).toContain("DATABASE_URL");
     expect(panels[1].textContent).toMatch(/not staged/i);
-    expect(panels[2].textContent).toContain("Choose a health endpoint");
+    expect(panels[2].textContent).toMatch(/health (?:check|endpoint)/i);
+    const checkRows = [...panels[2].querySelectorAll("li")];
+    expect(checkRows).toHaveLength(3);
+    expect(checkRows.some(r => /postgresql/i.test(r.textContent ?? "") && /owns|owner|hosting|managed/i.test(r.textContent ?? ""))).toBe(true);
+    expect(checkRows.some(r => /mongodb/i.test(r.textContent ?? "") && /external/i.test(r.textContent ?? ""))).toBe(true);
     expect(rec.textContent).not.toContain("SECRET-COMMAND-CANARY");
     expect(rec.textContent).not.toContain("SECRET-MIGRATION-CANARY");
     expect(observed).toEqual(baselineReads);
@@ -151,7 +158,7 @@ describe("GitHub import from the user's entry point", () => {
     expect(portChoice.parentElement?.textContent).toContain("Use detected port 8080");
     await act(async () => { portChoice.click(); });
     expect(portChoice.checked).toBe(true);
-    expect(panels[0].querySelector("summary")?.textContent).toContain("Use 8080");
+    expect(panels[0].querySelector("summary")?.textContent).toContain("8080");
     expect(panels[0].contains(portChoice)).toBe(true);
     await click(button(el, "Add to draft"));
     expect(el.textContent).toContain("Source saved.");
@@ -181,9 +188,13 @@ describe("GitHub import from the user's entry point", () => {
         if (u.searchParams.get("ref") === "slow")
           await new Promise<void>(resolve => { releaseSlow = resolve; }); // ignores abort deliberately
         const selectedRoot = u.searchParams.get("root");
-        return json({ owner: "acme", repo: "web", viaBinding: true, bindingId: "binding", repositoryId: 7,
+        return json({ owner: "acme", repo: "web", viaBinding: true, bindingId: "binding", bindingVersion: 1, repositoryId: 7,
           commitSha: commit, candidates: selectedRoot ? [{ ...candidates[0], root: selectedRoot }] : candidates, selected: selectedRoot ? { ...candidates[0], root: selectedRoot } : candidates[0], truncated: false, unknowns: [],
+          ...(selectedRoot ? {buildSource:{repo:"acme/web",ref:commit,dockerfile:"Dockerfile",contextDir:"",contextDigest:"b".repeat(64)},
+            runtimePreview: {draftState:selectedRoot === "examples/api" ? "unknown":"new",detected:{port:8080,hasHealthPath:false}},
+            reviewChecks: { reasons:[], draftChecked:true } } : {}),
           ...(u.searchParams.get("ref") === "older" ? {} : { plan: selectedRoot ? { ...infraPlan, multiApp: true, apps, root: selectedRoot,
+            datastores: infraPlan.datastores.map(store => ({...store,root:selectedRoot})),
             services: selectedRoot === "examples/api" ? [{ ...infraPlan.services[0], root: selectedRoot }, { ...infraPlan.services[0], name: "other", root: selectedRoot, port: 8081 }] :
               [{ ...infraPlan.services[0], root: selectedRoot }] } :
             { ...infraPlan, multiApp: true, needsAppChoice: true, apps } }) });
@@ -203,7 +214,7 @@ describe("GitHub import from the user's entry point", () => {
     await change(el.querySelectorAll("select")[2], "examples/web");
     expect(inspected.at(-1)?.searchParams.get("ref")).toBe(commit);
     expect(inspected.at(-1)?.searchParams.get("root")).toBe("examples/web");
-    expect(el.textContent).toContain("MongoDB (keep external)");
+    expect(el.textContent).toMatch(/MongoDB.{0,90}external|external.{0,90}MongoDB/i);
     const optIn = el.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     await act(async () => { optIn.click(); });
     expect(optIn.checked).toBe(true);
@@ -242,6 +253,9 @@ describe("GitHub import from the user's entry point", () => {
         const candidate = { root: "apps/web", strategy: "dockerfile", dockerfile: "apps/web/Dockerfile", confidence: "high", note: "" };
         return json({ owner: "acme", repo: "web", viaBinding: true, bindingId: "binding", bindingVersion: 1, repositoryId: 7, commitSha: commit,
           candidates: [candidate], selected: candidate, truncated: false, unknowns: [],
+          plan:{...infraPlan,root:"apps/web",services:[{...infraPlan.services[0],root:"apps/web"}]},
+          runtimePreview:{draftState:"new",detected:{port:8080,hasHealthPath:false}},
+          reviewChecks:{reasons:[],draftChecked:true},
           ...(root ? { buildSource: { repo: "acme/web", ref: commit, dockerfile: candidate.dockerfile, contextDir: context, contextDigest: "2".repeat(64) } } : {}) });
       }
       throw Error("Unexpected request");

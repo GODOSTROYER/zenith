@@ -46,7 +46,7 @@ function fixture(options: { initial?: Saved; emptyBranches?: boolean; attachGate
     reads.push(path);
     if (path.endsWith("/binding")) return reply({ appConfigured: true, nextCursor: null, bindings: [{ bindingId: "b", owner: "acme", repo: "web", repositoryId: 7, version: 1, state: "connected" }] });
     if (path.endsWith("/branches")) return reply({ defaultBranch: empty ? undefined : "main", nextCursor: null, branches: empty ? [] : ["main", "release"].map(name => ({ name, protected: false, commitSha: sha })) });
-    if (path.endsWith("/inspect")) return reply({ viaBinding: true, bindingId: "b", owner: "acme", repo: "web", repositoryId: 7, bindingVersion: 1, commitSha: sha, truncated: false, unknowns: [], plan,
+    if (path.endsWith("/inspect")) return reply({ viaBinding: true, bindingId: "b", owner: "acme", repo: "web", repositoryId: 7, bindingVersion: 1, commitSha: sha, truncated: false, unknowns: [], plan, runtimePreview: {draftState:"new",detected:{port:8080,hasHealthPath:false}}, reviewChecks:{reasons:[],draftChecked:true},
       candidates: [{ root: "", strategy: "dockerfile", dockerfile: "Dockerfile", confidence: "high", note: "" }],
       buildSource: { repo: "acme/web", ref: sha, dockerfile: "Dockerfile", contextDir: "", contextDigest: "b".repeat(64) } });
     if (path.endsWith("/project-source")) return reply({ version, source });

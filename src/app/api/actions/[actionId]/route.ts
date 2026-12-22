@@ -14,6 +14,7 @@
  * malformed-body fix both quote.
  */
 import { z } from "zod";
+import { isGithubRuntimeDraft } from "@/lib/view/import-runtime-admission";
 import { actionRegistry, runAction, IDEM_WINDOW_NOTE } from "@/lib/actions/core";
 import { ApiError, buildCtx, resolveActor, route } from "@/lib/server/context";
 import { assertBrowserSession } from "@/app/api/platform/v1/_lib/browser";
@@ -55,5 +56,10 @@ export const POST = route<{ actionId: string }>(async (req, { actionId }) => {
 
   const { input, mode, scope, idempotencyKey } = body.data;
   const ctx = buildCtx(scope, await resolveActor(req));
-  return runAction(actionId, ctx, input, { mode, idempotencyKey });
+  const run = () => runAction(actionId, ctx, input, { mode, idempotencyKey });
+  if (isGithubRuntimeDraft(actionId,input)) {
+    const {withGithubRuntimeDraft} = await import("@/lib/sources/github/admit-runtime-draft");
+    return withGithubRuntimeDraft(req,scope.projectId,input,run);
+  }
+  return run();
 });

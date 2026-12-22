@@ -2,9 +2,12 @@
 import { useId, type ReactNode } from "react";
 import { ArrowRight, Box, ChevronRight, Database, GitFork, Layers3, SlidersHorizontal, Waypoints, type LucideIcon } from "lucide-react";
 import type { GithubInspection } from "@/lib/client/setup-github";
-import { confidenceLabel, datastoreLabel, serviceKindLabel, toolLabel } from "@/components/sources/analysis-labels";
+import { importRuntimeModel } from "@/lib/view/import-runtime";
+import { ImportRuntimePanel } from "./import-runtime-panel";
 import { configurationSummary, unknownImportConfiguration } from "@/lib/view/import-configuration";
 import { ImportEnvironmentPanel } from "./import-environment-panel";
+import { importChecks, importChecksSummary } from "@/lib/view/import-checks";
+import { ImportChecksPanel } from "./import-checks-panel";
 
 const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
 
@@ -35,16 +38,10 @@ function Signal({ icon: Icon, label, value, caption, connect = false, evidence =
   </div>;
 }
 
-function Decision({ title, children }: { title: string; children: ReactNode }) {
-  return <li className="grid gap-1 py-1.5 sm:grid-cols-[105px_minmax(0,1fr)] sm:gap-2">
-    <span className="font-medium text-ink">{title}</span><span className="text-ink-mute">{children}</span>
-  </li>;
-}
-
 /** The renderer only projects labels from the inspected revision and the service draft. */
-export function InfrastructureReview({ result, branch, root, identity, onRetry, variablesHref, buildDetail, portControl, draftPortLabel }: {
-  result: GithubInspection; branch?: string; root?: string; identity?: string; onRetry?: () => void; variablesHref?: string; buildDetail: string;
-  portControl?: ReactNode; draftPortLabel?: string;
+export function InfrastructureReview({ result, branch, root, identity, onRetry, variablesHref, serviceHref, stageable = false, portControl, draftPortLabel, effectiveDraftPort }: {
+  result: GithubInspection; branch?: string; root?: string; identity?: string; onRetry?: () => void; variablesHref?: string; serviceHref?: string; stageable?: boolean; buildDetail: string;
+  portControl?: ReactNode; draftPortLabel?: string; effectiveDraftPort?: number;
 }) {
   const group = useId();
   const plan = result.plan;
@@ -53,44 +50,33 @@ export function InfrastructureReview({ result, branch, root, identity, onRetry, 
   // Only the scoped server response can prove something is staged. Older or
   // unavailable responses degrade to not-checked, never "missing".
   const projection = result.importConfiguration ?? unknownImportConfiguration(plan.envVars, root);
-  const stores = [...new Set(plan.datastores.map(d => datastoreLabel(d.kind)))];
-  const tools = [...new Set(plan.migrations.map(m => toolLabel(m.tool)))];
-  const unknowns = new Set([...plan.unknowns, ...result.unknowns]).size;
-  const summary = [unknowns ? count(unknowns,"unknown") : "", plan.risks.length ? count(plan.risks.length,"risk flag") : "", plan.proposal?.unresolved.length ? count(plan.proposal.unresolved.length,"plan decision") : ""].filter(Boolean).join(" · ");
-  const healthUnknown = plan.services.some(s => s.kind === "web" && !s.healthPath);
-  const portUnknown = plan.services.some(s => s.kind === "web" && !s.port);
+  const runtime = importRuntimeModel(result, root);
+  const stores = [...new Set(runtime.dependencies.map(d => d.label))];
+  const selected = runtime.target.proof === "selected";
+  const runtimeSummary = [selected ? "1 web service" : undefined, count(stores.length,"data type"), draftPortLabel].filter(Boolean).join(" · ");
+  const checks = importChecks(result, root);
   return <section aria-label="Infrastructure recommendation" className="text-ink">
     <h3 className="sr-only">Infrastructure recommendation</h3>
     <dl aria-label="Import scope and detected dependencies" className="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,1.15fr)] items-start gap-3 rounded-xl bg-inset px-3.5 py-4 sm:gap-5 sm:px-5">
       <Signal connect icon={GitFork} label="Source" value={result.owner + "/" + result.repo} caption={branch ?? "Branch not identified"} />
-      <Signal icon={Box} label={identity && root !== undefined ? "Service to stage" : "Supported draft scope"} value="Web service" caption="One service per import" />
+      <Signal icon={Box} label={selected && identity && runtime.draftState === "existing" ? "Draft service" : selected && identity && stageable && runtime.draftState === "new" ? "Service to stage" : "Draft scope"} value={selected ? "Web service" : "Web service only"} caption={selected ? runtime.target.label : "Target not confirmed"} />
       <Signal evidence icon={Database} label="Detected dependencies"
-        value={stores.length > 2 ? `${stores.length} dependencies` : stores.join(" · ") || "None detected"}
-        caption={stores.length ? "Not provisioned" : "Static inspection only"} />
+        value={stores.length > 2 ? count(stores.length,"dependency type") : stores.join(" · ") || "None detected"}
+        caption={stores.length ? "Not provisioned by import" : "Static inspection only"} />
     </dl>
-    <p className="mb-4 text-xs leading-5 text-ink-mute [overflow-wrap:anywhere]">{plan.root === undefined ? "Repository-wide" : plan.root === "" ? "Root app" : `App folder: ${plan.root}`} <span aria-hidden="true">·</span> Commit <code>{result.commitSha.slice(0,12)}</code></p>
-    <Disclosure title="Runtime & dependencies" icon={Layers3} note={draftPortLabel ?? (stores.length ? count(stores.length,"data source") : undefined)} group={group}>
-      <p className="mb-2 text-ink-mute">{buildDetail}</p>
-      {plan.services.map(s => <div key={s.root+":"+s.name} className="mb-2">
-        <span className="font-medium">{s.name}</span> <span className="text-ink-mute">· {serviceKindLabel(s.kind)} · {confidenceLabel(s.confidence)}</span>
-        {s.kind === "web" && <p className="text-ink-mute">{s.port ? `Detected port ${s.port}` : "Port unconfirmed"} · {s.healthPath ? "Health endpoint detected; verify in draft." : "Health endpoint unconfirmed."}</p>}
-      </div>)}
-      <p className="text-ink-mute">{plan.datastores.length ? plan.datastores.map(d => datastoreLabel(d.kind)+(d.supportedInV1 ? "" : " (keep external)")).filter((v,i,a)=>a.indexOf(v)===i).join(", ") : "No datastore detected; check whether the app stores data."}</p>
-      {tools.length > 0 && <p className="mt-2 text-xs text-ink-mute">Migrations: {tools.join(", ")}. None run on import.</p>}
-      {portControl && <div className="mt-3 border-t border-line pt-3">{portControl}</div>}
-      <p className="mt-3 text-xs text-ink-mute">Deploy is a separate action. No database is provisioned and nothing deploys on import or push.</p>
+    <p aria-label="Build evidence" className="mb-4 flex flex-wrap items-baseline gap-x-1 text-xs leading-5 text-ink-mute [overflow-wrap:anywhere]">
+      <span>Evidence:</span> <code>{runtime.dockerfile ?? "Build file unconfirmed"}</code>
+      <span aria-hidden="true">·</span> <span>{runtime.revision ? <>Commit <code>{runtime.revision.slice(0,12)}</code></> : "Revision not pinned"}</span>
+    </p>
+    <Disclosure title="Runtime & dependencies" icon={Layers3} note={runtimeSummary} group={group}>
+      <ImportRuntimePanel model={runtime} stageable={stageable} effectiveDraftPort={effectiveDraftPort} portControl={portControl} serviceHref={serviceHref}/>
     </Disclosure>
     <Disclosure title="Environment variables" icon={SlidersHorizontal} note={configurationSummary(projection)} group={group}>
       <ImportEnvironmentPanel projection={projection} variablesHref={variablesHref} onRetry={onRetry} />
     </Disclosure>
-    <Disclosure title="Open decisions" icon={Waypoints} note={summary || "Review scope"} group={group}>
-      <ul className="divide-y divide-line">
-        {healthUnknown && <Decision title="Health check">Choose a health endpoint for the web service.</Decision>}
-        {portUnknown && <Decision title="Listening port">Confirm the port the web service listens on.</Decision>}
-        {stores.length > 0 && <Decision title="Data services">Choose where they run and stage the connections.</Decision>}
-        {(unknowns > 0 || plan.risks.length > 0 || (plan.proposal?.unresolved.length ?? 0)>0) && <Decision title="Source review">{summary}. Confirm the app’s runtime requirements.</Decision>}
-      </ul>
-      <p className="mt-2 text-xs text-ink-mute">{plan.proposal ? "A manifest was proposed." : "No manifest proposed."} Static analysis does not check credentials, AWS capacity or deployment health. Optional Gimbal analysis is separate and does not configure credentials.</p>
+    <Disclosure title="Before deployment" icon={Waypoints} note={importChecksSummary(checks.rows,checks.draftState)} group={group}>
+      <ImportChecksPanel rows={checks.rows} draftState={checks.draftState} scope={checks.scope} stageable={stageable}
+        hasFullPlan={!!plan.proposal} serviceHref={checks.draftState === "existing" ? serviceHref : undefined} retry={onRetry} />
     </Disclosure>
   </section>;
 }

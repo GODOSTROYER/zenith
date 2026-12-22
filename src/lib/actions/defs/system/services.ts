@@ -45,6 +45,8 @@ const AddService = z.object({
   /** Browser import intent only. The digest is a draft identity, never a provider credential or grant. */
   githubImport: z.object({
     bindingId: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
+    // Validated with the admitted source and locked grant by the guided HTTP import.
+    bindingVersion: z.number().int().positive().optional(), sourceVersion: z.number().int().positive().optional(),
     branch: z.string().min(1).max(250),
     root: z.string().max(200),
     proof: z.object({ contextDir: z.string().max(200), contextDigest: z.string().regex(/^[a-f0-9]{64}$/) }).strict().optional(),

@@ -24,6 +24,7 @@ export interface SecretRow {
 }
 
 export interface SecretsView {
+  workspaceId?: string;
   configured: boolean;
   /** why the store cannot be written to, and the fix — only when unconfigured */
   reason?: string;
@@ -41,9 +42,9 @@ export const isOurs = (ref: string): boolean => ref.startsWith(OURS_PREFIX);
  * a caller says which one it believed it was reading, and gets a 404 rather than
  * someone else's list if it was wrong.
  */
-export function useSecrets(workspaceId?: string) {
+export function useSecrets(workspaceId?: string, enabled = true) {
   const { data, error, loading, refresh } = useJson<SecretsView>(
-    workspaceId ? `/api/secrets?workspace=${encodeURIComponent(workspaceId)}` : "/api/secrets"
+    !enabled ? null : workspaceId ? `/api/secrets?workspace=${encodeURIComponent(workspaceId)}` : "/api/secrets"
   );
   return { store: data, error, loading, refresh };
 }

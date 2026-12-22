@@ -69,15 +69,15 @@ describe("<DriftList>", () => {
 
   it("never says 'No drift' while resources could not be checked", () => {
     const el = mount(<DriftList report={driftReport({ findings: [] })} />);
-    expect(text(el)).not.toContain("No drift found");
+    expect(text(el)).not.toContain("No differences in the recorded check");
     expect(text(el)).toContain("No differences in what Zenith could read");
     expect(text(el)).toContain("1 resource could not be checked, so this is not a clean result.");
   });
 
-  it("says 'No drift found' only for a clean report, and scopes the claim for a simulation", () => {
+  it("says 'No differences in the recorded check' only for a clean report, and scopes the claim for a simulation", () => {
     const real = mount(<DriftList report={driftReport({ findings: [], unobserved: [] })} />);
-    expect(text(real)).toContain("No drift found");
-    expect(text(real)).toContain("Everything Zenith could read matches");
+    expect(text(real)).toContain("No differences in the recorded check");
+    expect(text(real)).toContain("matched the desired configuration at the recorded time");
     const sim = mount(<DriftList report={driftReport({ findings: [], unobserved: [], simulated: true })} />);
     expect(text(sim)).toContain("simulated");
     expect(text(sim)).toContain("That is a statement about the simulation");
@@ -105,8 +105,8 @@ describe("<DriftList>", () => {
 
   it("has a clear empty state for no report, with the host's action", () => {
     const el = mount(<DriftList checkAction={<button type="button">Check now</button>} />);
-    expect(text(el)).toContain("Drift has not been checked yet");
-    expect(text(el)).toContain("Zenith cannot say whether anything differs");
+    expect(text(el)).toContain("No drift report recorded");
+    expect(text(el)).toContain("Its current drift is unknown");
     expect(button(el, "Check now")).toBeDefined();
   });
 

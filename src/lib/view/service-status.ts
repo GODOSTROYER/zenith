@@ -33,7 +33,7 @@ export interface HealthPayloadLike {
   services: Record<string, ServiceHealthLike>;
 }
 
-export type ServiceState = "online" | "degraded" | "crashed" | "linked" | "planned" | "not_deployed";
+export type ServiceState = "online" | "degraded" | "crashed" | "linked" | "planned" | "not_deployed" | "unchecked";
 export type StatusTone = "ok" | "warn" | "err" | "idle" | "info";
 
 export interface ServiceStatusView {
@@ -63,6 +63,7 @@ export interface ServiceStatusInput {
 }
 
 const LABEL: Record<ServiceState, string> = {
+  unchecked: "Runtime not checked",
   online: "Online",
   degraded: "Degraded",
   crashed: "Crashed",
@@ -72,6 +73,7 @@ const LABEL: Record<ServiceState, string> = {
 };
 
 const TONE: Record<ServiceState, StatusTone> = {
+  unchecked: "idle",
   online: "ok",
   degraded: "warn",
   crashed: "err",

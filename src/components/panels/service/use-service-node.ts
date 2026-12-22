@@ -14,6 +14,7 @@
  *   address      mono line under the title (route host, provider output or source)
  *   canEdit      false for the Viewer role (controls render read-only)
  */
+import {useConfigBaseline,type ConfigBaseline} from "./use-config-baseline";
 import { useMemo } from "react";
 import { useProjectData, type ProjectData, type RevisionMeta } from "@/components/shell/project-context";
 import { useShellOptional } from "@/components/shell/shell-context";
@@ -56,6 +57,9 @@ export interface ServiceNodeContext {
   deployedRevision: RevisionMeta | undefined;
   /** Immutable revision scoped to this project; the draft cannot provide a deployed version label. */
   deployedSnapshot: Revision | undefined;
+  /** Authorized names/categories only for the Variables tab; never a historical manifest. */
+  configBaseline?:ConfigBaseline;
+  configScopeKey?:string;
   health: EnvironmentHealth | undefined;
   status: ServiceStatusView;
   kind: ServiceKindView;
@@ -78,12 +82,24 @@ export function useServiceNode(params: Readonly<Record<string, string>>): Servic
   const manifest = project.project.workingManifest as ManifestGraph;
   const target = useMemo(() => resolveInspectorTarget(manifest, params), [manifest, params]);
 
-  const env = project.selectedEnv ?? project.environments[0];
-  const { data: health } = useEnvironmentHealth(target.type === "service" ? env?.id : undefined, env?.deployedRevisionId, HEALTH_POLL_MS);
-  const { data: revisionRead } = useJson<{ revision: Revision }>(env?.deployedRevisionId && target.type === "service" ? `/api/revisions/${encodeURIComponent(env.deployedRevisionId)}` : null);
-  const deployedSnapshot = matchingRevision(revisionRead?.revision, project.project.id, env?.deployedRevisionId);
+  const role=shell?.boot?.role;
+  const variables=target.type==="service" && params.tab==="variables";
+  const requested=params.env || project.selectedEnvId || project.selectedEnv?.id;
+  const candidates=requested ? project.environments.filter(e=>e.id===requested && e.projectId===project.project.id) : [];
+  // A stale/foreign explicitly selected environment must never fall through to a different one.
+  const env=variables ? (candidates.length===1 ? candidates[0] : undefined) : project.selectedEnv ?? project.environments[0];
+  const workspaceId=shell?.boot?.workspace?.id;
+  const principalId=shell?.boot?.user?.id || (shell?.boot?.auth?.configured===false && role ? "local" : undefined);
+  const configBaseline=useConfigBaseline({workspaceId:workspaceId && workspaceId===project.project.workspaceId && (!requested || candidates.length===1) ? workspaceId:undefined,
+    principalId,projectId:project.project.id,environmentId:env?.id,serviceId:target.type==="service"?target.id:undefined,revisionId:env?.deployedRevisionId},
+    role,target.type==="service" && variables ? target.service.env:undefined,variables,variables ? project.manifestHash:undefined);
+  const configScopeKey=variables ? JSON.stringify([workspaceId,principalId,role,project.project.id,env?.id,target.id,env?.deployedRevisionId]) : undefined;
+  // The Variables screen compares recorded manifest entries, not runtime. It must not mount
+  // a broad historical revision reader or a runtime health check as a side effect of this review.
+  const { data: health } = useEnvironmentHealth(target.type === "service" && !variables ? env?.id : undefined, env?.deployedRevisionId, HEALTH_POLL_MS);
+  const { data: revisionRead } = useJson<{ revision: Revision }>(!variables && env?.deployedRevisionId && target.type==="service" ? `/api/revisions/${encodeURIComponent(env.deployedRevisionId)}` : null);
+  const deployedSnapshot=!variables ? matchingRevision(revisionRead?.revision,project.project.id,env?.deployedRevisionId) : undefined;
 
-  const role = shell?.boot?.role;
   return useMemo((): ServiceNodeResult => {
     if (target.type === "none") return { at: "none", project };
     if (target.type === "missing") return { at: "missing", id: target.id, key: target.key, project };
@@ -92,8 +108,8 @@ export function useServiceNode(params: Readonly<Record<string, string>>): Servic
     const pendingOp = changeset?.items.find((i) => i.nodeId === node.id && i.nodeType === target.type)?.op;
     const deployment = env ? project.deployments.find((d) => d.projectId === project.project.id && d.environmentId === env.id) : undefined;
     const tabs = inspectorTabs(target);
-    // Viewer is read-only; an unknown role (bootstrap still loading) is not.
-    const canEdit = !role || roleReaches(role, "editor");
+    // A missing or expired identity is not an editing grant.
+    const canEdit = !!role && roleReaches(role, "editor") && (!variables || !configBaseline?.accessUnavailable);
     return {
       at: "ready",
       ctx: {
@@ -113,13 +129,14 @@ export function useServiceNode(params: Readonly<Record<string, string>>): Servic
           ? project.revisions.find((r) => r.id === env.deployedRevisionId)
           : undefined,
         deployedSnapshot,
+        configBaseline,configScopeKey,
         health,
-        status: serviceStatus({ node, nodeType: target.type, environment: env, deployedManifest: deployedSnapshot?.manifest, pendingOp, health }),
+        status: variables ? {state:"unchecked",label:"Runtime not checked",tone:"idle",simulated:false,healthChecked:false} : serviceStatus({ node, nodeType: target.type, environment: env, deployedManifest: deployedSnapshot?.manifest, pendingOp, health }),
         kind: serviceKind(node, manifest),
         address: nodeAddress(manifest, node.id, deployment?.status === "succeeded" && deployment.revisionId === env?.deployedRevisionId ? deployment.outputs : undefined),
         canEdit,
-        readOnlyReason: canEdit ? undefined : "Viewers can look but not change. Ask an admin for Developer access.",
+        readOnlyReason: canEdit ? undefined : role==="viewer" ? "Viewers can look but not change. Ask an admin for Developer access." : "Editing access is not confirmed.",
       },
     };
-  }, [target, project, manifest, env, deployedSnapshot, health, params.tab, role]);
+  }, [target, project, manifest, env, deployedSnapshot, health, params.tab, role,variables,configBaseline,configScopeKey]);
 }

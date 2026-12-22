@@ -60,6 +60,11 @@ export interface ActionPlan {
   /** Environment record intent only. Does not grant placement, provider access, or deployment. */
   reviewedTargetChange?: { token: string; current?: {label:string;region?:string}; proposed: {label:string;region?:string} };
   reviewedEnvironmentCreate?: { name: string; token: string; targetLabel: string; region: string };
+  /** Safe structured consequences for the draft-variable review. Never contains a value,
+   * reference locator, consumer identity, actor or arbitrary server prose. */
+  variableViewPrepared?: true;
+  variableReview?: { workspaceId:string; projectId:string; draftVersion:string; storedVersion?:number; storedObservedAt?:string; serviceId:string; key:string; operation:"set-literal"|"remove-literal"|"store-secret"|"record-reference"|"rotate-secret"|"remove-secret";
+    stored?:"new"|"replaced"|"kept"|"deleted"|"absent"|"external"; shared?:boolean; replacesLiteral?:boolean; coveredWarnings:number };
   /** the role execute demands, so a refusal can be explained before it happens */
   requiredRole?: Role;
 }
@@ -465,6 +470,8 @@ function requestHashOf(ctx: ActionContext, input: unknown): string {
 /* -------------------------------- executor -------------------------------- */
 
 export interface RunOptions {
+  /** Scoped drawer may demand that the consequences still equal the reviewed ones. Checked only before a fresh execute, under the normal mutation gate. */
+  checkVariableEffect?: (plan:ActionPlan)=>boolean;
   mode: "plan" | "execute";
   idempotencyKey?: string;
 }
@@ -633,6 +640,13 @@ async function runActionInsideGate(
           error: "idempotency_capacity: Pending or unconfirmed mutations occupy this process's bounded replay protection. Reconcile their owning records before admitting another keyed mutation." },
         idempotency: idempotencyReport(true, false),
       };
+  }
+
+  if(opts.checkVariableEffect) {
+    try {
+      const plan=withRoleBlock(ctx,action,await action.plan(ctx,input));
+      if(plan.blocked||plan.requiresApproval||!opts.checkVariableEffect(plan))return {result:{ok:false,summary:"The reviewed configuration changed. Reload the draft and review it again."}};
+    } catch {return {result:{ok:false,summary:"Configuration could not be verified. Review it again before applying."}};}
   }
 
   // Reserve replay capacity before an awaited effect, including reentrant actions.

@@ -44,6 +44,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export interface ActionCall {
+  presentation?: "variable-review";
+  expectedVariableEffect?: string;
   input?: unknown;
   scope?: { projectId?: string; environmentId?: string };
   idempotencyKey?: string;
@@ -52,7 +54,7 @@ export interface ActionCall {
 export async function planAction(actionId: string, call: ActionCall): Promise<ActionPlan> {
   const { plan } = await api<{ plan: ActionPlan }>(`/api/actions/${actionId}`, {
     method: "POST",
-    body: JSON.stringify({ input: call.input ?? {}, mode: "plan", scope: call.scope }),
+    body: JSON.stringify({ input: call.input ?? {}, mode: "plan", scope: call.scope, presentation: call.presentation }),
   });
   return plan;
 }
@@ -64,6 +66,8 @@ export async function executeAction(actionId: string, call: ActionCall): Promise
       input: call.input ?? {},
       mode: "execute",
       scope: call.scope,
+      presentation: call.presentation,
+      expectedVariableEffect:call.expectedVariableEffect,
       idempotencyKey: call.idempotencyKey,
     }),
   });

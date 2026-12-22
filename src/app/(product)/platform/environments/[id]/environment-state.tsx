@@ -1,6 +1,6 @@
 "use client";
-/** Selection is local interaction; supplied rows retain separate desired, observed and runtime facts. */
-import { useState } from "react";
+/** Resource and drift records are read-only observations, separate from the AWS ownership review. */
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ResourceStateTable } from "@/components/platform/resource-state-table";
 import { ResourceStateDetail } from "@/components/platform/resource-state-detail";
@@ -10,19 +10,36 @@ import { Callout } from "@/components/ui/callout";
 import type { ResourcesView, DriftView } from "../../_lib/read-models";
 import { useNow } from "@/components/platform/clock";
 import { freshness } from "../../_lib/freshness";
-export function EnvironmentState({ resources, drift }: { resources: ResourcesView; drift: DriftView }) {
-  const [selected, setSelected] = useState<string>();
-  const router = useRouter();
-  const now = useNow();
-  const old = resources.rows.flatMap((r) => [r.observation?.observedAt, r.runtime?.observedAt]).filter((at): at is string => at !== undefined).filter((at) => freshness(at, now) !== "recent").length;
-  const oldDrift = drift.report && freshness(drift.report.computedAt, now) !== "recent";
-  return <div className="space-y-5">
-    <Button variant="quiet" onClick={() => router.refresh()}>Refresh stored state</Button>
-    {(old > 0 || oldDrift) && <Callout tone="warn" title="Stale or unknown observation time">Some stored reads are older than 15 minutes or have an unreadable or future timestamp. Results describe the recorded snapshot, not verified current cloud state. Refreshing this page rereads storage; it does not run a cloud observation.</Callout>}
-    <ResourceStateTable rows={resources.rows} drift={drift.truncated ? undefined : drift.report ?? undefined} selectedAddress={selected} onSelect={setSelected} />
-    <ResourceStateDetail row={resources.rows.find((r) => r.node.address === selected)} finding={drift.report?.findings.find((f) => f.address === selected)} />
-    <DriftList report={drift.report ?? undefined} selectedAddress={selected} onSelect={setSelected} />
-    {selected && !resources.rows.some((r) => r.node.address === selected) && <Callout tone="info">This finding refers to a resource outside the current page or an extra resource with no desired record.</Callout>}
-    {drift.truncated && <Callout tone="warn">This drift report was truncated to 200 findings or unobserved addresses. Resources omitted from the report have no verified drift result here.</Callout>}
-  </div>;
+
+export function EnvironmentState({ resources, drift, hasCursor = false }: { resources: ResourcesView; drift: DriftView; hasCursor?: boolean }) {
+  const [selection, setSelection] = useState<{env: string; address: string}>();
+  const [reloading, startTransition] = useTransition();
+  const router = useRouter(), now = useNow();
+  const selected = selection?.env === resources.environmentId ? selection.address : undefined;
+  const select = (address: string) => setSelection({env: resources.environmentId, address});
+  const row = selected ? resources.rows.find(r => r.node.address === selected) : undefined;
+  const matchingReport = drift.report?.environmentId === resources.environmentId ? drift.report : undefined;
+  const mismatched = Boolean(drift.report && !matchingReport);
+  const finding = selected ? matchingReport?.findings.find(f => f.address === selected) : undefined;
+  const oldReading = resources.rows.some(r =>
+    (r.observation && freshness(r.observation.observedAt ?? "", now) !== "recent") ||
+    (r.runtime && freshness(r.runtime.observedAt ?? "", now) !== "recent"));
+  const oldReport = matchingReport && freshness(matchingReport.computedAt, now) !== "recent";
+
+  return <section aria-label="Stored resource records" className="space-y-5">
+    {(oldReading || oldReport) && <Callout tone="warn" title="Some stored readings may be stale">
+      A timestamp is older than 15 minutes, missing, or cannot be trusted. Reloading rereads Zenith’s records, not the cloud.
+    </Callout>}
+    <ResourceStateTable title="Resource records" rows={resources.rows} drift={drift.truncated ? undefined : matchingReport} selectedAddress={selected}
+      onSelect={select} emptyPage={hasCursor} noDriftReport={!drift.report && !drift.truncated}
+      actions={<Button type="button" variant="quiet" disabled={reloading} aria-busy={reloading || undefined} onClick={() => startTransition(() => router.refresh())}>
+        {reloading ? "Reloading resource records…" : "Reload resource records"}
+      </Button>}/>
+    {row && <ResourceStateDetail row={row} finding={finding}/>}
+    {!mismatched && (resources.rows.length > 0 || !!matchingReport) && <DriftList
+      report={matchingReport} partial={drift.truncated} selectedAddress={selected} onSelect={select}/>}
+    {mismatched && <Callout tone="warn" title="Drift comparison unavailable">The saved report doesn’t match this environment. Its findings aren’t shown.</Callout>}
+    {selected && !row && <Callout tone="info">The selected resource has no record on this page.</Callout>}
+    {drift.truncated && !mismatched && <Callout tone="info" title="Partial drift report">Only part of the recorded findings and unchecked addresses is shown. Omitted resources have no verified result here.</Callout>}
+  </section>;
 }

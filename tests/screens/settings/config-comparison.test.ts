@@ -15,8 +15,13 @@ describe("service configuration compared against the environment's exact recorde
   it("compares by key, including removed keys and changed secret references, not order", () => {
     const prev = revision([svc([{ key: "V", value: "before-only" }, { key: "Z", value: "0" }, { key: "S", secretRef: "vault:old" }])]);
     const result = compare(project, env, svc([{ key: "S", secretRef: "vault:new" }, { key: "N", value: "" }, { key: "V", value: "changed-only" }]), prev);
-    expect(result).toEqual({ kind: "compared", number: 7, added: 1, changed: 2, removed: 1 });
-    expect(JSON.stringify(result)).not.toMatch(/before-only|changed-only|vault:|\bS\b/);
+    expect(result).toEqual({ kind: "compared", number: 7, added: 1, changed: 2, removed: 1, omitted: 0, changes: [
+      { key: "N", operation: "added", after: "variable" },
+      { key: "S", operation: "changed", before: "secret-reference", after: "secret-reference" },
+      { key: "V", operation: "changed", before: "variable", after: "variable" },
+      { key: "Z", operation: "removed", before: "variable" },
+    ] });
+    expect(JSON.stringify(result)).not.toMatch(/before-only|changed-only|vault:/);
   });
   it("does not confuse key ordering with a change", () => {
     const entries = [{ key: "A", value: "" }, { key: "B", secretRef: "vault:ref" }];

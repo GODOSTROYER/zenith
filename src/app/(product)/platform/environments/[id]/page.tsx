@@ -17,8 +17,8 @@ export default async function EnvironmentPage({ params, searchParams }: { params
   const name = context.environments.find((e) => e.id === id)?.name ?? id;
   return <div className="space-y-5"><h1 className="app-page-title">{name}</h1><EvidenceNote />
     <Link href={`/platform/environments/${encodeURIComponent(id)}/incidents`} className="text-signal hover:underline">Investigations</Link>
-    {context.role === "admin" && awsPrivateBetaEnabled() && <AwsOwnershipCheck key={`${context.workspaceId}:${id}`} workspaceId={context.workspaceId} environmentId={id} />}
-    <EnvironmentState key={one(search, "cursor") ?? "first"} resources={data.resources} drift={data.drift} />
+    {context.role === "admin" && awsPrivateBetaEnabled() && <AwsOwnershipCheck key={`${context.workspaceId}:${context.principal.id}:${id}`} workspaceId={context.workspaceId} environmentId={id} principalId={context.principal.id} selection={data.ownershipSelection} />}
+    <EnvironmentState key={JSON.stringify([context.workspaceId,id,one(search,"cursor")??""])} hasCursor={!!one(search,"cursor")} resources={data.resources} drift={data.drift} />
     {data.resources.nextCursor && <Link className="text-signal hover:underline" href={`/platform/environments/${encodeURIComponent(id)}?cursor=${encodeURIComponent(data.resources.nextCursor)}`}>Next resources</Link>}
     {one(search, "cursor") && <Link className="text-signal hover:underline" href={`/platform/environments/${encodeURIComponent(id)}`}>First resources</Link>}
     <EnvironmentAutonomy key={data.autonomy.version} initial={data.autonomy} workspaceId={context.workspaceId} viewerRole={context.role} environmentName={name} />

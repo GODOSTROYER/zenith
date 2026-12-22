@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { readAwsTargetPreflight, type SelectedAwsEnvironment } from "@/lib/beta/aws-target-preflight";
 import { openPlatformDb, type PlatformDbHandle } from "@/lib/controlplane/db";
+import type { Sql } from "@/lib/controlplane/types";
 
 let sql: PlatformDbHandle;
 beforeAll(async () => {
@@ -41,9 +42,57 @@ describe("product AWS preflight: read-only, identifiers redacted, dispatch remai
   it.each(["fully_managed", "zenith_managed"] as const)("matches scoped evidence for %s but never marks the environment deployable", async mode => {
     const { selection } = await setup("ws-" + mode, mode);
     const report = await readAwsTargetPreflight(selection, async () => sql);
-    expect(report).toEqual({ ownership: mode === "fully_managed" ? "zenith-managed" : "customer-owned", identity: "matched_records", reason: "identity_only_not_deployable", dispatchEnabled: false });
+    const [stored] = await sql.query<{expiry: string}>(
+      `select to_char(valid_until at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as expiry from fixture_reviews where ws=$1`,
+      [selection.scope.workspaceId],
+    );
+    expect(report).toEqual({ ownership: mode === "fully_managed" ? "zenith-managed" : "customer-owned", identity: "matched_records", reason: "identity_only_not_deployable", dispatchEnabled: false,
+      checkedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), validUntil: stored.expiry });
+    expect(Date.parse(report.checkedAt)).toBeLessThan(Date.parse(stored.expiry));
+    expect(Date.parse(report.checkedAt)).toBeLessThanOrEqual(Date.now() + 2000);
     const wrong = await readAwsTargetPreflight({ ...selection, scope: { ...selection.scope, projectId: "different-project" } }, async () => sql);
-    expect(wrong).toMatchObject({ identity: "unconfirmed", reason: "current_ownership_evidence_required", dispatchEnabled: false });
+    expect(wrong).toEqual({ identity: "unconfirmed", ownership: mode === "fully_managed" ? "zenith-managed" : "customer-owned",
+      reason: "current_ownership_evidence_required", dispatchEnabled: false, checkedAt: expect.any(String) });
+    expect(Number.isFinite(Date.parse(wrong.checkedAt))).toBe(true);
+  });
+  it("never reports a positive on an unbounded or just-expired independently recorded window", async () => {
+    const { selection } = await setup("window-limits", "zenith_managed");
+    for (const expression of ["'infinity'::timestamptz", "statement_timestamp()"]) {
+      await sql.query("update fixture_reviews set valid_until="+expression+" where ws=$1", [selection.scope.workspaceId]);
+      const report = await readAwsTargetPreflight(selection, async () => sql);
+      expect(report.identity).toBe("unconfirmed"); expect(report.dispatchEnabled).toBe(false);
+      expect(report).not.toHaveProperty("validUntil");
+    }
+  });
+  it("ignores malformed/unbounded adapter stamps and a delayed match that expired before response", async () => {
+    const { selection } = await setup("adapter-stamps", "fully_managed");
+    const now = Date.now(), iso = (ms: number) => new Date(ms).toISOString();
+    const windows: ReadonlyArray<[unknown,unknown]> = [[undefined, iso(now + 50000)], [iso(now), null],
+      [iso(now), "infinity"], [iso(now), "2027-02-30T00:00:00.000Z"], [iso(now), iso(now)], [iso(now - 8000), iso(now - 4000)]];
+    for (const [checked_at,valid_until] of windows) {
+      const malformed: Sql = {
+        query: async <T>(text: string, args?: readonly unknown[]) => {
+          const rows = await sql.query<Record<string, unknown>>(text, args);
+          return (text.includes("platform.aws_beta_target_preflight_v1")
+            ? rows.map(row => ({ ...row, checked_at, valid_until })) : rows) as T[];
+        },
+        tx: cb => sql.tx(cb),
+      };
+      const report = await readAwsTargetPreflight(selection, async () => malformed);
+      expect(report.identity).toBe("unconfirmed"); expect(report.dispatchEnabled).toBe(false); expect(report).not.toHaveProperty("validUntil");
+    }
+  });
+  it("does not claim a match when the evidence adapter yields a missing result set or row", async () => {
+    const { selection } = await setup("adapter-shape", "zenith_managed");
+    for (const unreadable of [null, [null]]) {
+      const broken: Sql = {
+        query: async <T>(text: string, args?: readonly unknown[]) => text.includes("platform.aws_beta_target_preflight_v1")
+          ? unreadable as T[] : sql.query<T>(text, args),
+        tx: fn => sql.tx(fn),
+      };
+      const r = await readAwsTargetPreflight(selection, async () => broken);
+      expect(r.identity).toBe("unconfirmed"); expect(r.reason).toBe("ownership_evidence_unavailable"); expect(r).not.toHaveProperty("validUntil");
+    }
   });
   it("distinguishes a legacy managed runtime, manual mode, missing evidence, and an AWS role that is not currently verified", async () => {
     const never = vi.fn(() => Promise.reject(new Error("no store access expected")));

@@ -155,6 +155,7 @@ export function healthStatusCard(input: {
   const { status, health, environmentName, serviceName } = input;
   const tone: HealthTone = status.tone;
   switch (status.state) {
+    case "unchecked": return {title:"Runtime not checked",tone:"idle",simulated:false,detail:"This view did not request runtime health."};
     case "not_deployed":
       return { title: "Not deployed", tone, simulated: false, detail: `Nothing runs in ${environmentName} yet. Checks start with the first deploy.` };
     case "planned":

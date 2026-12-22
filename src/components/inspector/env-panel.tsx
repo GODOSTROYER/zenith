@@ -1,343 +1,144 @@
 "use client";
-/**
- * Env & secrets for one service.
- *
- * What the server's secret store holds, as metadata. `GET /api/secrets` never
- * returns a value and there is no route that does, so this is everything the
- * browser can know: which references have something behind them, which version
- * it is on, and when it last changed. The shape and the fetch live in
- * `lib/client/secrets`, shared with Settings → Secrets.
- */
-import { useState } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Callout } from "@/components/ui/callout";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { TimeAgo } from "@/components/ui/time-ago";
 import { SectionTitle } from "@/components/screens/shared";
-import { useSecrets, type SecretRow, type SecretsView } from "@/lib/client/secrets";
+import { useSecrets, type SecretsView } from "@/lib/client/secrets";
+import { isManifestConfigKey, manifestScopeLabel } from "@/lib/view/service-config-comparison";
+import { SECRET_KEY_RE } from "@/lib/importers/types";
 import { PlanFirst } from "./plan-first";
 import type { Service } from "@/lib/domain/types";
 
-/** Where a variable's value actually is, in the words the panel uses. */
-function secretHome(store: SecretsView | undefined, ref: string): SecretRow | undefined {
-  return store?.secrets.find((s) => s.ref === ref);
+type Entry = Service["env"][number];
+type Change = "added" | "changed";
+type EntryKind = "literal" | "reference";
+const entryKind = (entry:Entry): EntryKind | undefined =>
+  typeof entry.value === "string" && entry.secretRef === undefined ? "literal" :
+  typeof entry.secretRef === "string" && entry.secretRef.length>0 && entry.value===undefined ? "reference" : undefined;
+
+interface RowProps {
+  entry:Entry; kind:EntryKind; serviceId:string; store?:SecretsView; readError:boolean;
+  editable:boolean; collision:boolean; change?:Change; refresh:()=>void;
 }
 
-/**
- * The store is off. Say it once, plainly, with the variable to set — not as an
- * error (nothing is broken) and not as a shrug (the Value field really is
- * unavailable until someone does this).
- */
-function StoreOffNotice({ store }: { store: SecretsView }) {
-  return (
-    <Callout tone="warn" compact>
-      <p>
-        {store.reason} {store.fix} Until then Zenith can record a{" "}
-        <em className="not-italic text-ink-mute">reference</em> to a value you keep elsewhere, and
-        your provider resolves it at deploy time.
-      </p>
-    </Callout>
-  );
-}
-
-/**
- * One variable, editable where it is listed. `system.setEnvVar` overwrites a
- * key that already exists, so editing is the same action as adding — there was
- * never a reason to make people remove and retype a value to change it.
- *
- * A secret row is a different thing: the value is not here to edit, so the row
- * shows what the store knows about it instead — version, when, by whom — and
- * offers the two operations that make sense on a value you cannot see.
- */
-function EnvRow({
-  serviceId,
-  entry,
-  store,
-  onStoreChange,
-}: {
-  serviceId: string;
-  entry: Service["env"][number];
-  store: SecretsView | undefined;
-  onStoreChange: () => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [rotating, setRotating] = useState(false);
-  const [value, setValue] = useState(entry.value ?? "");
-  const [nextSecret, setNextSecret] = useState("");
-
-  const ref = entry.secretRef;
-  const changed = value !== (entry.value ?? "");
-  const held = ref ? secretHome(store, ref) : undefined;
-  const ours = Boolean(ref?.startsWith("vault:"));
-
-  return (
-    <li className="group space-y-1.5 px-3 py-2">
-      <div className="flex items-baseline gap-2">
-        <span className="shrink-0 font-mono text-[12px] text-ink">{entry.key}</span>
-        {editing ? (
-          <Input
-            value={value}
-            mono
-            autoFocus
-            aria-label={`Value of ${entry.key}`}
-            onChange={(e) => setValue(e.target.value)}
-          />
-        ) : (
-          <span className="min-w-0 flex-1 truncate text-right font-mono text-[12px] text-ink-mute">
-            {ref ? (
-              <span title={`Stored under ${ref}. The value is never sent to the browser.`}>
-                •••••••• <span className="text-ink-faint">secret</span>
-              </span>
-            ) : (
-              entry.value
-            )}
-          </span>
-        )}
-      </div>
-
-      {/* Where this secret's value lives, and whether it is actually there. */}
-      {ref && !editing && (
-        <p className="font-mono text-[11.5px] text-ink-faint">
-          {ref}
-          {held ? (
-            <>
-              {" · "}v{held.version}
-              {" · "}
-              <TimeAgo iso={held.updatedAt} prefix="updated" className="font-mono" />
-              {" by "}
-              {held.updatedBy}
-            </>
-          ) : !ours ? (
-            <span className="text-ink-mute"> · your secret manager resolves this, not Zenith</span>
-          ) : store && !store.configured ? (
-            <span className="text-warn"> · the secret store is off on this server</span>
-          ) : store ? (
-            <span className="text-warn"> · no value stored — set one before deploying</span>
-          ) : null}
-        </p>
-      )}
-
-      {/* Quiet, never invisible — an opacity-0 control does not
-          exist on a touch screen or to anyone scanning the list. */}
-      <div className="flex flex-wrap items-center gap-2 opacity-60 transition-opacity duration-[120ms] group-hover:opacity-100 focus-within:opacity-100">
-        {ref ? (
-          <>
-            {rotating ? (
-              <div className="w-full space-y-2">
-                <Field
-                  label={`New value for ${entry.key}`}
-                  help={
-                    ours
-                      ? "Stored encrypted on this Zenith server under the same reference, as the next version. Running services keep the old value until you redeploy."
-                      : `${ref} is not Zenith's to write. Rotate it in your own secret manager, then redeploy.`
-                  }
-                >
-                  <Input
-                    type="password"
-                    value={nextSecret}
-                    mono
-                    autoFocus
-                    autoComplete="off"
-                    placeholder="sk_live_…"
-                    onChange={(e) => setNextSecret(e.target.value)}
-                  />
-                </Field>
-                <PlanFirst
-                  actionId="system.rotateSecret"
-                  input={{ serviceId, key: entry.key, secretValue: nextSecret }}
-                  label="Rotate"
-                  variant="quiet"
-                  disabled={!nextSecret}
-                  disabledReason="Type the new value first — rotating to nothing is not a rotation."
-                  onDone={() => {
-                    setNextSecret("");
-                    setRotating(false);
-                    onStoreChange();
-                  }}
-                  onCancel={() => {
-                    setNextSecret("");
-                    setRotating(false);
-                  }}
-                />
-              </div>
-            ) : (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!ours || (store && !store.configured)}
-                disabledReason={
-                  !ours
-                    ? `${ref} lives in your own secret manager. Rotate it there, then redeploy so services pick it up.`
-                    : store?.reason && store?.fix
-                      ? `${store.reason} ${store.fix}`
-                      : undefined
-                }
-                onClick={() => setRotating(true)}
-              >
-                Rotate
-              </Button>
-            )}
-            <PlanFirst
-              actionId="system.removeSecret"
-              input={{ serviceId, key: entry.key }}
-              label="Remove"
-              variant="ghost"
-              onDone={onStoreChange}
-            />
-          </>
-        ) : (
-          <>
-            {editing ? (
-              <PlanFirst
-                actionId="system.setEnvVar"
-                input={{ serviceId, key: entry.key, value }}
-                label="Save value"
-                variant="quiet"
-                disabled={!changed}
-                disabledReason="The value is unchanged — there is nothing to apply."
-                onDone={() => setEditing(false)}
-                onCancel={() => {
-                  setValue(entry.value ?? "");
-                  setEditing(false);
-                }}
-              />
-            ) : (
-              <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
-                Edit
-              </Button>
-            )}
-            <PlanFirst
-              actionId="system.setEnvVar"
-              input={{ serviceId, key: entry.key, value: null }}
-              label="Remove"
-              variant="ghost"
-            />
-          </>
-        )}
-      </div>
-    </li>
-  );
+/** Draft values and secret reference contents do not belong in a comparison, label, hint or tooltip. */
+function EntryRow({entry,kind,serviceId,store,readError,editable,collision,change,refresh}:RowProps){
+  const reasonId=useId();
+  const [opened,setOpened]=useState(false), [value,setValue]=useState(""), [touched,setTouched]=useState(false);
+  const trigger=useRef<HTMLButtonElement>(null), editingField=useRef<HTMLInputElement>(null);
+  const returnFocus=useRef(false);
+  const isRef=kind==="reference", ours=entry.secretRef?.startsWith("vault:")===true;
+  const matching=store?.secrets.filter(s=>s&&s.ref===entry.secretRef);
+  const held=matching?.length===1 && matching[0].exists===true;
+  const mutable=editable&&!collision;
+  const status= !isRef? "Literal" : !ours ? "External reference" :
+    !editable ? "Secret reference" : readError ? "Store not checked" : !store ? "Store not checked" :
+    !store.configured ? "Secret store unavailable" : (matching?.length??0)>1 ? "Store metadata unclear" : held ? "Stored secret" : "Value not stored";
+  const accessDetail=collision?"Also supplied by a connection. Resolve the duplicate before editing.":
+    !isRef?undefined:!ours?"Rotate in your own secret manager.":
+    readError||!store?"Secret store status is unavailable.":!store.configured?"The workspace secret store is not configured.":
+    (matching?.length??0)>1?"The stored reference cannot be identified uniquely.":undefined;
+  const canSet=mutable && (!isRef || (ours&&!!store?.configured&&!readError&&(matching?.length??0)<=1));
+  const rowAction=isRef?held?"Rotate":"Set value":"Edit";
+  useLayoutEffect(()=>{if(opened)editingField.current?.focus();else if(returnFocus.current){returnFocus.current=false;trigger.current?.focus();}},[opened]);
+  const close=()=>{returnFocus.current=true;setValue("");setTouched(false);setOpened(false);};
+  const canReview=isRef?!!value:touched&&value!==entry.value;
+  return <li aria-label={entry.key} className="min-w-0 space-y-1 px-3 py-2">
+    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+      <span className="min-w-0 break-all font-mono text-xs text-ink">{entry.key}</span>
+      <span className="text-xs text-ink-mute">{status}{change? " · "+(change==="added"?"Added":"Changed"):""}</span>
+    </div>
+    {accessDetail && (editable||collision) && <p id={reasonId} className="text-xs text-ink-mute">{accessDetail}</p>}
+    {mutable && <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      {opened && canSet ? <div className="w-full space-y-2" onKeyDown={e=>{if(e.key==="Escape"&&!e.defaultPrevented){e.preventDefault();e.stopPropagation();close();}}}>
+        <Field label={(isRef?"New secret value for ":"Replacement value for ")+entry.key}
+          help={isRef?"The existing secret is never shown.":"The existing literal is not shown. Type a replacement; use a secret for credentials."}>
+          <Input ref={editingField} type={isRef?"password":"text"} value={value} mono
+            autoComplete="off" spellCheck={false} onChange={e=>{setValue(e.target.value);setTouched(true);}}/>
+        </Field>
+        {!isRef && value==="" && !touched && <Button size="sm" variant="link" onClick={()=>setTouched(true)}>Use an empty value</Button>}
+        <PlanFirst privateVariable actionId={isRef?(held?"system.rotateSecret":"system.setSecret"):"system.setEnvVar"}
+          input={isRef?{serviceId,key:entry.key,secretValue:value}:{serviceId,key:entry.key,value}}
+          label={"Review "+(isRef?"secret change":"value change")+" for "+entry.key} variant="quiet"
+          disabled={!canReview} disabledReason={isRef?"Enter a new value first.":"Choose a replacement different from the current value."}
+          onDone={()=>{close();if(isRef)refresh();}} onCancel={close}/>
+      </div> : <>
+        {(!isRef||ours) && <Button ref={trigger} size="sm" variant="ghost"
+          aria-label={rowAction+" "+entry.key} aria-expanded={false}
+          aria-describedby={accessDetail?reasonId:undefined}
+          disabled={!canSet} disabledReason={accessDetail} onClick={()=>{setValue("");setTouched(false);setOpened(true);}}>{rowAction}</Button>}
+        <PlanFirst privateVariable actionId={isRef?"system.removeSecret":"system.setEnvVar"}
+          input={isRef?{serviceId,key:entry.key}:{serviceId,key:entry.key,value:null}}
+          label="Remove" accessibleLabel={"Remove "+entry.key} variant="ghost" onDone={isRef?refresh:undefined}/>
+      </>}
+    </div>}
+  </li>;
 }
 
 export interface EnvPanelProps {
-  service: Service;
-  /** Optional redesigned inspector segment. The legacy editor keeps both. */
-  segment?: "variables" | "secrets";
+  service:Service; segment?:"variables"|"secrets"; canEdit?:boolean; workspaceId?:string;
+  localFilePreview?:ReactNode; bindingKeys?:readonly string[]; changeByKey?:ReadonlyMap<string,Change>;
 }
-
-export function EnvPanel({ service, segment }: EnvPanelProps) {
-  const entries = segment ? service.env.filter(e => segment === "secrets" ? Boolean(e.secretRef) : !e.secretRef) : service.env;
-  const [key, setKey] = useState("");
-  const [value, setValue] = useState("");
-  const [secretKey, setSecretKey] = useState("");
-  const [secretValue, setSecretValue] = useState("");
-  const { store, refresh } = useSecrets();
-
-  // Until the fetch lands, neither state is known — so the form does not claim
-  // one. `off` is only true once the server has actually said so.
-  const off = store !== undefined && !store.configured;
-
-  return (
-    <div className="space-y-5">
-      <div className="space-y-2">
-        <SectionTitle>{segment === "secrets" ? "Secrets" : segment === "variables" ? "Environment" : "Set on " + service.name}</SectionTitle>
-        {entries.length === 0 ? (
-          <p className="text-[13px] text-ink-mute">
-            {segment === "secrets" ? "No secret references set on this service." : "No variables set directly on this service. Connections may supply additional keys."}
-          </p>
-        ) : (
-          <ul className="divide-y divide-line rounded-card border border-line">
-            {entries.map((e) => (
-              <EnvRow
-                key={e.key}
-                serviceId={service.id}
-                entry={e}
-                store={store}
-                onStoreChange={refresh}
-              />
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {segment !== "secrets" && <details className="space-y-3 border-t border-line pt-4" open={segment ? undefined : true}>
-        <summary className="cursor-pointer py-1 text-sm font-semibold">Add a variable</summary>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Key">
-            <Input value={key} mono onChange={(e) => setKey(e.target.value)} placeholder="LOG_LEVEL" />
-          </Field>
-          <Field label="Value">
-            <Input value={value} mono onChange={(e) => setValue(e.target.value)} placeholder="info" />
-          </Field>
-        </div>
-        <PlanFirst
-          actionId="system.setEnvVar"
-          input={{ serviceId: service.id, key: key.trim(), value }}
-          label="Add variable"
-          disabled={!key.trim()}
-          disabledReason="Give the variable a name first."
-          onDone={() => {
-            setKey("");
-            setValue("");
-          }}
-        />
-      </details>}
-
-      {segment !== "variables" && <details className="space-y-3 border-t border-line pt-4" open={segment ? undefined : true}>
-        <summary className="cursor-pointer py-1 text-sm font-semibold">Add a secret</summary>
-        <p className="text-[12.5px] text-ink-mute">
-          The manifest records only the reference <code className="font-mono">vault:KEY</code> — the
-          value never lands in the diff, a revision, the audit log or an export bundle.
-        </p>
-        {off && store && <StoreOffNotice store={store} />}
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Key">
-            <Input
-              value={secretKey}
-              mono
-              onChange={(e) => setSecretKey(e.target.value)}
-              placeholder="STRIPE_API_KEY"
-            />
-          </Field>
-          <Field
-            label="Value"
-            help={
-              off
-                ? "Unavailable: this server has no secret store, so a value typed here could only be discarded. Set ZENITH_SECRET_KEY (above) to turn it on."
-                : "Stored encrypted on this Zenith server; the manifest keeps only the reference."
-            }
-          >
-            <Input
-              type="password"
-              value={secretValue}
-              mono
-              autoComplete="off"
-              disabled={off}
-              onChange={(e) => setSecretValue(e.target.value)}
-              placeholder={off ? "unavailable" : "sk_live_…"}
-            />
-          </Field>
-        </div>
-        <PlanFirst
-          actionId="system.setSecret"
-          // An empty string is "no value given" — that is the reference-only
-          // path, which stays available whether or not the store is on.
-          input={{
-            serviceId: service.id,
-            key: secretKey.trim(),
-            ...(secretValue ? { secretValue } : {}),
-          }}
-          label={secretValue ? "Store the secret" : "Write the reference"}
-          disabled={!secretKey.trim()}
-          disabledReason="Give the secret a name first."
-          onDone={() => {
-            setSecretKey("");
-            setSecretValue("");
-            refresh();
-          }}
-        />
-      </details>}
+export function EnvPanel({service,segment,canEdit=false,workspaceId,bindingKeys=[],changeByKey,localFilePreview}:EnvPanelProps){
+  const editable=canEdit&&!!workspaceId;
+  const inspectStore=editable&&segment!=="variables";
+  const {store:observed,error,refresh}=useSecrets(workspaceId,inspectStore);
+  const store=inspectStore && !error && observed?.workspaceId===workspaceId && Array.isArray(observed?.secrets) ? observed : undefined;
+  const [key,setKey]=useState(""),[value,setValue]=useState(""),[secretKey,setSecretKey]=useState(""),[secretValue,setSecretValue]=useState("");
+  const available=store?.configured===true;
+  const [knownStore,setKnownStore]=useState(available);
+  if(knownStore!==available){setKnownStore(available);setSecretValue("");}
+  const records:Array<Entry>=Array.isArray(service.env)?service.env.filter(e=>e&&typeof e==="object"):[];
+  const counts=new Map<string,number>(); for(const e of records)counts.set(e.key,(counts.get(e.key)??0)+1);
+  const valid=records.filter(e=>isManifestConfigKey(e.key)&&counts.get(e.key)===1&&entryKind(e));
+  const invalid=!Array.isArray(service.env)||valid.length!==service.env.length;
+  const visible=valid.filter(e=> !segment || (segment==="secrets"?entryKind(e)==="reference":entryKind(e)==="literal"));
+  const newError=(s:string,literal:boolean)=>{
+    const k=s.trim();
+    if(!k)return undefined;
+    if(!isManifestConfigKey(k))return "Use a name of at most 128 letters, digits and underscores, starting with a letter or underscore.";
+    if(counts.has(k))return "This name already exists in the service draft. Use its row to edit it.";
+    if(bindingKeys.includes(k))return "A connection already supplies this name. Use a different name.";
+    if(literal&&SECRET_KEY_RE.test(k))return "Use the Secrets section for this name.";
+    return undefined;
+  };
+  const keyError=newError(key,true),secretError=newError(secretKey,false);
+  const title=segment==="secrets"?"Draft secret references":segment==="variables"?"Draft variables":"Draft variables and secrets";
+  const subject=manifestScopeLabel(service.name,""); const suffix=subject?" for "+subject:"";
+  const storeOff=!store?.configured, safeScope=editable&&!invalid;
+  return <div className="min-w-0 space-y-4" data-config-entries>
+    <div className="space-y-2">
+      <SectionTitle>{title+suffix}</SectionTitle>
+      {segment==="variables"&&localFilePreview}
+      {invalid && <p className="text-xs text-ink-mute">Some draft entries are invalid or repeat a name. Repair the manifest before editing configuration.</p>}
+      {visible.length>0 ? <ul aria-label={title} className="min-w-0 divide-y divide-line rounded-card border border-line">
+        {visible.map(e=><EntryRow key={JSON.stringify([workspaceId,service.id,e.key,entryKind(e),safeScope,available,!!error])} entry={e} kind={entryKind(e)!}
+          editable={safeScope} collision={bindingKeys.includes(e.key)} serviceId={service.id} store={store} readError={!!error}
+          change={changeByKey?.get(e.key)} refresh={refresh}/>)}
+      </ul>:!invalid && <p className="text-sm text-ink-mute">{segment==="secrets"?"No draft secret references.":"No draft variables."}</p>}
     </div>
-  );
+    {safeScope&&segment!=="secrets" && <details className="space-y-3 border-t border-line pt-3">
+      <summary className="cursor-pointer py-1 text-sm font-semibold">Add a variable</summary>
+      <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+        <Field label="Variable name" required error={keyError}><Input value={key} mono autoComplete="off" spellCheck={false} onChange={e=>setKey(e.target.value)} placeholder="LOG_LEVEL"/></Field>
+        <Field label="Literal value" help="Do not enter a password or API key."><Input value={value} mono autoComplete="off" onChange={e=>setValue(e.target.value)} placeholder="info"/></Field>
+      </div>
+      <PlanFirst privateVariable actionId="system.setEnvVar" input={{serviceId:service.id,key:key.trim(),value}} label="Review new variable"
+        disabled={!key.trim()||!!keyError} disabledReason={keyError??"Enter a variable name."} onDone={()=>{setKey("");setValue("");}}/>
+    </details>}
+    {safeScope&&segment!=="variables" && <details className="space-y-3 border-t border-line pt-3">
+      <summary className="cursor-pointer py-1 text-sm font-semibold">Add a secret</summary>
+      <p className="text-xs text-ink-mute">{storeOff?"The secret store is unavailable. You can record a reference without a value.":"The draft records only a reference; leave the value blank to record a reference without storing a value."}</p>
+      <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+        <Field label="Secret name" required error={secretError}><Input value={secretKey} mono autoComplete="off" spellCheck={false} onChange={e=>setSecretKey(e.target.value)} placeholder="API_KEY"/></Field>
+        <Field label="Secret value" help={storeOff?"Unavailable until the workspace secret store is ready.":"Optional. Existing secrets are never displayed."}>
+          <Input type="password" value={storeOff?"":secretValue} mono autoComplete="off" disabled={storeOff} onChange={e=>setSecretValue(e.target.value)}/>
+        </Field>
+      </div>
+      <PlanFirst privateVariable actionId="system.setSecret" input={{serviceId:service.id,key:secretKey.trim(),...(!storeOff&&secretValue?{secretValue}:{})}}
+        label={!storeOff&&secretValue?"Review stored secret":"Review new reference"} disabled={!secretKey.trim()||!!secretError} disabledReason={secretError??"Enter a secret name."}
+        onDone={()=>{setSecretKey("");setSecretValue("");refresh();}}/>
+    </details>}
+  </div>;
 }

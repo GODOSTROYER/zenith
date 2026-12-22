@@ -269,10 +269,11 @@ describe("system.removeSecret removes the reference and the value together", () 
     expect(api().env.find((e) => e.key === "LOG_LEVEL")!.value).toBe("info");
   });
 
-  it("warns when setEnvVar drops a reference and leaves the value behind", async () => {
+  it("refuses a literal removal of a reference instead of orphaning the stored value", async () => {
     await ok("system.setSecret", { serviceId: "api", key: "ORPHAN_KEY", secretValue: "sk_live_orphan" });
     const preview = await plan("system.setEnvVar", { serviceId: "api", key: "ORPHAN_KEY", value: null });
-    expect(preview.warnings.join(" ")).toMatch(/system\.removeSecret/);
+    expect(preview.blocked).toMatch(/secret-specific/);
+    expect(JSON.stringify(preview)).not.toContain("vault:");
     await ok("system.removeSecret", { serviceId: "api", key: "ORPHAN_KEY" });
   });
 });

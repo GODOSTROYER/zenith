@@ -10,7 +10,7 @@ vi.mock("@/app/(product)/p/[slug]/settings/access", () => ({ useGate: () => () =
 
 const env:Environment={id:"dev",projectId:"demo",name:"Staging",class:"staging",connectionId:"sandbox",region:"local",deployedRevisionId:"r1",baseDomain:"staging.example.test",createdAt:"2026-12-01T00:00:00Z",policies:{allowStatefulDeletion:true,approvalRequired:false}};
 const service={id:"api",env:[{key:"VERSION",value:"2"},{key:"NEW_NAME",value:"draft-value"}]} as Service;
-const ctx={project:{project:{id:"demo"}},env,deployedSnapshot:{id:"r1",projectId:"demo",number:2,manifest:{services:[{id:"api",env:[{key:"VERSION",value:"1"},{key:"OLD_REF",secretRef:"vault:never-display"}]}]}}} as unknown as Pick<ServiceNodeContext,"project"|"env"|"deployedSnapshot">;
+const ctx={project:{project:{id:"demo"}},env,configBaseline:{state:"ready",comparison:{kind:"compared",number:2,added:1,changed:1,removed:1,omitted:0,changes:[{key:"NEW_NAME",operation:"added",after:"variable"},{key:"VERSION",operation:"changed",before:"variable",after:"variable"},{key:"OLD_REF",operation:"removed",before:"secret-reference"}]}}} as unknown as Pick<ServiceNodeContext,"project"|"env"|"configBaseline">;
 const html=(node:React.ReactNode)=>{const el=document.createElement('div');el.innerHTML=renderToStaticMarkup(node);return el};
 
 describe("compact desktop settings",()=>{
@@ -18,7 +18,7 @@ describe("compact desktop settings",()=>{
     const el=html(<ConfigScope ctx={ctx} service={service}/>);
     expect([...el.querySelectorAll('dt')].map(e=>e.textContent)).toEqual(['Added','Changed','Removed']);
     expect([...el.querySelectorAll('dd')].map(e=>e.textContent)).toEqual(['1','1','1']);
-    expect(el.innerHTML).not.toContain('draft-value');expect(el.innerHTML).not.toContain('vault:never-display');
+    expect(el.querySelector("details")?.textContent).toMatch(/OLD_REF.*Secret reference/);expect(el.innerHTML).not.toContain('draft-value');expect(el.innerHTML).not.toContain('vault:never-display');
     const more=el.querySelector('details')!;expect(more.open).toBe(false);more.querySelector('summary')!.click();expect(more.open).toBe(true);
   });
   it("keeps an enabled destructive policy visible even when details are closed; failed retry is not a successful deploy",()=>{

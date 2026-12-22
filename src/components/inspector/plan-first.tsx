@@ -15,6 +15,7 @@ import { RoleChip, roleShortfall } from "@/components/screens/shared";
 import { ApiError, executeAction, planAction } from "@/lib/client/api";
 import type { ActionPlan, ActionResult } from "@/lib/actions/core";
 import { cx } from "@/lib/format";
+import { privateVariablePlan, variableEffect, VARIABLE_PLAN_BLOCKED } from "@/lib/view/draft-variable-plan";
 import { idempotencyKey } from "./logic";
 
 export interface PlanFirstProps {
@@ -23,6 +24,8 @@ export interface PlanFirstProps {
   input: Record<string, unknown>;
   scope?: { projectId?: string; environmentId?: string };
   label: string;
+  accessibleLabel?: string;
+  privateVariable?: boolean;
   variant?: ButtonVariant;
   disabled?: boolean;
   /** required when disabled — product law: no silently dead controls */
@@ -52,11 +55,27 @@ type Stage =
  * server — the same object the API and the Navigator see — so what you read is
  * exactly what will run.
  */
-export function PlanFirst({
+function sameInput(a:Record<string,unknown>,b:Record<string,unknown>){const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(key=>a[key]===b[key]);}
+function ScopedVariablePlan(props:PlanFirstProps){
+  const { project,manifestHash }=useProjectData();
+  const base=manifestHash??project.workingManifest;
+  // A previously returned plan is never allowed to submit a newly typed value, even when the user changes it back.
+  const [seen,setSeen]=useState({input:props.input,project:project.id,base,version:0});
+  if(seen.project!==project.id||seen.base!==base||!sameInput(seen.input,props.input)){
+    setSeen({input:props.input,project:project.id,base,version:seen.version+1});
+    return null;
+  }
+  return <PlanFirstInner key={seen.version} {...props}/>;
+}
+export function PlanFirst(props:PlanFirstProps){return props.privateVariable?<ScopedVariablePlan {...props}/>:<PlanFirstInner {...props}/>;}
+
+function PlanFirstInner({
   actionId,
   input,
   scope,
   label,
+  accessibleLabel,
+  privateVariable = false,
   variant = "primary",
   disabled = false,
   disabledReason,
@@ -78,8 +97,8 @@ export function PlanFirst({
     const e = err instanceof ApiError ? err : undefined;
     setStage({
       at: "error",
-      message: e?.message ?? (err instanceof Error ? err.message : "Something went wrong."),
-      fix: e?.fix ?? "Check the values above and try again.",
+      message: privateVariable ? VARIABLE_PLAN_BLOCKED : e?.message ?? (err instanceof Error ? err.message : "Something went wrong."),
+      fix: privateVariable ? undefined : e?.fix ?? "Check the values above and try again.",
     });
   };
 
@@ -87,7 +106,7 @@ export function PlanFirst({
     setStage({ at: "planning" });
     setTyped("");
     try {
-      const plan = await planAction(actionId, { input, scope: effScope });
+      const plan = await planAction(actionId, { input, scope: effScope, ...(privateVariable?{presentation:"variable-review" as const}:{}) });
       setStage({ at: "preview", plan });
     } catch (err) {
       fail(err);
@@ -100,21 +119,22 @@ export function PlanFirst({
       const result = await executeAction(actionId, {
         input,
         scope: effScope,
+        ...(privateVariable?{presentation:"variable-review" as const,expectedVariableEffect:variableEffect(plan,actionId,input)}:{}),
         // Content-keyed, like the deploy dock: a double-click or a retried
         // request replays the first result instead of applying twice. The
         // working copy is part of the key, so re-running the same edit after
         // the system moved is a new intent, not a replay.
-        idempotencyKey: idempotencyKey(actionId, { input, scope: effScope }, project.workingManifest),
+        idempotencyKey: idempotencyKey(actionId, { input, scope: effScope, ...(privateVariable?{effect:variableEffect(plan,actionId,input)}:{}) }, project.workingManifest),
       });
       if (!result.ok) {
         setStage({
           at: "error",
-          message: result.summary,
-          fix: result.error ?? "Adjust the change and try again.",
+          message: privateVariable ? "The outcome could not be confirmed. Reload the draft and review it before trying again." : result.summary,
+          fix: privateVariable ? undefined : result.error ?? "Adjust the change and try again.",
         });
         return;
       }
-      toasts.push({ title: result.summary, kind: "ok" });
+      toasts.push({ title: privateVariable ? "Configuration change applied." : result.summary, kind: "ok" });
       setStage({ at: "idle" });
       refresh();
       onDone?.(result);
@@ -146,6 +166,7 @@ export function PlanFirst({
 
   if (stage.at === "preview" || stage.at === "running") {
     const { plan } = stage;
+    const copy=privateVariable ? privateVariablePlan(actionId,input,plan) : plan;
     const running = stage.at === "running";
     const wantsTyping = Boolean(confirmName) && (confirmWhen === "always" || plan.risk === "high");
     const needsTyping = wantsTyping && typed.trim() !== confirmName;
@@ -153,7 +174,7 @@ export function PlanFirst({
     // stale working copy, a role that is not enough. `blocked` carries the
     // reason and the fix, so nothing here has to guess from the summary text.
     const shortfall = roleShortfall(plan.requiredRole, boot?.role);
-    const blocked = plan.blocked ?? shortfall;
+    const blocked = copy.blocked ?? shortfall;
     // Only a surface that sent a concurrency token can be refused for a stale
     // one, and reloading is what fixes that.
     // TODO(ceiling): shown for any refusal on a token-carrying input (a role block
@@ -169,7 +190,7 @@ export function PlanFirst({
         )}
       >
         <div className="flex items-start justify-between gap-3">
-          <p className="text-[13px] text-ink">{plan.summary}</p>
+          <p className="text-[13px] text-ink">{copy.summary}</p>
           <div className="flex shrink-0 items-center gap-1.5">
             {plan.requiresApproval && (
               <Chip tone="prod" title="Policy on this environment requires a human approval before it runs.">
@@ -188,9 +209,9 @@ export function PlanFirst({
           </p>
         )}
 
-        {plan.details.length > 0 && (
+        {copy.details.length > 0 && (
           <ul className="space-y-1 text-[12.5px] text-ink-mute">
-            {plan.details.map((d, i) => (
+            {copy.details.map((d, i) => (
               <li key={i} className="flex gap-1.5">
                 <span aria-hidden="true" className="text-ink-faint">
                   ·
@@ -201,10 +222,10 @@ export function PlanFirst({
           </ul>
         )}
 
-        {plan.warnings.length > 0 && (
+        {copy.warnings.length > 0 && (
           <Callout tone="warn" compact>
             <ul className="space-y-1">
-              {plan.warnings.map((w, i) => (
+              {copy.warnings.map((w, i) => (
                 <li key={i}>{w}</li>
               ))}
             </ul>
@@ -281,6 +302,7 @@ export function PlanFirst({
       <Button
         size="sm"
         variant={variant}
+        aria-label={accessibleLabel}
         busy={stage.at === "planning"}
         disabled={disabled}
         disabledReason={disabledReason}

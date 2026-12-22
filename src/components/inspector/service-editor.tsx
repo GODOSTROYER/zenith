@@ -11,6 +11,8 @@ import { Select } from "@/components/ui/select";
 import { Tabs } from "@/components/ui/tabs";
 import { SectionTitle } from "@/components/screens/shared";
 import { useProjectData } from "@/components/shell/project-context";
+import { useShellOptional } from "@/components/shell/shell-context";
+import { bindingEnv } from "@/lib/domain/binding-alias";
 import { PlanFirst } from "./plan-first";
 import { BindingList } from "./binding-list";
 import { EnvPanel } from "./env-panel";
@@ -176,6 +178,11 @@ export interface ServiceEditorProps {
 
 export function ServiceEditor({ service, onOpenBinding }: ServiceEditorProps) {
   const { project } = useProjectData();
+  const shell=useShellOptional();
+  const boot=shell?.boot;
+  const scope=!shell?.error&&!!boot?.workspace?.id&&boot.workspace.id===project.workspaceId&&project.workingManifest.services.filter(s=>s.id===service.id).length===1;
+  const role=boot?.role;
+  const editEnv=scope&&(role==="admin"||role==="editor");
   const [tab, setTab] = useState("config");
   const [draft, setDraft] = useState<ServiceDraft>(() => serviceDraft(service));
 
@@ -358,7 +365,7 @@ export function ServiceEditor({ service, onOpenBinding }: ServiceEditorProps) {
         </div>
       )}
 
-      {tab === "env" && <EnvPanel service={service} />}
+      {tab === "env" && <EnvPanel key={JSON.stringify([project.workspaceId,project.id,boot?.user?.id,service.id,role,editEnv])} service={service} workspaceId={scope?project.workspaceId:undefined} canEdit={editEnv} bindingKeys={project.workingManifest.bindings.filter(b=>b.from===service.id).flatMap(b=>bindingEnv(project.workingManifest,b).map(e=>e.key))} />}
       {tab === "bindings" && <BindingList nodeId={service.id} onOpen={onOpenBinding} />}
       {tab === "ops" && <OpsPanel service={service} />}
 

@@ -9,10 +9,12 @@ import {
   defineAction,
   type ActionContext,
   type ActionResult,
+  type ActionPlan,
   type Risk,
   type Role,
 } from "@/lib/actions/core";
 import {
+  contentHash,
   type AnyManifest,
   type Project,
 } from "@/lib/domain/types";
@@ -35,6 +37,7 @@ interface Built {
   warnings?: string[];
   pricer?: NonNullable<Parameters<typeof planFromDiff>[3]>["pricer"];
   data?: unknown;
+  variableReview?: Omit<NonNullable<ActionPlan["variableReview"]>,"coveredWarnings"|"workspaceId"|"projectId"|"draftVersion">;
   /**
    * Set when this edit must not be applied at all — the reason and the fix.
    * Surfaces read it off the plan and disable their confirm control; execute
@@ -88,6 +91,7 @@ export function manifestAction<I extends { projectId?: string }>(def: {
         warnings: built.warnings,
         pricer: built.pricer,
       });
+      if (built.variableReview) plan.variableReview = {...built.variableReview,workspaceId:ctx.workspaceId,projectId:project.id,draftVersion:contentHash(project.workingManifest),coveredWarnings:built.warnings?.length??0};
       return built.blocked ? { ...plan, blocked: built.blocked } : plan;
     },
     async execute(ctx: ActionContext, input: I): Promise<ActionResult> {

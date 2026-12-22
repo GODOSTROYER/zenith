@@ -9,6 +9,7 @@ import {
   type ActionContext,
 } from "@/lib/actions/core";
 import {
+  contentHash,
   type AnyManifest,
   type Project,
   type Service,
@@ -66,6 +67,12 @@ const isOurs = isVaultRef;
  * so, because "this is scoped to this service" and "this is the reference you
  * asked for" are different promises.
  */
+function singleEntry(service:Service,key:string){
+  const records=service.env.filter(e=>e.key===key);
+  if(records.length>1 || (records[0] && ((typeof records[0].secretRef==="string") === (typeof records[0].value==="string"))))
+    throw new Error("This name is ambiguous in the draft. Resolve the conflicting entries before changing a reference.");
+  return records[0];
+}
 function resolveRef(
   project: Project,
   service: Service,
@@ -73,7 +80,7 @@ function resolveRef(
   explicit: string | undefined
 ): { ref: string; source: "explicit" | "existing" | "generated" } {
   if (explicit) return { ref: explicit, source: "explicit" };
-  const current = service.env.find((e) => e.key === key)?.secretRef;
+  const current = singleEntry(service,key)?.secretRef;
   // Only inherit one of ours: an external ref (aws:…) is a value Zenith cannot
   // write, so a set-with-value there must still fall through to the default and
   // be refused by name rather than silently retargeted.
@@ -232,7 +239,7 @@ manifestAction<SetSecret>({
     const { ref, source } = resolveRef(project, service, input.key, input.secretRef);
     /** what dropping secretRef would give you — named in every refusal below */
     const generated = vaultRef(project.id, service.id, input.key);
-    const existing = service.env.find((e) => e.key === input.key);
+    const existing = singleEntry(service,input.key);
     const plaintext = existing?.value;
     const store = secretStoreState();
     const what = `Stores ${input.key} as a secret on ${service.name}`;
@@ -340,6 +347,7 @@ manifestAction<SetSecret>({
       const shared = await others();
       return {
         next,
+        variableReview:{serviceId:input.serviceId,key:input.key,operation:"store-secret",stored:held.exists?"replaced":"new",storedVersion:held.exists?held.version:0,storedObservedAt:held.exists?held.updatedAt:undefined,shared:shared.length>0,replacesLiteral:plaintext!==undefined},
         what: held.exists ? `Replaces the stored value for ${input.key} on ${service.name}` : what,
         details: [
           `The value is encrypted with AES-256-GCM under this server's ZENITH_SECRET_KEY and written to the secret store as ${ref}${held.exists ? ` (v${held.version} → v${held.version + 1})` : " (v1)"}.`,
@@ -380,6 +388,7 @@ manifestAction<SetSecret>({
     const shared = await others();
     return {
       next,
+      variableReview:{serviceId:input.serviceId,key:input.key,operation:"record-reference",shared:shared.length>0},
       what: `Points ${input.key} at the secret ${ref} on ${service.name}`,
       details: [
         `The manifest records only the reference ${ref}. No value is written to the manifest, the diff, the audit log or an export bundle.`,
@@ -412,7 +421,7 @@ function requireRef(
       "Say which secret: pass secretRef, or both serviceId and key so Zenith can read the reference off the variable."
     );
   const service = requireService(project.workingManifest, input.serviceId);
-  const entry = service.env.find((e) => e.key === input.key);
+  const entry = singleEntry(service,input.key);
   if (!entry)
     throw new Error(`${service.name} has no variable "${input.key}". Add it with system.setSecret first.`);
   if (!entry.secretRef)
@@ -487,6 +496,7 @@ defineAction<RotateSecret>({
 
     return {
       ...base,
+      ...(input.serviceId && input.key ? {variableReview:{serviceId:input.serviceId,key:input.key,operation:"rotate-secret" as const,workspaceId:ctx.workspaceId,projectId:project.id,draftVersion:contentHash(project.workingManifest),stored:"replaced" as const,storedVersion:held.version,storedObservedAt:held.updatedAt,shared:readers.length>1,coveredWarnings:readers.length>1?2:1}}:{}),
       details: [
         `${ref} goes from v${held.version} to v${held.version + 1}. The new value is encrypted under this server's ZENITH_SECRET_KEY and replaces the old one, which is not recoverable afterwards.`,
         `The manifest, the working copy and every revision are untouched — they hold the reference, never the value.`,
@@ -549,7 +559,7 @@ manifestAction<RemoveSecret>({
   async build(project, input, ctx) {
     const next = clone(project.workingManifest);
     const service = requireService(next, input.serviceId);
-    const entry = service.env.find((e) => e.key === input.key);
+    const entry = singleEntry(service,input.key);
     if (!entry)
       throw new Error(
         `${service.name} has no variable "${input.key}". It may already be gone — reload the service to see what it has.`
@@ -592,6 +602,7 @@ manifestAction<RemoveSecret>({
 
     return {
       next,
+      variableReview:{serviceId:input.serviceId,key:input.key,operation:"remove-secret",storedVersion:held.exists?held.version:0,storedObservedAt:held.exists?held.updatedAt:undefined,stored:held.exists?(keepsValue?"kept":"deleted"):(isOurs(ref)?"absent":"external"),shared:keepsValue},
       what: keepsValue
         ? `Removes ${input.key} from ${service.name} and keeps the value ${remaining.length === 1 ? "its other reader" : "its other readers"} still need`
         : `Removes the secret ${input.key} from ${service.name}`,

@@ -3,6 +3,8 @@
  * store scope. No host-header HTTP fetch, bearer credential or demo fallback
  * with configured authentication. Only public read models reach the browser.
  */
+import { savedAwsEnvironment } from "@/lib/view/platform-ownership-scope";
+import { awsPrivateBetaEnabled } from "@/lib/beta/profile";
 import { db, runInStoreScope } from "@/lib/db/store";
 import { currentWorkspace } from "@/lib/server/workspace";
 import { getSessionUser } from "@/lib/auth/session";
@@ -150,7 +152,9 @@ export function loadEnvironment(id: string, cursor?: string) {
       readResources(context, id, 100, cursor), readDrift(context, id),
       broker.getAutonomy({ ...context, environmentId: id }),
     ]);
-    return { resources, drift, autonomy };
+    const ownershipSelection = context.role==="admin" && awsPrivateBetaEnabled()
+      ? savedAwsEnvironment(db(),context.workspaceId,id)?.selection : undefined;
+    return { resources, drift, autonomy, ownershipSelection };
   });
 }
 

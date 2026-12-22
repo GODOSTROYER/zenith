@@ -200,7 +200,7 @@ describe("<ResourceStateTable>", () => {
   });
 
   it("has empty, loading and error states", () => {
-    expect(text(mount(<ResourceStateTable rows={[]} />))).toContain("No resources in this environment yet");
+    expect(text(mount(<ResourceStateTable rows={[]} />))).toContain("No resource records for this environment");
     expect(mount(<ResourceStateTable rows={[]} loading />).querySelector('[aria-busy="true"]')).not.toBeNull();
     const onRetry = vi.fn();
     const failed = mount(<ResourceStateTable rows={[]} error="Resource state is unavailable." onRetry={onRetry} />);

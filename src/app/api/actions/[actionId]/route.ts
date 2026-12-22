@@ -14,6 +14,8 @@
  * malformed-body fix both quote.
  */
 import { z } from "zod";
+import { privateVariablePlan, variableEffect, VARIABLE_PLAN_BLOCKED } from "@/lib/view/draft-variable-plan";
+import { isManifestConfigKey } from "@/lib/view/service-config-comparison";
 import { isGithubRuntimeDraft } from "@/lib/view/import-runtime-admission";
 import { actionRegistry, runAction, IDEM_WINDOW_NOTE } from "@/lib/actions/core";
 import { ApiError, buildCtx, resolveActor, route } from "@/lib/server/context";
@@ -22,8 +24,17 @@ import { BROKER_HTTP_STATUS, isBrokerError } from "@/lib/capabilities/errors";
 
 export const dynamic = "force-dynamic";
 
+const entryIdentity={serviceId:z.string().min(1).max(160),key:z.string().refine(isManifestConfigKey)};
+const drawerInputs={
+  "system.setEnvVar":z.object({...entryIdentity,value:z.string().nullable()}).strict(),
+  "system.setSecret":z.object({...entryIdentity,secretValue:z.string().min(1).optional()}).strict(),
+  "system.rotateSecret":z.object({...entryIdentity,secretValue:z.string().min(1)}).strict(),
+  "system.removeSecret":z.object(entryIdentity).strict(),
+};
 const Body = z.object({
   input: z.unknown().optional(),
+  presentation:z.literal("variable-review").optional(),
+  expectedVariableEffect:z.string().max(2500).optional(),
   mode: z.enum(["plan", "execute"]).prefault("plan"),
   scope: z
     .object({ projectId: z.string().optional(), environmentId: z.string().optional() })
@@ -57,6 +68,34 @@ export const POST = route<{ actionId: string }>(async (req, { actionId }) => {
   const { input, mode, scope, idempotencyKey } = body.data;
   const ctx = buildCtx(scope, await resolveActor(req));
   const run = () => runAction(actionId, ctx, input, { mode, idempotencyKey });
+  // An authorized drawer may request the bounded projection. Do not return a
+  // reference URI, shared reader list or actor through generic plan prose, an
+  // exception, an execute receipt, or a replayed result.
+  if(body.data.presentation==="variable-review"){
+    if(!Object.hasOwn(drawerInputs,actionId)||!drawerInputs[actionId as keyof typeof drawerInputs].safeParse(input).success)
+      throw new ApiError("Invalid variable review request.",400);
+    try {
+      if(mode==="execute"&&!body.data.expectedVariableEffect)throw new ApiError("Review the current configuration first.",409);
+      const result=mode==="execute"
+        ?await runAction(actionId,ctx,input,{mode,idempotencyKey,checkVariableEffect:plan=>variableEffect(plan,actionId,input as Record<string,unknown>)===body.data.expectedVariableEffect})
+        :await run();
+      if(result.plan){
+        const source=result.plan;
+        const display=privateVariablePlan(actionId,input as Record<string,unknown>,source);
+        const v=source.variableReview;
+        return {plan:{...display,risk:source.risk,costDeltaUsd:source.costDeltaUsd,requiredRole:source.requiredRole,
+          requiresApproval:source.requiresApproval,variableViewPrepared:true,
+          ...(v&&!display.blocked?{variableReview:{
+            workspaceId:v.workspaceId,projectId:v.projectId,serviceId:v.serviceId,key:v.key,draftVersion:v.draftVersion,
+            operation:v.operation,stored:v.stored,storedVersion:v.storedVersion,storedObservedAt:v.storedObservedAt,
+            shared:v.shared===true,replacesLiteral:v.replacesLiteral===true,coveredWarnings:display.warnings.length}}:{})}};
+      }
+      return {result:{ok:result.result?.ok===true,summary:result.result?.ok===true?"Configuration change applied.":"The outcome could not be confirmed. Reload the draft and review it before trying again."}};
+    } catch(error) {
+      // Preserve actual status for retries/permissions without copying provider details.
+      throw new ApiError(VARIABLE_PLAN_BLOCKED,error instanceof ApiError?error.status:400);
+    }
+  }
   if (isGithubRuntimeDraft(actionId,input)) {
     const {withGithubRuntimeDraft} = await import("@/lib/sources/github/admit-runtime-draft");
     return withGithubRuntimeDraft(req,scope.projectId,input,run);

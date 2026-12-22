@@ -11,10 +11,10 @@ import { chromium } from "playwright";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { values: options } = parseArgs({ options: {
   html: {type:"string"}, out:{type:"string"}, document:{type:"string"}, disclosure:{type:"string"}, width:{type:"string",default:"1100"},
-  height:{type:"string",default:"800"}, "frame-width":{type:"string"}, theme:{type:"string",default:"dark"}, browser:{type:"string"}, css:{type:"string",multiple:true}, help:{type:"boolean"},
+  height:{type:"string",default:"800"}, "viewport-only":{type:"boolean",default:false}, "frame-width":{type:"string"}, theme:{type:"string",default:"dark"}, browser:{type:"string"}, css:{type:"string",multiple:true}, help:{type:"boolean"},
 }});
 if (options.help) {
-  console.log("Capture synthetic Vitest HTML with repository styles. --html /tmp/fixture.html --out /tmp/screen.png [--document /tmp/standalone.html] [--disclosure 'Visible summary title'] [--browser /path/to/chromium] [--width 1100 --height 800 --theme dark|light|amoled] [--frame-width 1008 (isolated component only)] [--css /path/to/component.css]");
+  console.log("Capture synthetic Vitest HTML with repository styles. --html /tmp/fixture.html --out /tmp/screen.png [--document /tmp/standalone.html] [--viewport-only] [--disclosure 'Visible summary title'] [--browser /path/to/chromium] [--width 1100 --height 800 --theme dark|light|amoled] [--frame-width 1008 (isolated component only)] [--css /path/to/component.css]");
   process.exit(0);
 }
 const {html,out,width,height,theme,browser:executablePath,disclosure}=options;
@@ -81,6 +81,6 @@ try {
     await fs.mkdir(path.dirname(options.document),{recursive:true});offRepo(await fs.realpath(path.dirname(options.document)));
     await fs.writeFile(options.document,await page.content(),{mode:0o600});
   }
-  await page.screenshot({path:out,fullPage:true,animations:"disabled"});
-  await fs.writeFile(out.replace(/\.png$/,".json"),JSON.stringify({source:"synthetic component fixture",theme,...(frameWidth===null ? {} : {isolatedComponentFrame:frameWidth}),...receipt},null,2));console.log(JSON.stringify(receipt));
+  await page.screenshot({path:out,fullPage:!options["viewport-only"],animations:"disabled"});
+  await fs.writeFile(out.replace(/\.png$/,".json"),JSON.stringify({source:"synthetic component fixture",imageExtent:options["viewport-only"]?"first viewport":"full page",theme,...(frameWidth===null ? {} : {isolatedComponentFrame:frameWidth}),...receipt},null,2));console.log(JSON.stringify(receipt));
 } finally { await browser.close(); }

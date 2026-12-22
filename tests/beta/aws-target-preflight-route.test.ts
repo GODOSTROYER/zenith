@@ -47,10 +47,28 @@ describe("authenticated AWS ownership read handler", () => {
     await expect(run(request, { id: "e" })).rejects.toMatchObject({ code: "not_found" });
     expect(seam.sql).not.toHaveBeenCalled();
   });
-  it("shows the actual managed-substrate shortfall, without revealing identifiers or opening a store connection", async () => {
-    await expect(run(request, { id: "e" })).resolves.toEqual({ body: {
-      identity: "unconfirmed", ownership: "zenith-managed", reason: "managed_aws_runtime_not_bound", dispatchEnabled: false,
-    } });
+  it("reports the exact local scope and observation time, not provider identifiers or deployment authority", async () => {
+    const {body}=await run(request, {id:"e"});
+    expect(body).toEqual({
+      principalId:"alice",scope:{workspaceId:"w",projectId:"p",environmentId:"e",connectionId:"c",generation:0,observationKey:expect.any(String)},
+      checkedAt:expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),identity: "unconfirmed", ownership: "zenith-managed", reason: "managed_aws_runtime_not_bound", dispatchEnabled: false,
+    });
+    expect(seam.sql).not.toHaveBeenCalled();
+  });
+  it("discards the first read when current role or binding changes before emission",async()=>{
+    seam.role.mockResolvedValueOnce({role:"admin"}).mockResolvedValueOnce({role:"viewer"});
+    await expect(run(request,{id:"e"})).rejects.toMatchObject({code:"role_insufficient"});
+    seam.data.mockReturnValueOnce(records).mockReturnValueOnce({...records,environments:records.environments.map(e=>({...e,connectionGeneration:2}))});
+    await expect(run(request,{id:"e"})).rejects.toMatchObject({code:"conflict"});
+    expect(seam.sql).not.toHaveBeenCalled();
+  });
+  it("refuses non-user principals, ambiguous product identity and foreign selected workspace",async()=>{
+    seam.session.mockResolvedValueOnce({principal:{kind:"service",id:"job"},workspaceId:"w"});
+    await expect(run(request,{id:"e"})).rejects.toMatchObject({code:"not_found"});
+    seam.data.mockReturnValueOnce({...records,environments:[...records.environments,records.environments[0]]});
+    await expect(run(request,{id:"e"})).rejects.toMatchObject({code:"not_found"});
+    seam.selectWorkspace.mockReturnValueOnce({id:"wrong-workspace"});
+    await expect(run(request,{id:"e"})).rejects.toMatchObject({code:"not_found"});
     expect(seam.sql).not.toHaveBeenCalled();
   });
 });

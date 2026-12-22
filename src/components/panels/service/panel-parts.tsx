@@ -17,7 +17,7 @@ export function NavRow({children,onClick}:{children:ReactNode;onClick:()=>void})
   return <button type="button" onClick={onClick} className="flex w-full min-w-0 items-center justify-between gap-3 rounded-ctl border-b border-line py-3 text-left text-sm hover:bg-inset focus-visible:outline-signal"><span className="flex min-w-0 items-center gap-2">{children}</span><ChevronRight size={15} className="shrink-0 text-ink-mute" aria-hidden/></button>;
 }
 export function Ask({service}:{service?:string}) {const route=usePanelRoute();return <Button variant="ghost" size="sm" icon={<InfinityIcon size={16} className="text-signal-text"/>} onClick={()=>route.open("gimbal",{context:"service",service})}>Ask Gimbal</Button>}
-export function DoneFooter({service,close}:{service?:string;close:()=>void}) {return <PanelFooter start={<Ask service={service}/>} primary={<Button onClick={close}>Done</Button>}/>}
+export function DoneFooter({service,close,label="Done"}:{service?:string;close:()=>void;label?:string}) {return <PanelFooter start={<Ask service={service}/>} primary={<Button onClick={close}>{label}</Button>}/>}
 export function Stage({action,input,disabled,reason,label="Done",onDone}:{action:string;input:Record<string,unknown>;disabled?:boolean;reason?:string;label?:string;onDone?:(result:ActionResult)=>void}) {
   const edit=useStagedEdit(action,input,{onApplied:onDone});
   return <div className="space-y-2 text-sm">

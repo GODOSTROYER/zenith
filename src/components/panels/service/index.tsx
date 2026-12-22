@@ -49,12 +49,19 @@ export default function ServicePanel({ params, close }: PanelProps) {
   }
 
   const { ctx } = node;
+  // A denied comparison of this exact scope is reason to withdraw the pane, not
+  // an opportunity to display the previous principal's editable draft/metadata.
+  if(ctx.tab==="variables" && ctx.configBaseline?.accessUnavailable) return <>
+    <PanelHeader variant="task" title="Variables unavailable"/>
+    <PanelBody className="pt-5"><EmptyState title="Access not confirmed" body="Reopen this project with access to its variables."
+      action={<Button variant="quiet" onClick={close}>Close panel</Button>}/></PanelBody>
+  </>;
   return (
     <>
       <ServiceHeader ctx={ctx} />
       {ctx.tab === "summary" && <SummaryTab key={ctx.nodeId+":"+ctx.env?.id} ctx={ctx} close={close} />}
       {ctx.tab === "configuration" && <ConfigurationTab ctx={ctx} close={close} />}
-      {ctx.tab === "variables" && <VariablesTab key={ctx.nodeId+":"+ctx.env?.id} ctx={ctx} close={close} />}
+      {ctx.tab === "variables" && <VariablesTab key={ctx.configScopeKey ?? ctx.nodeId+":"+ctx.env?.id} ctx={ctx} close={close} />}
       {ctx.tab === "scaling" && <ScalingTab ctx={ctx} close={close} />}
     </>
   );

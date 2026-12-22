@@ -1,73 +1,55 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { AwsOwnershipCheck } from "@/app/(product)/platform/environments/[id]/aws-ownership-check";
-import { button, click, flush, mount, text } from "../screens/platform/render";
+import {act} from "react";
+import {afterEach,expect,it,vi} from "vitest";
+import {AwsOwnershipCheck} from "@/app/(product)/platform/environments/[id]/aws-ownership-check";
+import {button,click,flush,mount,text} from "../screens/platform/render";
 
-afterEach(() => { vi.unstubAllGlobals(); });
-const target = () => mount(<AwsOwnershipCheck workspaceId="fixture-space" environmentId="env-a" />);
-function transport(reply: unknown) {
-  const http = vi.fn().mockImplementation(async () => new Response(JSON.stringify(reply)));
-  vi.stubGlobal("fetch", http);
-  return http;
-}
-async function scan(host: HTMLElement) { click(button(host, "Check ownership")); await flush(); }
-const initial = { dispatchEnabled: false, identity: "unconfirmed", ownership: null };
-
-it("shows both hosting models as information, not selectors; no I/O until asked", async () => {
-  const http = transport({ ...initial, reason: "choose_aws_ownership" });
-  const el = target(), modes = el.querySelector('[aria-label="AWS hosting modes"]')!;
-  expect(text(modes)).toContain("Your AWS account");
-  expect(text(modes)).toContain("Zenith Managed");
-  expect(modes.querySelector('button, a, input, select, [tabindex], [role="radio"]')).toBeNull();
-  expect(text(el)).toContain("Not checked");
-  expect(text(el)).not.toContain("Saved mode");
-  expect(http).not.toHaveBeenCalled();
-  await scan(el);
-  expect(http).toHaveBeenCalledWith("/api/platform/v1/environments/env-a/aws-target-preflight", expect.objectContaining({
-    cache: "no-store", credentials: "same-origin", headers: { "x-zenith-workspace": "fixture-space" },
-  }));
-  expect(text(el.querySelector('[role="status"]')!)).toContain("No host selected");
-  expect(text(el)).not.toContain("Saved mode");
+afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
+const scope={workspaceId:"fixture-space",environmentId:"env-a",projectId:"project-a",generation:0,connectionId:"product-conn"};
+const principalId="operator";
+const positive=()=>({dispatchEnabled:false,principalId,scope,identity:"matched_records",reason:"identity_only_not_deployable",ownership:"customer-owned",checkedAt:new Date().toISOString(),validUntil:new Date(Date.now()+86_400_000).toISOString()});
+function transport(reply:unknown,status=200){const http=vi.fn().mockImplementation(async()=>new Response(JSON.stringify(reply),{status}));vi.stubGlobal("fetch",http);return http;}
+const panel=(owner:"customer-owned"|"zenith-managed"|null="customer-owned")=>mount(<AwsOwnershipCheck {...scope} principalId={principalId} selection={{projectId:scope.projectId,owner,connectionId:scope.connectionId,generation:0}}/>);
+const scan=async(el:HTMLElement)=>{click(button(el,"Load ownership review"));await flush();};
+const result=(el:HTMLElement)=>text(el.querySelector('[role="status"]')!);
+it("shows the saved host and alternative reference without switching or reading until asked",async()=>{
+  const p=positive();const http=transport({...p,identity:"unconfirmed",reason:"choose_aws_ownership",ownership:null,validUntil:undefined});
+  const el=panel(null);expect(result(el)).toContain("Review not checked");expect(http).not.toHaveBeenCalled();
+  expect(text(el)).toContain("Hosting models");expect(el.querySelector("input,select,[role=radio]")).toBeNull();
+  await scan(el);expect(result(el)).toContain("No AWS hosting mode saved");
+  expect(http).toHaveBeenCalledWith("/api/platform/v1/environments/env-a/aws-target-preflight",expect.objectContaining({credentials:"same-origin",cache:"no-store",headers:{"x-zenith-workspace":"fixture-space"}}));
+});
+it.each([["zenith-managed","Zenith-managed AWS","managed_aws_runtime_not_bound","Managed AWS account not confirmed"],["customer-owned","Your AWS account","ownership_evidence_unavailable","Review records unavailable"]] as const)(
+  "separates the %s saved mode from missing/unreadable review records",async(owner,label,reason,heading)=>{
+    transport({...positive(),identity:"unconfirmed",reason,ownership:owner,validUntil:undefined});const el=panel(owner);
+    await scan(el);expect(result(el)).toContain(label);expect(result(el)).toContain(heading);expect(result(el)).not.toContain("Saved ownership matches");
+  });
+it("one time-limited positive is descriptive only and ages out without dispatching or refetching",async()=>{
+  vi.useFakeTimers();const http=transport(positive());const el=panel();await scan(el);
+  expect(result(el)).toContain("Saved ownership matches");expect(result(el)).toContain("permissions, runtime and deployment were not tested");
   expect(el.querySelectorAll("button")).toHaveLength(1);
-  expect(button(el, "Check again")).toBeTruthy();
+  act(()=>vi.advanceTimersByTime(300_001));expect(result(el)).toContain("Review needs refreshing");expect(result(el)).not.toContain("Saved ownership matches");
+  expect(http).toHaveBeenCalledTimes(1);
 });
-
-it.each([
-  ["zenith-managed", "Zenith Managed", "managed_aws_runtime_not_bound", "Workload account unconfirmed"],
-  ["customer-owned", "Your AWS account", "ownership_evidence_unavailable", "Records unavailable"],
-])("distinguishes a configured %s mode from validated ownership", async (owner, label, reason, heading) => {
-  transport({ ...initial, reason, ownership: owner });
-  const el = target(); await scan(el);
-  const cards = [...el.querySelectorAll("li")];
-  expect(cards.filter(card => text(card).includes("Saved mode"))).toHaveLength(1);
-  expect(text(cards.find(card => text(card).includes("Saved mode"))!)).toContain(label);
-  expect(text(el.querySelector('[role="status"]')!)).toContain(heading);
-  expect(text(el)).not.toContain("Ownership records match");
+it("discards a match at the observed source expiry even if it arrives late",async()=>{
+  const p=positive();const past=Date.now()-60_000;transport({...p,checkedAt:new Date(past-900_000).toISOString(),validUntil:new Date(past).toISOString()});
+  const el=panel();await scan(el);expect(result(el)).toContain("Ownership review expired");expect(result(el)).not.toContain("Saved ownership matches");
 });
-
-it("marks only identity as matched and makes no release action available", async () => {
-  transport({ dispatchEnabled: false, identity: "matched_records", ownership: "customer-owned", reason: "identity_only_not_deployable" });
-  const el = target(); await scan(el);
-  expect(text(el.querySelector('[role="status"]')!)).toContain("Ownership records match");
-  expect(text(el)).toContain("permissions, runtime and deployment are untested");
-  expect(el.querySelectorAll("button")).toHaveLength(1);
+it.each([{dispatchEnabled:true},{validUntil:undefined},{checkedAt:"nonsense"},{validUntil:"infinity"},{reason:"choose_aws_ownership"},{identity:"unconfirmed"}, {checkedAt:"2099-01-01T00:00:00.000Z"}])(
+  "never promotes malformed/inconsistent results %o",async fields=>{
+    transport({...positive(),...fields});const el=panel();await scan(el);
+    expect(result(el)).toContain("Review could not be read");expect(result(el)).not.toContain("Saved ownership matches");
+  });
+it.each([{principalId:"other"},{scope:{...scope,projectId:"different-project"}},{ownership:"zenith-managed"},{scope:{...scope,generation:55}},{scope:{...scope,connectionId:"other"}}])(
+  "scope mismatches retire owner data and any administrative action %o",async patch=>{
+    transport({...positive(),...patch});const el=panel();await scan(el);expect(result(el)).toContain("Ownership review unavailable");
+    expect(text(el)).not.toContain("Your AWS account");expect(el.querySelectorAll("button")).toHaveLength(0);
+  });
+it("renders unfamiliar reasons safely without echoing diagnostic data",async()=>{
+  transport({...positive(),identity:"unconfirmed",reason:"arbitrary server detail",validUntil:undefined});const el=panel();await scan(el);
+  expect(result(el)).toContain("Ownership not confirmed");expect(text(el)).not.toContain("arbitrary");
 });
-
-it.each([
-  { dispatchEnabled: true, identity: "matched_records", ownership: "customer-owned", reason: "identity_only_not_deployable" },
-  { ...initial, reason: "identity_only_not_deployable" },
-  { ...initial, identity: "matched_records", reason: "choose_aws_ownership" },
-  { ...initial, identity: "matched_records", reason: "identity_only_not_deployable" },
-  { ...initial, ownership: "unknown-mode", reason: "ownership_evidence_unavailable" },
-])("fails closed on an inconsistent or unsupported claim", async payload => {
-  transport(payload); const el = target(); await scan(el);
-  expect(text(el.querySelector('[role="status"]')!)).toContain("Check unavailable");
-  expect(text(el)).not.toContain("Ownership records match");
-  expect(text(el)).not.toContain("Saved mode");
-});
-
-it("keeps new diagnostic reasons neutral and never echoes untrusted backend text", async () => {
-  transport({ ...initial, ownership: "zenith-managed", reason: "future_diagnostic_field" });
-  const el = target(); await scan(el);
-  expect(text(el)).toContain("Ownership unconfirmed");
-  expect(text(el)).not.toContain("future_diagnostic_field");
+it("suspending then restoring the page invalidates prior permission-like evidence, without a request",async()=>{
+  const http=transport(positive());const el=panel();await scan(el);
+  const event=new Event("pageshow");Object.defineProperty(event,"persisted",{value:true});
+  act(()=>window.dispatchEvent(event));expect(result(el)).toContain("Review needs refreshing");expect(http).toHaveBeenCalledTimes(1);
 });

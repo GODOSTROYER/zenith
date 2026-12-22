@@ -24,6 +24,7 @@ const infraPlan = {
   migrations: [{ root: "", tool: "prisma", command: "SECRET-MIGRATION-CANARY" }], risks: [], unknowns: ["Confirm the database owner."],
 } satisfies SourcePlan;
 let cleanup: (() => void) | undefined;
+function resetMount() { cleanup?.(); cleanup = undefined; }
 function render(el: React.ReactNode) {
   const host = document.createElement("div");
   document.body.append(host);
@@ -44,20 +45,20 @@ describe("GitHub import from the user's entry point", () => {
       const host = render(el);
       const link = [...host.querySelectorAll("a")].find(a => a.textContent === "Import from GitHub");
       expect(link?.getAttribute("href")).toBe("/projects/new?source=github");
-      cleanup?.(); cleanup = undefined;
+      resetMount();
     }
   });
   it("offers one first action the actual role can use; never makes a viewer an import link", () => {
     const admin = render(<FirstProject />);
     expect(admin.querySelector("a")?.textContent).toBe("Import from GitHub");
     expect(admin.querySelector('[data-tour="new-project"]')?.getAttribute("href")).toBe("/projects/new");
-    cleanup?.(); cleanup = undefined;
+    resetMount();
     shell.boot.role = "editor";
     const editor = render(<FirstProject />);
     expect(editor.querySelector("a")?.textContent).toBe("New project");
     expect(editor.textContent).toContain("Ask a workspace admin");
     expect(editor.querySelector('a[href*="source=github"]')).toBeNull();
-    cleanup?.(); cleanup = undefined;
+    resetMount();
     shell.boot.role = "viewer";
     const viewer = render(<FirstProject />);
     expect(viewer.textContent).toContain("How to get access");

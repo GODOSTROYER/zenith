@@ -17,7 +17,7 @@ import { api, INSTALL_TOKEN, json, keys } from "../sources/fixtures";
 
 const sha = "a".repeat(40);
 const policy = {
-  region: "ap-south-1", controlPlaneAccountId: "111111111111",
+  region: "ap-south-1" as const, controlPlaneAccountId: "111111111111",
   managedWorkloadAccountId: "222222222222", managedTargetId: "managed-sandbox",
 };
 const archive = gzip(writeTar([

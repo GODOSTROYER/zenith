@@ -11,7 +11,7 @@ import type { Environment, CloudConnection } from "@/lib/domain/types";
 vi.mock("@/app/(product)/p/[slug]/settings/access", () => ({ useGate: () => () => undefined }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const provider = (id: ProviderInfo["id"]): ProviderInfo => ({ id, displayName: id, availability: "available", tagline: "", regions: [] });
-const providers = [provider("aws"), provider("zenith"), provider("oci")];
+const providers = [provider("aws"), provider("zenith"), provider("kubernetes")];
 const props = { providers, providerById: new Map(providers.map(p => [p.id, p])), role: "admin" as const,
   projectId: "proj", connections: [], loaded: true, error: undefined, refresh: vi.fn() };
 function mount() {
@@ -42,8 +42,8 @@ describe("AWS beta settings manage accounts without legacy preview connections",
   });
   it("includes registered upcoming clouds in the picker with no connect action", () => {
     const betaProviders = providersOf({ providers, awsPrivateBeta: true } as unknown as Bootstrap);
-    expect(betaProviders.find(p => p.id === "oci")?.availability).toBe("planned");
-    expect(cloudAccountRows({ providers: betaProviders, connections: [], role: "admin", awsOnly: true }).find(p => p.providerId === "oci")?.action.kind).toBe("none");
+    expect(betaProviders.find(p => p.id === "kubernetes")?.availability).toBe("planned");
+    expect(cloudAccountRows({ providers: betaProviders, connections: [], role: "admin", awsOnly: true }).find(p => p.providerId === "kubernetes")?.action.kind).toBe("none");
     expect(providers[2].availability).toBe("available");
   });
   it("will not open a move confirmation for an already selected connection after revocation", () => {

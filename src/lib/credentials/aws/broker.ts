@@ -27,6 +27,7 @@
  * Nothing in this file logs, returns or throws credential material. STS error
  * messages are passed through `redactCredentials` and truncated.
  */
+import { conflictingAwsRole, confirmsAssumedRole, ROLE_SEPARATION_MESSAGE } from "./role-separation";
 import { randomUUID } from "node:crypto";
 import { AssumeRoleCommand, AssumeRoleWithWebIdentityCommand, GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import { capability as lookupCapability, isCapability } from "@/lib/capabilities/catalog";
@@ -192,6 +193,9 @@ export class AwsCredentialBroker implements CredentialBroker {
           accountId,
         };
       }
+      if ((plan.config.mode==="oidc_web_identity"||plan.config.mode==="aws_assume_role")&&!confirmsAssumedRole(identity.Arn,plan.roleArn)) {
+        return {ok:false,detail:`The returned identity did not confirm the selected ${role} role.`};
+      }
       return { ok: true, detail: `Assumed the ${role} role in account ${accountId}.`, accountId };
     } catch (e) {
       if (e instanceof CredentialDeniedError) return { ok: false, detail: e.message };
@@ -237,7 +241,7 @@ export class AwsCredentialBroker implements CredentialBroker {
     if (req.purpose === "observe" && mutates) {
       throw new Denial("purpose_capability_mismatch", `Capability ${grant.cap} changes infrastructure and must use the deploy role.`);
     }
-    if (connection.status === "revoked") throw new Denial("connection_revoked", "The connection has been revoked.");
+    if (connection.status === "revoked" || connection.revokedAt) throw new Denial("connection_revoked", "The connection has been revoked.");
     if (connection.status !== "verified") {
       throw new Denial("connection_not_verified", "The connection has not been verified yet.");
     }
@@ -272,7 +276,7 @@ export class AwsCredentialBroker implements CredentialBroker {
   }
 
   #planVerification(connection: ProviderConnection, operationId: string, role: "observe" | "deploy"): Plan {
-    if (connection.status === "revoked") throw new Denial("connection_revoked", "The connection has been revoked.");
+    if (connection.status === "revoked" || connection.revokedAt) throw new Denial("connection_revoked", "The connection has been revoked.");
     if (connection.config.provider !== "aws") {
       throw new Denial("provider_unsupported", "This broker only verifies AWS connections.");
     }
@@ -292,6 +296,7 @@ export class AwsCredentialBroker implements CredentialBroker {
 
   /** Validate the connection's static configuration for `purpose`; returns the role ARN to assume. */
   #checkConfig(config: AwsConnectionConfig, purpose: CredentialPurpose): string {
+    if ((config.mode === "oidc_web_identity" || config.mode === "aws_assume_role") && conflictingAwsRole(config)) throw new Denial("not_supported",ROLE_SEPARATION_MESSAGE);
     if (config.mode === "static_dev") {
       throw new Denial("not_supported", "static_dev credentials are not supported by this broker.");
     }

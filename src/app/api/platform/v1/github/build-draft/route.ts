@@ -5,13 +5,14 @@ import { db } from "@/lib/db/store";
 import { ApiError } from "@/lib/server/errors";
 import { route } from "@/lib/server/request";
 import { buildCtx } from "@/lib/server/scope";
+import { readReviewedGithubSource,retainStagedGithubSource } from "@/lib/sources/github/release-source-witness";
 import { createGithubBuildDraftReview } from "@/lib/sources/github/build-draft";
 import { createGithubSourceInspector } from "@/lib/sources/github/inspect";
 import { getProjectRepository } from "@/lib/sources/github/project-source";
 import { createGithubSourceStore } from "@/lib/sources/github/store";
 import { GithubSourceError } from "@/lib/sources/github/types";
 import { runLifecycle } from "../../_lib/connections";
-import { browserCaller, safeFailure } from "../_lib/admin";
+import { browserCaller, freshBrowserAdmin,safeFailure } from "../_lib/admin";
 import { githubErrorResponse, jsonResponse, readSmallJson } from "../_lib/json";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +32,10 @@ const review = createGithubBuildDraftReview({
     if (!state || state.revoked || state.nameCurrent === false || state.binding.repositoryId !== source.repositoryId ||
       `${state.binding.owner}/${state.binding.repo}` !== source.repository) return null;
     return { source, bindingVersion: state.binding.version };
+  },
+  async hasStagedWitness(source) {
+    const read=await readReviewedGithubSource(await platformDb(),{...source,source:{repo:source.repository,ref:source.commitSha,dockerfile:source.dockerfile,contextDir:source.contextDir,contextDigest:source.contextDigest}});
+    return read.ok && read.witness.bindingVersion===source.bindingVersion && read.witness.sourceVersion===source.sourceVersion;
   },
   // A reviewed change needs a current branch/ref observation, not a short-lived
   // cache hit. The inspected archive itself is still bound to an exact commit.
@@ -69,12 +74,16 @@ export const POST = route({ workspaceRole: "admin" }, async req => {
       },
       async edit => {
         const ctx = buildCtx({ projectId }, { type: "user", id: caller.principal.id, name: caller.principal.name });
-        const result = await runLifecycle({ ctx, via: "browser" }, "project.updateManifest", edit);
-        if (!(result.body as { ok?: boolean }).ok) {
+        const {sourceWitness,metadataOnly,...update}=edit;
+        if(!sourceWitness) throw new ApiError("No inspected source was available. Review the repository again.",409);
+        const result=metadataOnly?null:await runLifecycle({ctx,via:"browser"},"project.updateManifest",update);
+        if (result && !(result.body as { ok?: boolean }).ok) {
           // The existing action may report an uncertain write (for example,
           // audit persistence). The UI must check the draft before retrying.
           throw new ApiError("The draft save was not confirmed. Check the current draft before trying again.", 409);
         }
+        try { await retainStagedGithubSource(await platformDb(),sourceWitness,()=>freshBrowserAdmin(req,caller,true)); }
+        catch(error) {if(error instanceof ApiError) throw error;throw new ApiError("The draft may have been saved, but its source review was not retained. Recheck before deploying.",409);}
         return jsonResponse({ status: "staged", message: "The inspected source is in the draft. No build or deployment started." });
       }, req.signal,
     );

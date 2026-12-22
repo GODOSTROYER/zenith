@@ -269,7 +269,7 @@ describe("verifyApplication", () => {
     const w = world();
     w.prober.responses.set("app.atlas.zenith.test", { host: "app.atlas.zenith.test", path: "/healthz", outcome: "responded", status });
     const result = await w.activities.verifyApplication({ operationId: OP });
-    expect(result).toMatchObject({ status: "passed", checks: 1 });
+    expect(result).toMatchObject({ status: "unknown", checks: 1 });
     expect(result).not.toHaveProperty("url");
     const [row] = w.evidence.ofKind("http_probe");
     expect(row.summary).toMatchObject({
@@ -340,6 +340,14 @@ describe("verifyApplication", () => {
     const result = await w.activities.verifyApplication({ operationId: OP });
     expect(result).toEqual({ status: "passed", checks: 0, failed: 0 });
     expect(w.prober.calls).toHaveLength(0);
+  });
+
+  it.each(["aws","zenith","sandbox"] as const)("does not treat missing TLS as a published AWS web release (%s) and keeps local Sandbox behavior", async provider => {
+    vi.stubEnv("ZENITH_BETA_PROFILE","aws-private");
+    const w = world(), m = webDbManifest(); w.product.base.environment.provider=provider;
+    m.routes = []; m.bindings = m.bindings.filter(b => b.capability!=="http"); w.product.setManifest(m);
+    expect(await w.activities.verifyApplication({operationId:OP})).toEqual({status:provider==="sandbox"?"passed":"unknown",checks:0,failed:0});
+    expect(w.product.outputs).toEqual([]);expect(w.prober.calls).toHaveLength(0);
   });
 
   it("has nothing to probe — and so passes with zero checks — when there is no public route", async () => {

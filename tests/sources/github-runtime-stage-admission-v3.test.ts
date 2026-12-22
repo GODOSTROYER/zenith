@@ -35,6 +35,7 @@ const {NextRequest}=await import("next/server");
 const {openPlatformDb}=await import("@/lib/controlplane/db");
 const {POST}=await import("@/app/api/actions/[actionId]/route");
 await import("@/lib/actions/defs/system/services");
+const {readReviewedGithubSource}=await import("@/lib/sources/github/release-source-witness");
 const {changeProjectRepository}=await import("@/lib/sources/github/project-source");
 const projectId="portfolio",workspaceId="team",bindingId="binding",branch="main", sha="a".repeat(40), digest="b".repeat(64);
 const candidate={root:"",strategy:"dockerfile",dockerfile:"Dockerfile",needsDockerfile:false,confidence:"high",note:""} as const;
@@ -46,9 +47,9 @@ const inspect:SourceInspection={owner:"acme",repo:"web",repositoryId:7,bindingId
 const submitted={projectId,name:"web",kind:"web",repo:"https://github.com/acme/web",ref:sha,dockerfile:"Dockerfile",port:8080,
   githubImport:{bindingId,branch,root:"",sourceVersion:1,bindingVersion:1,proof:{contextDir:"",contextDigest:digest}}};
 const context={params:Promise.resolve({actionId:"system.addService"})};
-const post=(input:object,scope=projectId)=>POST(new NextRequest("https://zenith.test/api/actions/system.addService",{method:"POST",
+const post=(input:object,scope=projectId,mode:"plan"|"execute"="execute")=>POST(new NextRequest("https://zenith.test/api/actions/system.addService",{method:"POST",
   headers:{"x-zenith-workspace":workspaceId,origin:"https://zenith.test","content-type":"application/json"},
-  body:JSON.stringify({mode:"execute",scope:{projectId:scope},input})}),context);
+  body:JSON.stringify({mode,scope:{projectId:scope},input})}),context);
 const services=()=>v1View(db().projects[0].workingManifest).services;
 beforeAll(async()=>{state.db=await openPlatformDb({kind:"pglite"});},90000);
 afterAll(async()=>{await state.db?.close();}); afterEach(()=>vi.unstubAllEnvs());
@@ -72,6 +73,40 @@ describe("real system.addService HTTP admission for guided Github imports",()=>{
     expect(services()).toHaveLength(1);expect(services()[0]).toMatchObject({kind:"web",port:8080,source:{ref:sha,contextDigest:digest}});
     const again=await post({...submitted,port:undefined});
     expect(await again.json()).toMatchObject({result:{ok:true}});expect(services()).toHaveLength(1);expect(services()[0].port).toBe(8080);
+  });
+  it("persists only a successful explicit stage and refuses any other project, service or recipe",async()=>{
+    const sql=state.db!;
+    expect((await post(submitted,projectId,"plan")).status).toBe(200);
+    expect(await sql.query("select receipt_digest from platform.github_staged_source_witnesses where workspace_id=$1",[workspaceId])).toEqual([]);
+    const applied=await post(submitted); expect((await applied.json()).result.ok).toBe(true);
+    const service=services()[0]; if(service.source.type!=="git")throw Error("expected staged Git source");
+    const request={workspaceId,projectId,serviceId:service.id,source:service.source};
+    const good=await sql.tx(tx=>readReviewedGithubSource(tx,request)); expect(good).toMatchObject({ok:true,witness:{repositoryId:7,bindingId,bindingVersion:1,sourceVersion:1,appId:"1",installationId:2,commitSha:sha,contextDigest:digest}});
+    for(const mismatch of [{...request,workspaceId:"other"},{...request,projectId:"other"},{...request,serviceId:"other"},
+      ...[{ref:"c".repeat(40)},{contextDigest:"d".repeat(64)},{repo:"acme/other"},{dockerfile:"Otherfile"},{contextDir:"lib"},{ref:"main"},{repo:"https://example.test/repo"}].map(p=>({...request,source:{...service.source,...p}}))]){
+      expect((await readReviewedGithubSource(sql,mismatch)).ok).toBe(false);
+    }
+    expect(db().deployments).toHaveLength(0);
+  });
+  it("revocation, regrant of the same repository and reconnecting the same attachment do not revive prior approval",async()=>{
+    const sql=state.db!; expect((await(await post(submitted)).json()).result.ok).toBe(true);
+    const s=services()[0]; if(s.source.type!=="git") throw Error("expected Git");const req={workspaceId,projectId,serviceId:s.id,source:s.source};
+    const old=await readReviewedGithubSource(sql,req); if(!old.ok) throw Error("expected initial witness");
+    await sql.query("update platform.github_source_bindings set revoked_at=clock_timestamp(),version=2 where workspace_id=$1 and binding_id=$2",[workspaceId,bindingId]);
+    expect(await readReviewedGithubSource(sql,req,{expectedDigest:old.digest})).toEqual({ok:false,reason:"changed"});
+    await sql.query("update platform.github_source_bindings set revoked_at=null,version=3 where workspace_id=$1 and binding_id=$2",[workspaceId,bindingId]);
+    expect((await readReviewedGithubSource(sql,req)).ok).toBe(false);
+    state.inspect.mockResolvedValue({...structuredClone(inspect),bindingVersion:3});
+    expect((await(await post({...submitted,githubImport:{...submitted.githubImport,bindingVersion:3}})).json()).result.ok).toBe(true);
+    const refreshed=await readReviewedGithubSource(sql,req); expect(refreshed.ok).toBe(true);
+    expect((await readReviewedGithubSource(sql,req,{expectedDigest:old.digest})).ok).toBe(false);
+    await changeProjectRepository(sql,workspaceId,"admin",{projectId,bindingId,expectedVersion:1,ref:branch},async()=>{});
+    expect((await readReviewedGithubSource(sql,req)).ok).toBe(false);expect(db().deployments).toHaveLength(0);
+  });
+  it.each(["editor","viewer"] as const)("does not issue a witness for a %s who can read some workspace metadata",async role=>{
+    db().members[0].role=role; const denied=await post(submitted);expect(denied.status).toBe(403);
+    expect(await state.db!.query("select receipt_digest from platform.github_staged_source_witnesses where workspace_id=$1",[workspaceId])).toEqual([]);
+    expect(services()).toHaveLength(0);
   });
   it.each(["worker","multiple","sibling","port","ref","grant","attachment","role","truncated"])("refuses %s drift before mutating a local draft",async failure=>{
     const changed=structuredClone(inspect);

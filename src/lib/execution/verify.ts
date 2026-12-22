@@ -296,9 +296,15 @@ export function createVerifyActivities(rt: Runtime): VerifyActivities {
       const targets = routeTargets(desired.graph);
       const probeable = targets.filter((t) => t.tls);
       const skipped = targets.filter((t) => !t.tls).map((t) => ({ host: t.host, reason: "tls_off" }));
+      // The AWS self-service beta promises a public web workload. A generic activity
+      // has no trusted serving-identity observer. Never let "no check" or HTTP
+      // reachability advance its success path. Ordinary private workers are unchanged.
+      const restrict = awsPrivateBetaEnabled();
+      const releaseOperation = Boolean(ec.deploymentId) || ec.op.capability === "deployment.deploy" || ec.op.capability === "infrastructure.apply";
+      const needsServingProof = restrict && releaseOperation && (ec.product.environment.provider === "aws" || ec.product.environment.provider === "zenith");
       if (probeable.length === 0) {
         if (skipped.length > 0) rt.log("info", "no https route to verify", { skipped: skipped.length });
-        return { status: "passed", checks: 0, failed: 0 };
+        return { status: needsServingProof ? "unknown" : "passed", checks: 0, failed: 0 };
       }
       const allowed = new Set(targets.map((t) => t.host));
       const probes = await withKeepAlive(rt, { detail: "verify application", operation: { workspaceId: ec.workspaceId, operationId: ec.op.id } }, (signal) =>
@@ -339,7 +345,6 @@ export function createVerifyActivities(rt: Runtime): VerifyActivities {
       const evidence = await rt.evidence(ec.scope, { kind: "http_probe", digest: digest(body), summary: body, simulated: false, key: `app:${digest(rows.map((r) => [r.host, r.status, r.outcome])).slice(0, 16)}` }, { critical: false });
 
       const passed = rows.filter((r) => r.result === "passed");
-      const restrict = awsPrivateBetaEnabled();
       if (ec.deploymentId && passed.length > 0) {
         const outputs: Output[] = passed.map((r) => ({
           key: `url:${r.host}`,
@@ -354,7 +359,7 @@ export function createVerifyActivities(rt: Runtime): VerifyActivities {
       }
       const first = rows[0];
       return {
-        status: failed > 0 ? "failed" : unknown > 0 ? "unknown" : "passed",
+        status: failed > 0 ? "failed" : unknown > 0 || needsServingProof ? "unknown" : "passed",
         checks: probes.length,
         failed,
         // The workflow can display this field as a result URL. Beta probe results

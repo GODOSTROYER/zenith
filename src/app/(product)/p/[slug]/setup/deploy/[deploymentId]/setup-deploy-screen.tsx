@@ -12,7 +12,10 @@
  */
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter,useSearchParams } from "next/navigation";
+import { reviewRecordId } from "@/lib/view/overview-record-scope";
+import type { DeploymentRunScope } from "@/components/deploy/run/use-deployment-run";
+import { holdRecordState,holdTitle } from "@/lib/view/held-release-state";
 import { useJson } from "@/lib/client/api";
 import { useDeploymentStream } from "@/lib/client/setup-deploy";
 import type { Revision } from "@/lib/domain/types";
@@ -32,15 +35,29 @@ import { useRetryDeployment } from "./retry-deployment";
 const BACK = { href: "/overview", label: "Projects" } as const;
 
 export function SetupDeployScreen({ deploymentId }: { deploymentId: string }) {
+  const {boot,loading,error}=useShell(),{data,projectId}=useSelectedEnv(),params=useSearchParams();
+  const principalId=boot?.user?.id??(boot?.auth?.configured===false&&boot.auth.localDemo?"local":undefined);
+  const workspaceId=boot?.workspace?.id,envs=params.getAll('env'),explicitEnv=envs[0]??null;
+  const ids=data.environments.filter(e=>e.projectId===projectId&&reviewRecordId(e.id)).map(e=>e.id).sort();
+  if(!boot&&loading&&!error)return <LoadingState/>;
+  if(error||!reviewRecordId(principalId)||!reviewRecordId(workspaceId)||!reviewRecordId(projectId)||data.project?.workspaceId!==workspaceId||
+     !reviewRecordId(deploymentId)||envs.length>1||(explicitEnv!==null&&!ids.includes(explicitEnv)))
+    return <FocusedFlow back={BACK} placement="center" title="Deployment not found" subtitle="This record is unavailable in the selected project and environment." />;
+  const scope:DeploymentRunScope={workspaceId,principalId,projectId,environmentIds:ids,explicitEnv,readOnly:false};
+  return <VerifiedSetupDeployment key={JSON.stringify([workspaceId,principalId,boot?.role,projectId,ids,explicitEnv,deploymentId])} deploymentId={deploymentId} scope={scope}/>;
+}
+
+function VerifiedSetupDeployment({deploymentId,scope}:{deploymentId:string;scope:DeploymentRunScope}) {
   const router = useRouter();
   const href = useProjectHref();
   const { boot } = useShell();
   const { data, projectId } = useSelectedEnv();
-  const stream = useDeploymentStream(deploymentId);
+  const stream = useDeploymentStream(deploymentId,scope);
   const dep = stream.deployment;
-  const ours = dep && dep.projectId === projectId ? dep : undefined;
+  const ours = dep && dep.id===deploymentId && dep.projectId===projectId && scope.environmentIds.filter(id=>id===dep.environmentId).length===1 && (!scope.explicitEnv||dep.environmentId===scope.explicitEnv) ? dep : undefined;
+  const held=ours?.guidedReviewHeld===true;
 
-  const revision = useJson<{ revision: Revision }>(ours ? `/api/revisions/${encodeURIComponent(ours.revisionId)}` : null);
+  const revision = useJson<{ revision: Revision }>(ours&&!held ? `/api/revisions/${encodeURIComponent(ours.revisionId)}` : null);
   const environment = ours ? data.environments.find((e) => e.id === ours.environmentId) : undefined;
   const snapshot = ours && revision.data?.revision.id === ours.revisionId && revision.data.revision.projectId === projectId
     ? revision.data.revision : undefined;
@@ -49,7 +66,7 @@ export function SetupDeployScreen({ deploymentId }: { deploymentId: string }) {
   const provider = environment ? boot?.connections.find((c) => c.id === environment.connectionId)?.provider : undefined;
 
   const view = setupDeployView({
-    deployment: dep ?? null,
+    deployment: held?null:ours??null,
     projectId,
     environment,
     revisionNumber: numberOf(ours?.revisionId),
@@ -61,11 +78,17 @@ export function SetupDeployScreen({ deploymentId }: { deploymentId: string }) {
 
   const retry = useRetryDeployment({
     projectId,
-    deploymentId: view.state === "stopped" ? ours?.id : undefined,
+    deploymentId: !held && view.state === "stopped" ? ours?.id : undefined,
     environment,
     onStarted: (id) => router.push(href(`setup/deploy/${id}`, { env: environment?.id })),
   });
 
+  if(held&&ours){
+    const state=holdRecordState(ours),target=href(`deploys/${encodeURIComponent(ours.id)}`,{env:ours.environmentId,view:"details"});
+    return <FocusedFlow back={BACK} placement="center" ground="dots" title={holdTitle[state]}
+      subtitle={state==="uncertain"?"The stored hold is inconsistent. Check its exact release record.":"This is a local release record, not a running AWS deployment."}
+      footer={<Link href={target} className={PRIMARY_LINK}>View local hold</Link>} />;
+  }
   if (!dep && stream.loading) return <LoadingState />;
 
   if (!dep && stream.error && stream.error.status !== 404) {

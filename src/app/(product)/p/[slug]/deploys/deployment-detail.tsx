@@ -12,6 +12,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import {useHistorySession} from "./use-history-session";
+import {holdRecordState,holdTitle} from "@/lib/view/held-release-state";
 import {scopedAttempt} from "@/lib/view/history-attempt-scope";
 import {reviewRecordId} from "@/lib/view/overview-record-scope";
 import Link from "next/link";
@@ -81,6 +82,14 @@ export function DeploymentDetail(props:DeploymentDetailProps) {
   const row=projectId?scopedAttempt(snapshot,projectId,environmentId):undefined;
   if(error||!row||!reviewRecordId(boot?.workspace?.id)||!reviewRecordId(actor)||!["admin","editor","viewer"].includes(boot?.role??""))
     return <p role="status" className="text-sm text-ink-mute">This deployment record is unavailable.</p>;
+  if(row.guidedReviewHeld===true){
+    const state=holdRecordState(row);
+    return <section aria-label="Local release record" className="rounded-card border border-line p-5">
+      <h2 className="text-lg font-semibold">{holdTitle[state]}</h2>
+      <p className="my-3 text-sm text-ink-mute">{state==="uncertain"?"The stored records disagree. No live release is confirmed.":"This is a reservation record, not a deployment run."}</p>
+      <Link href={releaseLinks(props.slug,environmentId,row.id).details} className="text-sm font-medium underline">Open local hold details</Link>
+    </section>;
+  }
   return <ScopedDeploymentDetail key={JSON.stringify([boot.workspace.id,actor,boot.role,projectId,environmentId,row.id,row.revisionId,row.operationId,row.createdAt])} {...props} snapshot={row}/>;
 }
 

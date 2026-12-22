@@ -1,5 +1,6 @@
 /** One-click AWS connection values: derived role ARNs, generated suffixes and the quick-create link. */
 import { describe, expect, it } from "vitest";
+import {readFileSync} from "node:fs";
 import { AWS_CONNECTION_REGIONS, isBootstrapNameSuffix } from "@/lib/aws-bootstrap-input";
 import { assertAwsBootstrapLimits } from "@/lib/credentials/aws/limits";
 import { parseRoleArn } from "@/lib/credentials/aws/arn";
@@ -34,9 +35,19 @@ describe("derived role ARNs", () => {
       observeRoleArn: "arn:aws:iam::123456789012:role/ZenithObserveRole-zabc12345",
       deployRoleArn: "arn:aws:iam::123456789012:role/ZenithDeployRole-zabc12345",
       secretWriterRoleArn: "arn:aws:iam::123456789012:role/ZenithSecretWriterRole-zabc12345",
+      codeBuildRoleArn: "arn:aws:iam::123456789012:role/zenith-codebuild-zabc12345",
     });
     for (const arn of Object.values(arns)) expect(parseRoleArn(arn)).toMatchObject({ partition: "aws", accountId: "123456789012" });
     expect(derivedRoleArns("123456789012", "").observeRoleArn).toBe("arn:aws:iam::123456789012:role/ZenithObserveRole");
+  });
+  it("derives the service-role name declared by both shipped bootstrap implementations",()=>{
+    const suffix="-zabc12345",accountId="123456789012";
+    const name=parseRoleArn(derivedRoleArns(accountId,suffix).codeBuildRoleArn)?.name;
+    expect(name).toBe("zenith-codebuild"+suffix);
+    const cfn=readFileSync(new URL("../../deploy/aws/zenith-connection.cfn.yaml",import.meta.url),"utf8");
+    const tofu=readFileSync(new URL("../../deploy/aws/tofu-module/main.tf",import.meta.url),"utf8");
+    expect(cfn).toContain('RoleName: !Sub "zenith-codebuild${NameSuffix}"');
+    expect(tofu).toMatch(/resource "aws_iam_role" "codebuild" \{\s*name\s*= "zenith-codebuild\$\{var\.name_suffix\}"/);
   });
   it("refuses a malformed account or suffix", () => {
     expect(() => derivedRoleArns("12345", "")).toThrow();

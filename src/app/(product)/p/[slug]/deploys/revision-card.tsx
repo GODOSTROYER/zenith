@@ -7,6 +7,7 @@
 import { CircleCheck, CircleSlash, CircleX, Clock, Undo2 } from "lucide-react";
 import type { Deployment } from "@/lib/domain/types";
 import { cx, fmtDate } from "@/lib/format";
+import {holdRecordState,holdTitle} from "@/lib/view/held-release-state";
 import { cardAgo } from "@/lib/view/deploys-history";
 import { isLive, STATUS_LABEL } from "./status";
 
@@ -55,8 +56,9 @@ function Ago({ iso }: { iso: string }) {
 
 export function RevisionCard({ deployment: d, attemptLabel, revisionNumber, message, selected, liveRelease, onSelect }: RevisionCardProps) {
   const title = `Revision ${revisionNumber ?? "?"}`;
-  const word = liveRelease ? "Recorded" : d.status === "succeeded" ? undefined : STATUS_LABEL[d.status];
-  const text = message || d.changeSummary;
+  const held=d.guidedReviewHeld===true;
+  const word = held ? holdTitle[holdRecordState(d)] : liveRelease ? "Recorded" : d.status === "succeeded" ? undefined : STATUS_LABEL[d.status];
+  const text = held ? "Local release reservation" : message || d.changeSummary;
   return (
     <button
       type="button"
@@ -70,7 +72,7 @@ export function RevisionCard({ deployment: d, attemptLabel, revisionNumber, mess
       )}
     >
       <span className="flex min-w-0 items-center gap-2.5">
-        <DeploymentStatusIcon status={d.status} />
+        {held ? <Clock aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-ink-mute"/> : <DeploymentStatusIcon status={d.status} />}
         <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">{title}</span>
         <span className="hidden shrink-0 text-[13px] text-ink-mute lg:inline">
           <Ago iso={d.endedAt ?? d.createdAt} />
@@ -80,7 +82,7 @@ export function RevisionCard({ deployment: d, attemptLabel, revisionNumber, mess
       {/* desktop: the message; a status word only when it is not a plain success */}
       <span className="mt-3 hidden break-words text-[14px] leading-5 text-ink-mute lg:block">{text}</span>
       {word && (
-        <span className={cx("mt-2 hidden text-[12.5px] font-medium lg:block", d.status === "failed" ? "text-err" : isLive(d.status) ? "text-signal-text" : "text-ink-mute")}>
+        <span className={cx("mt-2 hidden text-[12.5px] font-medium lg:block", d.status === "failed" ? "text-err" : !held && isLive(d.status) ? "text-signal-text" : "text-ink-mute")}>
           {word}
         </span>
       )}

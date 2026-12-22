@@ -15,6 +15,7 @@ import { z } from "zod";
 import type {
   AwsConnectionConfig, AzureConnectionConfig, ConnectionConfig, GcpConnectionConfig, KubernetesConnectionConfig, OciConnectionConfig,
 } from "@/lib/credentials/types";
+import { conflictingAwsRole, ROLE_SEPARATION_MESSAGE } from "@/lib/credentials/aws/role-separation";
 import { parseRoleArn } from "@/lib/credentials/aws/arn";
 import { PROJECT_ID_RE, REGION_RE, SA_EMAIL_RE } from "@/lib/providers/gcp/validate";
 
@@ -200,6 +201,7 @@ export function applyRotationPatch(live: ConnectionConfig, rawPatch: RotationPat
         if (!parsed || parsed.accountId !== live.accountId || parsed.partition !== "aws") throw new LifecycleInputError(`${key}: the role must be in AWS account ${live.accountId} (commercial partition).`);
         next[key] = value;
       }
+      if ((next.mode === "oidc_web_identity" || next.mode === "aws_assume_role") && conflictingAwsRole(next)) throw new LifecycleInputError(ROLE_SEPARATION_MESSAGE);
       if (patch.rotateExternalId) {
         if (live.mode !== "aws_assume_role") throw new LifecycleInputError("rotateExternalId: only AssumeRole connections have an ExternalId; OIDC connections are pinned by subject.");
         if (!options.newExternalId) throw new LifecycleInputError("rotateExternalId: an ExternalId generator is required.");

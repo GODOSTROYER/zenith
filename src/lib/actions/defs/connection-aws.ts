@@ -7,10 +7,11 @@
  */
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { defineAction, type ActionContext, type ActionPlan } from "@/lib/actions/core";
+import { actionPersistenceUnconfirmed, defineAction, type ActionContext, type ActionPlan } from "@/lib/actions/core";
 import { requireConnection } from "./_shared";
-import { db, save } from "@/lib/db/store";
+import { db, save, flushPendingAsync } from "@/lib/db/store";
 import { id, type CloudConnection } from "@/lib/domain/types";
+import { conflictingAwsRole, ROLE_SEPARATION_MESSAGE } from "@/lib/credentials/aws/role-separation";
 import type { AwsConnectionConfig } from "@/lib/credentials/types";
 import { isAccountId, isExternalId, parseRoleArn } from "@/lib/credentials/aws/arn";
 import { loadCredentialsConfig } from "@/lib/credentials/config";
@@ -51,7 +52,8 @@ const Input = z.object({
   const derived = input.observeRoleArn === undefined && input.deployRoleArn === undefined;
   if (!derived && (input.observeRoleArn === undefined || input.deployRoleArn === undefined)) ctx.addIssue({ code: "custom", path: [input.observeRoleArn === undefined ? "observeRoleArn" : "deployRoleArn"], message: "Enter both role ARNs, or neither to let Zenith derive them." });
   if (derived && input.secretWriterRoleArn !== undefined) ctx.addIssue({ code: "custom", path: ["secretWriterRoleArn"], message: "Zenith derives the secret writer role together with the other roles; enter all role ARNs or none." });
-  if (input.secretWriterRoleArn && [input.observeRoleArn, input.deployRoleArn].includes(input.secretWriterRoleArn)) ctx.addIssue({ code: "custom", path: ["secretWriterRoleArn"], message: "Use the bootstrap's distinct secret writer role, not the observe or deploy role." });
+  const conflict = conflictingAwsRole(input);
+  if (conflict) ctx.addIssue({ code: "custom", path: [conflict], message: ROLE_SEPARATION_MESSAGE });
   for (const key of ["observeRoleArn", "deployRoleArn", "codeBuildRoleArn", "secretWriterRoleArn"] as const) {
     if (input[key] && parseRoleArn(input[key])?.accountId !== input.accountId) ctx.addIssue({ code: "custom", path: [key], message: "Role account must match accountId." });
     if (input[key] && parseRoleArn(input[key])?.partition !== "aws") ctx.addIssue({ code: "custom", path: [key], message: "Choose a role in the supported commercial AWS partition." });
@@ -154,9 +156,14 @@ defineAction<Input>({
     const suffix = input.bootstrapNameSuffix ?? (derived ? generateBootstrapNameSuffix() : "");
     try { assertAwsBootstrapLimits({ bootstrapNameSuffix: suffix, accountId: input.accountId, region: input.region }); }
     catch { return { ok: false, summary: "AWS connection was not created.", error: "The generated resource names do not fit AWS limits for this account and region." }; }
-    const roleArns = derived ? derivedRoleArns(input.accountId, suffix) : { observeRoleArn: input.observeRoleArn!, deployRoleArn: input.deployRoleArn!, ...(input.secretWriterRoleArn ? { secretWriterRoleArn: input.secretWriterRoleArn } : {}) };
+    const roleArns = {
+      ...(derived ? derivedRoleArns(input.accountId, suffix) : { observeRoleArn: input.observeRoleArn!, deployRoleArn: input.deployRoleArn!, ...(input.secretWriterRoleArn ? { secretWriterRoleArn: input.secretWriterRoleArn } : {}) }),
+      // The shipped stack supplies this independent service role; an explicitly supplied manual ARN wins.
+      ...(input.codeBuildRoleArn ? { codeBuildRoleArn:input.codeBuildRoleArn } : {}),
+    };
     const { label, ...identifiers } = input;
     const config: AwsConnectionConfig = { ...identifiers, ...roleArns, bootstrapNameSuffix: suffix, mode, provider: "aws", ...(externalId ? { externalId } : {}) };
+    if (conflictingAwsRole(config)) return { ok:false, summary:"AWS connection was not created.", error:ROLE_SEPARATION_MESSAGE };
     try {
       const { repos } = await import("@/lib/controlplane/db");
       const sql = await bridgeDeps().connectionSql();
@@ -188,34 +195,36 @@ defineAction<z.infer<typeof Ref>>({
   id: "connection.verifyAws", title: "Verify AWS connection", category: "connection", risk: "low", requiredRole: "editor", mutates: true, input: Ref,
   plan(ctx, input) {
     const conn = requireConnection(ctx, input.connectionId);
-    return { summary: `Verify ${conn.label} using its observe role.`, details: ["Assumes the observe role and the deploy role with short-lived credentials and calls STS GetCallerIdentity for each, requiring the configured account. No infrastructure is changed; this does not verify what the deploy role is permitted to do."], costDeltaUsd: 0, risk: "low", warnings: [], requiresApproval: false, blocked: conn.provider !== "aws" || !conn.platformConnectionId ? "Use connection.createAws to create a platform-linked AWS connection first." : undefined };
+    return { summary: `Verify ${conn.label} using its saved AWS identities.`, details: ["Assumes the observe role and the deploy role with short-lived credentials and calls STS GetCallerIdentity for each, requiring each configured role and account to match. No infrastructure is changed; this does not verify what the deploy role is permitted to do."], costDeltaUsd: 0, risk: "low", warnings: [], requiresApproval: false, blocked: conn.provider !== "aws" || !conn.platformConnectionId ? "Use connection.createAws to create a platform-linked AWS connection first." : undefined };
   },
   async execute(ctx, input) {
     const conn = requireConnection(ctx, input.connectionId);
     if (conn.provider !== "aws" || !conn.platformConnectionId) return { ok: false, summary: "Verification refused.", error: "Use connection.createAws to create a platform-linked AWS connection first." };
+    let nativeRecorded=false;
     try {
-      const { repos } = await import("@/lib/controlplane/db");
-      const deps = bridgeDeps();
-      const sql = await deps.connectionSql();
-      const resolve = (id: string) => repos.connections.get(sql, ctx.workspaceId, id);
-      const platform = await resolve(conn.platformConnectionId);
-      if (!platform || platform.status === "revoked" || platform.config.provider !== "aws") return { ok: false, summary: "Verification refused.", error: "A usable platform AWS connection was not found. Create a new connection." };
-      const broker = await deps.credentialBroker(resolve);
-      // The deploy role is part of a healthy connection. A connection with no deploy role (observe-only) skips that step.
-      const observe = await broker.verifyConnection(conn.platformConnectionId, { workspaceId: ctx.workspaceId, role: "observe" });
-      const wantsDeploy = typeof platform.config.deployRoleArn === "string" && platform.config.deployRoleArn !== "";
-      const deploy = observe.ok && wantsDeploy ? await broker.verifyConnection(conn.platformConnectionId, { workspaceId: ctx.workspaceId, role: "deploy" }) : undefined;
-      const result = !observe.ok ? { ok: false, detail: `Observe role: ${observe.detail}` }
-        : deploy && !deploy.ok ? { ok: false, detail: `Deploy role: ${deploy.detail}` }
-        : { ok: true, detail: deploy ? `${observe.detail} ${deploy.detail}` : observe.detail };
-      const recorded = await repos.connections.recordVerification(sql, { workspaceId: ctx.workspaceId, id: conn.platformConnectionId, ok: result.ok, detail: result.detail });
-      if (!recorded) return { ok: false, summary: "Verification was not saved.", error: "The platform connection was revoked during verification; create a new connection." };
-      conn.status = result.ok ? "healthy" : "disconnected";
-      conn.lastCheckedAt = new Date().toISOString();
-      save();
-      return { ok: result.ok, summary: result.ok ? (deploy ? "Observe and deploy role identities verified." : "Observe-role identity verified; this connection has no deploy role.") : "AWS verification failed.", error: result.ok ? undefined : result.detail, data: { connectionId: conn.id, status: conn.status, platformStatus: recorded.status, detail: result.detail } };
+      const {captureCustomerAwsVerification}=await import("@/lib/connections/customer-aws-verification");
+      const capture=await captureCustomerAwsVerification(ctx,conn);
+      if(!capture)return {ok:false,summary:"AWS verification refused.",error:"The current workspace membership and saved AWS connection could not be confirmed."};
+      const id=conn.platformConnectionId;
+      const broker=await bridgeDeps().credentialBroker(capture.resolve);
+      const observe=await broker.verifyConnection(id,{workspaceId:ctx.workspaceId,role:"observe"});
+      // Never probe the second role on an identity or access path that changed during the first read.
+      if(!await capture.resolve(id))throw Error();
+      const deploy=observe.ok&&capture.wantsDeploy?await broker.verifyConnection(id,{workspaceId:ctx.workspaceId,role:"deploy"}):undefined;
+      const ok=observe.ok&&(!capture.wantsDeploy||deploy?.ok===true);
+      // Human-readable, finite copy only: do not copy raw SDK/provider messages or account/role identifiers.
+      const detail=!observe.ok?"Observe role: identity could not be verified.":deploy&&!deploy.ok?"Deploy role: identity could not be verified.":
+        capture.wantsDeploy?"Observe and deploy role identities verified; permissions remain unverified.":"Observe-role identity verified; this connection has no deploy role.";
+      const recorded=await capture.record({ok,detail});
+      if(!recorded)throw Error();
+      nativeRecorded=true;
+      if(!await capture.stillRecorded(recorded))throw Error();
+      conn.status=ok?"healthy":"disconnected";conn.lastCheckedAt=new Date().toISOString();save();await flushPendingAsync();
+      return {ok,summary:ok?detail:"AWS identity verification failed.",error:ok?undefined:detail,
+        data:{connectionId:conn.id,status:conn.status,platformStatus:recorded.status,detail}};
     } catch {
-      return { ok: false, summary: "AWS verification could not be completed.", error: "Restore the platform store and credential broker, then run connection.verifyAws again." };
+      return actionPersistenceUnconfirmed({ok:false,summary:"AWS verification was not confirmed.",error:"The saved connection, membership or verification changed or is unavailable. Review the connection before checking again.",
+        data:{connectionId:conn.id,persistence:nativeRecorded?"native_verification_saved_product_unconfirmed":"verification_not_confirmed"}});
     }
   },
 });

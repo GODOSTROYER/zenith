@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { localReleaseRehearsalEnabled } from "@/lib/beta/local-release-rehearsal";
 import { ReviewFirstService } from "./review-first-service";
 
 export const metadata: Metadata = { title: "Review changes" };
@@ -8,7 +9,7 @@ export const metadata: Metadata = { title: "Review changes" };
 export default function Page() {
   return (
     <Suspense>
-      <ReviewFirstService />
+      <ReviewFirstService localRehearsal={localReleaseRehearsalEnabled()} />
     </Suspense>
   );
 }

@@ -23,6 +23,8 @@ import * as events from "./events";
 import { markConnectionRevoking as markGuestBindingsRevoking } from "./k8s-guest-bindings";
 import { assertDefaultMcpProductTopology, assertFinalMcpProductTopology } from "./workflow-start-deploy-authority";
 
+import { matchesAwsVerificationMirror, type AwsVerificationMirror } from "./aws-verification-mirror";
+
 interface ConnectionRow {
   id: string;
   workspace_id: string;
@@ -129,7 +131,7 @@ interface VerificationRow extends ConnectionRow {
 export interface ConnectionVerificationCapture {
   readonly connection: Readonly<ProviderConnection>;
 }
-const verificationCaptures = new WeakMap<object, { owner: Sql; row: VerificationRow; actorId: string }>();
+const verificationCaptures = new WeakMap<object, { owner: Sql; row: VerificationRow; actorId: string; awsMirror?: Readonly<AwsVerificationMirror> }>();
 function freezeVerificationValue<T>(value: T): T {
   if (value && typeof value === "object") {
     for (const item of Object.values(value)) freezeVerificationValue(item);
@@ -138,8 +140,9 @@ function freezeVerificationValue<T>(value: T): T {
   return value;
 }
 /** Capture before the provider read. DTO timestamp normalization supplies no comparison authority. */
-export async function captureVerification(sql: Sql, workspaceId: string, id: string, actorId: string): Promise<ConnectionVerificationCapture | null> {
+export async function captureVerification(sql: Sql, workspaceId: string, id: string, actorId: string, awsMirror?: Readonly<AwsVerificationMirror>): Promise<ConnectionVerificationCapture | null> {
   if (!isOpenedPlatformDbHandle(sql, "postgres")) return null;
+  const originalMirror=awsMirror?Object.freeze({...awsMirror}):undefined;
   try { await assertDefaultMcpProductTopology(sql); } catch { return null; }
   const actor = requireText("actorId", actorId);
   const members = await sql.query<{ id: string; workspace_id: string; role: string }>(
@@ -151,9 +154,13 @@ export async function captureVerification(sql: Sql, workspaceId: string, id: str
   if (rows.length !== 1 || rows[0].status === "revoked" || rows[0].revoked_at_raw !== null
     || rows[0].provider !== rows[0].config.provider || rows[0].mode !== rows[0].config.mode) return null;
   const row = freezeVerificationValue(structuredClone(rows[0]));
+  const keylessAws=row.provider==="aws"&&(row.mode==="aws_assume_role"||row.mode==="oidc_web_identity");
+  if(keylessAws && (!originalMirror||row.legacy_connection_id!==originalMirror.id||!("region" in row.config)||row.config.region!==originalMirror.region
+    ||!await matchesAwsVerificationMirror(sql,workspaceId,id,originalMirror))) return null;
+  if(!keylessAws && originalMirror) return null;
   const captured = Object.freeze({ connection: freezeVerificationValue(toConnection(row)) });
   try { await assertDefaultMcpProductTopology(sql); } catch { return null; }
-  verificationCaptures.set(captured, { owner: sql, row, actorId: actor });
+  verificationCaptures.set(captured, { owner: sql, row, actorId: actor, ...(originalMirror?{awsMirror:originalMirror}:{}) });
   return captured;
 }
 /** Exact capture identity and original scoped tuple, repeated after any native update lock wait. */
@@ -171,6 +178,7 @@ export async function recordCapturedVerification(sql: Sql, captured: ConnectionV
       // Wait before taking a fresh membership snapshot. No remote probe is inside this transaction.
       const locked = await tx.query<{ id: string }>("select id from platform.provider_connections where workspace_id=$1 and id=$2 for update", [row.workspace_id, row.id]);
       if (locked.length !== 1) return null;
+      if(entry.awsMirror&&!await matchesAwsVerificationMirror(tx,row.workspace_id,row.id,entry.awsMirror,true)) return null;
       const members = await tx.query<{ id: string; workspace_id: string; role: string }>(
         "select id,workspace_id,role from public.members where workspace_id=$1 and id=$2 for share", [row.workspace_id, entry.actorId]);
       if (members.length !== 1 || members[0].id !== entry.actorId || members[0].workspace_id !== row.workspace_id || !["editor", "admin"].includes(members[0].role)) return null;

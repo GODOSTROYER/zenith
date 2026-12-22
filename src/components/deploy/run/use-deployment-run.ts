@@ -76,7 +76,8 @@ export function useDeploymentRun(deploymentId: string,scope?:DeploymentRunScope)
   const [logs, setLogs] = useState<RunLogLine[]>([]);
   const queued = useRef<RunLogLine[]>([]);
   const highSeq=useRef(-1), allowed=useRef(false);
-  const streamAllowed=!!selected&&!scope?.readOnly&&!TERMINAL.has(selected.status)&&!(patch.status&&TERMINAL.has(patch.status));
+  const held=selected?.guidedReviewHeld===true;
+  const streamAllowed=!!selected&&!held&&!scope?.readOnly&&!TERMINAL.has(selected.status)&&!(patch.status&&TERMINAL.has(patch.status));
   useLayoutEffect(()=>{allowed.current=streamAllowed;return()=>{allowed.current=false;};},[streamAllowed]);
   const flushTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -148,16 +149,17 @@ export function useDeploymentRun(deploymentId: string,scope?:DeploymentRunScope)
   // Poll until the record itself is terminal; the stream reaching a terminal
   // status first asks for one fresh read so durations and outputs land.
   useEffect(() => {
-    setPollMs(!valid||scope?.readOnly||error||data&&!recordStatus||recordStatus&&TERMINAL.has(recordStatus)?0:POLL_MS);
-  }, [recordStatus,valid,scope?.readOnly,error,data]);
+    setPollMs(!valid||held||scope?.readOnly||error||data&&!recordStatus||recordStatus&&TERMINAL.has(recordStatus)?0:POLL_MS);
+  }, [recordStatus,held,valid,scope?.readOnly,error,data]);
   const streamedTerminal = patch.status !== undefined && TERMINAL.has(patch.status);
   useEffect(() => {
-    if (streamedTerminal) refresh();
-  }, [streamedTerminal, refresh]);
+    if (!held && streamedTerminal) refresh();
+  }, [held, streamedTerminal, refresh]);
 
   const deployment = useMemo<Deployment | null>(() => {
     const base=selected;
     if (!base) return null;
+    if (base.guidedReviewHeld === true) return base; // Stored holds do not receive runner events.
     const merged = reconcileDeployment(base, patch);
     return {
       ...merged,

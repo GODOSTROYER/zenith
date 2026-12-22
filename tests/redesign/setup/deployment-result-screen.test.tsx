@@ -7,8 +7,8 @@ import { DeploySteps } from "@/components/deploy/run/deploy-steps";
 import { releaseAddress } from "@/lib/view/deploys-run";
 import { atlas } from "../view/fixtures";
 
-const fixture = vi.hoisted(() => ({ provider: "aws", projectId: "project", revisionProject: "project", wrongRevision: false }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const fixture = vi.hoisted(() => ({ provider: "aws", projectId: "project", revisionProject: "project", wrongRevision: false, held:false, heldStatus:"planning", lookups:[] as (string|null)[], retried:[] as (string|undefined)[] }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }),useSearchParams:()=>new URLSearchParams("?env=env") }));
 vi.mock("@/components/shell/use-project-href", () => ({
   useProjectHref: () => (path: string, params: Record<string, string> = {}) =>
     "/p/demo/" + path + "?" + new URLSearchParams(params).toString(),
@@ -16,30 +16,30 @@ vi.mock("@/components/shell/use-project-href", () => ({
 vi.mock("@/components/screens/project-data", () => ({
   useSelectedEnv: () => ({
     projectId: fixture.projectId,
-    data: {
-      environments: [{ id: "env", name: "Sandbox", connectionId: "conn", deployedRevisionId: "rev" }],
+    data: {project:{id:fixture.projectId,workspaceId:"team"},
+      environments: [{ id: "env", projectId:fixture.projectId, name: "Sandbox", connectionId: "conn", deployedRevisionId: "rev" }],
       revisions: [{ id: "rev", number: 7 }], changesets: {},
     },
   }),
 }));
 vi.mock("@/components/shell/shell-context", () => ({
-  useShell: () => ({ boot: { connections: [{ id: "conn", provider: fixture.provider }], role: "viewer" } }),
+  useShell: () => ({ boot: { workspace:{id:"team"},user:{id:"actor"},auth:{configured:true},connections: [{ id: "conn", provider: fixture.provider }], role: "viewer" } }),
 }));
 vi.mock("@/lib/client/setup-deploy", () => ({
   useDeploymentStream: () => ({ deployment: {
-    id: "run", projectId: "project", environmentId: "env", revisionId: "rev", status: "succeeded", steps: [],
+    id: "run", projectId: "project", environmentId: "env", revisionId: "rev", status: fixture.held?fixture.heldStatus:"succeeded", guidedReviewHeld:fixture.held||undefined,endedAt:fixture.heldStatus==="cancelled"?"2026-01-02T00:00:00Z":undefined,steps: [],
     executor: fixture.provider === "sandbox" ? "engine" : "workflow",
-    outputs: [{ key: "web", label: "web", kind: "url", value: "https://portfolio.example", simulated: fixture.provider === "sandbox" }],
+    outputs: fixture.held?[]:[{ key: "web", label: "web", kind: "url", value: "https://portfolio.example", simulated: fixture.provider === "sandbox" }],
   } }),
 }));
 vi.mock("@/lib/client/api", () => ({
-  useJson: () => ({
+  useJson: (url:string|null) => {fixture.lookups.push(url);return ({
     data: { revision: { id: fixture.wrongRevision ? "rev-old" : "rev", projectId: fixture.revisionProject, number: 7,
       manifest: { ...atlas(), routes: [] } } },
-  }),
+  });},
 }));
 vi.mock("@/app/(product)/p/[slug]/setup/deploy/[deploymentId]/retry-deployment", () => ({
-  useRetryDeployment: () => ({ button: null, dialog: null }),
+  useRetryDeployment: (arg:{deploymentId?:string}) => {fixture.retried.push(arg.deploymentId);return {button:null,dialog:null};},
 }));
 
 function page() {
@@ -49,7 +49,13 @@ function page() {
 }
 
 describe("the rendered first-service deployment result", () => {
-  beforeEach(() => { Object.assign(fixture, { provider: "aws", projectId: "project", revisionProject: "project", wrongRevision: false }); });
+  beforeEach(() => { Object.assign(fixture,{held:false,heldStatus:"planning",lookups:[],retried:[],provider: "aws", projectId: "project", revisionProject: "project", wrongRevision: false }); });
+  it.each(["planning","cancelled","failed"])("pasted setup route diverts a %s held record without revision loading, retry or active assertions",status=>{
+   fixture.held=true;fixture.heldStatus=status;const el=page();
+   expect(el.textContent).not.toMatch(/Deploying revision|retry deployment|open website|being built/i);expect(fixture.lookups.filter(Boolean)).toHaveLength(0);expect(fixture.retried.filter(Boolean)).toHaveLength(0);
+   const link=[...el.querySelectorAll("a")].find(a=>a.textContent==="View local hold");
+   expect(link?.getAttribute("href")).toBe("/p/demo/deploys/run?env=env&view=details");expect(el.querySelector("h1")?.textContent).toBe(status==="planning"?"Release held locally":status==="cancelled"?"Local hold released":"Hold status unconfirmed");
+  });
   it("offers only in-project navigation when a provider succeeds; missing public route has a concrete next step", () => {
     const el = page();
     expect(el.querySelector("h1")?.textContent).toBe("Deployment run completed for revision 7");

@@ -77,7 +77,7 @@ beforeEach(async () => {
   state.inspect.mockReset().mockResolvedValue({
     owner: "acme", repo: "site", repositoryId: 99, commitSha: newRef, viaBinding: true, bindingId: binding.bindingId,
     bindingVersion: binding.binding.version, candidates: [selected], selected, monorepo: false, truncated: false, unknowns: [], execution: "static_only",
-    buildSource: { repo: "acme/site", ref: newRef, dockerfile: "Dockerfile", contextDir: "", contextDigest: proof }, plan: {} as SourceInspection["plan"],
+    buildSource: { repo: "acme/site", ref: newRef, dockerfile: "Dockerfile", contextDir: "", contextDigest: proof }, plan: {root:"",apps:[],multiApp:false,needsAppChoice:false,services:[{root:"",name:"web",kind:"web",confidence:"high",port:8080}],datastores:[],envVars:[],builds:[],migrations:[],risks:[],unknowns:[]},
   });
 });
 
@@ -95,6 +95,21 @@ describe("GitHub build draft route", () => {
     expect(db().deployments).toHaveLength(0);
   });
 
+  it("re-attests the unchanged exact SHA only on explicit review; never lets the prior grant stand for a newer one",async()=>{
+    const {readReviewedGithubSource}=await import("@/lib/sources/github/release-source-witness");
+    const sql=state.db!;let preview=await(await get()).json();expect(preview.kind).toBe("review");
+    expect((await post({draftDigest:preview.draftDigest,reviewDigest:preview.reviewDigest})).status).toBe(200);
+    const staged=source();if(staged.type!=="git")throw Error("expected Git");const req={workspaceId,projectId,serviceId,source:staged};
+    const first=await readReviewedGithubSource(sql,req);if(!first.ok)throw Error("missing witness");
+    await sql.query("update platform.github_source_bindings set version=version+1 where workspace_id=$1 and repository_id=99",[workspaceId]);
+    const observation=await state.inspect();state.inspect.mockResolvedValue({...observation,bindingVersion:first.witness.bindingVersion+1});
+    expect((await readReviewedGithubSource(sql,req)).ok).toBe(false);
+    preview=await(await get()).json();expect(preview.kind).toBe("review");expect((await readReviewedGithubSource(sql,req)).ok).toBe(false);
+    expect((await post({draftDigest:preview.draftDigest,reviewDigest:preview.reviewDigest})).status).toBe(200);
+    const refreshed=await readReviewedGithubSource(sql,req);expect(refreshed.ok&&refreshed.digest!==first.digest).toBe(true);
+    expect((await readReviewedGithubSource(sql,req,{expectedDigest:first.digest})).ok).toBe(false);
+    expect((await(await get()).json()).kind).toBe("current");expect(db().deployments).toHaveLength(0);
+  });
   it("returns the admin requirement before reading GitHub, and rejects removal of the admin role during the check", async () => {
     db().members[0].role = "editor";
     expect((await get()).status).toBe(403);

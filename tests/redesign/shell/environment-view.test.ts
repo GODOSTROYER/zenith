@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Changeset, Environment } from "@/lib/domain/types";
+import type { Changeset, Deployment, Environment } from "@/lib/domain/types";
 import {
   deployedNodeCount,
   environmentHosting,
@@ -22,9 +22,15 @@ describe("environmentState", () => {
     expect(environmentState(env({ class: "sandbox" }))).toBe("Not deployed");
   });
 
-  it("says Deploying while a deployment runs, deployed before or not", () => {
-    expect(environmentState(env({ activeDeploymentId: "dep_1" }))).toBe("Deploying");
-    expect(environmentState(env({ activeDeploymentId: "dep_1", deployedRevisionId: "rev_1" }))).toBe("Deploying");
+  it("requires the exact recorded writer before saying Deploying; a writer alone is not evidence", () => {
+    const active={...env(),id:"env",projectId:"p",activeDeploymentId:"dep_1"};
+    const d:Deployment={id:"dep_1",projectId:"p",environmentId:"env",revisionId:"r1",status:"applying",steps:[],outputs:[],createdAt:"2026-12-20T12:00:00Z",actor:{type:"user",id:"u",name:"Fixture"},changeSummary:"",estCostDeltaUsd:0};
+    expect(environmentState(active)).toBe("Status unconfirmed");
+    expect(environmentState(active,[d])).toBe("Deploying");
+    expect(environmentState({...active,deployedRevisionId:"rev_1"},[d])).toBe("Deploying");
+    expect(environmentState(active,[{...d,guidedReviewHeld:true,executor:"workflow",status:"planning"}])).toBe("Held locally");
+    expect(environmentState(active,[{...d,environmentId:"foreign"}])).toBe("Status unconfirmed");
+    expect(environmentState(active,[d,d])).toBe("Status unconfirmed");
   });
 
   it("tells production apart", () => {

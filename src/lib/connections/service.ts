@@ -314,7 +314,7 @@ export interface VerifyOutcome {
 }
 
 const SCOPE: Record<ConnectionConfig["provider"], string> = {
-  aws: "Observe-role identity only; deploy-role permissions remain unverified.",
+  aws: "Checks the saved observe role and, when configured, the deploy role. Their identities do not prove workload permissions, builder access or a running deployment.",
   gcp: "Observe service account read of the configured project only; deploy permissions remain unverified.",
   azure: "Federated identity read of the configured subscription only; deploy permissions remain unverified.",
   oci: "The registered runner is active and advertises oci.http; OCI identity and permissions remain unverified.",

@@ -29,9 +29,9 @@
 # exposes it here either: the agent journal and credential authority speak
 # direct Postgres through `postgres.js`.
 #
-# ## 0014 through 0029 — the `platform` schema
+# ## 0014 through 0037 — the `platform` schema
 #
-# `supabase/migrations/0029_platform_core.sql` is GENERATED from the TypeScript
+# `supabase/migrations/0037_platform_core.sql` is GENERATED from the TypeScript
 # migrations of the platform control store (`npx tsx scripts/platform/emit-sql.ts`;
 # `tests/controlplane/migrations.test.ts` keeps it byte-identical). It creates the
 # `platform` schema and its own `platform.schema_migrations` ledger — checksummed,
@@ -117,6 +117,11 @@ MIGRATIONS=(
   "0033_waitlist_open_access.sql"
   "0034_cancel_reviewed_hold.sql"
   "0035_held_manifest_preflight.sql"
+  "0036_beta_release_intake.sql"
+  "0037_platform_core.sql"
+  "0038_beta_release_observations.sql"
+  "0039_managed_aws_assignment.sql"
+  "0040_beta_customer_target_authority.sql"
 )
 
 if [ -z "${SUPABASE_DB_URL:-}" ]; then
@@ -303,7 +308,7 @@ if [ -n "$unprotected" ]; then
 fi
 echo "row level security enabled on every table in schema agent."
 
-# --- the platform schema (historical snapshots plus current 0029) -------------
+# --- the platform schema (historical snapshots plus current 0037) -------------
 #
 # Use the application's checksum/version verifier and canonical known names.
 # No pinned migration count: newly shipped versions follow the runtime manifest,
@@ -355,6 +360,7 @@ PLATFORM_TABLES=(
   github_install_intents
   github_project_sources
   github_source_bindings
+  github_staged_source_witnesses
   github_webhook_deliveries
   github_webhook_installation_epochs
   idempotency_keys
@@ -510,7 +516,9 @@ begin
     'public.zenith_waitlist_history(integer)',
     'public.zenith_waitlist_history_detail(text,integer,integer)',
     'public.zenith_waitlist_list_filtered(text,bigint,integer,text)',
-    'public.zenith_waitlist_rate_limit(text,integer,integer)'
+    'public.zenith_waitlist_rate_limit(text,integer,integer)',
+    'public.zenith_read_release_observations(jsonb)',
+    'platform.github_current_source_witness(text,text,text,text,text,text,text,text)'
   ] loop
     routine := to_regprocedure(signature);
     if routine is null then
@@ -520,6 +528,21 @@ begin
        or has_function_privilege('anon', routine, 'EXECUTE')
        or has_function_privilege('authenticated', routine, 'EXECUTE') then
       raise exception 'Product RPC % does not have a service-role-only execution boundary', signature;
+    end if;
+  end loop;
+
+  -- Native beta authority is deliberately not an API permission. Validate this
+  -- with the real Postgres role catalog; stored synthetic evidence is not IAM.
+  foreach signature in array array[
+    'public.zenith_append_release_rehearsal(jsonb,jsonb)',
+    'zenith_beta_customer.read_witness(text,text,text)',
+    'zenith_beta_managed.read_assignment(text,text,text)'
+  ] loop
+    routine := to_regprocedure(signature);
+    if routine is null or has_function_privilege('service_role', routine, 'EXECUTE')
+       or has_function_privilege('anon', routine, 'EXECUTE')
+       or has_function_privilege('authenticated', routine, 'EXECUTE') then
+      raise exception 'Private beta function % is absent or accessible to an application role', signature;
     end if;
   end loop;
 

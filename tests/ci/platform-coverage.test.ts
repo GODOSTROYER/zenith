@@ -1,3 +1,4 @@
+import { PLATFORM_SCHEMA_VERSION } from "../../src/lib/controlplane/db/migrations";
 import { destroyApplyLaneIds, integrationWorkflowIds, integrationPlatformIds, incomingWorkflowIds, wave5PlatformIds, wave5WorkflowIds, withoutIncomingPlatform as withoutIncomingPlatformCohort } from "./incoming-cohort-fixture";
 /**
  * Parsed workflow gates cover the platform that exists. Suite discovery catches
@@ -858,13 +859,13 @@ describe("mandatory native custody, retention and Kubernetes target execution", 
     });
     expect(schemaPrerequisites).toHaveLength(1);
     const schemaVersion = schemaPrerequisites[0];
-    expect(typeof schemaVersion === "number" && Number.isSafeInteger(schemaVersion) && schemaVersion >= 16).toBe(true);
+    expect(schemaVersion).toBe(PLATFORM_SCHEMA_VERSION);
     const script = fs.readFileSync(path.join(root, "scripts/ci/apply-supabase-migrations.sh"), "utf8");
     const committed = fs.readdirSync(path.join(root, "supabase/migrations")).filter(file => file.endsWith(".sql")).sort();
     const declaration = script.match(/^MIGRATIONS=\(\r?\n([\s\S]*?)^\)/m)?.[1];
     expect(declaration).toBeDefined();
     expect([...(declaration ?? "").matchAll(/"([^"\n]+\.sql)"/g)].map(match => match[1])).toEqual(committed);
-    expect(committed.slice(-20)).toEqual(["0016_platform_core.sql", "0017_platform_core.sql", "0018_platform_core.sql", "0019_platform_core.sql", "0020_platform_core.sql", "0021_platform_core.sql", "0022_platform_core.sql", "0023_platform_core.sql", "0024_platform_core.sql", "0025_platform_core.sql", "0026_platform_core.sql", "0027_product_flush_atomic.sql", "0028_github_waitlist_identity.sql", "0029_platform_core.sql", "0030_member_email_rebind_to_invites.sql", "0031_revoked_sessions.sql", "0032_reviewed_deployment_outbox.sql", "0033_waitlist_open_access.sql", "0034_cancel_reviewed_hold.sql", "0035_held_manifest_preflight.sql"]);
+    expect(committed.slice(-25)).toEqual(["0016_platform_core.sql", "0017_platform_core.sql", "0018_platform_core.sql", "0019_platform_core.sql", "0020_platform_core.sql", "0021_platform_core.sql", "0022_platform_core.sql", "0023_platform_core.sql", "0024_platform_core.sql", "0025_platform_core.sql", "0026_platform_core.sql", "0027_product_flush_atomic.sql", "0028_github_waitlist_identity.sql", "0029_platform_core.sql", "0030_member_email_rebind_to_invites.sql", "0031_revoked_sessions.sql", "0032_reviewed_deployment_outbox.sql", "0033_waitlist_open_access.sql", "0034_cancel_reviewed_hold.sql", "0035_held_manifest_preflight.sql", "0036_beta_release_intake.sql", "0037_platform_core.sql", "0038_beta_release_observations.sql", "0039_managed_aws_assignment.sql", "0040_beta_customer_target_authority.sql"]);
     expect(fs.readFileSync(path.join(root, "scripts/ci/apply-platform-migrations.sh"), "utf8")).toContain("scripts/platform/migrate.ts");
     expect(script).toContain('"$TSX" "$PLATFORM_VERIFIER"');
   });

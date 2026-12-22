@@ -7,6 +7,8 @@ import { contentHash, type AnyManifest, type Project } from "@/lib/domain/types"
 import {
   githubBuildRepository, githubBuildServices, type GithubBuildPreview,
 } from "@/lib/view/github-build-draft";
+import { importRuntimeAdmission } from "@/lib/view/import-runtime-admission";
+import type { InspectedStagedGithubSource } from "./release-source-witness";
 import type { SourceInspection, SourceInspectionRequest } from "./inspect";
 import type { ProjectRepositorySource } from "./project-source";
 import { GithubSourceError, repository } from "./types";
@@ -16,11 +18,13 @@ interface ActiveAttachment {
   bindingVersion: number;
 }
 interface Scope { workspaceId: string; projectId: string; serviceId: string }
-interface DraftEdit { projectId: string; manifest: AnyManifest; expectedHash: string }
+interface DraftEdit { projectId: string; manifest: AnyManifest; expectedHash: string; sourceWitness?: InspectedStagedGithubSource; metadataOnly?: boolean }
 interface ReadPorts {
   readProject: (workspaceId: string, projectId: string) => Project | undefined;
   readAttachment: (workspaceId: string, projectId: string) => Promise<ActiveAttachment | null>;
   inspect: (input: SourceInspectionRequest) => Promise<SourceInspection>;
+  /** Enables trusted installed-source review even for a legacy unchanged SHA. */
+  hasStagedWitness?: (source:InspectedStagedGithubSource)=>Promise<boolean>;
 }
 
 const SHA = /^[a-f0-9]{40}$/;
@@ -46,7 +50,7 @@ export function createGithubBuildDraftReview(deps: ReadPorts) {
   }
   async function prepare(
     scope: Scope, signal?: AbortSignal, expectedDraftDigest?: string,
-  ): Promise<{ preview: GithubBuildPreview; attachmentDigest?: string }> {
+  ): Promise<{ preview: GithubBuildPreview; attachmentDigest?: string; sourceWitness?: InspectedStagedGithubSource; metadataOnly?:boolean }> {
     const working = draft(scope);
     const draftDigest = digest(working);
     if (expectedDraftDigest && expectedDraftDigest !== draftDigest) throw stale("The project draft changed. Check the tracked commit again before staging.");
@@ -94,8 +98,14 @@ export function createGithubBuildDraftReview(deps: ReadPorts) {
     const pinned = { ref: proof.ref, dockerfile: proof.dockerfile, contextDir, contextDigest: proof.contextDigest };
     const same = service.source.ref === pinned.ref && service.source.dockerfile === pinned.dockerfile &&
       context(service.source.contextDir) === pinned.contextDir && service.source.contextDigest === pinned.contextDigest;
-    return { attachmentDigest, preview: {
-      kind: same ? "current" : "review",
+    if(deps.hasStagedWitness && (!inspection.plan || !Array.isArray(inspection.plan.services) || importRuntimeAdmission(inspection,root,proof.dockerfile).issue))
+      return {preview:blocked("Inspect a single supported web process at this app root before reviewing its build source.")};
+    const sourceWitness:InspectedStagedGithubSource={...scope,bindingId:source.bindingId,bindingVersion:attached.bindingVersion,
+      repositoryId:source.repositoryId,sourceVersion:source.version,repository:`${identity.owner}/${identity.repo}`,branch:source.ref,
+      root,commitSha:pinned.ref,dockerfile:pinned.dockerfile,contextDir:pinned.contextDir,contextDigest:pinned.contextDigest};
+    const current=same && (!deps.hasStagedWitness || await deps.hasStagedWitness(sourceWitness));
+    return { attachmentDigest,sourceWitness,metadataOnly:same, preview: {
+      kind: current ? "current" : "review",
       serviceId: service.id, repository: source.repository, trackedRef: source.ref, appRoot: root,
       before: { ref: service.source.ref, dockerfile: service.source.dockerfile, contextDir: service.source.contextDir },
       pinned, draftDigest,
@@ -115,7 +125,7 @@ export function createGithubBuildDraftReview(deps: ReadPorts) {
       scope: Scope, review: { draftDigest: string; reviewDigest: string },
       authorize: () => Promise<void>, writeDraft: (edit: DraftEdit) => Promise<T>, signal?: AbortSignal,
     ): Promise<T> {
-      const { preview, attachmentDigest } = await prepare(scope, signal, review.draftDigest);
+      const { preview, attachmentDigest,sourceWitness,metadataOnly } = await prepare(scope, signal, review.draftDigest);
       if (preview.kind !== "review" || preview.reviewDigest !== review.reviewDigest) throw stale();
       await authorize();
       if (signal?.aborted) throw new GithubSourceError("unavailable");
@@ -131,7 +141,7 @@ export function createGithubBuildDraftReview(deps: ReadPorts) {
       const manifest: AnyManifest = { ...before, services: before.services.map(s => s.id === service.id ? {
         ...s, source: { ...service.source, ...preview.pinned },
       } : s) };
-      return writeDraft({ projectId: scope.projectId, manifest, expectedHash: contentHash(before) });
+      return writeDraft({ projectId: scope.projectId, manifest, expectedHash: contentHash(before), ...(deps.hasStagedWitness?{sourceWitness,metadataOnly}:{}) });
     },
   };
 }

@@ -656,3 +656,19 @@ describe("AwsConnectionConfig awareness", () => {
     expect(awsConfig()).not.toHaveProperty("externalId");
   });
 });
+
+describe("customer keyless role separation and exact caller name",()=>{
+  it.each(["oidc_web_identity","aws_assume_role"] as const)("holds shared role ARNs in %s before any session exchange",async mode=>{
+    const h=harness([connection({}, {mode,externalId:"synthetic-external",deployRoleArn:`arn:aws:iam::${ACCOUNT}:role/legacy/ZENITHOBSERVEROLE`})]);
+    await denial(h,req());expect((await h.broker.verifyConnection("conn_1")).ok).toBe(false);expect(stsCalls()).toBe(0);
+  });
+  it.each([undefined,"iam-user","same-account-wrong-role","wrong-partition"] as const)("does not treat a same-account %s caller as verified",async kind=>{
+    const values={ "iam-user":`arn:aws:iam::${ACCOUNT}:user/ZenithObserveRole`, "same-account-wrong-role":`arn:aws:sts::${ACCOUNT}:assumed-role/ZenithDeployRole/session`, "wrong-partition":`arn:aws-cn:sts::${ACCOUNT}:assumed-role/ZenithObserveRole/session` };
+    stsMock.on(GetCallerIdentityCommand).resolves({Account:ACCOUNT,Arn:kind?values[kind]:undefined});
+    const result=await harness().broker.verifyConnection("conn_1");expect(result.ok).toBe(false);expect(result.detail).not.toContain("arn:");
+  });
+  it("advertises deploy verification only for the expected distinct deploy principal",async()=>{
+    stsMock.on(GetCallerIdentityCommand).resolves({Account:ACCOUNT,Arn:`arn:aws:sts::${ACCOUNT}:assumed-role/ZenithDeployRole/session`});
+    expect((await harness().broker.verifyConnection("conn_1",{role:"deploy"})).ok).toBe(true);
+  });
+});

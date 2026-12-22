@@ -95,6 +95,7 @@ describe("one-click connection", () => {
       observeRoleArn: `arn:aws:iam::123456789012:role/ZenithObserveRole${data.bootstrapNameSuffix}`,
       deployRoleArn: `arn:aws:iam::123456789012:role/ZenithDeployRole${data.bootstrapNameSuffix}`,
       secretWriterRoleArn: `arn:aws:iam::123456789012:role/ZenithSecretWriterRole${data.bootstrapNameSuffix}`,
+      codeBuildRoleArn: `arn:aws:iam::123456789012:role/zenith-codebuild${data.bootstrapNameSuffix}`,
     });
     const platform = await repos.connections.get(sql, ctx.workspaceId, data.connectionId);
     expect(platform?.config).toMatchObject({ ...data.roleArns, bootstrapNameSuffix: data.bootstrapNameSuffix, accountId: "123456789012", region: "ap-south-1", mode: "oidc_web_identity" });
@@ -102,6 +103,15 @@ describe("one-click connection", () => {
     expect(other.bootstrapNameSuffix).not.toBe(data.bootstrapNameSuffix);
   });
 
+  it("saves a separately supplied customer builder identity without silently replacing it with the default",async()=>{
+    const codeBuildRoleArn="arn:aws:iam::123456789012:role/CustomerBuilder";
+    const result=await exec("connection.createAws",{...minimal,codeBuildRoleArn});expect(result.ok).toBe(true);
+    const data=result.data as Data;
+    expect(data.roleArns.codeBuildRoleArn).toBe(codeBuildRoleArn);
+    expect((await repos.connections.get(sql,ctx.workspaceId,data.connectionId))?.config).toMatchObject({codeBuildRoleArn});
+    const bad=await exec("connection.createAws",{...minimal,bootstrapNameSuffix:"",codeBuildRoleArn:"arn:aws:iam::123456789012:role/ZenithObserveRole"});
+    expect(bad.ok).toBe(false);
+  });
   it("returns the values to prefill, and a link only once the template is published", async () => {
     const without = (await exec("connection.createAws", minimal)).data as Data;
     expect(without.launch.url).toBeUndefined();
@@ -184,7 +194,7 @@ it.each([true, false])("verification projects both records (ok=%s)", async (ok) 
   verify.mockResolvedValue({ ok, detail: ok ? "Observe identity verified." : "Trust was denied." });
   const verified = await exec("connection.verifyAws", { connectionId }, "editor"); expect(verified.ok).toBe(ok); expect(verify.mock.calls.map(([role]) => role)).toEqual(ok ? ["observe", "deploy"] : ["observe"]);
   expect(q.connection(connectionId)).toMatchObject({ status: ok ? "healthy" : "disconnected", lastCheckedAt: expect.any(String) });
-  expect(await repos.connections.get(sql, ctx.workspaceId, connectionId)).toMatchObject({ status: ok ? "verified" : "failed", verificationDetail: ok ? "Observe identity verified. Observe identity verified." : "Observe role: Trust was denied." });
+  expect(await repos.connections.get(sql, ctx.workspaceId, connectionId)).toMatchObject({ status: ok ? "verified" : "failed", verificationDetail: ok ? "Observe and deploy role identities verified; permissions remain unverified." : "Observe role: identity could not be verified." });
 });
 it("a deploy-role failure keeps the connection unhealthy and names the deploy role", async () => {
   const { connectionId } = (await exec("connection.createAws")).data as { connectionId: string };
@@ -216,4 +226,38 @@ it("transport errors expose no credential canary in results, records or audit", 
   const r = await exec("connection.createAws"); const { connectionId } = r.data as { connectionId: string }; verify.mockRejectedValueOnce(new Error("CANARY-secret-session"));
   const result = await exec("connection.verifyAws", { connectionId }); expect(result.ok).toBe(false);
   expect(JSON.stringify({ result, conn: q.connection(connectionId), platform: await repos.connections.get(sql, ctx.workspaceId, connectionId), audit: readAudit() })).not.toContain("CANARY");
+});
+
+it.each(["rotation","revocation","role loss","product rebinding"] as const)("does not verify a different saved record after %s during an identity read",async why=>{
+  const saved=await exec("connection.createAws");const {connectionId}=saved.data as {connectionId:string};
+  verify.mockImplementationOnce(async()=>{
+    if(why==="rotation")await sql.query("update platform.provider_connections set config=jsonb_set(config,'{observeRoleArn}',to_jsonb($2::text)) where id=$1",[connectionId,input.observeRoleArn+"Changed"]);
+    if(why==="revocation")await repos.connections.revoke(sql,ctx.workspaceId,connectionId);
+    if(why==="role loss")db().members.find(m=>m.workspaceId===ctx.workspaceId&&m.id==="editor")!.role="viewer";
+    if(why==="product rebinding")q.connection(connectionId)!.region="ap-south-1";
+    return {ok:true,detail:"synthetic probe success"};
+  });
+  const result=await exec("connection.verifyAws",{connectionId},"editor");
+  expect(result.ok).toBe(false);expect(verify.mock.calls.map(([role])=>role)).toEqual(["observe"]);
+  expect(q.connection(connectionId)?.status).not.toBe("healthy");expect((await repos.connections.get(sql,ctx.workspaceId,connectionId))?.status).not.toBe("verified");
+});
+it("rejects a legacy shared role even when paths/case differ before an AWS transport can run",async()=>{
+  const bad={...input,deployRoleArn:`arn:aws:iam::${input.accountId}:role/folder/ZENITHOBSERVE`};
+  const out=await exec("connection.createAws",bad);expect(out.ok).toBe(false);
+  const saved=await exec("connection.createAws");const {connectionId}=saved.data as {connectionId:string};
+  await sql.query("update platform.provider_connections set config=jsonb_set(config,'{deployRoleArn}',to_jsonb($2::text)) where id=$1",[connectionId,bad.deployRoleArn]);
+  expect((await exec("connection.verifyAws",{connectionId})).ok).toBe(false);expect(verify).not.toHaveBeenCalled();
+});
+it("does not treat demo PGlite as hosted verification authority",async()=>{
+  const saved=await exec("connection.createAws");const {connectionId}=saved.data as {connectionId:string};
+  vi.stubEnv("ZENITH_BETA_PROFILE","aws-private");
+  expect((await exec("connection.verifyAws",{connectionId})).ok).toBe(false);expect(verify).not.toHaveBeenCalled();
+});
+
+it("a half-configured hosted auth does not substitute the local rehearsal for current PostgreSQL membership",async()=>{
+  const {connectionId}=(await exec("connection.createAws")).data as {connectionId:string};
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL","https://fixture.invalid");
+  expect((await exec("connection.verifyAws",{connectionId})).ok).toBe(false);
+  expect(verify).not.toHaveBeenCalled();
+  expect((await repos.connections.get(sql,ctx.workspaceId,connectionId))?.status).toBe("pending_verification");
 });

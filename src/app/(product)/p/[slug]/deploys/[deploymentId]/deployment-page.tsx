@@ -27,6 +27,7 @@ import { ApprovalView } from "./approval-view";
 import { ResultView } from "./result-view";
 import { CompactRunView, RunView } from "./run-view";
 import { InspectionView } from "./inspection-view";
+import { HeldReleaseView } from "./held-release-view";
 import { StoppedView } from "./stopped-view";
 
 function LoadingState() {
@@ -115,17 +116,19 @@ export function DeploymentPage({ deploymentId }: { deploymentId: string }) {
 function ScopedDeploymentPage({deploymentId,scope}:{deploymentId:string;scope:DeploymentRunScope}) {
   const params = useSearchParams();
   const run = useDeploymentRun(deploymentId,scope);
-  const facts = useReleaseFacts(run.deployment);
+  const held = run.deployment?.guidedReviewHeld === true;
+  const facts = useReleaseFacts(held ? null : run.deployment);
   const requested=!!params.get("section");
 
-  if (!run.deployment || !facts || run.error) {
+  if (!run.deployment || run.error) {
     if (run.loading) return <LoadingState />;
     return <MissingState error={run.error} onRetry={run.refresh} requested={requested} />;
   }
   const deployment = run.deployment;
   const intent=inspectionIntent(params,deployment.environmentId);
-  if (deployment.id!==deploymentId || deployment.projectId!==scope.projectId || deployment.projectId!==facts.projectId || !scope.environmentIds.includes(deployment.environmentId) || facts.environment?.id!==deployment.environmentId ||
-    facts.environment?.projectId!==facts.projectId || intent==="invalid") return <MissingState error={{status:404}} onRetry={run.refresh} requested={requested}/>;
+  if (deployment.id!==deploymentId || deployment.projectId!==scope.projectId || !scope.environmentIds.includes(deployment.environmentId) || intent==="invalid") return <MissingState error={{status:404}} onRetry={run.refresh} requested={requested}/>;
+  if (held) return <HeldReleaseView key={JSON.stringify([deployment.id,deployment.revisionId,deployment.status])} deployment={deployment} scope={scope} intent={intent} refresh={run.refresh}/>;
+  if (!facts || deployment.projectId!==facts.projectId || facts.environment?.id!==deployment.environmentId || facts.environment?.projectId!==facts.projectId) return <MissingState error={{status:404}} onRetry={run.refresh} requested={requested}/>;
   if(intent==="recovery"&&!canInspectRecovery(deployment,facts.environment))
     return <UnavailableRecovery href={releaseLinks(facts.slug,deployment.environmentId,deployment.id).returnToSummary}/>;
   // An explicit journal/summary is a read-only inspection even while the same run is active.

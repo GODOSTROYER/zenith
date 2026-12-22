@@ -1,6 +1,7 @@
 import type { CloudConnection } from "@/lib/domain/types";
 import type { ProviderConnection } from "@/lib/credentials/types";
 import { isAccountId, isExternalId, parseRoleArn } from "@/lib/credentials/aws/arn";
+import {conflictingAwsRole} from "@/lib/credentials/aws/role-separation";
 import { isSupportedAwsConnectionRegion } from "@/lib/aws-bootstrap-input";
 
 /** Stored registration evidence only. No new AWS session, funding or serving claim. */
@@ -14,8 +15,8 @@ export function confirmsCustomerAwsIdentity(
   const c = platform.config;
   if (c?.provider !== "aws" || (c.mode !== "oidc_web_identity" && c.mode !== "aws_assume_role") || c.endpoint !== undefined ||
       (c.mode === "aws_assume_role" && !isExternalId(c.externalId)) ||
-      !isSupportedAwsConnectionRegion(c.region) || product.region !== c.region || !isAccountId(c.accountId)) return false;
-  return [c.observeRoleArn, c.deployRoleArn, ...(c.secretWriterRoleArn !== undefined ? [c.secretWriterRoleArn] : [])].every(arn => {
+      !isSupportedAwsConnectionRegion(c.region) || product.region !== c.region || !isAccountId(c.accountId) || conflictingAwsRole(c)) return false;
+  return [c.observeRoleArn, c.deployRoleArn, ...(c.secretWriterRoleArn !== undefined ? [c.secretWriterRoleArn] : []), ...(c.codeBuildRoleArn !== undefined ? [c.codeBuildRoleArn] : [])].every(arn => {
     const role = parseRoleArn(arn);
     return role?.partition === "aws" && role.accountId === c.accountId;
   });

@@ -3,14 +3,22 @@
  * selector say about an environment — derived from the real payload only.
  * Pure, so it is tested without a DOM.
  */
-import type { Changeset, CloudConnection, Environment } from "@/lib/domain/types";
+import type { Changeset, CloudConnection, Deployment, Environment } from "@/lib/domain/types";
+import {exactEnvironmentWriter,holdRecordState} from "@/lib/view/held-release-state";
 import { PROVIDER_MARK_NAME, providerMarkFor, type ProviderMarkKind } from "@/lib/view/mark-kinds";
 
-export type EnvironmentState = "Live" | "Running" | "Deploying" | "Not deployed";
+export type EnvironmentState = "Live" | "Running" | "Deploying" | "Not deployed" | "Held locally" | "Status unconfirmed";
 
 /** Live (production running) / Running / Deploying / Not deployed. No expiry exists, so never "24h left". */
-export function environmentState(env: Pick<Environment, "class" | "deployedRevisionId" | "activeDeploymentId">): EnvironmentState {
-  if (env.activeDeploymentId) return "Deploying";
+export function environmentState(
+  env:Pick<Environment,"class"|"deployedRevisionId"|"activeDeploymentId">&Partial<Pick<Environment,"id"|"projectId">>,rows:readonly Deployment[]=[]
+):EnvironmentState{
+  if(env.activeDeploymentId!=null){
+    const d=exactEnvironmentWriter(rows,env.projectId,env.id,env.activeDeploymentId);
+    if(!d)return "Status unconfirmed";
+    if(d.guidedReviewHeld===true)return holdRecordState(d)==="held"?"Held locally":"Status unconfirmed";
+    return ["planning","awaiting_approval","applying","verifying","rolling_back"].includes(d.status)?"Deploying":"Status unconfirmed";
+  }
   if (!env.deployedRevisionId) return "Not deployed";
   return env.class === "production" ? "Live" : "Running";
 }

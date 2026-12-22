@@ -37,12 +37,13 @@ import { money } from "@/lib/view/cost";
 import { serviceKindOf } from "@/lib/view/service-kind";
 import { deployControl, reviewCardModel } from "@/lib/view/setup-first-service";
 import { LinkButton } from "../_parts/link-button";
+import { LocalReleaseRehearsal } from "./local-release-rehearsal";
 import { ReviewRepositoryChecks } from "./repository-checks";
 
 /** How long a just-added node may be missing from the payload before "nothing to deploy" is the truth. */
 const ADDED_GRACE_MS = 8000;
 
-export function ReviewFirstService() {
+export function ReviewFirstService({localRehearsal=false}:{localRehearsal?:boolean}={}) {
   const { data, env, projectId } = useSelectedEnv();
   const { boot } = useShell();
   const href = useProjectHref();
@@ -162,22 +163,26 @@ export function ReviewFirstService() {
       </FocusedFlow>
     );
 
-  const currentRun = boot?.deployments?.find((d) => d.environmentId === env.id &&
-    (d.id === env.activeDeploymentId || (!!env.deployedRevisionId && d.revisionId === env.deployedRevisionId)));
+  // An active hold is a distinct attempt and takes precedence over an earlier release.
+  // If the current reference is missing/ambiguous, do not substitute another attempt by revision.
+  const matches = data.project.id===projectId && env.projectId===projectId && boot?.workspace?.id && boot.workspace.id===data.project.workspaceId
+    ? boot.deployments?.filter(d=>d.projectId===projectId && d.environmentId===env.id &&
+      (env.activeDeploymentId?d.id===env.activeDeploymentId:!!env.deployedRevisionId && d.revisionId===env.deployedRevisionId)) ?? [] : [];
+  const currentRun = matches.length===1?matches[0]:undefined;
   if (model.empty || !model.lead)
     return (
       <FocusedFlow ground="dots" back={back} topActions={topActions} title="Review changes" subtitle={model.subtitle}>
         <div className="rounded-card border border-line bg-bg2">
           <EmptyState
-            title="Nothing to deploy"
+            title={currentRun?.guidedReviewHeld===true?"Local hold on record":"Nothing to deploy"}
             body={
-              model.firstDeployment
+              currentRun?.guidedReviewHeld===true?"Open the exact hold to see its recorded state. This is not evidence of a running AWS deployment.":model.firstDeployment
                 ? `The draft is empty. Add a service or a database, then review it here before it goes to ${env.name}.`
                 : `The draft matches what ${env.name} runs. Change something on the canvas, or add a service.`
             }
             action={<LinkButton href={href("setup")}>Add a service</LinkButton>}
             secondaryAction={currentRun ? (
-              <LinkButton href={href(`setup/deploy/${currentRun.id}`)} variant="link">View deployment</LinkButton>
+              <LinkButton href={currentRun.guidedReviewHeld===true?href(`deploys/${encodeURIComponent(currentRun.id)}`,{env:env.id,view:"details"}):href(`setup/deploy/${encodeURIComponent(currentRun.id)}`,{env:env.id})} variant="link">{currentRun.guidedReviewHeld===true?"View local hold":"View deployment"}</LinkButton>
             ) : (
               <LinkButton href={href("")} variant="link">Open the canvas</LinkButton>
             )}
@@ -335,6 +340,11 @@ export function ReviewFirstService() {
 
       <ReviewRepositoryChecks workspaceId={data.project.workspaceId} projectId={projectId} environmentId={env.id}
         draftHash={manifestHash} services={working.services} admin={boot?.role === "admin"} />
+      {localRehearsal && boot?.auth?.configured===true && boot.user?.id && boot.workspace?.id && boot.workspace.id===data.project.workspaceId &&
+        data.project.id===projectId && env.projectId===projectId &&
+        (boot.role==="admin"||boot.role==="editor") && <LocalReleaseRehearsal
+          key={JSON.stringify([boot.workspace.id,boot.user.id,boot.role,projectId,env.id,cardKey])}
+          scope={{workspaceId:boot.workspace.id,principalId:boot.user.id,projectId,environmentId:env.id}} historyHref={href("deploys")} projectSlug={data.project.slug} canSelectManaged={boot.role==="admin"} />}
       {(control.approvalNote || control.needsTyping || failure) && (
         <div className="mt-4 space-y-3">
           {control.approvalNote && (

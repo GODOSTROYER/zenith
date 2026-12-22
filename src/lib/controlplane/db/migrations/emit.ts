@@ -1,5 +1,5 @@
 /**
- * Renders `supabase/migrations/0029_platform_core.sql` from the TypeScript
+ * Renders `supabase/migrations/0037_platform_core.sql` from the TypeScript
  * migrations — the ONLY way that file is produced. It is never hand-edited: a
  * test (`tests/controlplane/migrations.test.ts`) fails when the committed file
  * differs by even one byte from what `renderSupabaseMigration()` returns now,
@@ -23,7 +23,7 @@
 import { BOOTSTRAP_SQL } from "./bootstrap";
 import { PLATFORM_MIGRATIONS, migrationChecksum } from "./index";
 
-export const EMITTED_FILE = "0029_platform_core.sql";
+export const EMITTED_FILE = "0037_platform_core.sql";
 
 const HARDENING_SQL = `do $$
 declare
@@ -48,6 +48,8 @@ begin
     grant usage, select, update on all sequences in schema platform to service_role;
     alter default privileges in schema platform grant select, insert, update, delete on tables to service_role;
     alter default privileges in schema platform grant usage, select, update on sequences to service_role;
+    revoke all on table platform.github_staged_source_witnesses from service_role;
+    grant select,insert,update on table platform.github_staged_source_witnesses to service_role;
     -- Direct-object custody is immutable and must not inherit aggregate DML.
     if to_regclass('platform.isolation_plan_custody') is not null then
       revoke all on table platform.isolation_plan_custody from service_role;
@@ -205,7 +207,7 @@ $$;
 
 const quote = (text: string): string => `'${text.replace(/'/g, "''")}'`;
 
-/** The exact text of `supabase/migrations/0029_platform_core.sql`. */
+/** The exact text of `supabase/migrations/0037_platform_core.sql`. */
 export function renderSupabaseMigration(): string {
   const parts: string[] = [
     `-- Zenith platform control store (ADR-0002) — schema \`platform\`.

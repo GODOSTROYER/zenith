@@ -13,7 +13,7 @@ export async function readAwsPlacementEvidence(workspaceId: string, product: Clo
     if (!stored || !confirmsCustomerAwsIdentity(workspaceId, product, stored)) return undefined;
     const c = stored.config;
     if (c.provider !== "aws") return undefined;
-    return createHash("sha256").update(JSON.stringify([workspaceId, product.id, stored.id, stored.verifiedAt, c.mode, c.region, c.accountId, c.observeRoleArn, c.deployRoleArn, c.secretWriterRoleArn, c.externalId])).digest("hex");
+    return createHash("sha256").update(JSON.stringify([workspaceId, product.id, stored.id, stored.verifiedAt, c.mode, c.region, c.accountId, c.observeRoleArn, c.deployRoleArn, c.secretWriterRoleArn, c.codeBuildRoleArn, c.externalId])).digest("hex");
   } catch {
     return undefined;
   }

@@ -1,4 +1,9 @@
 import type { NextRequest } from "next/server";
+import { createHash } from "node:crypto";
+import type { ActionRun } from "@/lib/actions/core";
+import { githubImportIdentity } from "./import-identity";
+import { githubBuildRepository, githubBuildServices } from "@/lib/view/github-build-draft";
+import { retainStagedGithubSource } from "./release-source-witness";
 import { z } from "zod";
 import { browserCaller, freshBrowserAdmin, safeFailure } from "@/app/api/platform/v1/github/_lib/admin";
 import { platformDb } from "@/lib/controlplane/db/open";
@@ -28,7 +33,7 @@ export function verifyRuntimeDraft(input:SubmittedRuntimeDraft,saved:{version:nu
   if(!matchesAttachment(input,saved)) throw stale();
   const g=input.githubImport, asset=observed.buildSource, candidate=buildCheck(observed).candidate;
   const repo=observed.owner+"/"+observed.repo;
-  if(!observed.viaBinding || observed.bindingId!==g.bindingId || observed.bindingVersion!==g.bindingVersion || observed.commitSha!==input.ref ||
+  if(observed.execution!=="static_only" || !observed.viaBinding || observed.bindingId!==g.bindingId || observed.bindingVersion!==g.bindingVersion || observed.commitSha!==input.ref ||
     observed.repositoryId!==saved.source!.repositoryId || repo.toLowerCase()!==saved.source!.repository.toLowerCase() ||
     !candidate || candidate.root!==g.root || candidate.strategy!=="dockerfile" || candidate.needsDockerfile || candidate.dockerfile!==input.dockerfile ||
     !asset || asset.repo.toLowerCase()!==repo.toLowerCase() || asset.ref!==input.ref || asset.dockerfile!==input.dockerfile ||
@@ -43,7 +48,7 @@ export function verifyRuntimeDraft(input:SubmittedRuntimeDraft,saved:{version:nu
  * Read the currently attached branch through its installation. Revalidate the current
  * grant + attachment together before invoking the separate draft store. No
  * build, cloud call, secret lookup, health test, or deploy takes place. */
-export async function withGithubRuntimeDraft<T>(req:NextRequest,scopeProject:string|undefined,input:unknown,run:()=>Promise<T>):Promise<T> {
+export async function withGithubRuntimeDraft<T extends ActionRun>(req:NextRequest,scopeProject:string|undefined,input:unknown,run:()=>Promise<T>):Promise<T> {
   const parsed=body.safeParse(input);
   if(!parsed.success || scopeProject!==parsed.data.projectId) throw new ApiError("Reinspect one connected app to stage its current web runtime.",400);
   const draft=parsed.data,g=draft.githubImport;
@@ -76,5 +81,23 @@ export async function withGithubRuntimeDraft<T>(req:NextRequest,scopeProject:str
   // product-store mutation inside it. This is admission of this one reviewed
   // draft request, not a distributed transaction or future provider grant.
   if(req.signal.aborted) throw stale();
-  return run();
+  const outcome=await run();
+  // A plan, refusal or ambiguous write is not an approved source. No request
+  // field can independently create this witness. A repeated explicit stage
+  // may safely finish a receipt after a prior interrupted/ambiguous write.
+  if(outcome.result?.ok!==true) return outcome;
+  const serviceId="git-"+createHash("sha256").update(githubImportIdentity(draft.projectId,g.bindingId,g.branch,g.root)).digest("hex").slice(0,32);
+  if(!outcome.result.data || typeof outcome.result.data!=="object" || !("serviceId" in outcome.result.data) || outcome.result.data.serviceId!==serviceId) throw stale();
+  const recipe=inspected.buildSource!, canonicalRepo=githubBuildRepository(recipe.repo);
+  const match=githubBuildServices(scopedProject(draft.projectId).workingManifest,recipe.repo).find(s=>s.id===serviceId);
+  if(!canonicalRepo || !match || match.source.ref!==recipe.ref || match.source.dockerfile!==recipe.dockerfile || match.source.contextDir!==recipe.contextDir || match.source.contextDigest!==recipe.contextDigest) throw stale();
+  try {
+    await retainStagedGithubSource(sql,{workspaceId:caller.workspaceId,projectId:draft.projectId,serviceId,
+      bindingId:g.bindingId,bindingVersion:g.bindingVersion,sourceVersion:g.sourceVersion,repositoryId:before.source!.repositoryId,
+      repository:canonicalRepo,branch:g.branch,root:g.root,commitSha:recipe.ref,dockerfile:recipe.dockerfile,contextDir:recipe.contextDir,contextDigest:recipe.contextDigest},validateScope);
+  } catch(error) {
+    if(error instanceof ApiError) throw error;
+    throw new ApiError("The draft may have been saved, but its source review was not retained. Check the draft and review this source again; no deployment started.",409);
+  }
+  return outcome;
 }

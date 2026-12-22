@@ -108,8 +108,10 @@ export function EnvironmentPill() {
 
 /** The popover body of screen 24. */
 export function EnvironmentSwitcher({ onClose }: { onClose: () => void }) {
-  const { environments, selectedEnvId, setSelectedEnv, changesets } = useProjectData();
-  const { boot } = useShell();
+  const { environments, selectedEnvId, setSelectedEnv, changesets, project, deployments } = useProjectData();
+  const { boot,error } = useShell();
+  const admitted=!!(!error&&project?.workspaceId&&project.workspaceId===boot?.workspace?.id&&
+    (boot?.user?.id||boot?.auth?.configured===false)&&["viewer","editor","admin"].includes(boot?.role??""));
   const href = useProjectHref();
 
   return (
@@ -132,7 +134,7 @@ export function EnvironmentSwitcher({ onClose }: { onClose: () => void }) {
           const hosting = environmentHosting(env, { connections: boot?.connections, providers: boot?.providers, changeset });
           const count = deployedNodeCount(env, changeset);
           const cost = runningMonthlyUsd(env, changeset);
-          const state = environmentState(env);
+          const state = environmentState(env,admitted&&env.projectId===project.id?deployments:[]);
           return (
             <li key={env.id}>
               <button

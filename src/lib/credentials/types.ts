@@ -45,7 +45,7 @@ export interface AwsConnectionConfig {
   accountId: string;
   /** role for read/observe capabilities */
   observeRoleArn: string;
-  /** role for mutating capabilities; may equal observeRoleArn in dev */
+  /** role for mutating capabilities; a direct keyless AWS connection requires a distinct IAM principal */
   deployRoleArn: string;
   /** Separate value writer; never fall back to the infrastructure deploy role. */
   secretWriterRoleArn?: string;

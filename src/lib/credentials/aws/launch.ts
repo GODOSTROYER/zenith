@@ -21,6 +21,7 @@ export const ROLE_BASE_NAMES = Object.freeze({
   observe: "ZenithObserveRole",
   deploy: "ZenithDeployRole",
   secretWriter: "ZenithSecretWriterRole",
+  builder: "zenith-codebuild",
 } as const);
 
 const SUFFIX_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";
@@ -41,6 +42,7 @@ export interface DerivedRoleArns {
   observeRoleArn: string;
   deployRoleArn: string;
   secretWriterRoleArn: string;
+  codeBuildRoleArn: string;
 }
 
 /** The ARNs of the roles the bootstrap stack creates for this account and suffix (commercial partition only). */
@@ -52,6 +54,7 @@ export function derivedRoleArns(accountId: string, suffix: string): DerivedRoleA
     observeRoleArn: arn(ROLE_BASE_NAMES.observe),
     deployRoleArn: arn(ROLE_BASE_NAMES.deploy),
     secretWriterRoleArn: arn(ROLE_BASE_NAMES.secretWriter),
+    codeBuildRoleArn: arn(ROLE_BASE_NAMES.builder),
   };
 }
 

@@ -160,6 +160,8 @@ export const CONTRACT_MIGRATION_APPROVALS: readonly ContractMigrationApproval[] 
  * The remaining statements still go through the normal compatibility classifier.
  */
 const LOCAL_GRANT_BLOCK_SQL: Readonly<Record<number, string>> = {
+  // 69: only the new service-only witness function/table receive explicit ACLs.
+  69: "31db918d37390b7a8b5cd09121c22cbe171d12c93cbcac81e3a3a169119b4493",
   44: "027e9fdbaced8902ee63d9c551ecfb812bd1fd7d96ea0356497200bac336d0d2",
   45: "1494c27a7ce8bdb8ca49b9c78cdf68e8e4bb7d3879e92f9e0a25a90bd55c5bf6",
   46: "b60c5b5fd4ae95b2e7e3b14d503d0def9904561fceb73f8432c9984717ef4daf",

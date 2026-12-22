@@ -184,7 +184,7 @@ export function SpaceHero({ cta }: { cta: Cta }) {
               </h1>
             </div>
             <div className={styles.bottom}>
-              <div className={styles.actions} data-hero-seq data-enter="3" data-hero-fade><GlassCta cta={cta} /><a href="#before" className={styles.ghost}>See the system <ArrowDown size={16} aria-hidden="true" /></a></div>
+              <div className={styles.actions} data-hero-seq data-enter="3" data-hero-fade><GlassCta cta={cta} /><a href="#overview" className={styles.ghost}>See the system <ArrowDown size={16} aria-hidden="true" /></a></div>
               <Tagline />
             </div>
           </>
@@ -193,7 +193,7 @@ export function SpaceHero({ cta }: { cta: Cta }) {
           {MARKS.map((mark) => <li key={mark.id} data-brand={mark.id} data-hero-mark data-enter="4">{mark.asset ? <Image src={`/cloud-logos/${mark.asset}.svg`} alt={mark.label} width={72} height={30} unoptimized /> : <span>{mark.label}</span>}</li>)}
         </ul>
       </div>
-      <a href="#startup-programs" className={styles.scrollCue} aria-label="Scroll to the next section"><ArrowDown size={18} aria-hidden="true" /></a>
+      <a href="#problem" className={styles.scrollCue} aria-label="Scroll to the next section"><ArrowDown size={18} aria-hidden="true" /></a>
     </section>
   );
 }

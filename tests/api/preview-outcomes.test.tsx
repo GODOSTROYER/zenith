@@ -13,7 +13,7 @@ const previewOutput: Output = {
   key: "url:web", label: "web — https://web--staging.atlas.zenith.app",
   value: "/preview/deploy-1/web", kind: "url", targetId: "web", simulated: true,
 };
-let deployment: Pick<Deployment, "id" | "projectId" | "environmentId" | "revisionId" | "status" | "outputs">;
+let deployment: Pick<Deployment, "id" | "projectId" | "environmentId" | "revisionId" | "status" | "outputs" | "executor">;
 async function render() {
   return renderToStaticMarkup(await PreviewPage({
     params: Promise.resolve({ deploymentId: "deploy-1", serviceId: "web" }),
@@ -55,10 +55,18 @@ describe("simulated preview outcomes", () => {
     [],
     [{ ...previewOutput, kind: "hostname" as const }],
     [{ ...previewOutput, targetId: "worker" }],
+    [{ ...previewOutput, simulated: false }],
     [{ ...previewOutput, value: "/preview/older-deployment/web" }],
     [{ ...previewOutput, value: "https://real-application.example", simulated: false }],
   ].map((outputs) => ({ outputs })))("requires a matching recorded preview output: $outputs", async ({ outputs }) => {
     deployment.outputs = outputs;
+    const html = await render();
+    expect(html).toContain("No preview was published for this service");
+    expectNoSuccess(html);
+  });
+
+  it("does not present a real workflow as a local rehearsal even when it returns a preview-like value", async () => {
+    deployment.executor = "workflow";
     const html = await render();
     expect(html).toContain("No preview was published for this service");
     expectNoSuccess(html);

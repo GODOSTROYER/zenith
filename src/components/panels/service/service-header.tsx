@@ -6,6 +6,7 @@
  */
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { addressStateLabel } from "@/lib/view/serving-address";
 import { ServiceMark } from "@/components/marks";
 import { usePanelRoute } from "@/components/canvas/use-panel-route";
 import { PanelHeader } from "@/components/ui/panel";
@@ -35,7 +36,7 @@ export function ServiceHeader({ ctx }: { ctx: ServiceNodeContext }) {
       title={ctx.nodeName}
       mark={<ServiceMark kind={kind.mark} size={24} />}
       status={simulatedNote ? <Tooltip label={simulatedNote}>{badge}</Tooltip> : badge}
-      subtitle={address?.text}
+      subtitle={address?.addressState ? `${address.text} · ${addressStateLabel[address.addressState]}` : address?.text}
       action={
         ctx.nodeType === "service" ? (
           <Link

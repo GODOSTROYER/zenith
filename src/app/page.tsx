@@ -7,6 +7,7 @@
 import type { Metadata, Viewport } from "next";
 import { ensureEngine } from "@/lib/engine/engine";
 import { providerRegistry } from "@/lib/providers/types";
+import { waitlistEnabled } from "@/lib/waitlist/config";
 import { Landing, type ProviderRow } from "@/app/_landing/landing";
 
 const TITLE = "Zenith — your cloud, in full view";
@@ -91,6 +92,6 @@ export default async function LandingPage() {
     <link rel="preload" href="/fonts/instrument-serif-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
     <link rel="preload" href="/fonts/instrument-serif-italic-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
     <link rel="preload" href="/fonts/manrope-latin-variable.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
-    <Landing providers={providers} />
+    <Landing providers={providers} waitlistIntakeEnabled={waitlistEnabled()} />
   </>;
 }

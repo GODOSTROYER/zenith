@@ -11,6 +11,8 @@ import type { ActionResult } from "@/lib/actions/core";
 const push = vi.fn();
 const executeAction = vi.fn<(id: string, call: unknown) => Promise<ActionResult>>();
 const refresh = vi.fn();
+const bindings = vi.fn<typeof fetch>();
+const readyGithub = () => new Response(JSON.stringify({ appConfigured: true, bindings: [] }), { status: 200 });
 let role: "admin" | "editor" | "viewer" | null = "editor";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace: vi.fn(), back: vi.fn() }) }));
@@ -43,6 +45,8 @@ let host: HTMLElement | null = null;
 
 beforeEach(() => {
   role = "editor";
+  bindings.mockReset().mockResolvedValue(readyGithub());
+  vi.stubGlobal("fetch", bindings);
   push.mockReset();
   refresh.mockReset();
   executeAction.mockReset();
@@ -53,6 +57,7 @@ afterEach(() => {
   host?.remove();
   root = null;
   host = null;
+  vi.unstubAllGlobals();
 });
 
 function render(githubImport = false): HTMLElement {
@@ -161,6 +166,7 @@ describe("NewProjectForm", () => {
     expect(executeAction).toHaveBeenCalledTimes(1);
     expect(executeAction).toHaveBeenCalledWith("project.create", { input: { name: "Northwind" } });
     expect(push).toHaveBeenCalledWith("/p/northwind/setup");
+    expect(bindings).not.toHaveBeenCalled();
     expect(refresh).toHaveBeenCalled();
     // still busy while the page leaves, so a second press cannot create twice
     expect(button(el, "Create project").getAttribute("aria-busy")).toBe("true");
@@ -175,7 +181,73 @@ describe("NewProjectForm", () => {
     act(() => button(el, "Create project and choose repository").click());
     await settle();
     expect(executeAction).toHaveBeenCalledTimes(1);
+    expect(bindings).toHaveBeenCalledWith("/api/platform/v1/github/binding?limit=1", expect.objectContaining({
+      credentials: "same-origin",
+      headers: expect.objectContaining({ "x-zenith-workspace": "ws-kepler" }),
+    }));
+    expect(executeAction).toHaveBeenCalledWith("project.create", { input: { name: "Portfolio", expectedWorkspaceId: "ws-kepler" } });
     expect(push).toHaveBeenCalledWith("/p/portfolio-2/setup/github");
+  });
+
+  it.each([
+    ["GitHub App is unconfigured", 200, { appConfigured: false, bindings: [] }, "isn't configured"],
+    ["status payload is incomplete", 200, { bindings: [] }, "incomplete response"],
+    ["status payload is malformed", 200, { appConfigured: "false", bindings: [] }, "incomplete response"],
+    ["session is expired", 401, {}, "Sign in again"],
+    ["admin access was refused", 403, {}, "access was refused"],
+    ["connection service is unavailable", 503, {}, "could not be checked"],
+  ] as const)("does not create a project when %s; keeps the name for retry", async (_case, status, body, explanation) => {
+    role = "admin";
+    bindings.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
+    executeAction.mockResolvedValue({ ok: true, summary: "Created", data: { slug: "portfolio" } } as ActionResult);
+    const el = render(true);
+    type(el, "Portfolio");
+    act(() => button(el, "Create project and choose repository").click());
+    await settle();
+    expect(executeAction).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(text(el)).toContain(explanation);
+    expect(text(el)).toContain("No project was created.");
+    expect(input(el).value).toBe("Portfolio");
+    act(() => button(el, "Create project and choose repository").click());
+    await settle();
+    expect(executeAction).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/p/portfolio/setup/github");
+  });
+
+  it.each(["write response lost", "missing project slug"])("does not retry blindly after %s", async (outcome) => {
+    role = "admin";
+    if (outcome === "write response lost") executeAction.mockRejectedValue(new TypeError("Connection interrupted"));
+    else executeAction.mockResolvedValue({ ok: true, summary: "Created", data: {} } as ActionResult);
+    const el = render(true);
+    type(el, "Portfolio");
+    act(() => el.querySelector("form")!.requestSubmit());
+    await settle();
+    expect(text(el)).toContain("Project creation could not be confirmed.");
+    expect(text(el)).not.toContain("No project was created");
+    expect(button(el, "Create project and choose repository").disabled).toBe(true);
+    act(() => el.querySelector("form")!.requestSubmit());
+    expect(executeAction).toHaveBeenCalledTimes(1);
+    act(() => button(el, "Check projects in Overview").click());
+    expect(push.mock.calls).toEqual([["/overview"]]);
+  });
+
+  it("does not create after a cancelled check even when the read ignores abort", async () => {
+    role = "admin";
+    let finish!: (value: Response) => void;
+    bindings.mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    const el = render(true);
+    type(el, "Portfolio");
+    act(() => el.querySelector("form")!.requestSubmit());
+    act(() => el.querySelector("form")!.requestSubmit());
+    expect(bindings).toHaveBeenCalledTimes(1);
+    expect(text(el)).toContain("Checking GitHub App access");
+    act(() => button(el, "Cancel").click());
+    const [, request] = bindings.mock.calls[0];
+    expect(request?.signal?.aborted).toBe(true);
+    await act(async () => finish(readyGithub()));
+    expect(executeAction).not.toHaveBeenCalled();
+    expect(push.mock.calls).toEqual([["/overview"]]);
   });
 
   it("does not let a workspace editor start a repository grant from the direct link", async () => {
@@ -185,6 +257,7 @@ describe("NewProjectForm", () => {
     expect(button(el, "Create project and choose repository").disabled).toBe(true);
     act(() => el.querySelector("form")!.requestSubmit());
     await settle();
+    expect(bindings).not.toHaveBeenCalled();
     expect(executeAction).not.toHaveBeenCalled();
   });
 

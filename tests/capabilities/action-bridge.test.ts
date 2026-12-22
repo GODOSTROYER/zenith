@@ -42,7 +42,8 @@ describe("the mapping table", () => {
     expect(capOf("ops.scaleService")).toBe("service.scale");
     expect(capOf("system.setSecret")).toBe("secret.write");
     expect(capOf("system.rotateSecret")).toBe("secret.write");
-    expect(capOf("env.delete")).toBe("infrastructure.destroy");
+    expect(mappingFor("env.delete")).toBeUndefined(); // deleting local records must never propose cloud teardown
+    expect(capOf("env.teardown")).toBe("infrastructure.destroy");
     expect(mappingFor("system.addService")?.kind).toBe("local");
     expect(mappingFor("constructor")).toBeUndefined();
     expect(mappingFor("__proto__")).toBeUndefined();
@@ -93,6 +94,7 @@ describe("the mapping table", () => {
         // Integrated placement writes require a human; agents remain refused.
         "placement.apply",
         "project.delete",
+        "env.delete",
         "workspace.setAutonomy",
         // Each of these refuses a non-user or integration actor in its own code and requires a human to review the exact change in the product.
         "deploy.requestApproval", // parks a Sandbox revision for human approval; requestBlocked() refuses agents

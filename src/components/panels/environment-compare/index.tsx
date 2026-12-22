@@ -40,7 +40,7 @@ export default function EnvironmentComparePanel({params,close}:PanelProps) {
   };
   const reason=roleBlocked?roleReason(boot,role,"Promoting a revision"):state!=="ready"?"Choose two different environments with a deployed source revision.":revisions.loading?"Loading the deployed revisions.":!compare?"The exact revision comparison could not be loaded.":undefined;
   const scopedDeployments = deployments.filter(d => d.projectId === project.id);
-  const preview=sourcePreview(scopedDeployments,from); const openable=preview && (/^https?:\/\//i.test(preview.url) || /^\/(?!\/)/.test(preview.url));
+  const preview=sourcePreview(scopedDeployments,from);
   const observedSource = scopedDeployments.some(d => from && d.environmentId === from.id && d.revisionId === from.deployedRevisionId && d.status === "succeeded");
   const targetName=to?envDisplayName(to.name):"target";
   const cost=promoteCost(to?changesets[to.id]:undefined,from?changesets[from.id]:undefined);
@@ -56,7 +56,7 @@ export default function EnvironmentComparePanel({params,close}:PanelProps) {
         {!!compare?.warnings.length && <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink">{compare.warnings.map(w => <li key={w}>{w}</li>)}</ul>}
       </PanelSection>
       {to && changesets[to.id] && <PanelSection title={targetName+" estimate"} description={promoteCostSentence(cost,targetName)}><strong>{money(cost.targetNowUsd,{perMonth:true})} est.</strong>{cost.simulated && <span className="ml-2 text-xs text-ink-mute">Simulated</span>}</PanelSection>}
-      {openable && preview && <a href={preview.url} target="_blank" rel="noreferrer" className="inline-flex gap-2 items-center text-sm font-semibold text-signal-text">Preview {from?.name}{preview.simulated ? " (simulated)":""}<ExternalLink size={15}/></a>}
+      {preview && <a href={preview} target="_blank" rel="noreferrer" className="inline-flex gap-2 items-center text-sm font-semibold text-signal-text">Open simulated preview of {from?.name}<ExternalLink size={15}/></a>}
       </>}</PanelBody>
     <PanelFooter secondary={<Button onClick={close}>Cancel</Button>} primary={<Button variant="primary" disabled={!!reason} disabledReason={reason} onClick={()=>setConfirmKey(compare?.key)}>Review promotion</Button>}/>
     {confirmKey && confirmKey === compare?.key && to && from?.deployedRevisionId && !reason && <ActionConfirm key={confirmKey} open onClose={()=>setConfirmKey(undefined)} actionId="deploy.promote" title={"Promote to "+targetName} description="Only the exact saved revision is promoted. Data is not copied and target approvals still apply."

@@ -3,7 +3,8 @@
  * a local PostgreSQL binary directory. Never consumes a DB URL, credentials,
  * production configuration or an existing data directory.
  *
- * ZENITH_REVIEWED_FIXTURE_PG_BIN=/path/to/postgres/bin node scripts/reviewed-deployment-postgres.mjs
+ * ZENITH_REVIEWED_FIXTURE_PG_BIN=/path/to/postgres/bin node scripts/reviewed-deployment-postgres.mjs [--with-queue]
+ * The optional flag adds a fixture-only queue/lease evaluator on the same disposable cluster.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -140,6 +141,10 @@ try {
   assert.equal((await invoke(clientB, req())).replayed, false);
   console.log("PASS transaction interrupted before commit: no held command or environment lease survived; retry created one.");
   console.log(`4/4 on disposable PostgreSQL ${version} at loopback only.`);
+  if (process.argv.slice(2).includes("--with-queue")) {
+    const { checkLocalQueue } = await import("./ops/fixtures/reviewed-queue/independent-sessions.mjs");
+    await checkLocalQueue({ db, clientA, clientB, fixture, invoke, req });
+  }
 } finally {
   await Promise.allSettled([clientA.end({timeout:1}), clientB.end({timeout:1}), db.end({timeout:1})]);
   await admin.end({timeout:1});

@@ -48,12 +48,13 @@ import { LiveRevision } from "@/components/canvas/live-revision";
 import { ProposedChangeChip } from "@/components/canvas/proposed-change-chip";
 import { useLiveTargets } from "@/components/canvas/use-live-targets";
 import { PANELS } from "@/components/panels/registry";
+import { useEnvironmentHealth } from "@/lib/client/environment-health";
 import { useJson } from "@/lib/client/api";
 import type { Revision } from "@/lib/domain/types";
 import { DRIFT_POLL_MS, type DriftResponse } from "@/lib/drift";
 import { cx } from "@/lib/format";
 import { type BindingEdge, edgeTypes } from "./edges";
-import { buildGraph, contextKey, diffKey, healthKey, manifestKey, type HealthPayload } from "./graph-model";
+import { buildGraph, contextKey, diffKey, healthKey, manifestKey } from "./graph-model";
 import { useMapKeyboard, useNodeFocus } from "./keyboard";
 import { edgeHandles, layoutGraph, nodeHandles, nodeSize, variantFor, type Stratum } from "./layout";
 import { NodeMenu } from "./node-menu";
@@ -142,7 +143,7 @@ function SystemMapInner() {
   const simFrom = overlay?.from;
   const simTo = overlay?.to;
   const liveCost = changesets[selectedEnvId]?.cost?.currentMonthlyUsd;
-  const { data: health } = useJson<HealthPayload>(deployed ? `/api/health/${selectedEnvId}` : null, 5000);
+  const { data: health } = useEnvironmentHealth(selectedEnvId, selectedEnv?.deployedRevisionId);
 
   /* Drift, from the same route Observe reads, only once something is deployed
      and on a slow cadence. A provider that cannot observe answers with an
@@ -161,11 +162,9 @@ function SystemMapInner() {
     return byNode;
   }, [drift]);
 
-  /** What this environment's provider reported (hosts, connection strings) — newest deployment. */
-  const outputs = useMemo(
-    () => deployments.find((d) => d.environmentId === selectedEnvId && d.status === "succeeded")?.outputs,
-    [deployments, selectedEnvId]
-  );
+  /** Inspect only a successful output of the currently recorded revision in this project and environment. */
+  const outputs = deployments.find(d => d.projectId === project.id && d.environmentId === selectedEnvId &&
+    d.status === "succeeded" && selectedEnv?.deployedRevisionId && d.revisionId === selectedEnv.deployedRevisionId)?.outputs;
 
   const exitBind = useCallback(() => {
     setBinding(false);

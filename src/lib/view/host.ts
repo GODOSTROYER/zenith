@@ -1,5 +1,5 @@
 /**
- * Where a node can be reached — the mono sub-line on a node card and the
+ * A node’s configured or provider-reported address — the mono sub-line on a node card and the
  * hostname in the inspector header.
  *
  * Reads:
@@ -7,7 +7,7 @@
  *     `http` binding (`Binding.from = route.id`, `Binding.to = service.id`)
  *   - `Deployment.outputs` (`kind: "url" | "hostname" | "connection"`,
  *     `targetId`, `simulated`) — what the environment's provider actually
- *     reported, which is what the environment serves (sandbox invents
+ *     reported, NOT evidence of what this revision serves (sandbox invents
  *     `<service>--<env>.<baseDomain>`)
  *   - `ServiceSource` for services with no address (repo path or image)
  *
@@ -16,16 +16,13 @@
  */
 import type { Output, Service } from "@/lib/domain/types";
 import type { ManifestGraph } from "./manifest-shape";
+import { reportedHost, type AddressState } from "./serving-address";
 
 export interface HostView {
-  /** bare host plus a non-root path prefix: `api.atlas.app`, `atlas.app/api` */
+  /** reported origin only; a configured route may also show its declared path prefix */
   host: string;
-  /** full URL when known (outputs carry one; a route implies https when `tls`) */
-  url: string;
-  /** where it came from: the manifest's route, or the provider's deployment output */
-  source: "route" | "output";
-  /** true when the provider invented it (`Output.simulated`) */
-  simulated: boolean;
+  /** Display only; the snapshot carries no trusted public serving receipt. No href is exposed. */
+  state: AddressState;
 }
 
 const stripScheme = (value: string) => value.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/\/$/, "");
@@ -39,30 +36,24 @@ export function routesFor(m: ManifestGraph, serviceId: string) {
 }
 
 /**
- * The address the design shows for a service. A provider output for this
- * service wins (it is what this environment serves); otherwise the first bound
- * route, custom domains before Zenith-managed ones. `null` when neither exists
- * — a worker, or a service nothing routes to.
+ * Display a service output or bound route without promising it resolves.
+ * A rehearsal route or address is never a published website.
  */
 export function primaryHost(
   manifest: ManifestGraph,
   serviceId: string,
-  outputs?: readonly Output[]
+  outputs?: readonly Output[],
+  rehearsal = false
 ): HostView | null {
-  const out = outputs?.find((o) => o.targetId === serviceId && (o.kind === "url" || o.kind === "hostname"));
-  if (out) {
-    const host = stripScheme(out.value);
-    return { host, url: out.kind === "url" ? out.value : `https://${host}`, source: "output", simulated: out.simulated === true };
+  for (const output of outputs ?? []) {
+    if (output.targetId !== serviceId) continue;
+    const host = reportedHost(output);
+    if (host) return { host, state: output.simulated === true || rehearsal ? "rehearsal" : "reported" };
   }
   const route = routesFor(manifest, serviceId)[0];
   if (!route) return null;
   const path = route.pathPrefix && route.pathPrefix !== "/" ? route.pathPrefix : "";
-  return {
-    host: `${route.host}${path}`,
-    url: `${route.tls === false ? "http" : "https"}://${route.host}${path}`,
-    source: "route",
-    simulated: false,
-  };
+  return { host: `${route.host}${path}`, state: rehearsal ? "rehearsal" : "configured" };
 }
 
 /** What a service is built from, for cards with no address: repo path, repo, image or blueprint. Reads `Service.source`. */
@@ -86,12 +77,13 @@ export function sourceLabel(service: Pick<Service, "source">): string {
 export function nodeAddress(
   manifest: ManifestGraph,
   nodeId: string,
-  outputs?: readonly Output[]
-): { text: string; kind: "host" | "source" | "connection"; simulated: boolean } | null {
+  outputs?: readonly Output[],
+  rehearsal = false
+): { text: string; kind: "host" | "source" | "connection"; simulated: boolean; addressState?: AddressState } | null {
   const service = manifest.services.find((s) => s.id === nodeId);
   if (service) {
-    const host = primaryHost(manifest, nodeId, outputs);
-    if (host) return { text: host.host, kind: "host", simulated: host.simulated };
+    const host = primaryHost(manifest, nodeId, outputs, rehearsal);
+    if (host) return { text: host.host, kind: "host", simulated: host.state === "rehearsal", addressState: host.state };
     return { text: sourceLabel(service), kind: "source", simulated: false };
   }
   const conn = outputs?.find((o) => o.targetId === nodeId && o.kind === "connection");

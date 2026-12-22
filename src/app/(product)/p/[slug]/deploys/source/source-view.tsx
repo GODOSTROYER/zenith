@@ -30,11 +30,12 @@ type Binding =
   | { state: "bound"; source: ProjectSource }
   | { state: "none" }
   | { state: "restricted" }
-  | { state: "error"; message: string };
+  | { state: "error" };
 
 /** The project's repository binding, read the way the Repository page reads it. */
-function useProjectSource(projectId: string, workspaceId: string): Binding {
+function useProjectSource(projectId: string, workspaceId: string) {
   const [binding, setBinding] = useState<Binding>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     setBinding({ state: "loading" });
@@ -46,16 +47,20 @@ function useProjectSource(projectId: string, workspaceId: string): Binding {
     })
       .then((out) => {
         if (controller.signal.aborted) return;
-        setBinding(out.source ? { state: "bound", source: out.source } : { state: "none" });
+        if (out?.source === null) setBinding({ state: "none" });
+        else if (typeof out?.source?.repository === "string" && out.source.repository.trim()
+          && typeof out.source.ref === "string" && out.source.ref.trim())
+          setBinding({ state: "bound", source: out.source });
+        else setBinding({ state: "error" });
       })
       .catch((e: unknown) => {
         if (controller.signal.aborted) return;
         if (e instanceof ApiError && (e.status === 403 || e.status === 401)) setBinding({ state: "restricted" });
-        else setBinding({ state: "error", message: e instanceof Error ? e.message : "The repository could not be read." });
+        else setBinding({ state: "error" });
       });
     return () => controller.abort();
-  }, [projectId, workspaceId]);
-  return binding;
+  }, [projectId, workspaceId, attempt]);
+  return { binding, retry: () => setAttempt((current) => current + 1) };
 }
 
 export function SourceView({ fixtureEnabled = false }: { fixtureEnabled?: boolean }) {
@@ -75,7 +80,7 @@ export function SourceView({ fixtureEnabled = false }: { fixtureEnabled?: boolea
 
 function LiveSourceActivity() {
   const { data, projectId, slug, env } = useSelectedEnv();
-  const binding = useProjectSource(projectId, data.project.workspaceId);
+  const { binding, retry } = useProjectSource(projectId, data.project.workspaceId);
   return (
     <>
       <section
@@ -84,7 +89,7 @@ function LiveSourceActivity() {
       >
         <div className="flex min-w-0 items-center gap-4 pb-4 max-sm:border-b max-sm:border-line sm:pb-0">
           <IconTile size={46}><ServiceMark kind="github" size={24} /></IconTile>
-          <RepositoryLine binding={binding} setupHref={buildProjectHref(slug, "setup/github", { env: env?.id })} />
+          <RepositoryLine binding={binding} onRetry={retry} setupHref={buildProjectHref(slug, "setup/github", { env: env?.id })} />
         </div>
         <div className="flex items-center justify-between gap-4 max-sm:pt-4">
           <div>
@@ -102,10 +107,11 @@ function LiveSourceActivity() {
   );
 }
 
-function RepositoryLine({ binding, setupHref }: { binding: Binding; setupHref: string }) {
+function RepositoryLine({ binding, setupHref, onRetry }: { binding: Binding; setupHref: string; onRetry: () => void }) {
   if (binding.state === "loading")
     return (
-      <div className="min-w-0 flex-1 space-y-2">
+      <div className="min-w-0 flex-1 space-y-2" role="status" aria-busy="true">
+        <span className="sr-only">Loading repository</span>
         <Skeleton height={16} width="40%" />
         <Skeleton height={12} width="20%" />
       </div>
@@ -120,12 +126,20 @@ function RepositoryLine({ binding, setupHref }: { binding: Binding; setupHref: s
         </p>
       </div>
     );
+  if (binding.state === "error")
+    return (
+      <div className="min-w-0">
+        <p className="text-[16px] font-semibold text-ink" role="status">Repository could not be loaded</p>
+        <p className="mt-0.5 text-[13.5px] text-ink-mute">
+          The current connection is unknown.{" "}
+          <button type="button" onClick={onRetry} className="font-semibold text-signal-text underline-offset-4 hover:underline">Retry</button>
+        </p>
+      </div>
+    );
   const line =
     binding.state === "restricted"
       ? "Only workspace admins can see which repository this project uses."
-      : binding.state === "error"
-        ? binding.message
-        : "Connect GitHub to use a repository as a project source.";
+      : "Connect GitHub to use a repository as a project source.";
   return (
     <div className="min-w-0">
       <p className="text-[16px] font-semibold text-ink">

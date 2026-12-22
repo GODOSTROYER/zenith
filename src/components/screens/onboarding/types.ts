@@ -35,7 +35,7 @@ export interface ProviderChoice {
 
 export const STEPS = [
   { n: 1, title: "Choose your workspace", hint: "Your team and projects" },
-  { n: 2, title: "Choose how to start", hint: "Local, preview, or simulation" },
+  { n: 2, title: "Choose how to start", hint: "GitHub or a blueprint" },
   { n: 3, title: "Shape your blueprint", hint: "An editable system, not a deployment" },
   { n: 4, title: "Get oriented", hint: "Explore at your own pace" },
 ] as const;

@@ -8,6 +8,7 @@ import { useEffect, useRef } from "react";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import type { DotStatus } from "@/components/ui/status-dot";
 import { cx } from "@/lib/format";
+import { addressStateLabel, type AddressState } from "@/lib/view/serving-address";
 import type { Ownership } from "@/lib/domain/types";
 import type { DriftItem } from "@/lib/drift";
 import type { ServiceStatusView } from "@/lib/view";
@@ -30,6 +31,7 @@ export interface MapNodeData extends Record<string, unknown> {
   address?: string;
   /** the address was invented by the sandbox provider */
   addressSimulated?: boolean;
+  addressState?: AddressState;
   /** right-hand meta: replicas, provider, Direct, cost, version… */
   meta?: NodeMeta;
   /** status word for the footer (`serviceStatus`) */
@@ -141,7 +143,7 @@ export function accessibleName(data: MapNodeData): string {
     data.stratum === "route" ? "route" : (data.roleLabel ?? KIND_LABEL[data.kind] ?? data.kind),
   ];
   if (data.stratum === "route") parts.push(data.tls ? "TLS on" : "no TLS");
-  if (data.address) parts.push(`${data.address}${data.addressSimulated ? " (simulated address)" : ""}`);
+  if (data.address) parts.push(`${data.address}${data.addressState ? ` (${addressStateLabel[data.addressState]})` : data.addressSimulated ? " (simulated address)" : ""}`);
   if (data.sub) parts.push(data.sub);
   if (data.diff) parts.push(DIFF_TITLE[data.diff]);
   if (data.changed) parts.push(data.changed);
@@ -204,6 +206,7 @@ function MapNodeView({ id, data }: NodeProps<MapNode>) {
         mark={data.mark ?? FALLBACK_MARK[data.stratum]}
         address={data.address}
         addressSimulated={data.addressSimulated}
+        addressState={data.addressState}
         roleLabel={data.roleLabel ?? data.sub}
         status={data.diff === "delete" ? null : data.status}
         meta={data.meta}

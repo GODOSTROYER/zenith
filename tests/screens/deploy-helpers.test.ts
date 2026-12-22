@@ -9,7 +9,6 @@ import {
   absoluteHref,
   copyTarget,
   isSimulated,
-  openLabel,
 } from "@/components/deploy/output-link";
 import { totalMs } from "@/components/ui/phase-timeline";
 import { pickPair } from "@/app/(product)/p/[slug]/revisions/pick-pair";
@@ -48,15 +47,6 @@ describe("isSimulated", () => {
   });
 });
 
-describe("openLabel", () => {
-  it("only says a bare Open when the address is known to be real", () => {
-    expect(openLabel(false)).toBe("Open");
-    expect(openLabel(true)).toBe("Open preview");
-    // the bug this exists for: unknown must not render as real
-    expect(openLabel(undefined)).toBe("Open preview");
-  });
-});
-
 describe("absoluteHref", () => {
   it("makes a local preview path pasteable", () => {
     expect(absoluteHref("/preview/dep_1/svc_1", ORIGIN)).toBe(
@@ -76,19 +66,19 @@ describe("absoluteHref", () => {
 
 describe("copyTarget", () => {
   it("copies the working preview link for a simulated url, never the fake host", () => {
-    const t = copyTarget(url(), true, ORIGIN);
-    expect(t.value).toBe("https://zenith.test/preview/dep_1/svc_1");
-    expect(t.what).toMatch(/preview link/);
+    const t = copyTarget(url({ targetId: "svc_1", simulated: true }), "dep_1", ORIGIN);
+    expect(t?.value).toBe("https://zenith.test/preview/dep_1/svc_1");
+    expect(t?.what).toMatch(/preview link/);
   });
 
-  it("copies the real address for a real url", () => {
-    expect(copyTarget(url(), false, ORIGIN).value).toBe("https://web--staging.atlas.zenith.app");
+  it("does not offer a copy/share link for an unverified URL", () => {
+    expect(copyTarget(url({ value: "https://web--staging.atlas.zenith.app", simulated: false }), "dep_1", ORIGIN)).toBeUndefined();
   });
 
   it("copies the connection string itself, which is never a link", () => {
-    const t = copyTarget(connection(), true, ORIGIN);
-    expect(t.value).toBe("postgres.staging.atlas.zenith.app:5432");
-    expect(t.what).toBe("the connection value");
+    const t = copyTarget(connection(), "dep_1", ORIGIN);
+    expect(t?.value).toBe("postgres.staging.atlas.zenith.app:5432");
+    expect(t?.what).toBe("the connection value");
   });
 });
 

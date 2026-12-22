@@ -10,6 +10,7 @@
  *
  * Not a route file — colocated with the routes that use it.
  */
+import { recordRemovalReview } from "@/lib/server/record-removal";
 import { costTargetKey, environmentPricer } from "@/lib/cost/environment";
 import { digest } from "@/lib/controlplane/digest";
 import { reviewToken } from "@/lib/actions/defs/reviewed-deploy";
@@ -120,6 +121,7 @@ export async function projectPayload(
      */
     manifestHash: cache.hash,
     deployReviewTokens,
+    recordRemoval: recordRemovalReview(project, environments),
     environments,
     /** meta only — full manifests come from /api/revisions/:id */
     revisions: q.revisionsOf(project.id).map((r) => ({

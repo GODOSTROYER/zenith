@@ -18,6 +18,7 @@ export interface Cta {
   label: React.ReactNode;
   signedIn?: boolean;
   pending?: boolean;
+  waitlistDialog?: boolean;
 }
 export function ctaFor(me: Me): { href: string; text: Label } {
   if (me.configured && me.waitlistRequired)

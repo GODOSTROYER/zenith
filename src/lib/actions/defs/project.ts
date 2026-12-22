@@ -25,6 +25,8 @@ import { slugify, uniqueName } from "@/lib/importers/types";
 import { providerRegistry } from "@/lib/providers/types";
 import { buildEnvironment, envPlanDetails, environmentBusy, activityUnavailableMessage, liveRevision } from "./env";
 import { getEngine } from "./_engine";
+import { RETAIN_CLOUD_RECORDS } from "@/lib/domain/record-removal";
+import { recordRemovalBlock, recordRemovalReview } from "@/lib/server/record-removal";
 import { fmtUsd } from "@/lib/format";
 import { clone, commit, manifestLossNote, planFromDiff, requireConnection, requireProject } from "./_shared";
 
@@ -94,6 +96,8 @@ function manifestSummary(m: AnyManifest): string {
 /* ------------------------------ project.create ---------------------------- */
 
 const CreateProject = z.object({
+  /** Refusal guard, never a way to select/authorize another workspace. */
+  expectedWorkspaceId: z.string().min(1).max(200).optional(),
   name: z.string().min(1, "give the project a name"),
   slug: z.string().optional(),
   /** create a first environment straight away (default: yes, a sandbox one) */
@@ -101,6 +105,11 @@ const CreateProject = z.object({
   connectionId: z.string().optional(),
 });
 type CreateProject = z.infer<typeof CreateProject>;
+
+function checkCreateWorkspace(ctx: ActionContext, input: CreateProject) {
+  if (input.expectedWorkspaceId !== undefined && input.expectedWorkspaceId !== ctx.workspaceId)
+    throw new Error("Your active workspace changed. Reopen project setup in the intended workspace. No project was created.");
+}
 
 defineAction<CreateProject>({
   id: "project.create",
@@ -111,6 +120,7 @@ defineAction<CreateProject>({
   mutates: true,
   input: CreateProject,
   plan(ctx, input) {
+    checkCreateWorkspace(ctx, input);
     const project = newProject(ctx, input.name, input.slug, { type: "blank" }, emptyManifest());
     const details = [`URL slug: /p/${project.slug}.`, "The system starts empty — add services and resources, or apply a blueprint."];
     if (input.withEnvironment !== false) {
@@ -127,6 +137,7 @@ defineAction<CreateProject>({
     };
   },
   execute(ctx, input) {
+    checkCreateWorkspace(ctx, input);
     const project = newProject(ctx, input.name, input.slug, { type: "blank" }, emptyManifest());
     // Resolve the connection BEFORE anything is written. A refused
     // connectionId must leave no half-created project behind — the store is
@@ -477,7 +488,7 @@ type DeleteProject = z.infer<typeof DeleteProject>;
 
 /**
  * One reading of the deletion, shared by plan and execute: what goes, what
- * stays, and the one condition that refuses. A project whose environments are
+ * stays, and what blocks record removal. A project whose environments are
  * mid-deploy is not deletable — the engine would keep writing to records that
  * no longer exist.
  */
@@ -488,26 +499,27 @@ async function projectDelete(ctx: ActionContext, input: DeleteProject) {
   const deployments = envs.flatMap((e) => q.deploymentsOf(e.id));
   const findings = db().findings.filter((f) => f.projectId === project.id);
   const runs = db().navigatorRuns.filter((r) => r.projectId === project.id);
-  const busy = (await Promise.all(envs.map(async (e) => {
+  const nonLocal = !recordRemovalReview(project, envs).project;
+  const busy = nonLocal ? [] : (await Promise.all(envs.map(async (e) => {
     const dep = await environmentBusy(ctx, e.id);
     return dep ? [{ env: e, dep }] : [];
   }))).flat();
   const live = envs.filter((e) => e.deployedRevisionId);
 
-  const blocked = busy.some(b => b.dep.status === "authority_unavailable") ? activityUnavailableMessage : busy.length
+  const blocked = nonLocal ? RETAIN_CLOUD_RECORDS : busy.some(b => b.dep.status === "authority_unavailable") ? activityUnavailableMessage : busy.length
     ? `${busy.map((b) => `${b.env.name} is ${b.dep.status}`).join(", ")}. Wait for that deployment to finish, or cancel it on the Deploys page, then delete the project.`
-    : undefined;
+    : await recordRemovalBlock(project, envs);
 
   const details = [
-    `Removes ${project.name} and everything Zenith holds about it: ${envs.length} environment(s), ${revisions.length} revision(s), ${deployments.length} deployment record(s), ${findings.length} security finding(s), ${runs.length} Navigator run(s).`,
-    "Nothing in your cloud or in the sandbox is torn down. This deletes Zenith's records, not running infrastructure.",
+    `Removes ${project.name} and its local product records: ${envs.length} environment(s), ${revisions.length} revision(s), ${deployments.length} deployment record(s), ${findings.length} security finding(s), ${runs.length} Navigator run(s).`,
+    "Nothing in your cloud is torn down. Record deletion is permanent, not an archive, and does not stop billing.",
     `The URL /p/${project.slug} stops working, and the working copy goes with it — export the bundle from Source → Export first if you want the generated files.`,
     "The audit log keeps every row already written, including this deletion. It is append-only.",
   ];
 
   const warnings = live.length
     ? [
-        `${live.map((e) => `${e.name} is running ${liveRevision(e)}`).join("; ")}. Those keep running after the project is gone, and Zenith will have no way to reach them again — tear them down first if you want them stopped.`,
+        `${live.map((e) => `${e.name} is running ${liveRevision(e)}`).join("; ")}. Deleting records is not a teardown. Preserve the project whenever infrastructure remains.`,
       ]
     : [];
 

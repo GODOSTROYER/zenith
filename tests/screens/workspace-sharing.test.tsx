@@ -110,6 +110,15 @@ afterEach(async () => {
 });
 
 describe("workspace sharing permissions", () => {
+  it("explains link delivery and separate beta admission without offering a sign-up bypass", async () => {
+    boot.awsPrivateBeta = true;
+    await show();
+    expect(host.textContent).toContain("seven-day invitation link");
+    expect(host.textContent).toContain("No email is sent.");
+    expect(host.textContent).toContain("a beta operator must also admit this email");
+    expect(calls.api).not.toHaveBeenCalled();
+  });
+
   it.each(["viewer", "editor"] as const)("gives %s only link copying and their own confirmed exit", async (id) => {
     account(id);
     await show();

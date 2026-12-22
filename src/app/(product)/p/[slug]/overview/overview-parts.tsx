@@ -4,6 +4,7 @@
  * (no project hooks), so the screen's states are testable on their own; the
  * data wiring is `overview-screen.tsx`.
  */
+import { addressStateLabel } from "@/lib/view/serving-address";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArrowRight, Check, ChevronRight, CircleCheck, CircleDashed, CircleX, Loader2, Rocket } from "lucide-react";
@@ -161,7 +162,7 @@ export function OverviewServicesTable({ rows, statuses, rowHref, simulated, pric
                           "hidden truncate text-[13px] text-ink-mute sm:block",
                           r.address && r.address.text.length > 0 && "font-mono text-[12.5px]"
                         )}
-                        title={r.address?.simulated ? "Address invented by the simulated provider" : undefined}
+                        title={r.address?.addressState ? addressStateLabel[r.address.addressState] : r.address?.simulated ? "Address invented by the simulated provider" : undefined}
                       >
                         {r.address?.text ?? r.role}
                       </span>

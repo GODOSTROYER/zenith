@@ -1,7 +1,6 @@
 "use client";
-/** One published route: where it answers, TLS, path prefix, connections. */
+/** Route configuration, not a production serving receipt. */
 import { useState } from "react";
-import { CopyButton } from "@/components/ui/copy-button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -13,30 +12,17 @@ import { BindingList } from "./binding-list";
 import { Facts, StaleNotice, useUpstreamGuard } from "./editor-parts";
 import type { Route } from "@/lib/domain/types";
 
-/**
- * The address this route actually answers on, taken from the last deployment's
- * outputs rather than reassembled from the manifest — the manifest says what
- * was asked for, the outputs say what exists.
- */
-function liveUrl(outputs: { kind: string; value: string; targetId?: string }[], route: Route) {
-  const byTarget = outputs.find((o) => o.kind === "url" && o.targetId === route.id);
-  if (byTarget) return byTarget.value;
-  return outputs.find((o) => o.kind === "url" && o.value.includes(route.host))?.value;
-}
-
 export interface RouteEditorProps {
   route: Route;
   onOpenBinding?: (bindingId: string) => void;
 }
 
 export function RouteEditor({ route, onOpenBinding }: RouteEditorProps) {
-  const { project, deployments, selectedEnv, selectedEnvId } = useProjectData();
+  const { project, selectedEnv } = useProjectData();
   const [tab, setTab] = useState("config");
   const [tls, setTls] = useState(route.tls);
   const [pathPrefix, setPathPrefix] = useState(route.pathPrefix);
 
-  const latest = deployments.find((d) => d.environmentId === selectedEnvId);
-  const url = latest ? liveUrl(latest.outputs, route) : undefined;
   const envName = selectedEnv?.name ?? "this environment";
 
   const input: Record<string, unknown> = { routeId: route.id };
@@ -79,26 +65,12 @@ export function RouteEditor({ route, onOpenBinding }: RouteEditorProps) {
           />
 
           <div className="space-y-1.5 rounded-card border border-line bg-bg1 p-3">
-            <SectionTitle>Live in {envName}</SectionTitle>
-            {url ? (
-              <div className="flex items-center gap-2">
-                <a
-                  href={url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-signal hover:underline"
-                >
-                  {url}
-                </a>
-                <CopyButton value={url} what="the live address" />
-              </div>
-            ) : (
-              <p className="text-[12.5px] text-ink-mute">
-                {selectedEnv?.deployedRevisionId
-                  ? `The last deployment to ${envName} published no address for ${route.host}. It answers once a deploy that includes this route succeeds.`
-                  : `${envName} has never been deployed, so ${route.host} does not resolve yet.`}
-              </p>
-            )}
+            <SectionTitle>Configured route</SectionTitle>
+            <p className="text-[12.5px] text-ink-mute">
+              {selectedEnv?.deployedRevisionId
+                ? `Serving not verified for ${envName}. A route or a successful deployment does not confirm which revision answers at this hostname.`
+                : `This route is in the working configuration. No deployed revision is recorded for ${envName}.`}
+            </p>
           </div>
 
           <p className="text-[12.5px] text-ink-mute">
@@ -112,9 +84,9 @@ export function RouteEditor({ route, onOpenBinding }: RouteEditorProps) {
               <p className="text-[12px] text-ink-mute">
                 {tls
                   ? route.managedDns
-                    ? "Certificate issued and renewed by Zenith."
-                    : "Certificate issues once the hostname resolves to this environment."
-                  : "Traffic travels as plaintext — anything on the path can read it."}
+                    ? "Requests a Zenith-managed certificate. Issuance is not verified here."
+                    : "Requests a certificate for this hostname. Issuance is not verified here."
+                  : "This route does not request HTTPS."}
               </p>
             </div>
             <Switch checked={tls} onChange={setTls} label="Serve over HTTPS" />

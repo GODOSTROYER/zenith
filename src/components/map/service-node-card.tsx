@@ -12,6 +12,7 @@
  */
 import { forwardRef, type HTMLAttributes, type ReactNode } from "react";
 import { Cloud, Link2, MoreHorizontal } from "lucide-react";
+import { addressStateLabel, type AddressState } from "@/lib/view/serving-address";
 import { ServiceMark } from "@/components/marks";
 import { Chip } from "@/components/ui/chip";
 import { StatusBadge, type StatusBadgeTone } from "@/components/ui/status-badge";
@@ -42,6 +43,7 @@ export interface ServiceNodeCardProps extends Omit<HTMLAttributes<HTMLDivElement
   address?: string | null;
   /** the address was invented by the sandbox provider (`Output.simulated`) */
   addressSimulated?: boolean;
+  addressState?: AddressState;
   /** role line ("Website", "Database") — shown when there is no address, or instead of it with `showRole` */
   roleLabel?: string;
   /** environment screens (24–26) show the role line instead of the address */
@@ -208,6 +210,7 @@ export const ServiceNodeCard = forwardRef<HTMLDivElement, ServiceNodeCardProps>(
     mark,
     address,
     addressSimulated,
+    addressState,
     roleLabel,
     showRole,
     status,
@@ -303,7 +306,7 @@ export const ServiceNodeCard = forwardRef<HTMLDivElement, ServiceNodeCardProps>(
           )}
           title={
             subLine
-              ? `${subLine}${lineIsAddress && addressSimulated ? " — simulated address, invented by the sandbox" : ""}`
+              ? `${subLine}${lineIsAddress && addressState ? ` · ${addressStateLabel[addressState]}` : lineIsAddress && addressSimulated ? " · simulated address" : ""}`
               : undefined
           }
         >

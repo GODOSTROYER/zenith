@@ -2,31 +2,26 @@
 /**
  * S5 project views — the running system of the selected environment, read
  * once per screen: the deployed revision (what is actually running, not the
- * working copy), simulated health, a status per node (PLAN D6 via
+ * working copy), scoped health, a status per node (PLAN D6 via
  * `serviceStatus`), the provider, and the service the summary tiles talk about.
  *
  * Every S5 screen (07, 09, 10, 27) reads the project through this hook so they
  * cannot disagree about what runs or how it is labelled.
  */
 import { useMemo, useState } from "react";
+import { useEnvironmentHealth, type EnvironmentHealth } from "./environment-health";
 import { useJson, type ApiError } from "@/lib/client/api";
 import type { Deployment, Environment, Revision } from "@/lib/domain/types";
 import { useSelectedEnv, type ProjectPayload } from "@/components/screens/project-data";
 import { useShell } from "@/components/shell/shell-context";
 import { useProjectData } from "@/components/shell/project-context";
 import { isSimulatedProvider } from "@/components/cost/cost-provenance";
-import { serviceStatus, type HealthPayloadLike, type ServiceStatusView } from "@/lib/view/service-status";
+import { serviceStatus, type ServiceStatusView } from "@/lib/view/service-status";
 import { primaryServiceId, runningNodes, type RunningNode } from "@/lib/view/project-views-model";
 import type { NodeRef } from "@/lib/stubs/shared";
 
 /** Health polls at this base rate; `useJson` slows down while nothing changes. */
 export const RUNNING_HEALTH_MS = 5000;
-
-export interface HealthPayload extends HealthPayloadLike {
-  environmentId: string;
-  provider: { id: string; displayName: string };
-  generatedBy: string;
-}
 
 export interface RunningSystem {
   data: ProjectPayload;
@@ -40,7 +35,7 @@ export interface RunningSystem {
   retryRunning: () => void;
   /** true when the environment has a deployed revision */
   deployed: boolean;
-  health: HealthPayload | undefined;
+  health: EnvironmentHealth | undefined;
   healthError: ApiError | undefined;
   /** services then resources of the running manifest */
   nodes: RunningNode[];
@@ -67,9 +62,8 @@ export function useRunningSystem(): RunningSystem {
   const revision = useJson<{ revision: Revision }>(deployedRevisionId ? `/api/revisions/${deployedRevisionId}` : null);
   const running = revision.data?.revision.id === deployedRevisionId && revision.data?.revision.projectId === projectId ? revision.data.revision : undefined;
 
-  const healthRead = useJson<HealthPayload>(env?.id && deployedRevisionId ? `/api/health/${env.id}` : null, RUNNING_HEALTH_MS);
-
-  const health = healthRead.data?.environmentId === env?.id ? healthRead.data : undefined;
+  const healthRead = useEnvironmentHealth(env?.id, deployedRevisionId, RUNNING_HEALTH_MS);
+  const health = healthRead.data;
   const connection = boot?.connections.find((c) => c.id === env?.connectionId);
   const providerId = health?.provider.id ?? connection?.provider;
   const providerName =

@@ -1,14 +1,5 @@
-/**
- * How a deployment Output is presented, in one place, because the success
- * panel and the Deploys screen both show the same outputs and must not
- * disagree about what is real.
- *
- * The sandbox hands out a pretty hostname nothing answers on and a local
- * `/preview/…` path that does. Only `url` outputs are openable at all: a
- * connection string ("db.staging…:5432") has no scheme, so as an href the
- * browser resolves it against this app and lands on a 404.
- */
 import type { Output } from "@/lib/domain/types";
+import { rehearsalPreviewHref } from "@/lib/view/serving-address";
 
 /** Absolute form of a local path, so what lands on the clipboard is a link. */
 export function absoluteHref(value: string, origin?: string): string {
@@ -37,25 +28,13 @@ export function isSimulated(
   return output.simulated ?? envSimulated;
 }
 
-/** The only unqualified "Open" is one we know opens something real. */
-export function openLabel(simulated: boolean | undefined): string {
-  return simulated === false ? "Open" : "Open preview";
-}
-
-/** What Copy should put on the clipboard: never an address that will not resolve. */
+/** An unverified reported host is display-only. Do not offer to copy it as an openable link. */
 export function copyTarget(
   output: Output,
-  simulated: boolean | undefined,
+  deploymentId?: string,
   origin?: string
-): { value: string; what: string } {
-  const pretty = output.label.includes(" — ")
-    ? output.label.slice(output.label.indexOf(" — ") + 3)
-    : output.label;
-  if (output.kind !== "url") return { value: output.value, what: `the ${output.kind} value` };
-  if (simulated)
-    return {
-      value: absoluteHref(output.value, origin),
-      what: "the preview link that opens this service",
-    };
-  return { value: pretty, what: "the address" };
+): { value: string; what: string } | undefined {
+  if (output.kind !== "url" && output.kind !== "hostname") return { value: output.value, what: `the ${output.kind} value` };
+  const href = rehearsalPreviewHref(output, deploymentId);
+  return href ? { value: absoluteHref(href, origin), what: "the simulated preview link" } : undefined;
 }

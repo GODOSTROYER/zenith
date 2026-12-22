@@ -273,7 +273,7 @@ describe("env.delete", () => {
   });
 
   it("removes the environment and its deployment records, and warns about what keeps running", async () => {
-    fakeDeployment(envId, "succeeded");
+    fakeDeployment(envId, "succeeded", "rev-live");
     const env = q.environment(envId)!;
     db().revisions.push({
       id: "rev-live",
@@ -327,5 +327,69 @@ describe("project.delete", () => {
     expect(db().revisions.filter((r) => r.projectId === projectId)).toHaveLength(0);
     expect(q.project(keepId)).toBeDefined();
     expect(db().connections.length).toBeGreaterThan(0); // connections outlive projects
+  });
+});
+
+describe("record deletion only retires known local sandbox records", () => {
+  beforeEach(() => {
+    db().members.push({ id: ctx.actor.id, workspaceId: ctx.workspaceId, name: "Admin", email: "admin@example.test", role: "admin" });
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function kept() {
+    const before = JSON.stringify(db());
+    for (const [action, input] of [
+      ["project.delete", { projectId }], ["env.delete", { environmentId: envId }],
+    ] as const) {
+      const preview = await plan(action, input);
+      expect(preview.blocked).toContain("does not stop resources or charges");
+      const result = await exec(action, input);
+      expect(result).toMatchObject({ ok: false, error: preview.blocked });
+      expect(JSON.stringify(db())).toBe(before);
+    }
+  }
+
+  it.each([
+    ["hosted", "ZENITH_HOSTED_MODE", "1"],
+    ["private beta", "ZENITH_BETA_PROFILE", "aws-private"],
+    ["serverless", "ZENITH_SERVERLESS", "1"],
+    ["remote control store", "ZENITH_PLATFORM_DB", "postgres"],
+  ])("preserves even simulator-looking records on a %s install", async (_label, key, value) => {
+    vi.spyOn(await import("@/lib/capabilities/platform"), "isMemoryStoreEnabled").mockReturnValue(true);
+    vi.stubEnv(key, value);
+    await kept();
+  });
+
+  it.each(["AWS", "managed", "missing", "foreign", "target", "rebound", "unknown receipt", "missing live revision"])(
+    "preserves lifecycle records when stored evidence is %s", async (kind) => {
+      const env = q.environment(envId)!;
+      const current = q.connection(env.connectionId)!;
+      if (kind === "AWS") current.provider = "aws";
+      if (kind === "managed") env.managementMode = "fully_managed";
+      if (kind === "missing") env.connectionId = "missing";
+      if (kind === "foreign") current.workspaceId = "different-workspace";
+      if (kind === "target") env.target = { provider: "aws", region: "ap-south-1", selectedAt: env.createdAt };
+      if (kind === "rebound") fakeDeployment(envId, "succeeded").executor = "workflow";
+      if (kind === "unknown receipt") fakeDeployment(envId, "succeeded").outputs = [
+        { key: "website", label: "Website", value: "https://example.test", kind: "url", targetId: "site" },
+      ];
+      if (kind === "missing live revision") env.deployedRevisionId = "untracked";
+      await kept();
+    }
+  );
+
+  it("retains an environment-less project in a hosted installation", async () => {
+    const result = await exec("project.create", { name: "No environment yet", withEnvironment: false });
+    const id = (result.data as { projectId: string }).projectId;
+    vi.stubEnv("ZENITH_BETA_PROFILE", "aws-private");
+    expect((await exec("project.delete", { projectId: id })).ok).toBe(false);
+    expect(q.project(id)).toBeDefined();
+  });
+
+  it("rechecks a cloud rebind made after an eligible local preview", async () => {
+    expect((await plan("project.delete", { projectId })).blocked).toBeUndefined();
+    q.connection(q.environment(envId)!.connectionId)!.provider = "aws";
+    expect((await exec("project.delete", { projectId, teardownVerified: true })).ok).toBe(false);
+    expect(q.project(projectId)).toBeDefined();
   });
 });

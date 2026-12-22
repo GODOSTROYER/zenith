@@ -8,8 +8,7 @@ import { open } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { env } from "@/lib/env";
-import { isServerless } from "@/lib/serverless";
-import { anySupabaseVariableSet, demoModeFlag } from "@/lib/supabase/env";
+import { explicitLocalDemo } from "./local-sandbox";
 import { redactText } from "./redact";
 import { FRESHNESS_BUDGET_MS } from "./telemetry";
 import {
@@ -54,10 +53,7 @@ const sameScope = (a: ObservationScope, b: ObservationScope) =>
   a.environmentId === b.environmentId && a.revisionId === b.revisionId;
 
 export function localDashboardReplayEnabled(): boolean {
-  return (process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test") &&
-    process.env.ZENITH_DASHBOARD_TELEMETRY_REPLAY === "1" &&
-    demoModeFlag() === "on" && !anySupabaseVariableSet() &&
-    !isServerless() && (process.env.ZENITH_STORE ?? "file") === "file";
+  return explicitLocalDemo() && process.env.ZENITH_DASHBOARD_TELEMETRY_REPLAY === "1";
 }
 
 /** Bounded to a regular file in the local data directory; never serve native errors or provider payloads. */

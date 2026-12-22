@@ -1,7 +1,9 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { q } from "@/lib/db/store";
-import { env } from "@/lib/env";
+import { publicDemoPreviewsEnabled } from "@/lib/supabase/env";
+import { requireProductPageAccess } from "@/lib/waitlist/enforcement";
+import { PrivateRehearsalPreview } from "./private-preview";
 import { v1View } from "@/lib/resources/upgrade";
 import type {
   Deployment,
@@ -25,55 +27,16 @@ interface PreviewRead {
   manifest?: Manifest;
 }
 
-/**
- * The one deployment this address names.
- *
- * This route is a **public path** (`isPublicPath`, src/lib/supabase/env.ts):
- * there is no signed-in caller to scope a snapshot to, and there is no client
- * payload to reuse either — `GET /api/deployments/:id` resolves through
- * `scopedDeployment`, which requires a membership this reader may not have. So
- * on Postgres the page does the opposite of taking a snapshot: it asks for the
- * four rows it needs, **by id**, through a read that cannot widen to a tenant
- * slice or an install-wide graph. On the file store `q.*` already is that read.
- *
- * `env()` rather than `isPostgres()` on purpose: the branch must be decidable
- * without pulling the Postgres stack into a file-mode render, and the dynamic
- * import below is what keeps `@supabase/supabase-js` out of this bundle.
- */
-async function readPreview(deploymentId: string): Promise<PreviewRead> {
-  if (env().ZENITH_STORE !== "postgres") {
-    const deployment = q.deployment(deploymentId);
-    if (!deployment) return {};
-    const revision = q.revision(deployment.revisionId);
-    return {
-      deployment,
-      revision,
-      manifest: revision ? v1View(revision.manifest) : undefined,
-      project: q.project(deployment.projectId),
-      environment: q.environment(deployment.environmentId),
-    };
-  }
-  const [{ readRowsByIdAsync }, { revisionManifestAsync }] = await Promise.all([
-    import("@/lib/db/postgres-store"),
-    import("@/lib/db/store"),
-  ]);
-  const [deployment] = await readRowsByIdAsync<Deployment>("deployments", [deploymentId]);
+/** Only called for an explicit local file demo. No hosted, Postgres, or Supabase read falls back here. */
+function readDemoPreview(deploymentId: string): PreviewRead {
+  const deployment = q.deployment(deploymentId);
   if (!deployment) return {};
-  const [revisions, projects, environments] = await Promise.all([
-    readRowsByIdAsync<Revision>("revisions", [deployment.revisionId]),
-    readRowsByIdAsync<Project>("projects", [deployment.projectId]),
-    readRowsByIdAsync<Environment>("environments", [deployment.environmentId]),
-  ]);
-  // Awaited, not `revision.manifest`: that accessor is a synchronous getter,
-  // and on Postgres a synchronous getter can only be served by parking the
-  // request thread on the blocking bridge.
-  const manifest = revisions[0] ? await revisionManifestAsync(revisions[0].id) : undefined;
+  const revision = q.revision(deployment.revisionId);
   return {
-    deployment,
-    revision: revisions[0],
-    manifest: manifest ? v1View(manifest) : undefined,
-    project: projects[0],
-    environment: environments[0],
+    deployment, revision,
+    manifest: revision ? v1View(revision.manifest) : undefined,
+    project: q.project(deployment.projectId),
+    environment: q.environment(deployment.environmentId),
   };
 }
 
@@ -107,7 +70,11 @@ export default async function PreviewPage({
 }) {
   const { deploymentId, serviceId } = await params;
 
-  const { deployment, revision, manifest, project, environment } = await readPreview(deploymentId);
+  if (!publicDemoPreviewsEnabled()) {
+    await requireProductPageAccess();
+    return <PrivateRehearsalPreview deploymentId={deploymentId} serviceId={serviceId} />;
+  }
+  const { deployment, revision, manifest, project, environment } = readDemoPreview(deploymentId);
   if (!deployment)
     return (
       <Missing
@@ -136,6 +103,9 @@ export default async function PreviewPage({
 
   const output = deployment.outputs.find(
     (o) =>
+      // Older LocalStack engine snapshots omit the flag. Their exact local path is
+      // still a rehearsal; never render a workflow or explicitly real output as one.
+      deployment.executor !== "workflow" && o.simulated !== false &&
       o.targetId === serviceId &&
       o.kind === "url" &&
       o.value === `/preview/${deploymentId}/${serviceId}`

@@ -9,6 +9,7 @@
  * running estimates. `deploy.promote` sends the source's whole immutable
  * revision, so every row is included — there is no per-row choice to model.
  */
+import { rehearsalPreviewHref, rehearsalRunId } from "./serving-address";
 import { diffManifests } from "@/lib/domain/graph";
 import { emptyManifest, type ChangeOp, type Changeset, type Deployment, type Environment, type Revision } from "@/lib/domain/types";
 import type { ServiceMarkKind } from "./mark-kinds";
@@ -177,27 +178,21 @@ export function wholePromotionReview(
   };
 }
 
-export interface PreviewLink {
-  url: string;
-  /** the sandbox invented the address (`Output.simulated`) */
-  simulated: boolean;
-}
-
-/**
- * Where the source environment can be opened: the first `url` output of its
- * latest succeeded deployment of the revision it runs. Null when none exists —
- * the panel hides "Preview" rather than invent an address.
- */
+/** Only an exact, explicitly simulated preview of the current source revision may open. */
 export function sourcePreview(
-  deployments: readonly Pick<Deployment, "environmentId" | "revisionId" | "status" | "outputs" | "createdAt">[],
+  deployments: readonly Pick<Deployment, "id" | "executor" | "environmentId" | "revisionId" | "status" | "outputs" | "createdAt">[],
   env: Pick<Environment, "id" | "deployedRevisionId"> | undefined
-): PreviewLink | null {
+): string | null {
   if (!env?.deployedRevisionId) return null;
-  const latest = deployments
-    .filter((d) => d.environmentId === env.id && d.revisionId === env.deployedRevisionId && d.status === "succeeded")
+  const latest = deployments.filter((d) => d.environmentId === env.id &&
+    d.revisionId === env.deployedRevisionId && d.status === "succeeded")
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-  const out = latest?.outputs.find((o) => o.kind === "url" && o.value);
-  return out ? { url: out.value, simulated: out.simulated === true } : null;
+  if (!latest) return null;
+  for (const output of latest.outputs) {
+    const href = rehearsalPreviewHref(output, rehearsalRunId(latest));
+    if (href) return href;
+  }
+  return null;
 }
 
 export interface PromoteCost {

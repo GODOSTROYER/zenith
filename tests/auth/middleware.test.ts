@@ -5,7 +5,7 @@
  * `updateSession`, so an escaping bug there is a silent auth bypass rather
  * than an error anyone would see.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../_support/data-dir";
 
 tempDataDir("zenith-mw-");
@@ -69,8 +69,23 @@ describe("public paths", () => {
     expect(isPublicPath("/terms-settings")).toBe(false);
   });
 
-  it("keeps the sandbox activation page public", () => {
-    expect(isPublicPath("/preview/dep-1/svc-1")).toBe(true);
+  it("keeps an exact rehearsal URL public only in the local file demo", () => {
+    const pathname = "/preview/dep-1/svc-1";
+    try {
+      vi.stubEnv("ZENITH_DEMO_MODE", "1");
+      vi.stubEnv("ZENITH_BETA_PROFILE", "off");
+      vi.stubEnv("ZENITH_HOSTED_MODE", "0");
+      vi.stubEnv("ZENITH_STORE", "file");
+      expect(isPublicPath(pathname)).toBe(true);
+      for (const [key, value] of [["ZENITH_HOSTED_MODE", "1"], ["ZENITH_STORE", "postgres"], ["ZENITH_BETA_PROFILE", "aws-private"]] as const) {
+        vi.stubEnv(key, value);
+        expect(gated(pathname)).toBe(true);
+        expect(isPublicPath(pathname)).toBe(false);
+        vi.stubEnv(key, { ZENITH_HOSTED_MODE: "0", ZENITH_STORE: "file", ZENITH_BETA_PROFILE: "off" }[key]);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("does not hand the whole /preview prefix out unauthenticated", () => {

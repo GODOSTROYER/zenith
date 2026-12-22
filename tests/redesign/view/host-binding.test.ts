@@ -6,18 +6,24 @@ import { atlas, route } from "./fixtures";
 describe("primaryHost", () => {
   const m = atlas();
   it("reads the route bound with http", () => {
-    expect(primaryHost(m, "web")).toEqual({ host: "atlas.zenith.app", url: "https://atlas.zenith.app", source: "route", simulated: false });
+    expect(primaryHost(m, "web")).toEqual({ host: "atlas.zenith.app", state: "configured" });
     expect(primaryHost(m, "api")?.host).toBe("api.atlas.app");
     expect(primaryHost(m, "worker")).toBeNull();
   });
   it("puts custom domains before managed ones and keeps a path prefix", () => {
     const two = { ...m, routes: [...m.routes, route("r2", "www.atlas.app", { managedDns: false, pathPrefix: "/app", tls: false })], bindings: [...m.bindings, { id: "b9", from: "r2", to: "web", capability: "http" as const }] };
     expect(routesFor(two, "web").map((r) => r.id)).toEqual(["r2", "r-web"]);
-    expect(primaryHost(two, "web")).toMatchObject({ host: "www.atlas.app/app", url: "http://www.atlas.app/app" });
+    expect(primaryHost(two, "web")).toMatchObject({ host: "www.atlas.app/app", state: "configured" });
   });
   it("prefers what the provider reported, with its simulated flag", () => {
     const outputs: Output[] = [{ key: "u", label: "URL", value: "https://web--prod.atlas.zenith.test", kind: "url", targetId: "web", simulated: true }];
-    expect(primaryHost(m, "web", outputs)).toEqual({ host: "web--prod.atlas.zenith.test", url: "https://web--prod.atlas.zenith.test", source: "output", simulated: true });
+    expect(primaryHost(m, "web", outputs)).toEqual({ host: "web--prod.atlas.zenith.test", state: "rehearsal" });
+  });
+  it("keeps a reported address display-only even with simulated:false", () => {
+    const output: Output = { key: "u", kind: "url", label: "Recorded website", value: "https://example.org/path?q=redact#fragment", targetId: "web", simulated: false };
+    expect(primaryHost(m, "web", [output])).toEqual({ host: "example.org", state: "reported" });
+    expect(primaryHost(m, "web", [{ ...output, value: "https://user:password@example.org/" }])).toEqual({ host: "atlas.zenith.app", state: "configured" });
+    expect(primaryHost(m, "web", [], true)?.state).toBe("rehearsal");
   });
 });
 

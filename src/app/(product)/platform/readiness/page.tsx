@@ -4,6 +4,7 @@ import { Callout } from "@/components/ui/callout";
 import { Chip } from "@/components/ui/chip";
 import { PROVIDER_LABEL } from "@/components/platform/labels";
 import { humanizeToken } from "@/components/platform/text";
+import { awsPrivateBetaEnabled } from "@/lib/beta/profile";
 import { EvidenceNote, PageState } from "../_components/page-state";
 import { loadReadiness, type Search } from "../_lib/loaders";
 export const dynamic = "force-dynamic";
@@ -12,9 +13,20 @@ export default async function ReadinessPage({ searchParams }: { searchParams: Pr
   const result = await loadReadiness(await searchParams);
   if ("error" in result) return <PageState {...result} />;
   const { data } = result;
+  const privateBeta = awsPrivateBetaEnabled();
   const label = (p: string) => (PROVIDER_LABEL as Record<string, string>)[p] ?? p;
   return <div className="space-y-5">
     <h1 className="app-page-title">Readiness</h1><EvidenceNote />
+    {privateBeta && data.selected === "aws" && (
+      <Callout tone="warn" title="AWS deployments are on hold">
+        These checks can confirm setup, but do not enable cloud changes. Customer-owned AWS still requires a verified staging release. Zenith Managed AWS is not yet offered.
+      </Callout>
+    )}
+    {privateBeta && data.selected === "zenith" && (
+      <Callout tone="warn" title="Zenith Managed AWS is not yet offered">
+        The existing Zenith Managed checks are for a different runtime. They do not show readiness for AWS.
+      </Callout>
+    )}
     <form action="/platform/readiness" className="flex flex-wrap items-end gap-4">
       <label className="text-[13px]">Provider<select name="provider" defaultValue={data.selected} className="ml-2 rounded-ctl border border-line bg-bg1 p-2">{data.providers.map((p) => <option key={p} value={p}>{label(p)}</option>)}</select></label>
       <button className="rounded-ctl bg-signal px-4 py-2 text-[13px] text-on-signal">Check readiness</button>

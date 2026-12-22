@@ -45,6 +45,7 @@ export type Pending =
   | { kind: "delete"; env: Environment };
 
 export interface EnvironmentsSectionProps {
+  recordRemoval?: import("@/lib/domain/record-removal").RecordRemovalReview;
   environments: Environment[];
   revisions: RevisionMeta[];
   /** newest deployment per environment, from /api/bootstrap */
@@ -58,6 +59,7 @@ export interface EnvironmentsSectionProps {
 }
 
 export function EnvironmentsSection({
+  recordRemoval,
   environments,
   revisions,
   deployments,
@@ -88,6 +90,7 @@ export function EnvironmentsSection({
             connectionsLoaded={connectionsLoaded}
             revision={revisions.find((r) => r.id === e.deployedRevisionId)}
             deployment={deployments.find((d) => d.environmentId === e.id)}
+            canReviewRemoval={recordRemoval?.environments[e.id]}
             onlyOne={environments.length === 1}
             role={role}
             onPending={setPending}

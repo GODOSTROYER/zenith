@@ -31,6 +31,11 @@ are external prerequisites. There is no shared JSON product store or shared PGli
 database between API and workers. API and worker scratch/cache mounts are separate;
 product, hosted/agent and platform records share one database authority.
 
+For optional private GitHub repository access (separate from Supabase GitHub sign-in), the production
+installer accepts public GitHub App identifiers and adds a per-installation, role-scoped file-mount
+overlay. See [GitHub App setup](operations/GITHUB-APP-SETUP.md#self-hosted-installation-tool) before
+preparing a new installation. No GitHub credential belongs in the private input JSON.
+
 For a disposable engine fixture, add `compose.disposable.yml`. It supplies only
 Temporal CLI 1.9.1's development server with a project-owned volume. All database
 schemas and real Auth/PostgREST use one isolated Supabase project. The default

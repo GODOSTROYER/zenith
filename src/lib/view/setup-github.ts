@@ -80,6 +80,9 @@ export interface SetupGithubModel {
   errorMessage?: string;
 }
 
+/** One source-first entry point for users who have not chosen a project. */
+export const GITHUB_PROJECT_IMPORT_HREF = "/projects/new?source=github";
+
 export const NON_ADMIN_REASON = "Ask a workspace admin to connect GitHub.";
 export const NOT_CONFIGURED_TITLE = "GitHub App isn't configured on this Zenith installation";
 export const NOT_CONFIGURED_REASON = "The GitHub App isn't configured on this Zenith installation.";

@@ -255,6 +255,7 @@ export async function executeStep(rt: StepRuntime): Promise<void> {
         key: `url-${service.id}`,
         label: `${service.name} — simulated preview (ECS is Pro/AWS territory)`,
         value: `/preview/${rt.deployment.id}/${service.id}`,
+        simulated: true, // This is a local rehearsal page, not an ECS service.
         kind: "url",
         targetId: service.id,
       });

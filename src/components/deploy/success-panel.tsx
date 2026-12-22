@@ -1,36 +1,24 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Gauge, Globe, Receipt, ScrollText } from "lucide-react";
+import { Gauge, Globe, Receipt, ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
-import { CopyButton } from "@/components/ui/copy-button";
 import { StatusDot, type DotStatus } from "@/components/ui/status-dot";
 import { OrbitMark } from "@/components/shell/wordmark";
 import { useProjectData } from "@/components/shell/project-context";
 import { useShell } from "@/components/shell/shell-context";
 import { SectionTitle } from "@/components/screens/shared";
+import { useEnvironmentHealth } from "@/lib/client/environment-health";
 import { useJson } from "@/lib/client/api";
 import { CostBasisChips, isSimulatedProvider } from "@/components/cost/cost-provenance";
 import { pendingChangeCount } from "@/components/cost/running-cost-model";
-import { cx, fmtUsd } from "@/lib/format";
-import type { Deployment, Output, Revision } from "@/lib/domain/types";
-import { copyTarget, isSimulated, openLabel } from "./output-link";
+import { fmtUsd } from "@/lib/format";
+import type { Deployment, Revision } from "@/lib/domain/types";
+import { rehearsalRunId } from "@/lib/view/serving-address";
+import { isDeploymentRehearsal } from "@/lib/view/deployment-result";
+import { DeploymentOutputRow } from "./deployment-output-row";
 
-interface HealthPayload {
-  simulated: boolean;
-  services: Record<
-    string,
-    { status: "ok" | "degraded"; replicasReady: number; replicasDesired: number; latencyMs: number }
-  >;
-}
-
-/** `web — https://web--staging.atlas.zenith.app` → the two halves. */
-function splitLabel(label: string): { name: string; pretty: string } {
-  const at = label.indexOf(" — ");
-  if (at < 0) return { name: label, pretty: label };
-  return { name: label.slice(0, at), pretty: label.slice(at + 3) };
-}
 
 /**
  * Claims the one-time celebration. Side effect — never call this while
@@ -46,62 +34,6 @@ function claimFirstLiveEver(projectId: string): boolean {
   } catch {
     return false; // no storage, no celebration — never a broken panel
   }
-}
-
-function OutputRow({
-  output,
-  simulated: envSimulated,
-}: {
-  output: Output;
-  simulated: boolean | undefined;
-}) {
-  const { name, pretty } = splitLabel(output.label);
-  const isUrl = output.kind === "url";
-  const simulated = isSimulated(output, envSimulated);
-  const copy = copyTarget(output, simulated);
-  return (
-    <li className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3 last:border-b-0">
-      <Globe className="h-3.5 w-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
-      <div className="min-w-[160px] flex-1">
-        <p className="break-words text-[13px] font-medium text-ink">{name}</p>
-        <p className="break-all font-mono text-[12px] text-ink-mute" title={pretty}>
-          {pretty}
-        </p>
-      </div>
-      <CopyButton value={copy.value} what={copy.what} label={simulated ? "Copy link" : "Copy"} />
-      {isUrl && (
-        <span className="flex shrink-0 items-center gap-1.5">
-          {/* The address above is a pretty fake whenever the sandbox produced
-              it. Until the workspace payload says which provider that was, the
-              honest label is "checking" — never the unqualified "Open". */}
-          {simulated !== false && (
-            <Chip
-              title={
-                simulated
-                  ? `${pretty} does not exist on the internet. Open shows a local preview of this service, served by the sandbox provider.`
-                  : "Checking which provider produced this address."
-              }
-            >
-              {simulated ? "simulated" : "checking…"}
-            </Chip>
-          )}
-          <a
-            href={output.value}
-            target="_blank"
-            rel="noreferrer"
-            className={cx(
-              "inline-flex h-7 items-center gap-1.5 rounded-ctl border border-transparent bg-signal px-2.5",
-              "text-[12.5px] font-medium text-on-signal hover:bg-signal-strong",
-              "transition-colors duration-[120ms] [transition-timing-function:var(--ease-swift)]"
-            )}
-          >
-            {openLabel(simulated)}
-            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </a>
-        </span>
-      )}
-    </li>
-  );
 }
 
 export function SuccessPanel({
@@ -120,13 +52,8 @@ export function SuccessPanel({
   useEffect(() => {
     if (claimFirstLiveEver(project.id)) setCelebrate(true);
   }, [project.id]);
-  // Health is keyed on the environment, not on a revision id the project
-  // payload has not polled yet: this panel only renders after a deployment
-  // succeeded, so the first fetch can go out immediately.
-  const { data: health, error: healthError } = useJson<HealthPayload>(
-    `/api/health/${deployment.environmentId}`,
-    10_000
-  );
+  // Current health cannot be attributed to an older deployment on the same environment.
+  const { data: health, error: healthError } = useEnvironmentHealth(deployment.environmentId, deployment.revisionId, 10_000);
 
   // What this environment now runs — the deployed revision, not the working
   // copy that may already have moved on.
@@ -134,14 +61,12 @@ export function SuccessPanel({
     `/api/revisions/${deployment.revisionId}`
   );
 
-  // Only the sandbox provider hands out addresses that do not exist; a real
-  // provider's URL must never be labeled simulated. `undefined` until the
-  // workspace payload lands, so the panel never claims either way too early.
+  // The current provider alone does not establish what an old workflow did.
   const connection = boot?.connections.find((c) => c.id === selectedEnv?.connectionId);
-  const simulated = connection ? connection.provider === "sandbox" : undefined;
+  const simulated = isDeploymentRehearsal(deployment, connection?.provider);
 
-  const urls = deployment.outputs.filter((o) => o.kind === "url");
-  const others = deployment.outputs.filter((o) => o.kind !== "url");
+  const urls = deployment.outputs.filter((o) => o.kind === "url" || o.kind === "hostname");
+  const others = deployment.outputs.filter((o) => o.kind !== "url" && o.kind !== "hostname");
   const pending = changesets[deployment.environmentId];
   // Only once the project payload agrees this revision is the live one; until
   // then its changeset still counts the changes this deployment just applied.
@@ -173,7 +98,7 @@ export function SuccessPanel({
       {urls.length > 0 ? (
         <ul className="overflow-hidden rounded-card border border-line bg-bg1">
           {urls.map((o) => (
-            <OutputRow key={o.key} output={o} simulated={simulated} />
+            <DeploymentOutputRow key={o.key} output={o} envSimulated={simulated} deploymentId={rehearsalRunId(deployment)} />
           ))}
         </ul>
       ) : (
@@ -185,20 +110,13 @@ export function SuccessPanel({
       {others.length > 0 && (
         <ul className="overflow-hidden rounded-card border border-line bg-bg1">
           {others.map((o) => (
-            <li
-              key={o.key}
-              className="flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-b-0"
-            >
-              <div className="min-w-0 flex-1"><p className="break-words text-[13px] font-medium text-ink">{splitLabel(o.label).name}</p><p className="mt-1 break-all font-mono text-[12px] text-ink-mute">{o.value}</p></div>
-              {isSimulated(o, simulated) && <Chip>simulated</Chip>}
-              <CopyButton value={o.value} what="the value" label="Copy" />
-            </li>
+            <DeploymentOutputRow key={o.key} output={o} envSimulated={simulated} />
           ))}
         </ul>
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        {healthError && <span className="text-[12px] text-ink-mute">Health unavailable · Open Observe for details.</span>}
+        {(healthError || health?.state === "unavailable") && <span className="text-[12px] text-ink-mute">{health?.message ?? "Health unavailable · Open Observe for details."}</span>}
         {health?.services &&
           Object.entries(health.services).map(([serviceId, h]) => {
             const name = services.find((s) => s.id === serviceId)?.name ?? serviceId;

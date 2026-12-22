@@ -7,6 +7,7 @@
  * selected), what is live there now, the provider and region, the monthly
  * estimate, and the address.
  */
+import { rehearsalRunId } from "@/lib/view/serving-address";
 import { useMemo } from "react";
 import type { Deployment, Environment } from "@/lib/domain/types";
 import { useProjectData } from "@/components/shell/project-context";
@@ -82,7 +83,7 @@ export function useReleaseFacts(deployment: Deployment | null): ReleaseFacts | n
       region: environment?.region ?? connection?.region,
       monthlyUsd: cost?.currentMonthlyUsd,
       costSimulated: Boolean(cost?.simulated ?? isSimulatedProvider(connection?.provider)),
-      address: releaseAddress(deployment.outputs, undefined, envSimulated, deployment.id),
+      address: releaseAddress(deployment.outputs, undefined, envSimulated, rehearsalRunId(deployment)),
       manifest,
       slug: project.slug,
       projectId: project.id,

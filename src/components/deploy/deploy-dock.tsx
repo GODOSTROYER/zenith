@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -11,6 +11,7 @@ import { pendingChangeCount } from "@/components/cost/running-cost-model";
 import { FLAT_FALLBACK_LABEL, SimulatedChip, isSimulatedProvider } from "@/components/cost/cost-provenance";
 import { cx } from "@/lib/format";
 import type { DeploymentStatus } from "@/lib/domain/types";
+import { sourcePreview } from "@/lib/view/env-recovery-compare";
 import { ChangesReview } from "./changes-review";
 import { DeploymentView } from "./live-progress";
 
@@ -45,7 +46,7 @@ export function DeployDock({
   inspectorOpen = false,
   openReview = false,
 }: DeployDockProps) {
-  const { changesets, selectedEnvId, selectedEnv, deployments } = useProjectData();
+  const { project, changesets, selectedEnvId, selectedEnv, deployments } = useProjectData();
   const [view, setView] = useState<View>({ at: "closed" });
   const [landedId, setLandedId] = useState<string | null>(null);
   const autoOpened = useRef("");
@@ -65,13 +66,8 @@ export function DeployDock({
     setView(next);
   }, []);
 
-  /** What this environment is serving right now, for the resting chip. */
-  const liveUrl = useMemo(() => {
-    const latest = deployments.find((d) => d.environmentId === selectedEnvId);
-    if (!latest || latest.status !== "succeeded") return undefined;
-    const url = latest.outputs.find((o) => o.kind === "url");
-      return url && { href: url.value, label: url.label, simulated: url.simulated };
-  }, [deployments, selectedEnvId]);
+  // The resting dock can reopen an exact local rehearsal only, never a provider-supplied public URL.
+  const preview = sourcePreview(deployments.filter(d => d.projectId === project.id), selectedEnv);
 
   // Switching environment is switching subject: start from rest.
   useEffect(() => {
@@ -160,11 +156,9 @@ export function DeployDock({
   );
 
   if (view.at === "closed") {
-    // Nothing pending and nothing running: say what this environment is
-    // serving, so the live address never disappears between deployments.
+    // No pending changes: optionally reopen the local rehearsal.
     if (pending === 0) {
-      if (!liveUrl) return null;
-      const name = liveUrl.label.split(" — ")[0];
+      if (!preview) return null;
       return (
         <div
           ref={(el) => {
@@ -173,22 +167,22 @@ export function DeployDock({
           className={cx(shell, "flex max-w-[880px] justify-center")}
         >
           <a
-            href={liveUrl.href}
+            href={preview}
             target="_blank"
             rel="noreferrer"
-            title={`Open ${name} as ${selectedEnv?.name ?? "this environment"} runs it now`}
+            title="View the recorded rehearsal; no public website is served"
             className={cx(
               "animate-enter inline-flex items-center gap-2.5 rounded-card border border-line bg-bg2 py-2 pr-3 pl-3.5",
               "text-[12.5px] text-ink-mute shadow-overlay transition-colors duration-[120ms]",
               "[transition-timing-function:var(--ease-swift)] hover:border-line-strong hover:text-ink"
             )}
           >
-            <StatusDot status="ok" />
-            {liveUrl.simulated ? "Simulated output" : "Deployment output"}
+            <StatusDot status="info" />
+            Open simulated preview
             <span aria-hidden="true" className="text-ink-faint">
               ·
             </span>
-            <span className="max-w-[220px] truncate font-mono text-ink">{name}</span>
+            <span className="max-w-[220px] truncate font-mono text-ink">{selectedEnv?.name ?? "environment"}</span>
             <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           </a>
         </div>

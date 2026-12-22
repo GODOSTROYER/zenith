@@ -14,6 +14,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { FileCode2, Trash2 } from "lucide-react";
+import { REMOVAL_UNKNOWN, RETAIN_CLOUD_RECORDS } from "@/lib/domain/record-removal";
 import type { Workspace } from "@/lib/domain/types";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -89,7 +90,9 @@ export default function SettingsPage() {
     refresh();
     refreshShell();
   };
-  const deleteGate = gate(role, "project.delete");
+  const removalGate = !data.recordRemoval ? REMOVAL_UNKNOWN :
+    data.recordRemoval.project ? undefined : RETAIN_CLOUD_RECORDS;
+  const deleteGate = gate(role, "project.delete") ?? removalGate;
 
   return (
     <div ref={scrollRoot} className={`product-page ${styles.page}`}>
@@ -142,6 +145,7 @@ export default function SettingsPage() {
             body="Review each environment’s deployed revision, connection, budget, and approval policy."
           />
           <EnvironmentsSection
+            recordRemoval={data.recordRemoval}
             environments={data.environments}
             revisions={data.revisions}
             deployments={boot?.deployments ?? []}
@@ -248,17 +252,14 @@ export default function SettingsPage() {
         <section id="danger" tabIndex={-1} className="space-y-4">
           <SectionHead
             title="Danger zone"
-            body="Permanent record removal. Review the exact impact before confirming."
+            body="Permanent record removal is separate from tearing down infrastructure."
           />
           <Card className="border-err/25">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="min-w-0">
-                <h3 className="text-[14px] text-ink">Delete this project</h3>
+                <h3 className="text-[14px] text-ink">Delete project records</h3>
                 <p className="mt-1 max-w-[62ch] text-[12.5px] text-ink-mute">
-                  Removes {data.project.name}, its environments, revisions, deployment records and
-                  findings from Zenith. Nothing in your cloud or in the sandbox is torn down: if an
-                  environment is running something, it keeps running and Zenith loses the way back
-                  to it. The plan lists the exact counts before you confirm.
+                  {removalGate ?? `Review the local records for ${data.project.name} before deleting them permanently. This is not an archive and does not tear down infrastructure.`}
                 </p>
               </div>
               <Button

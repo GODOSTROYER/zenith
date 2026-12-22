@@ -39,7 +39,8 @@ export default function ObservePage() {
   const deployed = useJson<{ revision: Revision }>(
     env?.deployedRevisionId ? `/api/revisions/${env.deployedRevisionId}` : null
   );
-  const running = deployed.data?.revision;
+  const loaded = deployed.data?.revision;
+  const running = loaded && loaded.id === env?.deployedRevisionId && loaded.projectId === projectId ? loaded : undefined;
 
   /* Alert rules for this environment. One poll, shared by the banner and the
      Alerts section — reading the route also re-evaluates, so what the banner
@@ -85,6 +86,7 @@ export default function ObservePage() {
       <HealthStrip
         key={`health-${env.id}`}
         environmentId={env.id}
+        revisionId={env.deployedRevisionId}
         environmentName={env.name}
         projectId={projectId}
         working={manifest}
@@ -104,11 +106,9 @@ export default function ObservePage() {
           environmentId={env.id}
           working={manifest}
           running={running}
-          runningLoading={deployed.loading}
           runningError={deployed.error}
           deployed={!!env.deployedRevisionId}
-          providerName={providerName}
-          providerIsSandbox={connection?.provider === "sandbox"}
+          revisionId={env.deployedRevisionId}
         />
         <CostCard
           working={manifest}

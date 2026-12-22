@@ -33,6 +33,8 @@ export interface RevisionMeta {
 
 /** Exactly what GET /api/projects/:idOrSlug returns. */
 export interface ProjectPayload {
+  /** Older payloads cannot offer record deletion. Current eligibility is rechecked server-side. */
+  recordRemoval?: import("@/lib/domain/record-removal").RecordRemovalReview;
   project: Project;
   /**
    * Optimistic-concurrency token for the working copy, from

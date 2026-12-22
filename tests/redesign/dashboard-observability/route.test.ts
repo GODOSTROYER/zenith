@@ -213,3 +213,136 @@ describe("redesign dashboard fixture route", () => {
     expect(db().alertOutbox).toEqual([]);
   });
 });
+
+const healthHandler = await import("@/app/api/health/[envId]/route");
+const healthResponse = (id = scope.environmentId, query = "") => healthHandler.GET(
+  new NextRequest("http://localhost/api/health/" + id + "?" + query), { params: Promise.resolve({ envId: id }) },
+);
+const successful = () => ({
+  id: "first-success", projectId: scope.projectId, environmentId: scope.environmentId, revisionId: scope.revisionId,
+  status: "succeeded" as const, steps: [], outputs: [], changeSummary: "Local fixture", estCostDeltaUsd: 0,
+  actor: { type: "user" as const, id: user.id, name: user.name }, createdAt: at(2_000), endedAt: at(1_000),
+});
+const unavailable = { state: "unavailable", source: null, generatedBy: null, simulated: false, services: {} };
+
+describe("per-service runtime health", () => {
+  it("simulates only the local Sandbox's deployed services and labels their provenance", async () => {
+    db().deployments.push(successful());
+    const response = await healthResponse(scope.environmentId, "rev=rev-a");
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toMatchObject({ state: "simulated", source: "local_sandbox", simulated: true,
+      environmentId: scope.environmentId, revisionId: scope.revisionId, provider: { id: "sandbox" },
+      services: { web: { status: "ok", replicasReady: 1 }, api: { status: "ok" } } });
+    expect(body.message).toContain("No running service was measured");
+  });
+
+  it.each(["aws", "localstack", "kubernetes"] as const)("never reports generated health for %s", async provider => {
+    db().deployments.push(successful());
+    db().connections[0].provider = provider;
+    expect(await (await healthResponse()).json()).toMatchObject({ ...unavailable, provider: { id: provider } });
+  });
+
+  it("never turns an absent or foreign connection into the Sandbox", async () => {
+    db().deployments.push(successful());
+    for (const connectionId of ["missing", "conn-ws-b"]) {
+      db().environments[0].connectionId = connectionId;
+      expect(await (await healthResponse()).json()).toMatchObject({ ...unavailable, provider: { id: "unknown" } });
+    }
+  });
+
+  it("refuses stale/missing deployments and distinguishes no revision from no reader", async () => {
+    expect(await (await healthResponse()).json()).toMatchObject(unavailable);
+    db().deployments.push({ ...successful(), revisionId: "old-revision" });
+    expect(await (await healthResponse()).json()).toMatchObject(unavailable);
+    db().environments[0].deployedRevisionId = undefined;
+    expect(await (await healthResponse()).json()).toMatchObject({ ...unavailable, state: "not_deployed", revisionId: null });
+  });
+
+  it("checks ID and revision before computing health", async () => {
+    db().deployments.push(successful());
+    expect((await healthResponse("sandbox-b")).status).toBe(404);
+    expect((await healthResponse("missing")).status).toBe(404);
+    expect((await healthResponse(scope.environmentId, "rev=old")).status).toBe(409);
+    expect((await healthResponse(scope.environmentId, "rev=rev-a&rev=old")).status).toBe(400);
+    db().environments[0].deployedRevisionId = "rev-b";
+    expect(await (await healthResponse()).json()).toMatchObject(unavailable);
+  });
+
+  it("never uses the sandbox fixture or simulator for AWS placement, even on a sandbox connection", async () => {
+    await write(); db().deployments.push(successful());
+    db().environments[0].target = { provider: "aws", region: "us-east-1", selectedAt: at() };
+    expect(await (await healthResponse()).json()).toMatchObject(unavailable);
+    expect(await read()).toMatchObject({ state: "unconfigured", source: null });
+    delete db().environments[0].target;
+    db().revisions[0].manifest = { ...manifest(), version: 2, nodePlacement: { web: { provider: "aws", region: "us-east-1" } } };
+    expect(await (await healthResponse()).json()).toMatchObject(unavailable);
+    expect(await read()).toMatchObject({ state: "unconfigured", source: null });
+  });
+
+  it("explicitly excludes serverless, hosted and Supabase, even when local flags were left on", async () => {
+    await write(); db().deployments.push(successful());
+    for (const name of ["ZENITH_SERVERLESS", "ZENITH_HOSTED_MODE", "NEXT_PUBLIC_SUPABASE_URL"]) {
+      vi.stubEnv(name, "1");
+      expect(await (await healthResponse()).json()).toMatchObject(unavailable);
+      expect(await read()).toMatchObject({ state: "unconfigured", source: null });
+      vi.stubEnv(name, "");
+    }
+    const { explicitLocalDemo } = await import("@/lib/observability/local-sandbox");
+    vi.stubEnv("ZENITH_BETA_PROFILE", "aws-private");
+    expect(explicitLocalDemo()).toBe(false);
+    vi.stubEnv("ZENITH_BETA_PROFILE", "off");
+    vi.stubEnv("NODE_ENV", "production");
+    expect(explicitLocalDemo()).toBe(false);
+  });
+});
+
+const legacyLogs = await import("@/app/api/logs/[envId]/[serviceId]/route");
+const logRequest = (envId = scope.environmentId, serviceId = "web", rev = scope.revisionId) =>
+  legacyLogs.GET(new NextRequest("http://localhost/api/logs/" + envId + "/" + serviceId + "?rev=" + rev),
+    { params: Promise.resolve({ envId, serviceId }) });
+describe("legacy log stream", () => {
+  it("finishes cleanly without source lines for AWS, Supabase, unowned services and stale revisions", async () => {
+    db().deployments.push(successful());
+    const assertNoLines = async (response: Response) => {
+      expect(response.status).toBe(200); const stream = await response.text();
+      expect(stream).toContain("event: unavailable"); expect(stream).toContain("event: done");
+      expect(stream).toContain('"source":null'); expect(stream).not.toContain("event: log");
+    };
+    db().connections[0].provider = "aws";
+    await assertNoLines(await logRequest());
+    db().connections[0].provider = "sandbox";
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://fixture.invalid");
+    await assertNoLines(await logRequest());
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
+    await assertNoLines(await logRequest(scope.environmentId, "not-deployed"));
+    await assertNoLines(await logRequest(scope.environmentId, "web", "old-revision"));
+    expect((await logRequest("sandbox-b")).status).toBe(404);
+  });
+
+  it("labels the local stream and stops it if the connection switches to AWS", async () => {
+    db().deployments.push({ ...successful(), createdAt: at(100_000), endedAt: at(80_000) });
+    const response = await logRequest();
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder(); let frames = "";
+    try {
+      while (!frames.includes("event: log")) {
+        const next = await reader.read();
+        if (next.done) break;
+        frames += decoder.decode(next.value);
+      }
+      expect(frames).toContain('"simulated":true');
+      expect(frames).toContain('"revisionId":"rev-a"'); expect(frames).toContain('"serviceId":"web"');
+      db().connections[0].provider = "aws";
+      let final = "";
+      while (true) {
+        const next = await reader.read();
+        if (next.done) break;
+        final += decoder.decode(next.value);
+      }
+      // Previously enqueued local frames may be buffered; the denial must be terminal.
+      expect(final).toContain("The log source or deployed revision changed.");
+      expect(final.split("event: error").at(-1)).not.toContain("event: log");
+    } finally { await reader.cancel(); }
+  });
+});

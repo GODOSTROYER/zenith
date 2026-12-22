@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { q, revisionManifestAsync } from "@/lib/db/store";
 import { ApiError, requireWorkspace, route, scopedEnvironment } from "@/lib/server/context";
+import { isLocalSandboxScope } from "@/lib/observability/local-sandbox";
 import { dashboardLogs, dashboardMetrics, readDashboardFixture } from "@/lib/observability/dashboard-local";
 import type { DashboardLogsResponse, DashboardMetricsResponse } from "@/lib/view/dashboard-observability";
 import { runningNodes } from "@/lib/view/project-views-model";
@@ -40,8 +41,7 @@ export const GET = route<{ id: string }>({ workspaceRole: "viewer" }, async (req
   const scope = { workspaceId: workspace.id, projectId: environment.projectId, environmentId: environment.id, revisionId: revision.id };
   const allowed = query.service ? [query.service] : services;
   const connection = q.connection(environment.connectionId);
-  const source = await readDashboardFixture(scope, environment.class === "sandbox" &&
-    connection?.workspaceId === workspace.id && connection.provider === "sandbox");
+  const source = await readDashboardFixture(scope, isLocalSandboxScope(workspace.id, environment, connection, manifest));
   const now = Date.now();
   return query.kind === "metrics"
     ? dashboardMetrics(scope, allowed, query.service ?? null, query.range, source, now)

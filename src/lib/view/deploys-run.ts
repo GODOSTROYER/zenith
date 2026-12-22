@@ -19,6 +19,7 @@
  */
 import type { Deployment, DeploymentStep, Output } from "@/lib/domain/types";
 import { roleReaches, type WorkspaceRole } from "@/lib/domain/roles";
+import { rehearsalPreviewHref } from "./serving-address";
 import { deployPhases, type DeployPhaseKey } from "./deploy-phases";
 import type { ManifestGraph } from "./manifest-shape";
 
@@ -109,12 +110,10 @@ export function releaseAddress(
     const host = prettyOf(url);
     const simulated = url.simulated ?? envSimulated ?? false;
     // Same-origin preview owned by this run and service only. Never treat application output as a link.
-    const segment = /^[a-zA-Z0-9_-]+$/;
-    const preview = deploymentId && segment.test(deploymentId) && url.targetId && segment.test(url.targetId)
-      ? `/preview/${deploymentId}/${url.targetId}` : undefined;
+    const preview = rehearsalPreviewHref(url, deploymentId);
     return {
       host,
-      ...(simulated && url.kind === "url" && preview && url.value === preview ? { previewHref: preview } : {}),
+      ...(preview ? { previewHref: preview } : {}),
       simulated,
       source: "output",
     };

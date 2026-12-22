@@ -6,9 +6,7 @@
  * Real: the environment, its running services (deployed revision), and the
  * revision markers (succeeded deployments of this environment from
  * `GET /api/environments/:id/deployments`, placed at their real `endedAt`).
- * Example data: every figure and the series (`metrics.current`,
- * `metrics.series`) — Product A measures nothing yet, so the region carries
- * the example-data chip.
+ * Only scoped telemetry is shown. Unconfigured, stale, or failed reads have no value.
  */
 import Link from "next/link";
 import { useCallback, useMemo } from "react";

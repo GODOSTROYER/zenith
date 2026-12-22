@@ -27,6 +27,7 @@ import { Step, StepList } from "@/components/ui/step-list";
 import { useShell } from "@/components/shell/shell-context";
 import { roleAllows, roleReason, useRequiredRole } from "@/components/deploy/caller-role";
 import { ActionConfirm, ErrorNote } from "@/components/screens/shared";
+import { rehearsalRunId } from "@/lib/view/serving-address";
 import { OutputRow } from "./output-row";
 import { ImpactStats, useImpactHeadline } from "./impact-stats";
 import { buildProjectHref } from "@/components/shell/use-project-href";
@@ -364,7 +365,7 @@ export function DeploymentDetail({
         >
           <ul>
             {dep.outputs.map((o) => (
-              <OutputRow key={o.key} output={o} envSimulated={envSimulated} />
+              <OutputRow key={o.key} output={o} envSimulated={envSimulated} deploymentId={rehearsalRunId(dep)} />
             ))}
           </ul>
         </Card>

@@ -155,12 +155,12 @@ export const PUBLIC_PATHS = [
   "/api/hosted/policy",
 ] as const;
 
-/**
- * The one public page under /preview: the sandbox activation page you land on
- * from a deploy's URL. The whole prefix used to be public, so any future route
- * under it would have been born unauthenticated.
- */
-const PREVIEW_PAGE = /^\/preview\/[^/]+\/[^/]+$/;
+/** Local file demos alone may open a recorded preview without a signed-in member. */
+export function publicDemoPreviewsEnabled(): boolean {
+  return authMode() === "demo" && (!process.env.ZENITH_STORE || process.env.ZENITH_STORE === "file") &&
+    (!process.env.ZENITH_HOSTED_MODE || process.env.ZENITH_HOSTED_MODE === "0");
+}
+const PREVIEW_PAGE = /^\/preview\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/;
 
 /**
  * Background-work routes authenticate with a bearer secret, not a session:
@@ -180,7 +180,7 @@ export function isPublicPath(pathname: string): boolean {
     pathname === "/privacy" ||
     pathname === "/terms" ||
     PUBLIC_PATHS.some((p) => pathname === p || (p !== "/" && pathname.startsWith(`${p}/`))) ||
-    PREVIEW_PAGE.test(pathname) ||
+    (PREVIEW_PAGE.test(pathname) && publicDemoPreviewsEnabled()) ||
     pathname.startsWith(INTERNAL_PREFIX)
   );
 }

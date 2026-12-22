@@ -46,7 +46,7 @@ export function TeamAccessScreen() {
       : !data || !boot ? <TeamMembersSkeleton/> : <>
         <TeamMembers rows={visible} invites={pending} showInvites={data.canManageMembers} activity={activity.data} activityLoading={activity.loading} now={now} onOpen={open}
           emptyMembers={<div className="py-8 text-sm text-ink-mute">{search ? "No teammates match your search." : "No members yet."}</div>}/>
-        {sheet?.kind === "invite" && data.canManageMembers && <InviteSheet open data={data} environments={boot.environments} onClose={close} onCreated={reload}/>}
+        {sheet?.kind === "invite" && data.canManageMembers && <InviteSheet open privateBeta={boot.awsPrivateBeta} data={data} environments={boot.environments} onClose={close} onCreated={reload}/>}
         {member && <ManageAccessSheet key={member.member.id} row={member} data={data} environments={boot.environments} close={close} refresh={reload}/>}
         {invite && data.canManageMembers && <PendingAccessSheet key={invite.invite.id} row={invite} workspaceId={data.workspace.id} close={close} refresh={reload}/>}
         {(unavailable || sheet?.kind==="invite"&&!data.canManageMembers) && <div role="status" className="mt-6 rounded-card border border-line p-4">That access record is unavailable. <Button variant="link" onClick={close}>Back to members</Button></div>}

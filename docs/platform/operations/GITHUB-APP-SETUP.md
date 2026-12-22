@@ -148,8 +148,45 @@ changes only the containers you name). This snippet is not part of the checked-i
 
 ### Self-hosted installation tool
 
-The generated installation (`deploy/self-hosted/compose.yml`, `scripts/deploy/installation.mjs`) does not accept the
-GitHub App fields yet. Installations made with it report the App as not configured.
+For a **production installation on a native, rootful Linux Docker host**, add the following optional
+top-level object to the private input JSON **before** running `prepare`. The two IDs are public;
+replace these examples with the IDs of your GitHub App (not the Supabase OAuth App):
+
+```json
+"githubApp": { "appId": "12345", "clientId": "Iv1.0123456789abcdef" }
+```
+
+Omitting the object keeps the installation public-repos-only. Do not put secret values, source paths, or
+`ZENITH_GITHUB_APP_*` environment overrides in JSON. `prepare` makes an empty, installer-owned 0700
+`<private-installation>/github-app-files/` directory. **Do not run `prepare` over an existing installation**;
+re-preparing generates new platform keys. For an existing installation, preserve its private configuration and
+keyring and plan a separately reviewed configuration migration.
+
+Place these *regular files* in that directory on the actual Docker host. Provision them from a secure source
+(e.g. `sudo install -o 1001 -g 1001 -m 0400 /secure/source /private/install/github-app-files/api-app.pem`).
+Keep the directory owned by the installer, mode 0700. Files must be mode 0400 or 0600; no links. Use independent
+copies of the *same* GitHub App private key, not hard links or a second unrelated key.
+
+| Host filename | Numeric owner | Where it is used |
+|---|---:|---|
+| `api-app.pem` | 1001 | API: same App RSA key as worker |
+| `api-client-secret` | 1001 | API: OAuth exchange only |
+| `api-webhook-secret` | 1001 | API: webhook verification only |
+| `worker-app.pem` | 10001 | Worker: read scoped repository content |
+
+An additional worker prepared via `prepare --join` has its own directory and needs only `worker-app.pem`.
+The generated API env includes the exact public origin. The generated `github-app.compose.json` mounts only
+the required **individual files** read-only beneath a service-owned 0700 tmpfs; no secret directory, credential
+bytes or web-only secrets go to workers, and nothing goes to the migrator. Run `preflight` and then
+`compose-check` against the private installation directory, and include the generated overlay in the
+approved start command, as returned by `composeArgs()`. With this option, it pins the local
+`unix:///var/run/docker.sock` rather than a remote context. Rootless/user-namespace-remapped or remote Docker
+is not validated by this installer. Individual file binds pin the mounted inode: after an operator rotates a
+credential, run preflight and **recreate** the affected containers; a simple process restart may keep the old file.
+
+Preflight only checks host metadata. It does **not** check that the App key matches GitHub, that the webhook
+content is valid, or that private import/revocation works. Verify selected-repo install, import, and removal
+separately with an approved App and test repository.
 
 ## 4. Set the environment
 

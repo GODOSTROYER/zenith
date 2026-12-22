@@ -22,6 +22,8 @@ import {
   type Project,
 } from "@/lib/domain/types";
 import { providerRegistry } from "@/lib/providers/types";
+import { RETAIN_CLOUD_RECORDS } from "@/lib/domain/record-removal";
+import { recordRemovalBlock, recordRemovalReview } from "@/lib/server/record-removal";
 import { slugify, uniqueName } from "@/lib/importers/types";
 import { fmtUsd } from "@/lib/format";
 import { MANAGEMENT_MODES } from "@/lib/domain/management-modes";
@@ -754,14 +756,17 @@ async function envDelete(ctx: ActionContext, input: DeleteEnv) {
   const siblings = q.environmentsOf(project.id).filter((e) => e.id !== env.id);
   const deployments = q.deploymentsOf(env.id);
   const live = liveRevision(env);
-  const busy = await environmentBusy(ctx, env.id);
+  const nonLocal = !recordRemovalReview(project, [env]).environments[env.id];
+  const busy = nonLocal ? undefined : await environmentBusy(ctx, env.id);
 
   let blocked: string | undefined;
-  if (busy)
+  if (nonLocal) blocked = RETAIN_CLOUD_RECORDS;
+  else if (busy)
     blocked = busy.status === "authority_unavailable"
       ? activityUnavailableMessage
       : `A deployment is ${busy.status} on ${env.name}. Wait for it to finish, or cancel it on the Deploys page, then delete the environment.`;
-  else if (siblings.length === 0)
+  else blocked = await recordRemovalBlock(project, [env], env.id);
+  if (!blocked && siblings.length === 0)
     blocked = `${env.name} is the only environment in ${project.name}, and every project screen needs one. Create another environment first, or delete the whole project in Settings → Danger zone.`;
 
   const details = [

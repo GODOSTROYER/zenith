@@ -70,6 +70,34 @@ describe("Source activity GitHub fixture", () => {
     expect(button("Simulate App authorization")).toBeUndefined();
   });
 
+  it("shows a retry, not a new connection prompt, when an existing source cannot be read", async () => {
+    state.api.mockRejectedValueOnce(new Error("internal upstream error"));
+    await act(async () => root.render(<SourceView />));
+    expect(host.textContent).toContain("Repository could not be loaded");
+    expect(host.textContent).not.toContain("No repository connected");
+    expect(host.textContent).not.toContain("internal upstream error");
+    expect(host.querySelector('a[href*="/setup/github"]')).toBeNull();
+
+    await act(async () => button("Retry")?.click());
+    expect(state.api).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain("real-project/binding");
+  });
+
+  it("does not interpret a malformed response as a disconnected repository", async () => {
+    state.api.mockResolvedValueOnce({});
+    await act(async () => root.render(<SourceView />));
+    expect(host.textContent).toContain("Repository could not be loaded");
+    expect(host.textContent).not.toContain("Connect a repository");
+  });
+
+  it("only offers connection when the server successfully confirms no source", async () => {
+    state.api.mockResolvedValueOnce({ source: null });
+    await act(async () => root.render(<SourceView />));
+    expect(host.textContent).toContain("No repository connected");
+    expect(host.querySelector('a[href*="/setup/github"]')?.textContent?.trim()).toBe("Connect a repository");
+    expect(button("Retry")).toBeUndefined();
+  });
+
   it("does not invent live data or a retry from an old delivery URL", () => {
     act(() => root.render(<DeliveryView />));
     expect(host.textContent).toContain("No live delivery to show");

@@ -70,6 +70,8 @@ interface DestinationBase {
 
 export interface WorkspaceDestination extends DestinationBase {
   href: string;
+  /** Other paths whose descendants belong to this entry. */
+  sectionAliases?: readonly string[];
   seg?: undefined;
 }
 
@@ -128,7 +130,7 @@ export const SETTINGS_NAV: readonly DestinationGroup[] = [
     id: "platform",
     label: "Platform",
     items: [
-      { id: "operations", label: "Operations", href: "/platform", icon: Gauge, match: ["/platform", "/platform/operations", "/platform/deployments"], description: "Running and recent platform operations" },
+      { id: "operations", label: "Operations", href: "/platform", icon: Gauge, match: "exact", sectionAliases: ["/platform/operations", "/platform/deployments"], description: "Running and recent platform operations" },
       { id: "environments", label: "Environments", href: "/platform/environments", icon: Layers, match: "section", description: "Every environment in the workspace" },
       { id: "readiness", label: "Readiness", href: "/platform/readiness", icon: ClipboardCheck, match: "section", description: "Checks before production" },
       { id: "runbooks", label: "Runbooks", href: "/platform/runbooks", icon: ScrollText, match: "section", description: "Saved operational procedures" },
@@ -242,6 +244,7 @@ export function isActive(pathname: string | null | undefined, entry: Destination
   let own: string;
   let resolve: (target: string) => string;
   if (entry.href !== undefined) {
+    if (entry.sectionAliases?.some((alias) => underPath(path, alias))) return true;
     own = cleanPath(entry.href);
     resolve = (target) => cleanPath(target);
   } else {

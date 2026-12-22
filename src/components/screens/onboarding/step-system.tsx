@@ -22,6 +22,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorNote } from "../shared";
 import { ImportReportView } from "../import-report";
+import { GithubProjectEntry } from "./github-project-entry";
 import type { BlueprintCard, Bootstrap, ProviderChoice } from "./types";
 
 type Mode = "blueprint" | "import" | "blank";
@@ -86,8 +87,9 @@ export interface StepSystemProps {
   /** An explicit choice is required; there is no implicit sandbox fallback. */
   choice: ProviderChoice;
   boot: Bootstrap;
+  selectedProjectId?: string;
   onBack: () => void;
-  onCreated: (slug: string, message: string, projectId?: string) => void;
+  onCreated: (slug: string, message: string, projectId: string) => void;
 }
 
 export function StepSystem({
@@ -95,6 +97,7 @@ export function StepSystem({
   sampleCompose,
   choice,
   boot,
+  selectedProjectId,
   onBack,
   onCreated,
 }: StepSystemProps) {
@@ -106,7 +109,7 @@ export function StepSystem({
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [review, setReview] = useState<{ report: ImportReport; slug: string; summary: string; projectId?: string }>();
+  const [review, setReview] = useState<{ report: ImportReport; slug: string; summary: string; projectId: string }>();
   /** the usable connection, once this step has one */
   const [connectionId, setConnectionId] = useState(choice?.connectionId);
   /** created, but preflight did not pass — retrying re-checks it, never duplicates it */
@@ -317,8 +320,15 @@ export function StepSystem({
         Start with a blueprint, import your configuration, or begin with an empty system.
         This creates an editable manifest and an environment using {choice.displayName}. Nothing is deployed.
       </p>
-      <Link href="/platform/coding-agent" className="inline-block text-[13px] text-signal hover:underline">Start from a GitHub repository with Gimbal →</Link>
-      {choice.providerId === "aws" && <p className="text-sm text-warn">AWS Preview supports plans and Terraform export only. Zenith never calls or applies changes to AWS. No credentials or IAM setup are needed.</p>}
+      <GithubProjectEntry
+        boot={boot}
+        projectId={selectedProjectId}
+        blockedReason={!recovered ? "Restoring your saved setup…"
+          : busy ? "Wait for this setup to finish."
+          : uncertain || pendingProject ? "Review your saved attempt below before starting another import." : undefined}
+        hasUnsavedInput={Boolean(name.trim() || source.trim())}
+      />
+      {choice.providerId === "aws" && <p className="text-sm text-warn">AWS Preview supports plans and Terraform export only. This preview does not call AWS or apply changes. No credentials or IAM setup are needed.</p>}
       {choice.providerId === "localstack" && <p className="text-sm text-ink-mute">LocalStack supports real local S3 and SQS operations. The Local resources blueprint is a supported starting point. Application services, routes and other emulated behavior remain simulated; a successful connection check does not verify application support.</p>}
       {pendingProject?.slug && <div className="rounded-card border border-line bg-bg1 p-4 text-sm text-ink-mute"><p>Your project is already saved. Retrying an interrupted import uses this same project. If you refreshed, choose or paste the file again; its contents are never stored in browser storage.</p><Link href={`/p/${encodeURIComponent(pendingProject.slug)}`} className="mt-2 inline-block text-signal underline">Open the saved project</Link></div>}
       {uncertain && <div className="space-y-3 rounded-card border border-line bg-bg1 p-4 text-sm text-ink-mute"><p>The previous creation did not return a complete response. Check your projects before starting again, so you do not create duplicates.</p><Link href="/overview" className="block text-signal underline">Review projects in overview</Link><Button size="sm" variant="quiet" onClick={() => { clearRecovery(); setUncertain(false); }}>I checked — discard this saved attempt</Button><p className="text-xs text-ink-faint">This forgets starter progress only. It does not remove any saved project or connection.</p></div>}

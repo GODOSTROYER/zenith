@@ -6,11 +6,18 @@ import { ArrowUpRight, Menu, X } from "lucide-react";
 import { OrbitMark, Wordmark } from "@/components/shell/wordmark";
 import { GlassCta, LandingCta } from "./landing-cta";
 import type { Cta } from "./cta";
-import { CHAPTERS } from "./landing-state";
 import { useHeaderState } from "./landing-motion";
 import { GLASS, useLiquidGlass } from "./liquid-glass";
 
-const LINKS = CHAPTERS.filter((c) => c.nav).map((c) => ({ href: `#${c.id}`, label: c.nav as string }));
+/** V2 body sections (ids from the exported body). */
+const LINKS = [
+  { href: "#overview", label: "System" },
+  { href: "#plan-first", label: "Plan" },
+  { href: "#navigator", label: "Navigator" },
+  { href: "#observe", label: "Observe" },
+  { href: "#cloud", label: "Cloud" },
+  { href: "#pricing", label: "Pricing" },
+];
 
 /** A floating liquid-glass capsule; its text follows whatever it floats over (`data-tone`). */
 export function LandingHeader({ cta }: { cta: Cta }) {
@@ -40,7 +47,7 @@ export function LandingHeader({ cta }: { cta: Cta }) {
         <div className="zenith-header-actions">
           {cta.signedIn ? <LandingCta cta={cta} className="zenith-header-cta" /> : <>
             <Link href="/login" className={`zenith-cta zenith-header-cta${visitorWaitlist ? " zenith-header-sign-in" : ""}`}>Sign in<ArrowUpRight size={18} aria-hidden="true" /></Link>
-            {visitorWaitlist && <GlassCta cta={{ ...cta, label: "Join waitlist" }} className="zenith-header-cta zenith-mobile-waitlist" onClick={() => setOpen(false)} />}
+            {visitorWaitlist && <GlassCta cta={{ ...cta, label: cta.waitlistDialog === false ? cta.label : "Join waitlist" }} className="zenith-header-cta zenith-mobile-waitlist" onClick={() => setOpen(false)} />}
           </>}
           <button ref={menuButton} type="button" className="zenith-icon-button zenith-menu-button" aria-expanded={open} aria-controls="zenith-mobile-nav" aria-label={open ? "Close navigation" : "Open navigation"} onClick={() => setOpen(!open)}>{open ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}</button>
         </div>

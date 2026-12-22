@@ -93,12 +93,11 @@ describe("activeEntry", () => {
     expect(activeEntry("/platform/plugins", SETTINGS_PAGES)?.id).toBe("plugins");
     expect(activeEntry("/platform", SETTINGS_PAGES)?.id).toBe("operations");
     expect(activeEntry("/platform/operations/op_1", SETTINGS_PAGES)?.id).toBe("operations");
+    expect(activeEntry("/platform/deployments/dep_1", SETTINGS_PAGES)?.id).toBe("operations");
+    expect(activeEntry("/platform/deployments-stale", SETTINGS_PAGES)).toBeUndefined();
   });
 
-  // BUG (destinations.ts:131): Operations lists "/platform" as a section, so it
-  // is active on every /platform/** route and, coming first, wins over the real
-  // page. Flip to `it` once Operations matches "/platform" exactly.
-  it.fails("selects the Platform page itself, not Operations, on a Platform sub-page", () => {
+  it("selects the Platform page itself, not Operations, on a Platform sub-page", () => {
     expect(activeEntry("/platform/environments", SETTINGS_PAGES)?.id).toBe("environments");
     expect(activeEntry("/platform/runners", SETTINGS_PAGES)?.id).toBe("runners");
     expect(activeEntry("/platform/coding-agent", SETTINGS_PAGES)?.id).toBe("repository-analysis");

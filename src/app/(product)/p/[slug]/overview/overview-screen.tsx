@@ -11,11 +11,12 @@
  */
 import Link from "next/link";
 import { useMemo } from "react";
-import { Activity, ChevronRight, ExternalLink, UserRound } from "lucide-react";
+import { Activity, ChevronRight, UserRound } from "lucide-react";
 import { PageLayout, TwoColumn } from "@/components/flow/page-layout";
 import { PageHeader } from "@/components/screens/page-header";
 import { ErrorNote } from "@/components/screens/shared";
-import { SimulatedChip } from "@/components/screens/badges";
+import { isDeploymentRehearsal } from "@/lib/view/deployment-result";
+import { addressStateLabel } from "@/lib/view/serving-address";
 import { useDashboardMetric } from "@/lib/client/dashboard-observability";
 import { useProjectHref } from "@/components/shell/use-project-href";
 import { Button } from "@/components/ui/button";
@@ -55,16 +56,17 @@ export function OverviewScreen() {
   const alerts = useProjectAlerts(projectId, env?.id);
 
   const outputs = runningOutputs(latestDeployment, running?.id);
+  const rehearsal = !!latestDeployment && !!outputs && isDeploymentRehearsal(latestDeployment, sys.provider.id);
   const manifest = running?.manifest;
-  const domain = manifest ? primaryDomain(manifest, outputs) : null;
+  const domain = manifest ? primaryDomain(manifest, outputs, rehearsal) : null;
   const changeset = env ? data.changesets[env.id] : undefined;
   const breakdown = useMemo(
     () => (running ? deployedCostBreakdown(changeset, running.manifest) : undefined),
     [changeset, running]
   );
   const rows = useMemo(
-    () => (manifest ? overviewRows(manifest, sys.nodes, { outputs, breakdown }) : []),
-    [manifest, sys.nodes, outputs, breakdown]
+    () => (manifest ? overviewRows(manifest, sys.nodes, { outputs, breakdown, rehearsal }) : []),
+    [manifest, sys.nodes, outputs, breakdown, rehearsal]
   );
   const healthSimulated = Object.values(sys.statuses).some((s) => s.simulated);
   const notice = env && latestAlertNotice(alerts.data?.recent ?? [], { projectId, environmentId: env.id }, alerts.data?.evaluatedAt ?? sys.now);
@@ -86,25 +88,16 @@ export function OverviewScreen() {
       <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
     </Link>
   );
-  const domainLink = domain && (
-    <span className="inline-flex items-center gap-2">
-      <a
-        href={domain.url}
-        target="_blank"
-        rel="noreferrer noopener"
-        className="inline-flex items-center gap-1.5 text-signal-text hover:underline underline-offset-4"
-      >
-        {domain.host}
-        <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
-        <span className="sr-only">(opens in a new tab)</span>
-      </a>
-      {domain.simulated && <SimulatedChip title="This address was invented by the simulated provider." />}
+  const domainStatus = domain && (
+    <span className="inline-flex flex-wrap items-center gap-x-2">
+      <span className="break-all font-mono text-ink">{domain.host}</span>
+      <span className="text-[12px] text-ink-mute">{addressStateLabel[domain.state]}</span>
     </span>
   );
   const header = (
     <PageHeader
       title="Overview"
-      meta={sys.deployed ? [alertLink, domainLink] : env ? [`${env.name} · not deployed`] : undefined}
+      meta={sys.deployed ? [alertLink, domainStatus] : env ? [`${env.name} · not deployed`] : undefined}
       actions={
         <>
           <QuietLink href="/workspace/team" icon={<UserRound aria-hidden="true" className="h-4 w-4" />} className="max-sm:hidden">

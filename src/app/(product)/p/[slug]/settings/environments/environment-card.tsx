@@ -6,7 +6,7 @@
  */
 import { useState } from "react";
 import { Copy, Pencil, Trash2 } from "lucide-react";
-import { useJson } from "@/lib/client/api";
+import { useEnvironmentHealth } from "@/lib/client/environment-health";
 import type { Role } from "@/lib/actions/core";
 import type { CloudConnection, Deployment, Environment } from "@/lib/domain/types";
 import { canReviewSandboxPreview, MAX_PREVIEW_REVIEW_HOURS, storedPreviewReviewAt } from "@/lib/domain/preview-review";
@@ -25,18 +25,11 @@ import { TimeAgo } from "@/components/ui/time-ago";
 import { useExternalValue } from "@/components/ui/use-external-value";
 import type { RevisionMeta } from "@/components/screens/project-data";
 import { ErrorNote, envTone } from "@/components/screens/shared";
+import { REMOVAL_UNKNOWN, RETAIN_CLOUD_RECORDS } from "@/lib/domain/record-removal";
 import { useGate } from "../access";
 import { CONN_DOT, unusableReason, type ProviderInfo } from "../shared";
 import type { Pending } from "./index";
 import { CloneForm, MoveForm, RenameForm } from "./environment-forms";
-
-/** `/api/health/:envId` — synthetic for every provider, and says so. */
-interface HealthPayload {
-  simulated: boolean;
-  provider: { id: string; displayName: string };
-  generatedBy: string;
-  services: Record<string, { status: "ok" | "degraded"; reason: string }>;
-}
 
 const BUDGET_MIN = 1;
 const BUDGET_MAX = 1_000_000;
@@ -51,6 +44,7 @@ export interface EnvironmentCardProps {
   connectionsLoaded: boolean;
   revision: RevisionMeta | undefined;
   deployment: Deployment | undefined;
+  canReviewRemoval?: boolean;
   onlyOne: boolean;
   role: Role | null | undefined;
   onPending: (p: Pending) => void;
@@ -65,6 +59,7 @@ export function EnvironmentCard({
   revision,
   deployment,
   onlyOne,
+  canReviewRemoval,
   role,
   onPending,
 }: EnvironmentCardProps) {
@@ -90,6 +85,8 @@ export function EnvironmentCard({
   const isProd = env.class === "production";
   const unusable = connection ? unusableReason(connection, providerById) : undefined;
 
+  const deleteGate = gate(role, "env.delete") ?? (canReviewRemoval === undefined ? REMOVAL_UNKNOWN :
+    !canReviewRemoval ? RETAIN_CLOUD_RECORDS : onlyOne ? "Every project needs an environment. This is the only one." : undefined);
   const budgetGate = gate(role, "env.setBudget");
   const policyGate = gate(role, "env.updatePolicies");
   const lifetimeGate = gate(role, "env.setLifetime");
@@ -153,11 +150,8 @@ export function EnvironmentCard({
             size="sm"
             variant="ghost"
             icon={<Trash2 className="h-3.5 w-3.5" />}
-            disabled={!!gate(role, "env.delete") || onlyOne}
-            disabledReason={
-              gate(role, "env.delete") ??
-              "This is the only environment in the project, and every project screen needs one. Create another first, or delete the project in Danger zone."
-            }
+            disabled={!!deleteGate}
+            disabledReason={deleteGate}
             onClick={() => onPending({ kind: "delete", env })}
           >
             Delete
@@ -404,9 +398,7 @@ function DeployedState({
 }) {
   // Keyed by the live revision: health is computed from it, so when a deploy
   // elsewhere moves the environment, the URL changes and this refetches.
-  const health = useJson<HealthPayload>(
-    env.deployedRevisionId ? `/api/health/${env.id}?rev=${env.deployedRevisionId}` : null
-  );
+  const health = useEnvironmentHealth(env.id, env.deployedRevisionId, 0);
   // Only the deployment that put the live revision there can date it.
   const landed =
     deployment && deployment.revisionId === env.deployedRevisionId ? deployment : undefined;
@@ -457,13 +449,11 @@ function DeployedState({
                 <Chip tone={ok === services.length ? "ok" : "warn"}>
                   {ok}/{services.length} services ok
                 </Chip>
-                <Chip tone="info" title={health.data?.generatedBy}>
-                  simulated
-                </Chip>
+                {health.data?.simulated && <Chip tone="info" title={health.data.generatedBy ?? undefined}>simulated</Chip>}
               </>
             ) : (
               <span className="text-[12.5px] text-ink-mute">
-                The deployed revision has no managed services to report health for.
+                {health.data?.state === "simulated" ? "The deployed revision has no managed services to report health for." : health.data?.message ?? "Runtime health is unknown."}
               </span>
             )}
           </div>

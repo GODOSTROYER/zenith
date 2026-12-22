@@ -18,6 +18,7 @@ import {
   allEmails,
   emailProblem,
 } from "@/components/workspace/invite-email-field";
+import { InviteAdmissionNote } from "@/components/workspace/invite-admission-note";
 import { InviteLinkList, type CreatedInvite, type FailedInvite } from "@/components/workspace/invite-link-list";
 import { TeamDeployAccess } from "@/components/workspace/team-deploy-access";
 import { TeamRolePicker } from "@/components/workspace/team-role-picker";
@@ -25,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 
 export interface InviteSheetProps {
+  privateBeta?: boolean;
   open: boolean;
   onClose: () => void;
   data: SharingPayload;
@@ -45,7 +47,7 @@ export function takenEmails(data: Pick<SharingPayload, "members" | "invites">): 
   return taken;
 }
 
-export function InviteSheet({ open, onClose, data, environments, onCreated }: InviteSheetProps) {
+export function InviteSheet({ privateBeta, open, onClose, data, environments, onCreated }: InviteSheetProps) {
   const workspaceId = data.workspace.id;
   const [emails, setEmails] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
@@ -181,8 +183,9 @@ export function InviteSheet({ open, onClose, data, environments, onCreated }: In
             <h3 className="text-[15px] font-semibold text-ink">All projects</h3>
             <p className="mt-1 text-[14px] leading-5 text-ink-mute">
               Once accepted, each invitation grants access to every project in {data.workspace.name}.
-              Zenith creates links for you to share; no email is sent.
+              Zenith creates seven-day links for you to share; no email is sent.
             </p>
+            <InviteAdmissionNote privateBeta={privateBeta} />
           </div>
 
           <TeamRolePicker

@@ -48,7 +48,7 @@ describe("07 overview selectors", () => {
   it("picks the first service with an address as the domain, preferring provider outputs", () => {
     expect(primaryDomain(manifest)?.host).toBe("atlas.zenith.app");
     const outputs = [{ kind: "url", value: "https://web--staging.sandbox.dev", targetId: "web", simulated: true }] as never[];
-    expect(primaryDomain(manifest, outputs)).toMatchObject({ host: "web--staging.sandbox.dev", simulated: true });
+    expect(primaryDomain(manifest, outputs)).toMatchObject({ host: "web--staging.sandbox.dev", state: "rehearsal" });
     expect(primaryDomain({ ...manifest, routes: [], bindings: [] })).toBeNull();
   });
 

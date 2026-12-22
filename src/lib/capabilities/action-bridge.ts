@@ -70,7 +70,6 @@ export const ACTION_CAPABILITY_MAP: Readonly<Record<string, ActionMapping>> = {
   /* environments and projects */
   "env.teardown": cap("infrastructure.destroy", ["environmentId"]),
   "env.reviewTeardown": cap("infrastructure.plan", ["environmentId", "idempotencyKey", "refresh"]),
-  "env.delete": cap("infrastructure.destroy", []),
   "env.create": local("Creates an environment record; provisioning happens at deploy."),
   "env.update": local("Edits environment settings inside Zenith."),
   "env.clone": local("Copies environment settings inside Zenith."),
@@ -116,7 +115,7 @@ export const ACTION_CAPABILITY_MAP: Readonly<Record<string, ActionMapping>> = {
   //       a channel points Zenith at an external endpoint and a test sends data to it
   //   connection.create / check / disconnect      cloud credentials and connections
   //   workspace.setAutonomy                       the Navigator's own dial: only a person turns it
-  //   project.delete                              destroys a project and its history
+  //   project.delete / env.delete                 remove local records; not brokered infrastructure destruction
   //   app.create / publish / rollback / suspend / resume   hosted apps have their own reviewed flow
 };
 

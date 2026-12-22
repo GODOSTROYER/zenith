@@ -14,6 +14,7 @@ import type { ManifestGraph } from "./manifest-shape";
 import type { ServiceMarkKind } from "./mark-kinds";
 import { money } from "./cost";
 import { nodeAddress, primaryHost, type HostView } from "./host";
+import type { AddressState } from "./serving-address";
 import { serviceKindOf } from "./service-kind";
 import { subjectName, type RunningNode } from "./project-views-model";
 
@@ -39,10 +40,10 @@ export function runningOutputs(
   return latest.outputs;
 }
 
-/** The project's domain for the header: the first service (manifest order) that has a public address. */
-export function primaryDomain(manifest: ManifestGraph, outputs?: readonly Output[]): HostView | null {
+/** The project's domain for the header: the first service (manifest order) that has a configured or reported address, not a live link. */
+export function primaryDomain(manifest: ManifestGraph, outputs?: readonly Output[], rehearsal = false): HostView | null {
   for (const s of manifest.services) {
-    const host = primaryHost(manifest, s.id, outputs);
+    const host = primaryHost(manifest, s.id, outputs, rehearsal);
     if (host) return host;
   }
   return null;
@@ -82,7 +83,7 @@ export interface OverviewRow {
   /** "Website", "API service", "PostgreSQL database"… (phone sub-line) */
   role: string;
   /** host, source path or connection host (desktop sub-line); null when nothing real names one */
-  address: { text: string; simulated: boolean } | null;
+  address: { text: string; simulated: boolean; addressState?: AddressState } | null;
   /** desired replicas for services, 1 for resources Zenith provisions, null for linked ones */
   instances: number | null;
   /** estimated monthly cost; undefined when the environment has no pricing */
@@ -100,12 +101,12 @@ export interface OverviewRow {
 export function overviewRows(
   manifest: ManifestGraph,
   nodes: readonly RunningNode[],
-  opts: { outputs?: readonly Output[]; breakdown?: Pick<RunningCostBreakdown, "rows"> } = {}
+  opts: { outputs?: readonly Output[]; rehearsal?: boolean; breakdown?: Pick<RunningCostBreakdown, "rows"> } = {}
 ): OverviewRow[] {
   const costs = new Map(opts.breakdown?.rows.map((r) => [r.id, r.usd]));
   return nodes.map((n) => {
     const kind = serviceKindOf(manifest, n.id);
-    const address = nodeAddress(manifest, n.id, opts.outputs);
+    const address = nodeAddress(manifest, n.id, opts.outputs, opts.rehearsal);
     const linked = n.ownership === "referenced" || n.ownership === "external";
     const instances = n.nodeType === "service" ? (n.replicas ?? 1) : linked ? null : 1;
     const costUsd = opts.breakdown ? (costs.get(n.id) ?? 0) : undefined;
@@ -115,7 +116,7 @@ export function overviewRows(
       nodeType: n.nodeType,
       mark: kind.mark,
       role: kind.label,
-      address: address ? { text: address.text, simulated: address.simulated } : null,
+      address,
       instances,
       costUsd,
       costLabel: costUsd === undefined ? "—" : money(costUsd),

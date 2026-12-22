@@ -16,8 +16,8 @@ vi.mock("@/components/navigator/gimbal-character", () => ({ GimbalCharacter: () 
 vi.mock("@/components/ui/theme-toggle", () => ({ ThemeToggle: () => null }));
 vi.mock("@/components/shell/wordmark", () => ({ Wordmark: () => <span>Zenith</span> }));
 vi.mock("@/components/guide/workspace-guide", () => ({ GuideContent: ({ initialProjectId }: { initialProjectId?: string }) => <div>Guide project: {initialProjectId ?? "none"}</div> }));
-vi.mock("@/components/screens/onboarding/step-provider", () => ({ StepProvider: ({ onNext }: { onNext: (choice: { providerId: string; displayName: string }) => void }) => <button onClick={() => onNext({ providerId: "aws", displayName: "AWS" })}>Choose AWS Preview</button> }));
-vi.mock("@/components/screens/onboarding/step-system", () => ({ StepSystem: ({ onCreated }: { onCreated: (slug: string, summary: string, id: string) => void }) => <button onClick={() => { state.boot!.projects.push({ ...starterProject(), id: "p2", slug: "second" }); onCreated("second", "Manifest saved; nothing deployed", "p2"); }}>Save second project</button> }));
+vi.mock("@/components/screens/onboarding/step-provider", () => ({ StepProvider: ({ selectedProjectId, onNext }: { selectedProjectId?: string; onNext: (choice: { providerId: string; displayName: string }) => void }) => <button data-selected-project={selectedProjectId} onClick={() => onNext({ providerId: "aws", displayName: "AWS" })}>Choose AWS Preview</button> }));
+vi.mock("@/components/screens/onboarding/step-system", () => ({ StepSystem: ({ selectedProjectId, onCreated }: { selectedProjectId?: string; onCreated: (slug: string, summary: string, id: string) => void }) => <button data-selected-project={selectedProjectId} onClick={() => { state.boot!.projects.push({ ...starterProject(), id: "p2", slug: "second" }); onCreated("second", "Manifest saved; nothing deployed", "p2"); }}>Save second project</button> }));
 
 let host: HTMLDivElement; let root: Root;
 beforeEach(() => {
@@ -54,6 +54,21 @@ describe("real starter orchestration", () => {
     await render("refresh");
     expect(host.textContent).toContain("Guide project: p2");
     expect(host.textContent).not.toContain("Choose AWS Preview");
+  });
+  it("passes the project selected in this workspace to both import entries without matching slugs across workspaces", async () => {
+    const boot = starterBoot({ projects: [starterProject()] });
+    state.boot = boot;
+    localStorage.setItem(guideStorageKey(boot)!, JSON.stringify({ version: 1, userId: "u1", workspaceId: "w1", step: 2, projectId: "p1" }));
+    await render();
+    expect(host.querySelector("[data-selected-project]")?.getAttribute("data-selected-project")).toBe("p1");
+    await click("Choose AWS Preview");
+    expect(host.textContent).toContain("Save second project");
+    expect(host.querySelector("[data-selected-project]")?.getAttribute("data-selected-project")).toBe("p1");
+    state.search = new URLSearchParams("step=2");
+    state.boot = starterBoot({ workspace: { ...boot.workspace, id: "w2" }, projects: [{ ...starterProject(), workspaceId: "w2", id: "another" }] });
+    await render();
+    expect(host.textContent).toContain("Choose AWS Preview");
+    expect(host.querySelector("[data-selected-project]")).toBeNull();
   });
   it("starts returning users at Workspace unless they have a validated saved draft", async () => {
     state.boot!.projects = [starterProject()]; await render();

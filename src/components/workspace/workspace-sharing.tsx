@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Copy, LockKeyhole, UserPlus } from "lucide-react";
 import { api, useJson } from "@/lib/client/api";
+import { InviteAdmissionNote } from "./invite-admission-note";
 import type { Invite, Member, Workspace } from "@/lib/domain/types";
 import type { Bootstrap } from "@/components/shell/shell-context";
 import { ErrorNote } from "@/components/screens/action-confirm";
@@ -148,7 +149,7 @@ function WorkspaceSharingContent({ boot, refresh }: { boot: Bootstrap; refresh: 
       {notice && <p role="status" className="text-sm text-ink">{notice}</p>}
       {inviteLink && <Field label="Link to share" help="The recipient must sign in with their invited email. A workspace link alone never changes access."><Input readOnly value={inviteLink} onFocus={(event) => event.target.select()} /></Field>}
 
-      {canManageMembers && <InviteForm key={canManageAdmins ? "owner" : "admin"} busy={blocked} roles={roleOptions} onInvite={async (email, role) => {
+      {canManageMembers && <InviteForm privateBeta={boot.awsPrivateBeta === true} key={canManageAdmins ? "owner" : "admin"} busy={blocked} roles={roleOptions} onInvite={async (email, role) => {
         const result = await mutate("invite", () => api<{ invite: Invite; inviteUrl: string }>("/api/workspace/invites", {
           method: "POST", body: JSON.stringify({ email, role, workspaceId }),
         }), "Invitation created for " + email + ". Share the invite link with them.");
@@ -218,10 +219,11 @@ function WorkspaceSharingContent({ boot, refresh }: { boot: Bootstrap; refresh: 
   );
 }
 
-function InviteForm({ busy, roles, onInvite }: { busy: boolean; roles: typeof WORKSPACE_ROLES; onInvite: (email: string, role: Role) => Promise<boolean> }) {
+function InviteForm({ busy, roles, privateBeta, onInvite }: { privateBeta: boolean; busy: boolean; roles: typeof WORKSPACE_ROLES; onInvite: (email: string, role: Role) => Promise<boolean> }) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("viewer");
-  return <Card title="Invite people" subtitle="Invite an existing account or someone new. They must sign in with this exact email to accept.">
+  return <Card title="Invite people" subtitle="Share a seven-day invitation link. The recipient must sign in with the email you enter to accept.">
+    <InviteAdmissionNote privateBeta={privateBeta} />
     <form onSubmit={async (event) => { event.preventDefault(); if (!busy && await onInvite(email.trim().toLowerCase(), role)) setEmail(""); }}>
       <div className="grid gap-4 sm:grid-cols-[1fr_150px]">
         <Field label="Email address" required><Input type="email" required maxLength={254} value={email} disabled={busy} onChange={(event) => setEmail(event.target.value)} placeholder="person@example.com" autoComplete="off" /></Field>

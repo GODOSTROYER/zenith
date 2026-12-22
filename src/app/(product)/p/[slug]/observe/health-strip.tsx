@@ -6,7 +6,7 @@
  */
 import { useState } from "react";
 import { Activity, RotateCw, Scaling } from "lucide-react";
-import { useJson } from "@/lib/client/api";
+import { useEnvironmentHealth } from "@/lib/client/environment-health";
 import { ServiceSize, type AnyManifest, type Revision, type Service } from "@/lib/domain/types";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -26,22 +26,6 @@ export interface HealthEvent {
   status: "ok" | "degraded" | "absent";
   reason: string;
   revisionNumber: number;
-}
-
-export interface ServiceHealth {
-  status: "ok" | "degraded";
-  replicasReady: number;
-  replicasDesired: number;
-  latencyMs: number;
-  reason: string;
-  /** transitions in the last hour, oldest first (absent on older servers) */
-  history?: HealthEvent[];
-}
-
-export interface HealthResponse {
-  environmentId: string;
-  simulated: boolean;
-  services: Record<string, ServiceHealth>;
 }
 
 const localTime = (iso: string) => {
@@ -68,6 +52,7 @@ function historyLine(history: HealthEvent[]): string {
 export interface HealthStripProps {
   environmentId: string;
   environmentName: string;
+  revisionId?: string;
   projectId: string | undefined;
   working: AnyManifest;
   running: Revision | undefined;
@@ -77,15 +62,13 @@ export interface HealthStripProps {
 export function HealthStrip({
   environmentId,
   environmentName,
+  revisionId,
   projectId,
   working,
   running,
   deployed,
 }: HealthStripProps) {
-  const health = useJson<HealthResponse>(
-    deployed ? `/api/health/${environmentId}` : null,
-    HEALTH_MS
-  );
+  const health = useEnvironmentHealth(environmentId, deployed ? revisionId : undefined, HEALTH_MS);
   /** Restart and Scale are mutations, so they plan before they apply. */
   const [op, setOp] = useState<{ kind: "restart" | "scale"; service: Service } | null>(null);
 
@@ -120,7 +103,7 @@ export function HealthStrip({
         </div>
       ) : entries.length === 0 ? (
         <p className="text-[13px] text-ink-mute">
-          The live revision has no managed services to report on.
+          {health.data.state === "simulated" ? "The deployed revision has no managed services to report on." : health.data.message}
         </p>
       ) : (
         <div className="divide-y divide-line">

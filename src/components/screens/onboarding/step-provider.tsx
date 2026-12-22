@@ -1,15 +1,14 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
 import { ArrowRight, Lock, RefreshCw } from "lucide-react";
 import { api, useJson } from "@/lib/client/api";
-import type { CloudConnection } from "@/lib/domain/types";
 import { cx } from "@/lib/format";
 import { isUpcomingCloudOption } from "@/lib/view/setup-connections";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { ProviderChoice, ProviderInfo } from "./types";
+import { GithubProjectEntry } from "./github-project-entry";
+import type { Bootstrap, ProviderChoice } from "./types";
 
 interface ProviderHealth {
   ok: boolean;
@@ -18,10 +17,11 @@ interface ProviderHealth {
 }
 export interface StepProviderProps {
   awsOnly?: boolean;
-  providers: ProviderInfo[]; connections: CloudConnection[]; loading: boolean;
+  boot: Bootstrap; selectedProjectId?: string; loading: boolean;
   initialChoice?: ProviderChoice; onBack: () => void; onNext: (choice: ProviderChoice) => void;
 }
-export function StepProvider({ providers, connections, loading, initialChoice, onBack, onNext, awsOnly = false }: StepProviderProps) {
+export function StepProvider({ boot, selectedProjectId, loading, initialChoice, onBack, onNext, awsOnly = false }: StepProviderProps) {
+  const { providers, connections } = boot;
   const [picked, setPicked] = useState(initialChoice?.providerId ?? "");
   const health = useJson<ProviderHealth>(providers.some((p) => p.id === "localstack") ? "/api/providers/localstack/health" : null);
   const [rechecking, setRechecking] = useState(false);
@@ -54,14 +54,17 @@ export function StepProvider({ providers, connections, loading, initialChoice, o
     finally { setRechecking(false); }
   };
   const permissions = existing?.declaredPermissions ?? existing?.grantedPermissions ?? (
-    chosen?.id === "aws" ? ["No credentials or IAM permissions are needed. The AWS adapter does not call AWS or apply changes.", "Preview a plan and export Terraform; any external use of that export is a separate workflow."]
+    chosen?.id === "aws" ? ["No credentials or IAM permissions are needed. This preview does not call AWS or apply changes.", "Preview a plan and export Terraform; any external use of that export is a separate workflow."]
     : chosen?.id === "localstack" ? ["Calls the configured local LocalStack endpoint for supported S3 buckets and SQS queues.", "Application services, routes and other emulated behavior remain simulated. A successful connection check does not verify application support."]
     : chosen?.id === "sandbox" ? ["No cloud access. Services, resources, deploys and observations are simulated."]
     : ["Select a provider to see its access and execution limits."]);
   if (loading && !providers.length) return <Skeleton height={240} />;
   return <div className="max-w-[760px] space-y-6">
-    <div className="rounded-card border border-line bg-bg2 p-4"><h2 className="text-sm font-medium">Start with your code</h2><p className="mt-2 text-[13px] text-ink-mute">Inspect a GitHub repository before choosing infrastructure. Gimbal can identify services, dependencies, and open questions first.</p><Link href="/platform/coding-agent" className="mt-3 inline-block text-[13px] text-signal hover:underline">Import a GitHub repository →</Link></div>
-    <p className="max-w-[65ch] text-sm leading-relaxed text-ink-mute">Choose what this project should use. Gimbal will keep the distinction between a local emulator, an AWS preview and a simulation visible throughout your workspace.</p>
+    <GithubProjectEntry boot={boot} projectId={selectedProjectId} blockedReason={loading ? "Checking access to your workspace…" : undefined} />
+    <div>
+      <h2 className="text-sm font-semibold text-ink">Or start without a repository</h2>
+      <p className="mt-2 max-w-[65ch] text-sm leading-relaxed text-ink-mute">Choose a provider for a blueprint, a configuration file, or an empty project. The AWS option here is a preview, not a live deployment.</p>
+    </div>
     <div role="radiogroup" aria-label="Provider choices" className="space-y-2">
       {selectable.map((p) => <button type="button" key={p.id} role="radio" aria-checked={picked === p.id} onClick={() => setPicked(p.id)}
         onKeyDown={(e) => {
@@ -76,7 +79,7 @@ export function StepProvider({ providers, connections, loading, initialChoice, o
         className={cx("block w-full rounded-card border p-4 text-left transition-colors duration-[var(--dur-fast)] sm:p-5", picked === p.id ? "border-signal bg-signal-dim" : "border-line bg-bg2 hover:border-line-strong")}>
         <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-medium text-ink">{p.id === "localstack" ? "Build locally" : p.id === "aws" ? "Prepare for AWS" : p.id === "sandbox" ? "Explore a simulation" : p.displayName}</h2><Chip tone={p.id === "aws" ? "warn" : "neutral"}>{providerChipLabel(p.id)}</Chip></div>
         <p className="mt-1 text-xs text-ink-faint">{p.displayName}</p>
-        <p className="mt-2 text-sm leading-relaxed text-ink-mute">{p.id === "aws" ? "Plan and export Terraform. Zenith does not call AWS or deploy to it. No credentials or IAM setup required." : p.id === "localstack" ? "Real S3 and SQS operations against LocalStack on your machine. Application services, routes and other emulated behavior remain simulated; a reachable endpoint does not mean your application is running." : p.id === "sandbox" ? "Explore the complete workflow with simulated infrastructure. No cloud account or billable execution." : p.tagline}</p>
+        <p className="mt-2 text-sm leading-relaxed text-ink-mute">{p.id === "aws" ? "Plan and export Terraform. This preview does not call AWS or deploy to it. No credentials or IAM setup required." : p.id === "localstack" ? "Real S3 and SQS operations against LocalStack on your machine. Application services, routes and other emulated behavior remain simulated; a reachable endpoint does not mean your application is running." : p.id === "sandbox" ? "Explore the complete workflow with simulated infrastructure. No cloud account or billable execution." : p.tagline}</p>
         {p.id === "localstack" && <p className={cx("mt-3 text-xs", reachable ? "text-ok" : "text-warn")}>{probing ? "Checking LocalStack…" : reachable ? "Local endpoint responded to the latest probe. Connection preflight still runs before creation." : recheckError ?? currentHealth?.probe?.fix ?? currentHealth?.checks.find((c) => c.status !== "pass")?.fix ?? "LocalStack is not reachable. Start the configured endpoint (usually localhost:4566), then recheck below."}</p>}
       </button>)}
     </div>

@@ -3,11 +3,13 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, URL as NodeURL } from "node:url";
 
 /** Test-only, opt-in. Add individual synthetic fixtures here; never pass in a real account or route. */
-export type ReviewFixture = "github-import";
+const REVIEW_FIXTURES = ["github-import", "workspace-cloud-overview", "workspace-cloud-mixed", "workspace-aws-ownership", "project-aws-ownership"] as const;
+export type ReviewFixture = typeof REVIEW_FIXTURES[number];
 
 export function captureReviewFragment(fixture: ReviewFixture, mounted: HTMLElement) {
   const dir = process.env.ZENITH_SYNTHETIC_REVIEW_DIR;
   if (!dir) return; // Ordinary tests produce no files.
+  if (!REVIEW_FIXTURES.includes(fixture)) throw new Error("Unknown synthetic review fixture.");
   if (process.env.VITEST !== "true") throw new Error("Review capture requires a synthetic Vitest fixture.");
   if (!isAbsolute(dir)) throw new Error("Use an absolute output directory outside the repository.");
   const root = realpathSync(fileURLToPath(new NodeURL("../../", import.meta.url)));

@@ -4,9 +4,7 @@
  * that changes one is admin-gated before it is pressed.
  */
 import { useState } from "react";
-import Link from "next/link";
-import { isAwsBetaTarget } from "@/lib/beta/profile";
-import { ArrowUpRight, CircleAlert, Cloud, Plug, Plus } from "lucide-react";
+import { CircleAlert, Plug, Plus } from "lucide-react";
 import type { Role } from "@/lib/actions/core";
 import type { CloudConnection } from "@/lib/domain/types";
 import { Button } from "@/components/ui/button";
@@ -17,8 +15,9 @@ import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusDot } from "@/components/ui/status-dot";
 import { TimeAgo } from "@/components/ui/time-ago";
-import { ActionConfirm, ErrorNote, useRunAction } from "@/components/screens/shared";
+import { ActionConfirm, useRunAction } from "@/components/screens/shared";
 import { useGate } from "./access";
+import { WorkspaceCloudOverview } from "./workspace-cloud-overview";
 import { CONN_DOT, unusableReason, type ProviderInfo } from "./shared";
 
 type Pending =
@@ -28,6 +27,7 @@ type Pending =
 
 export function ConnectionsSection({
   awsOnly = false,
+  workspaceId, accountsHref = "/workspace/cloud-accounts",
   connections,
   providers,
   providerById,
@@ -38,6 +38,8 @@ export function ConnectionsSection({
   refresh,
 }: {
   awsOnly?: boolean;
+  workspaceId?: string;
+  accountsHref?: string;
   connections: CloudConnection[];
   providers: ProviderInfo[];
   providerById: Map<string, ProviderInfo>;
@@ -57,41 +59,34 @@ export function ConnectionsSection({
     refresh();
   };
 
-  if (error) return <section role="alert" className="rounded-panel border border-line bg-bg2 px-5 py-4">
-    <div className="flex items-center gap-3"><CircleAlert size={18} aria-hidden className="shrink-0 text-warn"/><strong className="flex-1 text-sm">Couldn’t load cloud accounts</strong><Button onClick={refresh} size="sm">Retry connections</Button></div>
-    <details className="ml-8 mt-2 text-xs text-ink-mute"><summary className="cursor-pointer">Error details</summary><div className="mt-2"><ErrorNote error={error}/></div></details>
+  // A failed read is not an empty workspace. Do not render opaque server
+  // diagnostics, which may contain credential, account, or provider details.
+  if (error) return <section aria-label="Workspace cloud accounts" className="rounded-panel border border-line bg-bg2 px-5 py-4">
+    <h2 className="text-[17px] font-semibold">Workspace cloud accounts</h2>
+    <div className="mt-2 flex flex-wrap items-center gap-3"><CircleAlert size={16} aria-hidden className="shrink-0 text-warn"/>
+      <span role="alert" className="min-w-0 flex-1 text-[13px] text-ink-mute">Couldn’t load cloud accounts.</span>
+      <Button onClick={refresh} size="sm">Retry connections</Button>
+    </div>
   </section>;
-  if (!loaded) return <Skeleton height={120} />;
+  if (!loaded) return <section aria-label="Workspace cloud accounts" className="rounded-panel border border-line bg-bg2 px-5 py-4">
+    <h2 className="text-[17px] font-semibold">Workspace cloud accounts</h2>
+    <span role="status" className="sr-only">Loading workspace cloud accounts…</span>
+    <div aria-hidden="true" className="mt-3"><Skeleton height={14} width="45%" /></div>
+  </section>;
 
+  const visible = awsOnly ? connections.filter(c => !!workspaceId && c.workspaceId === workspaceId) : connections;
+  const list = visible.length > 0 && <div className="grid gap-3">
+    {visible.map((c) => <ConnectionCard key={c.id} connection={c} activationBlocked={awsOnly && (c.provider !== "aws" || providerById.get("aws")?.availability !== "available")}
+      unusable={unusableReason(c, providerById)} role={role} onChecked={refresh}
+      onDisconnect={() => setPending({ kind: "disconnect", connection: c })} />)}
+  </div>;
   return (
-    <div className="space-y-4">
-      {awsOnly && (
-        <section aria-label="Cloud accounts" className="flex flex-wrap items-center gap-4 rounded-panel border border-line bg-bg2 px-6 py-5">
-          <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-card border border-line bg-bg1"><Cloud size={21} strokeWidth={1.6}/></span>
-          <div className="min-w-0 flex-1"><h3 className="text-[17px] font-semibold tracking-tight">Cloud accounts</h3>
-            <p className="mt-0.5 text-[13px] text-ink-mute">AWS private beta · {connections.length ? `${connections.length} saved connection${connections.length === 1 ? "" : "s"}` : "No saved connections"}</p></div>
-          <Link href="/workspace/cloud-accounts" className="inline-flex min-h-10 items-center gap-2 rounded-ctl border border-control-line px-3.5 text-[13px] font-semibold hover:bg-inset focus-visible:outline-signal">
-            Open cloud accounts <ArrowUpRight size={15} aria-hidden/>
-          </Link>
-        </section>
-      )}
-      {connections.length === 0 ? (
-        !awsOnly && <Card><p className="text-[13px] text-ink-mute">No connection records in this workspace.</p></Card>
-      ) : (
-        <div className="grid gap-3">
-          {connections.map((c) => (
-            <ConnectionCard
-              key={c.id}
-              connection={c}
-              activationBlocked={awsOnly && !isAwsBetaTarget(c.provider)}
-              unusable={unusableReason(c, providerById)}
-              role={role}
-              onChecked={refresh}
-              onDisconnect={() => setPending({ kind: "disconnect", connection: c })}
-            />
-          ))}
-        </div>
-      )}
+    <div className="space-y-3">
+      {awsOnly && <WorkspaceCloudOverview connections={connections} providerById={providerById} workspaceId={workspaceId} href={accountsHref} role={role}/>}
+      {awsOnly && list ? <details className="rounded-ctl text-[13px]">
+        <summary className="w-fit cursor-pointer rounded-sm py-1 font-medium text-ink-mute focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">Saved connection details</summary>
+        <div className="mt-2">{list}</div>
+      </details> : list || (!awsOnly && <Card><p className="text-[13px] text-ink-mute">No connection records in this workspace.</p></Card>)}
 
       {!awsOnly && <NewConnectionForm
         providers={providers.filter((p) => p.id !== "zenith")}
@@ -182,17 +177,19 @@ function ConnectionCard({
 }) {
   const gate = useGate();
   const { run, busy } = useRunAction(onChecked);
-  const checkGate = gate(role, "connection.check") ??
+  const inactive = connection.revokedAt ? "This connection was revoked. Use a new connection instead." : undefined;
+  const checkGate = gate(role, "connection.check") ?? inactive ??
     (activationBlocked ? "Existing account shown for reference. This provider cannot be activated in the AWS beta." : undefined);
-  const disconnectGate = gate(role, "connection.disconnect");
+  const disconnectGate = gate(role, "connection.disconnect") ?? inactive;
+  const recordedStatus = connection.revokedAt ? "revoked" : connection.status;
 
   return (
     <Card
       title={
         <span className="flex flex-wrap items-center gap-2.5">
-          <StatusDot status={CONN_DOT[connection.status]} label={connection.status} />
+          <StatusDot status={connection.revokedAt ? "idle" : CONN_DOT[connection.status]} label={recordedStatus} />
           <span className="break-words">{connection.label}</span>
-          <span className="text-[12px] font-normal text-ink-mute">{connection.status}</span>
+          <span className="text-[12px] font-normal text-ink-mute">{recordedStatus}</span>
         </span>
       }
       subtitle={

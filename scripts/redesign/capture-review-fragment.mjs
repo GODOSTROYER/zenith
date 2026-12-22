@@ -11,15 +11,17 @@ import { chromium } from "playwright";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { values: options } = parseArgs({ options: {
   html: {type:"string"}, out:{type:"string"}, document:{type:"string"}, disclosure:{type:"string"}, width:{type:"string",default:"1100"},
-  height:{type:"string",default:"800"}, theme:{type:"string",default:"dark"}, browser:{type:"string"}, css:{type:"string",multiple:true}, help:{type:"boolean"},
+  height:{type:"string",default:"800"}, "frame-width":{type:"string"}, theme:{type:"string",default:"dark"}, browser:{type:"string"}, css:{type:"string",multiple:true}, help:{type:"boolean"},
 }});
 if (options.help) {
-  console.log("Capture synthetic Vitest HTML with repository styles. --html /tmp/fixture.html --out /tmp/screen.png [--document /tmp/standalone.html] [--disclosure 'Visible summary title'] [--browser /path/to/chromium] [--width 1100 --height 800 --theme dark|light|amoled] [--css /path/to/component.css]");
+  console.log("Capture synthetic Vitest HTML with repository styles. --html /tmp/fixture.html --out /tmp/screen.png [--document /tmp/standalone.html] [--disclosure 'Visible summary title'] [--browser /path/to/chromium] [--width 1100 --height 800 --theme dark|light|amoled] [--frame-width 1008 (isolated component only)] [--css /path/to/component.css]");
   process.exit(0);
 }
 const {html,out,width,height,theme,browser:executablePath,disclosure}=options;
 if (!html || !out || path.extname(out) !== ".png" || !["light","dark","amoled"].includes(theme) ||
   ![width,height].every(n=>/^\d+$/.test(n)&&+n>=320&&+n<=3840)) throw Error("Provide --html, --out ending in .png, a supported theme, and a 320–3840px viewport.");
+const frameWidth=options["frame-width"]===undefined ? null : Number(options["frame-width"]);
+if(frameWidth!==null && (!Number.isInteger(frameWidth) || frameWidth<256 || frameWidth>3840))throw Error("Invalid synthetic component frame width.");
 const offRepo = value => {
   if (!path.isAbsolute(value)) throw Error("Use absolute artifact paths outside the checkout.");
   const rel=path.relative(root,value); if (!rel || (!rel.startsWith(".."+path.sep) && !path.isAbsolute(rel))) throw Error("Review artifacts must stay outside the checkout.");
@@ -55,7 +57,10 @@ const csp="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-sr
 const browser=await chromium.launch({headless:true,...(executablePath?{executablePath}:{})});
 try {
   const page=await browser.newPage({viewport:{width:+width,height:+height},deviceScaleFactor:1,reducedMotion:"reduce",offline:true});
-  await page.setContent(`<!doctype html><html lang="en" data-theme="${theme}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${fonts}</style><style>${css}</style><style>${extra}</style></head><body>${markup}</body></html>`);
+  // An isolated production component may use an explicitly documented neutral
+  // comparison frame. This adds no product UI and never changes the component.
+  const frame = frameWidth===null ? markup : `<div data-review-frame style="width:min(calc(100% - 48px),${frameWidth}px);margin:0 auto;padding-block:36px">${markup}</div>`;
+  await page.setContent(`<!doctype html><html lang="en" data-theme="${theme}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${fonts}</style><style>${css}</style><style>${extra}</style></head><body>${frame}</body></html>`);
   await page.evaluate(async()=>{await document.fonts.ready; await Promise.all([...document.images].map(i=>{i.loading='eager';return i.decode().catch(()=>{});}));});
   if(disclosure){
     const list=page.locator("details > summary");const matches=await list.evaluateAll((nodes,q)=>nodes.map((n,i)=>({i,text:n.textContent})).filter(x=>x.text?.startsWith(q)).map(x=>x.i),disclosure);
@@ -77,5 +82,5 @@ try {
     await fs.writeFile(options.document,await page.content(),{mode:0o600});
   }
   await page.screenshot({path:out,fullPage:true,animations:"disabled"});
-  await fs.writeFile(out.replace(/\.png$/,".json"),JSON.stringify({source:"synthetic component fixture",theme,...receipt},null,2));console.log(JSON.stringify(receipt));
+  await fs.writeFile(out.replace(/\.png$/,".json"),JSON.stringify({source:"synthetic component fixture",theme,...(frameWidth===null ? {} : {isolatedComponentFrame:frameWidth}),...receipt},null,2));console.log(JSON.stringify(receipt));
 } finally { await browser.close(); }

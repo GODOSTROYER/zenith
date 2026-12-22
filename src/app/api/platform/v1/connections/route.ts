@@ -11,6 +11,7 @@
  */
 import { z } from "zod";
 import { BrokerError } from "@/lib/capabilities/errors";
+import { awsPickerViews } from "@/lib/connections/aws-picker-view";
 import { listConnections } from "@/lib/connections/service";
 import { parseWith, platformRoute, readJson } from "../_lib/http";
 import { browserCaller, idempotencyKey, personOrCredentialCaller, runLifecycle } from "../_lib/connections";
@@ -23,6 +24,14 @@ const Body = z.object({ provider: z.enum(["aws", "gcp", "azure", "oci", "kuberne
 
 export const GET = platformRoute(async (req) => {
   const caller = await personOrCredentialCaller(req);
+  const params=req.nextUrl.searchParams;
+  if(params.has("view")) {
+    if(params.getAll("view").length!==1 || params.get("view")!=="aws-picker") throw new BrokerError("invalid_request","Unknown connection view.");
+    if(params.getAll("workspace").length!==1 || params.get("workspace")!==caller.ctx.workspaceId)
+      throw new BrokerError("not_found","Workspace not found.");
+    const records=await listConnections(caller.ctx,{includeRevoked:true});
+    return {body:{workspaceId:caller.ctx.workspaceId, connections:awsPickerViews(records)}};
+  }
   const include = req.nextUrl.searchParams.get("includeRevoked");
   if (include !== null && include !== "true" && include !== "false") throw new BrokerError("invalid_request", "includeRevoked must be true or false.");
   return { body: { connections: await listConnections(caller.ctx, { includeRevoked: include !== "false" }) } };

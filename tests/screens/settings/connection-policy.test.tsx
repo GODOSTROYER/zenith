@@ -34,7 +34,8 @@ describe("AWS beta settings manage accounts without legacy preview connections",
     const m = mount(), retry = vi.fn();
     try {
       m.draw(<ConnectionsSection {...props} awsOnly error={new Error("Read failed")} refresh={retry} />);
-      expect(m.el.textContent).toContain("Read failed");
+      expect(m.el.textContent).toContain("Couldn’t load cloud accounts");
+      expect(m.el.textContent).not.toContain("Read failed");
       expect(m.el.textContent).not.toContain("No connection records");
       act(() => m.el.querySelector("button")!.click());
       expect(retry).toHaveBeenCalledOnce();

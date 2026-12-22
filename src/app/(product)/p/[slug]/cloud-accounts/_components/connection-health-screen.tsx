@@ -31,7 +31,7 @@ import { useCloudData, useCloudHref } from "./use-cloud-data";
 
 export function ConnectionHealthScreen({ awsOnly = false }: { awsOnly?: boolean } = {}) {
   const data = useCloudData();
-  const { href } = useCloudHref();
+  const { href, carry } = useCloudHref();
   const toasts = useToasts();
   const { run } = useRunAction();
   const [checking, setChecking] = useState(false);
@@ -63,7 +63,7 @@ export function ConnectionHealthScreen({ awsOnly = false }: { awsOnly?: boolean 
       case "connection":
         return href(`health/${encodeURIComponent(row.link.connectionId)}`);
       case "connect":
-        return row.link.href;
+        return carry(row.link.href);
       case "cloud-accounts":
         return href();
       default:

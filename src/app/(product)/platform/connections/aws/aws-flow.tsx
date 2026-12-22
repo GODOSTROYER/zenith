@@ -14,6 +14,10 @@
  * Creation never implies verification; verifying role identities does not prove
  * deploy permissions or worker health.
  */
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useShellOptional } from "@/components/shell/shell-context";
+import { cloudReturn, carryCloudReturn } from "@/lib/view/cloud-return";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import type { ActionResult } from "@/lib/actions/core";
@@ -66,9 +70,22 @@ export interface AwsLaunchSettings {
   oneClickNotice?: string;
 }
 
-export function AwsConnectionFlow({ workspaceId, viewerRole, launch = { oneClickReady: false } }: { workspaceId: string; viewerRole: RoleName; launch?: AwsLaunchSettings }) {
+interface FlowProps { workspaceId: string; viewerRole: RoleName; launch?: AwsLaunchSettings }
+/** The optional return is an ordinary local link, never a success redirect or environment assignment. */
+export function ScopedAwsConnectionFlow(props: FlowProps) {
+  const params = useSearchParams();
+  const boot = useShellOptional()?.boot;
+  if (boot && boot.workspace.id !== props.workspaceId) return <Callout tone="info">Your workspace changed. <Link href="/workspace/cloud-accounts" className="underline">Open the current workspace’s cloud accounts</Link>.</Callout>;
+  const handoff = cloudReturn(params, boot);
+  const mfaReturn = "/account/mfa/challenge?next=" + encodeURIComponent(carryCloudReturn("/platform/connections/aws", handoff));
+  return <>
+    {handoff && <Link href={handoff.href} className="text-[13px] font-medium text-signal underline">{handoff.label}</Link>}
+    <AwsConnectionFlow key={props.workspaceId} {...props} mfaReturn={mfaReturn} />
+  </>;
+}
+export function AwsConnectionFlow({ workspaceId, viewerRole, launch = { oneClickReady: false }, mfaReturn = MFA_RETURN }: FlowProps & { mfaReturn?: string }) {
   return <div className="space-y-6">
-    <QuickConnect workspaceId={workspaceId} viewerRole={viewerRole} launch={launch} />
+    <QuickConnect workspaceId={workspaceId} viewerRole={viewerRole} launch={launch} mfaReturn={mfaReturn} />
     <details className="rounded-card border border-line bg-bg1 p-4">
       <summary className="cursor-pointer text-[13px] font-medium text-ink">Set up manually (OpenTofu, an existing stack or a chosen name suffix)</summary>
       <div className="mt-4"><ManualConnect workspaceId={workspaceId} viewerRole={viewerRole} brokerPrincipalArn={launch.brokerPrincipalArn} /></div>
@@ -78,7 +95,7 @@ export function AwsConnectionFlow({ workspaceId, viewerRole, launch = { oneClick
 
 type Check = { state: "idle" | "waiting" | "ok" | "fail" | "stopped"; detail?: string; attempts: number };
 
-function QuickConnect({ workspaceId, viewerRole, launch }: { workspaceId: string; viewerRole: RoleName; launch: AwsLaunchSettings }) {
+function QuickConnect({ workspaceId, viewerRole, launch, mfaReturn }: { workspaceId: string; viewerRole: RoleName; launch: AwsLaunchSettings; mfaReturn: string }) {
   const [accountId, setAccountId] = useState("");
   const [region, setRegion] = useState<string>(AWS_CONNECTION_REGIONS[0]);
   const [pending, setPending] = useState(false);
@@ -161,7 +178,7 @@ function QuickConnect({ workspaceId, viewerRole, launch }: { workspaceId: string
             {blocked && <span className="text-[12.5px] text-ink-mute">{blocked}</span>}
           </div>
           {!launch.oneClickReady && <p className="text-[12.5px] text-ink-mute">{launch.oneClickNotice ?? "One-click setup is not enabled on this installation yet."} After you connect, Zenith shows the exact values to enter in AWS.</p>}
-          {error && <Callout tone="err">{error.text}{error.mfa && <> <a className="underline" href={MFA_RETURN}>Confirm with two-factor</a></>}</Callout>}
+          {error && <Callout tone="err">{error.text}{error.mfa && <> <a className="underline" href={mfaReturn}>Confirm with two-factor</a></>}</Callout>}
         </>}
 
         {created && <>
@@ -185,7 +202,7 @@ function QuickConnect({ workspaceId, viewerRole, launch }: { workspaceId: string
           <div aria-live="polite" className="space-y-2">
             {check.state === "waiting" && <p className="text-[13px] text-ink-mute">Waiting for the stack. Zenith checks every {CHECK_INTERVAL_MS / 1000} seconds{check.attempts > 0 ? ` (check ${check.attempts} of ${CHECK_ATTEMPTS})` : ""}.</p>}
             {check.state === "ok" && <Callout tone="ok" title="AWS connected">{ROLE_IDENTITIES_VERIFIED}</Callout>}
-            {(check.state === "fail" || check.state === "stopped") && <Callout tone="err" title="Not connected yet">{check.detail}{check.detail?.includes("Two-factor") && <> <a className="underline" href={MFA_RETURN}>Confirm with two-factor</a></>}</Callout>}
+            {(check.state === "fail" || check.state === "stopped") && <Callout tone="err" title="Not connected yet">{check.detail}{check.detail?.includes("Two-factor") && <> <a className="underline" href={mfaReturn}>Confirm with two-factor</a></>}</Callout>}
             {check.state !== "ok" && <Button onClick={checkNow} disabled={viewerRole === "viewer" || viewerRole === "none"} disabledReason="An editor or admin must check the connection.">Check now</Button>}
           </div>
         </>}

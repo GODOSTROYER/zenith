@@ -12,7 +12,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { workspaceAccountsHref } from "@/lib/view/cloud-return";
 import { FileCode2, Trash2 } from "lucide-react";
 import { REMOVAL_UNKNOWN, RETAIN_CLOUD_RECORDS } from "@/lib/domain/record-removal";
 import type { Workspace } from "@/lib/domain/types";
@@ -58,6 +59,7 @@ export default function SettingsPage() {
   const { boot, error: bootError, refresh: refreshShell } = useShell();
   const gate = useGate();
   const router = useRouter();
+  const requestedEnv = useSearchParams()?.get("env");
   const [pending, setPending] = useState<Pending | null>(null);
   const [showBundle, setShowBundle] = useState(false);
   const scrollRoot = useRef<HTMLDivElement>(null);
@@ -90,6 +92,10 @@ export default function SettingsPage() {
     refresh();
     refreshShell();
   };
+  // A stale URL must never silently become the first environment of the
+  // project. Only forward IDs actually present in this project's current data.
+  const desiredEnvId = requestedEnv ?? env?.id;
+  const cloudReturnEnv = desiredEnvId && data.environments.some(e => e.id === desiredEnvId && e.projectId === projectId) ? desiredEnvId : undefined;
   const removalGate = !data.recordRemoval ? REMOVAL_UNKNOWN :
     data.recordRemoval.project ? undefined : RETAIN_CLOUD_RECORDS;
   const deleteGate = gate(role, "project.delete") ?? removalGate;
@@ -161,12 +167,14 @@ export default function SettingsPage() {
 
         {/* ------------------------------ connections ----------------------- */}
         <section id="connections" tabIndex={-1} className="space-y-4">
-          <SectionHead
-            title="Connections"
-            body="Provider connections shared by this workspace, with their last check and declared access."
-          />
+          {boot && !boot.awsPrivateBeta && <SectionHead title="Connections"
+            body="Provider connections shared by this workspace, with their last check and declared access." />}
           <ConnectionsSection
             awsOnly={boot?.awsPrivateBeta === true}
+            workspaceId={boot?.workspace.id}
+            accountsHref={boot && data.project.workspaceId === boot.workspace.id ? workspaceAccountsHref({
+              workspaceId: boot.workspace.id, projectId, environmentId: cloudReturnEnv,
+            }) : "/workspace/cloud-accounts"}
             connections={connections}
             providers={providers}
             providerById={providerById}

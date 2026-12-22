@@ -11,7 +11,11 @@
  * Region is display-only here: it is the connection's region, labelled from
  * the provider's own list. Changing it stays in Project settings.
  */
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { AwsOwnershipPanel } from "./aws-ownership-panel";
+import { awsOwnershipModel } from "@/lib/view/aws-ownership";
+import { AWS_CONNECT_HREF } from "@/lib/view/setup-connections";
 import { Activity, LockKeyhole } from "lucide-react";
 import { FocusedFlow } from "@/components/flow/focused-flow";
 import { ActionConfirm } from "@/components/screens/action-confirm";
@@ -29,22 +33,33 @@ import {
 import { AvailabilityChip, CloudError, CloudSkeleton, LinkButton, Mark } from "./parts";
 import { useCloudData, useCloudHref } from "./use-cloud-data";
 
-type Pending = { kind: "select"; row: CloudAccountRow; connectionId: string; label: string } | { kind: "create-zenith" };
+type Pending = { kind: "select"; environmentId: string; projectId: string; workspaceId?: string; selectionEpoch?:symbol; connectionId: string; label: string } | { kind: "create-zenith" };
 
 export function CloudAccountsScreen({ awsOnly = false }: { awsOnly?: boolean } = {}) {
-  const data = useCloudData();
-  const { scope, href } = useCloudHref();
+  const data = useCloudData(awsOnly);
+  const { scope, href, carry, handoff, invalidRequestedEnv, explicitEnv } = useCloudHref();
   const [pending, setPending] = useState<Pending | null>(null);
-  const env = scope === "project" ? data.env : undefined;
+  const env = scope === "project" && !invalidRequestedEnv && (!awsOnly || explicitEnv===true) ? data.env : undefined;
 
-  const subtitle =
-    scope === "project"
-      ? "Hosting for this environment."
-      : "Choose where your services run.";
-
+  const beta=awsOnly ? awsOwnershipModel({scope,workspaceId:data.workspace?.id,project:data.project,env,
+    role:data.role,providers:data.providers,connections:data.connections,views:data.pickerViews}) : undefined;
+  const selectionKey=JSON.stringify(beta && [scope,data.workspace?.id,env?.id,env?.connectionId,data.project?.id,data.role,
+    beta.accounts.map(a=>[a.id,a.label,a.canSelect,a.region,a.maskedId,a.verifiedAt,a.status])]);
+  // Losing a grant dismisses this review permanently; restoring it requires a new click.
+  const selectionEpoch=useMemo(()=>Symbol(selectionKey),[selectionKey]);
+  const subtitle = beta ? scope==="workspace" ? "Manage this workspace’s AWS connections." :
+    beta.environmentName ? "Choose the account for "+beta.environmentName+"’s next deployment." : "Choose an environment before assigning a hosting account."
+    : scope==="project" ? "Hosting for this environment." : "Choose where your services run.";
   let body;
-  if (data.loading) body = <CloudSkeleton rows={5} />;
-  else if (!data.ready) body = <CloudError error={data.error} onRetry={data.refresh} />;
+  if(data.loading) body=<CloudSkeleton rows={5}/>;
+  else if(!data.ready) body=<CloudError error={data.error} onRetry={data.refresh}/>;
+  else if(beta) body=<>
+    {invalidRequestedEnv && <p className="mb-4 text-[13px] text-ink-mute">The requested environment is unavailable. Choose an environment in project settings before changing hosting.</p>}
+    <AwsOwnershipPanel model={beta} connectHref={carry(AWS_CONNECT_HREF)} healthHref={(id)=>href("health/"+encodeURIComponent(id))}
+      onSelect={id=>{const row=beta.accounts.find(a=>a.id===id); if(!env||!data.workspace||!row?.canSelect) return;
+        setPending({kind:"select",selectionEpoch,workspaceId:data.workspace.id,environmentId:env.id,projectId:env.projectId,connectionId:row.id,label:row.label});
+      }}/>
+  </>;
   else {
     const rows = cloudAccountRows({ providers: data.providers, connections: data.connections, env, role: data.role, awsOnly });
     const active = rows.filter((row) => !isUpcomingCloudOption(row.providerId, awsOnly));
@@ -53,6 +68,7 @@ export function CloudAccountsScreen({ awsOnly = false }: { awsOnly?: boolean } =
     const gate = hostingGate(data.role);
     body = (
       <>
+        {invalidRequestedEnv && <p className="mb-4 text-[13px] text-ink-mute">The requested environment is unavailable. Choose an environment in project settings before changing hosting.</p>}
         {gate && data.role !== undefined && (
           <Callout tone="info" compact className="mb-4">
             {scope === "project"
@@ -90,11 +106,13 @@ export function CloudAccountsScreen({ awsOnly = false }: { awsOnly?: boolean } =
             <Row
               key={row.providerId}
               row={row}
+              connectHref={carry}
               healthHref={(id) => href(`health/${encodeURIComponent(id)}`)}
               roleGated={Boolean(gate)}
               onSelect={(connectionId) => {
+                if (!env) return;
                 const conn = data.connections.find((c) => c.id === connectionId);
-                setPending({ kind: "select", row, connectionId, label: conn?.label ?? row.title });
+                setPending({ kind: "select", environmentId: env.id, projectId: env.projectId, connectionId, label: conn?.label ?? row.title });
               }}
               onCreateZenith={() => setPending({ kind: "create-zenith" })}
             />
@@ -118,32 +136,24 @@ export function CloudAccountsScreen({ awsOnly = false }: { awsOnly?: boolean } =
   return (
     <FocusedFlow title="Cloud accounts" subtitle={subtitle} ground="canvas" width="wide">
       {body}
-      <div className="mt-5"><SettingsDisclosure title="Hosting details">
-        <p className="flex items-start gap-2 text-[13px] leading-relaxed text-ink-mute"><LockKeyhole size={14} aria-hidden className="mt-0.5 shrink-0"/>{awsOnly ? "The private beta uses your AWS account. Connecting is separate from deploying. Sandbox and LocalStack are local rehearsals." : "Use your own cloud account or an available managed connection. Choosing an account is separate from deploying."}</p>
-      </SettingsDisclosure></div>
-      <LinkButton
-        href={href("health")}
-        block
-        className="mt-2"
-        icon={<Activity aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />}
-      >
-        Connection health
-      </LinkButton>
-
-      {pending?.kind === "select" && env && (
+      {scope === "workspace" && handoff && <LinkButton href={handoff.href} block className="mt-4">{handoff.label}</LinkButton>}
+      {beta ? <div className="mt-4 text-[13px]"><Link className="rounded-sm text-ink-mute underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-focus" href={href("health")}>Connection health</Link></div>
+        : <><div className="mt-5"><SettingsDisclosure title="Hosting details"><p className="flex items-start gap-2 text-[13px] leading-relaxed text-ink-mute"><LockKeyhole size={14} aria-hidden="true" className="mt-0.5 shrink-0"/>Use your own cloud account or an available managed connection. Choosing an account is separate from deploying.</p></SettingsDisclosure></div>
+        <LinkButton href={href("health")} block className="mt-2" icon={<Activity aria-hidden="true" className="h-4 w-4" strokeWidth={1.75}/>}>Connection health</LinkButton></>}
+      {pending?.kind === "select" && !hostingGate(data.role) && env && pending.environmentId === env.id && pending.projectId === env.projectId && (!beta || (pending.selectionEpoch===selectionEpoch && data.workspace?.id===pending.workspaceId && beta.accounts.some(a=>a.id===pending.connectionId && a.canSelect && a.label===pending.label))) && (
         <ActionConfirm
           open
           onClose={() => setPending(null)}
           actionId="env.setConnection"
           input={{ environmentId: env.id, connectionId: pending.connectionId }}
           scope={{ projectId: env.projectId, environmentId: env.id }}
-          title={`Host ${env.name} on ${pending.label}`}
-          description="Nothing already running is moved, copied or deleted — this only changes where the next deploy goes."
+          title={`Use ${pending.label} for ${beta?.environmentName ?? env.name}’s next deployment?`}
+          description="This changes the saved account for a future deployment. It does not deploy, move, or delete anything already running."
           confirmLabel="Use this account"
           onDone={() => setPending(null)}
         />
       )}
-      {pending?.kind === "create-zenith" && (
+      {!awsOnly && pending?.kind === "create-zenith" && (
         <ActionConfirm
           open
           onClose={() => setPending(null)}
@@ -163,12 +173,14 @@ export function CloudAccountsScreen({ awsOnly = false }: { awsOnly?: boolean } =
 function Row({
   row,
   healthHref,
+  connectHref,
   roleGated,
   onSelect,
   onCreateZenith,
 }: {
   row: CloudAccountRow;
   healthHref: (connectionId: string) => string;
+  connectHref: (path: string) => string;
   roleGated: boolean;
   onSelect: (connectionId: string) => void;
   onCreateZenith: () => void;
@@ -199,6 +211,6 @@ function Row({
       />
     );
   if (action.kind === "select") return <ChoiceListItem {...common} onClick={() => onSelect(action.connectionId)} />;
-  if (action.kind === "connect") return <ChoiceListItem {...common} href={action.href} />;
+  if (action.kind === "connect") return <ChoiceListItem {...common} href={connectHref(action.href)} />;
   return <ChoiceListItem {...common} onClick={onCreateZenith} />;
 }

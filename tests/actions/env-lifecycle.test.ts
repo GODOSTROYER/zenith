@@ -247,7 +247,7 @@ describe("env.setConnection", () => {
   it("blocks the connection it already uses and one that is not in the workspace", async () => {
     const same = q.environment(envId)!.connectionId;
     expect((await plan("env.setConnection", { environmentId: envId, connectionId: same })).blocked)
-      .toContain("already deploys through");
+      .toContain("saved as its hosting connection");
     expect(
       (await plan("env.setConnection", { environmentId: envId, connectionId: "nope" })).blocked
     ).toContain("not in this workspace");

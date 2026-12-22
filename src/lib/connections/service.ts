@@ -39,6 +39,7 @@ import { defaultManagedSubstrate } from "@/lib/platform/zenith-managed";
 import { canonical } from "@/lib/controlplane/digest";
 import { RUNNER_VERIFICATION_SCOPE, verifyRunnerReadiness } from "./runner";
 import { awsDeployRoleName } from "./view-identity";
+import { confirmsCustomerAwsIdentity } from "./assignment-policy";
 import {
   applyRotationPatch, azureConfig, gcpConfig, LifecycleInputError, ociConfig, runnerOf,
   type CreateAzureInput, type CreateGcpInput, type CreateOciInput, type CreateZenithInput, type CreateRunnerInput, type RotateInput, type RotationRef,
@@ -69,6 +70,10 @@ export interface ConnectionView {
   revokedAt?: string;
   /** a product-store connection mirrors this record (environments can select it) */
   productLinked: boolean;
+  /** Current product/registration records corroborate this AWS identity; not proof of runtime or access now. */
+  assignmentIdentityConfirmed?: boolean;
+  /** Only when the registered identity corroborates this exact product-side connection record. */
+  assignmentProductId?: string;
   /** non-secret identity this connection is pinned to */
   identity: Record<string, string>;
   runnerId?: string;
@@ -111,12 +116,14 @@ function productOf(ctx: ActionContext, row: ProviderConnection): CloudConnection
 
 function viewOf(ctx: ActionContext, row: ProviderConnection, open?: ConnectionRotation | null): ConnectionView {
   const product = productOf(ctx, row);
+  const assignment = row.config.provider === "aws" && confirmsCustomerAwsIdentity(ctx.workspaceId, product, row);
   return {
     id: row.id, provider: row.config.provider, mode: row.config.mode,
     label: product?.label ?? `${row.config.provider} ${("region" in row.config && row.config.region) || "connection"}`,
     ...("region" in row.config && row.config.region ? { region: row.config.region } : {}),
     status: row.status, verifiedAt: row.verifiedAt, verificationDetail: row.verificationDetail, createdAt: row.createdAt, revokedAt: row.revokedAt,
     productLinked: !!product, identity: identityOf(row.config), runnerId: runnerOf(row.config),
+    ...(row.config.provider === "aws" ? { assignmentIdentityConfirmed: assignment, ...(assignment && product ? { assignmentProductId: product.id } : {}) } : {}),
     ...(open ? { rotation: { id: open.id, status: open.status, createdAt: open.createdAt, verifiedAt: open.verifiedAt, verificationDetail: open.verificationDetail, changes: changedKeys(row.config, open.candidateConfig) } } : {}),
   };
 }

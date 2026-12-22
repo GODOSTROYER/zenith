@@ -33,7 +33,9 @@ import {
   previewReviewDeadline,
   storedPreviewReviewAt,
 } from "@/lib/domain/preview-review";
-import { providerOperationBlock } from "@/lib/beta/profile";
+import { awsPrivateBetaEnabled, providerOperationBlock } from "@/lib/beta/profile";
+import { safeCloudLabel } from "@/lib/view/cloud-label";
+import { AWS_ASSIGNMENT_BLOCK, readAwsPlacementGate } from "@/lib/connections/assignment";
 import { requireConnection, requireEnvironment, requireProject } from "./_shared";
 
 /* ------------------------------- connections ------------------------------ */
@@ -668,31 +670,42 @@ type SetConnection = z.infer<typeof SetConnection>;
 
 async function envSetConnection(ctx: ActionContext, input: SetConnection) {
   const env = requireEnvironment(ctx, input.environmentId);
-  const current = q.connection(env.connectionId);
-  const next = q.connection(input.connectionId);
-  const profileBlock = next && next.workspaceId === ctx.workspaceId ? providerOperationBlock(next.provider) : undefined;
-  const busy = profileBlock ? undefined : await environmentBusy(ctx, env.id);
+  const matching = (id: string) => db().connections.filter(c => c.id === id && c.workspaceId === ctx.workspaceId);
+  const candidates = matching(input.connectionId), previous = matching(env.connectionId);
+  // If two same-workspace records claim one id, neither is a safe choice.
+  const next = candidates.length === 1 ? candidates[0] : undefined;
+  const current = previous.length === 1 ? previous[0] : undefined;
+  const nextLabel = safeCloudLabel(next?.label, "the selected connection");
+  const currentLabel = safeCloudLabel(current?.label, "the previous connection");
+  const profileBlock = next ? providerOperationBlock(next.provider) : undefined;
+  const scopedOtherEnvironment = (ctx.environmentId !== undefined && ctx.environmentId !== env.id) ||
+    (ctx.projectId !== undefined && requireProject(ctx).id !== env.projectId);
+  const busy = !next || profileBlock || scopedOtherEnvironment ? undefined : await environmentBusy(ctx, env.id);
 
   let blocked: string | undefined;
   if (!next || next.workspaceId !== ctx.workspaceId)
     blocked = `Connection "${input.connectionId}" is not in this workspace. Pick one from Settings → Connections, or connect a cloud first.`;
+  else if (scopedOtherEnvironment) blocked = "The selected project or environment changed. Reopen the intended environment before changing its connection.";
   else if (profileBlock) blocked = profileBlock;
-  else if (next.id === env.connectionId) blocked = `${env.name} already deploys through ${next.label}.`;
+  else if (next.id === env.connectionId) blocked = `${env.name} already has ${nextLabel} saved as its hosting connection.`;
   else if (busy)
     blocked = busy.status === "authority_unavailable"
       ? activityUnavailableMessage
       : `A deployment is ${busy.status} on ${env.name} right now. Wait for it to finish, or cancel it on the Deploys page, then move the environment.`;
+  else if (awsPrivateBetaEnabled() && next.provider === "aws" && (
+    providerRegistry().get("aws")?.availability !== "available" || !await readAwsPlacementGate(ctx.workspaceId, next)
+  )) blocked = AWS_ASSIGNMENT_BLOCK;
 
   const details: string[] = [];
   const warnings: string[] = [];
   if (next) {
     const adapter = providerRegistry().get(next.provider);
     details.push(
-      `${env.name} will deploy through ${connectionLabel(next)}.`,
-      `Anything already running through ${current?.label ?? "the previous connection"} keeps running. Zenith does not migrate it, copy it or delete it.`,
+      `Saves ${nextLabel} as the hosting connection for ${env.name}. This does not start a deployment.`,
+      `Anything already running through ${currentLabel} keeps running. Zenith does not migrate it, copy it or delete it.`,
       next.region === env.region
         ? `The environment stays in ${env.region}.`
-        : `The environment's region stays ${env.region} while ${next.label} operates in ${next.region}. Change it with the rename form if they should match.`
+        : `The environment's region stays ${env.region} while ${nextLabel} operates in ${next.region}. Change it with the rename form if they should match.`
     );
     if (adapter && adapter.availability !== "available")
       warnings.push(
@@ -700,14 +713,14 @@ async function envSetConnection(ctx: ActionContext, input: SetConnection) {
       );
     if (next.status !== "healthy")
       warnings.push(
-        `${next.label} is ${next.status}. Deploys through it are refused until a check passes — run Check on the connection.`
+        `${nextLabel} is ${next.status}. Deploys through it are refused until a check passes — run Check on the connection.`
       );
     if (env.deployedRevisionId)
       warnings.push(
-        `${env.name} is running ${liveRevision(env)} through ${current?.label ?? "its old connection"}. The next deploy goes to ${next.label} and starts from nothing there.`
+        `${env.name} has a recorded deployment (${liveRevision(env)}). Changing the saved connection does not move that deployment or verify where it is serving.`
       );
   }
-  return { env, current, next, details, warnings, blocked };
+  return { env, current, next, nextLabel, details, warnings, blocked };
 }
 
 defineAction<SetConnection>({
@@ -719,10 +732,10 @@ defineAction<SetConnection>({
   mutates: true,
   input: SetConnection,
   async plan(ctx, input) {
-    const { env, next, details, warnings, blocked } = await envSetConnection(ctx, input);
+    const { env, next, nextLabel, details, warnings, blocked } = await envSetConnection(ctx, input);
     return {
       summary: next
-        ? `Point "${env.name}" at ${next.label}.`
+        ? `Point "${env.name}" at ${nextLabel}.`
         : `"${env.name}" cannot be pointed at that connection.`,
       details,
       costDeltaUsd: 0,
@@ -733,13 +746,13 @@ defineAction<SetConnection>({
     };
   },
   async execute(ctx, input) {
-    const { env, next, blocked } = await envSetConnection(ctx, input);
+    const { env, next, nextLabel, blocked } = await envSetConnection(ctx, input);
     if (blocked || !next) return { ok: false, summary: `"${env.name}" was not moved.`, error: blocked };
     env.connectionId = next.id;
     save();
     return {
       ok: true,
-      summary: `${env.name} now deploys through ${next.label}. Nothing running was moved or deleted.`,
+      summary: `Saved ${nextLabel} as the hosting connection for ${env.name}. Nothing was deployed, moved, or deleted.`,
       data: { environmentId: env.id, connectionId: next.id },
     };
   },

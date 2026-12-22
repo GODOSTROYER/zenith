@@ -35,6 +35,7 @@ export function DeploymentStatusIcon({ status, className }: { status: Deployment
 
 export interface RevisionCardProps {
   deployment: Deployment;
+  attemptLabel?:string;
   revisionNumber: number | undefined;
   /** the revision's message; falls back to the deployment's change summary */
   message: string | undefined;
@@ -52,7 +53,7 @@ function Ago({ iso }: { iso: string }) {
   );
 }
 
-export function RevisionCard({ deployment: d, revisionNumber, message, selected, liveRelease, onSelect }: RevisionCardProps) {
+export function RevisionCard({ deployment: d, attemptLabel, revisionNumber, message, selected, liveRelease, onSelect }: RevisionCardProps) {
   const title = `Revision ${revisionNumber ?? "?"}`;
   const word = liveRelease ? "Recorded" : d.status === "succeeded" ? undefined : STATUS_LABEL[d.status];
   const text = message || d.changeSummary;
@@ -61,7 +62,7 @@ export function RevisionCard({ deployment: d, revisionNumber, message, selected,
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
-      aria-label={`${title}${word ? `, ${word}` : ""}: ${text}`}
+      aria-label={`${title}, attempt ${d.id}${word ? `, ${word}` : ""}`}
       data-deployment={d.id}
       className={cx(
         "block w-full min-w-0 rounded-card border bg-bg2 px-4 py-3.5 text-left transition-colors duration-[var(--dur-fast)] lg:px-[18px] lg:py-[18px]",
@@ -75,6 +76,7 @@ export function RevisionCard({ deployment: d, revisionNumber, message, selected,
           <Ago iso={d.endedAt ?? d.createdAt} />
         </span>
       </span>
+      {attemptLabel && <span className="mt-1 block truncate font-mono text-xs text-ink-mute" title={d.id}>Attempt {attemptLabel}</span>}
       {/* desktop: the message; a status word only when it is not a plain success */}
       <span className="mt-3 hidden break-words text-[14px] leading-5 text-ink-mute lg:block">{text}</span>
       {word && (

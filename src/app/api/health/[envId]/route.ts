@@ -23,7 +23,8 @@ export const GET = route<{ envId: string }>({ workspaceRole: "viewer" }, async (
     revisionId: env.deployedRevisionId ?? null,
     provider: { id: providerId ?? "unknown", displayName: providerId && providerRegistry().has(providerId) ? getProvider(providerId).displayName : providerId ?? "Unknown provider" },
   };
-  const read = sandboxReadback(workspace.id, env);
+  const read = env.deployedRevisionId && scopedConnection && (scopedConnection.revokedAt || scopedConnection.status!=="healthy")
+    ? {state:"unavailable" as const,message:"No current local simulator record is available."} : sandboxReadback(workspace.id, env);
   if (read.state !== "simulated") return {
     ...base, state: read.state, source: null, simulated: false, generatedBy: null, services: {},
     message: read.state === "not_deployed" ? read.message : read.message + " Runtime health is unknown.",
@@ -31,7 +32,8 @@ export const GET = route<{ envId: string }>({ workspaceRole: "viewer" }, async (
 
   return {
     ...base, state: "simulated", source: "local_sandbox", simulated: true,
-    generatedBy: "Local Sandbox simulator",
+    generatedBy: "Local Sandbox simulator", generatedAt: new Date().toISOString(),
+    sampleScope:{workspaceId:workspace.id,projectId:env.projectId,connectionId:env.connectionId},
     message: "Local Sandbox simulation. No running service was measured.",
     services: environmentHealth(env.id),
   };

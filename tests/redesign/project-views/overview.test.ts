@@ -59,10 +59,34 @@ describe("07 overview selectors", () => {
     const by = Object.fromEntries(rows.map((r) => [r.id, r]));
     expect(rows.map((r) => r.id)).toEqual(["worker", "web", "api", "pg", "ext"]);
     expect(by.web).toMatchObject({ address: { text: "atlas.zenith.app" }, instances: 2, costLabel: "$12", role: "Website" });
-    expect(by.api).toMatchObject({ address: { text: "api.atlas.app" }, instances: 3, costLabel: "$0" });
+    expect(by.api).toMatchObject({ address: { text: "api.atlas.app" }, instances: 3, costUsd: undefined, costLabel: "—" });
     expect(by.worker.address?.text).toBe("src/worker");
     expect(by.pg).toMatchObject({ instances: 1, costLabel: "$18.50", address: null });
     expect(by.ext.instances).toBeNull();
+  });
+
+  it("shows only a host for recorded route/connection addresses and preserves a real source folder", () => {
+    const configured = { ...manifest, routes: manifest.routes.map(r => r.id === "r1"
+      ? {...r, host: "bad:private@site.example", pathPrefix: "/PRIVATE_PATH"} : {...r, host: "api.example:8080", pathPrefix: "/PRIVATE_PATH"}) };
+    const by = Object.fromEntries(overviewRows(configured, runningNodes(configured), {outputs: [
+      {key:"db", label:"Database", kind:"connection", targetId:"pg", value:"postgres://example:PRIVATE_PASS@db.example:5432/PRIVATE_DB?token=PRIVATE_QUERY#PRIVATE_FRAGMENT"},
+    ]}).map(r => [r.id, r]));
+    expect(by.web.address).toBeNull();
+    expect(by.api.address?.text).toBe("api.example:8080");
+    expect(by.pg.address?.text).toBe("db.example:5432");
+    expect(by.worker.address?.text).toBe("src/worker");
+    expect(JSON.stringify(by)).not.toContain("PRIVATE_");
+  });
+
+  it("shows only a proven node estimate, preserving explicit zero without calling unpriced or invalid nodes free", () => {
+    const breakdown = {rows: [{id: "api", name: "API", kind: "service", usd: 0}],
+      cost: {deployedPerNodeMonthlyUsd: {web: 0, worker: 0.004, pg: Number.NaN}}};
+    const by = Object.fromEntries(overviewRows(manifest, runningNodes(manifest), {breakdown}).map(r => [r.id, r]));
+    expect(by.web).toMatchObject({costUsd: 0, costLabel: "$0"});
+    expect(by.api).toMatchObject({costUsd: 0, costLabel: "$0"});
+    expect(by.worker).toMatchObject({costUsd: 0.004, costLabel: "<$0.01"});
+    expect(by.pg).toMatchObject({costUsd: undefined, costLabel: "—"});
+    expect(by.ext).toMatchObject({costUsd: undefined, costLabel: "—"});
   });
 
   it("shows no price at all without a cost breakdown", () => {

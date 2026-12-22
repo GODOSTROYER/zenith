@@ -30,6 +30,7 @@
  * one event per flap. Add a "for N consecutive evaluations" field to AlertRule
  * if that ever gets noisy.
  */
+import { observeCompletedAlertPass } from "./overview-observations";
 import { monthlyCostUsd } from "@/lib/cost/pricing";
 import { v1View } from "@/lib/resources/upgrade";
 import { db, q, save } from "@/lib/db/store";
@@ -369,9 +370,10 @@ export function resolveOpen(ruleId: string, reason: string, at = Date.now()): bo
 }
 
 /** One rule, one pass. Returns true when the event log changed. */
-function applyRule(rule: AlertRule, at: number): boolean {
+function applyRule(rule: AlertRule, at: number, observed?: Map<AlertRule,boolean>): boolean {
   if (!rule.enabled) return resolveOpen(rule.id, "The rule was turned off.", at);
   const cond = evaluateRule(rule);
+  observed?.set(rule,cond.simulated);
   const open = openEventFor(rule.id);
 
   if (cond.firing && !open) {
@@ -406,8 +408,11 @@ function applyRule(rule: AlertRule, at: number): boolean {
  */
 function evaluate(rules: AlertRule[], at = Date.now()): number {
   let changed = 0;
-  for (const rule of rules) if (applyRule(rule, at)) changed++;
+  const observations=new Map<AlertRule,boolean>();
+  for (const rule of rules) if (applyRule(rule, at,observations)) changed++;
   if (changed) save();
+  // Record only this completed pass. The Overview read itself never evaluates or delivers.
+  if(observations.size)observeCompletedAlertPass(db(),rules,at,observations);
   return changed;
 }
 

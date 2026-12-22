@@ -46,6 +46,8 @@ export function DeploymentList({
   onLatest,
   latestDisabledReason,
 }: DeploymentListProps) {
+  const counts=new Map<string,number>(),suffixes=new Map<string,number>();
+  for(const row of list??[]){counts.set(row.revisionId,(counts.get(row.revisionId)??0)+1);const s=row.id.slice(-8);suffixes.set(s,(suffixes.get(s)??0)+1);}
   return (
     <section aria-labelledby="deploy-history-title" className="min-w-0">
       <div className="mb-5 hidden min-h-8 items-center justify-between gap-3 lg:flex">
@@ -79,6 +81,7 @@ export function DeploymentList({
             <li key={d.id} className="w-[calc(50%-6px)] shrink-0 snap-start lg:w-auto">
               <RevisionCard
                 deployment={d}
+                attemptLabel={(counts.get(d.revisionId)??0)>1?(d.id.length>24&&suffixes.get(d.id.slice(-8))===1?"…"+d.id.slice(-8):d.id):undefined}
                 revisionNumber={revisionNumbers.get(d.revisionId)}
                 message={revisionMessages?.get(d.revisionId)}
                 selected={selectedId === d.id}

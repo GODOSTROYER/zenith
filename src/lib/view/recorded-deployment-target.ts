@@ -2,13 +2,14 @@ import type {CloudConnection,Deployment,Environment,Project,ProviderId,Requested
 import {safeCloudLabel} from "./cloud-label";
 
 const valid=(x:unknown):x is string=>typeof x==="string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(x);
-const productRef=(x:unknown):x is string=> valid(x) && !/\d{12}/.test(x) && !/^(?:AKIA|ASIA)[A-Z0-9]{16}$/.test(x);
+const productRef=(x:unknown):x is string=> valid(x) && (/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(x)||!/\d{12}/.test(x))
+  && !/^(?:(?:AKIA|ASIA)[A-Z0-9]{16}$|gh[pousr]_|github_pat_|(?:sk|rk)[-_]|arn[-:.]|vault[-:])/i.test(x);
 const validRegion=(x:unknown):x is string=>typeof x==="string" && /^[a-z][a-z0-9-]{0,62}$/.test(x);
 const providers:Record<ProviderId,string>={aws:"AWS",sandbox:"Local sandbox",localstack:"LocalStack",gcp:"Google Cloud",azure:"Azure",kubernetes:"Kubernetes",zenith:"Zenith"};
 const providerOf=(v:unknown):v is ProviderId=>typeof v==="string" && Object.hasOwn(providers,v);
 function safeLabel(value:unknown,provider:ProviderId){
   if(provider==="sandbox" || provider==="localstack") return providers[provider];
-  if(typeof value!=="string" || /(?:[=\/\\]|(?:AKIA|ASIA)[A-Z0-9]{16}|[a-z0-9_-]{38,})/i.test(value))return providers[provider];
+  if(typeof value!=="string" || /(?:\b(?:svc|service|deployment|connection|role|revision)[_:-][a-z0-9_-]{3,}|\b(?:gh[pousr]_|github_pat_|(?:sk|rk)[-_])[A-Za-z0-9_-]{8,}|[=\/\\]|(?:AKIA|ASIA)[A-Z0-9]{16}|[a-z0-9_-]{38,})/i.test(value))return providers[provider];
   return safeCloudLabel(value,providers[provider]);
 }
 /** Capture only verified record linkage from the request path, before any async
@@ -25,21 +26,52 @@ export function snapshotRequestedPlacement(
   const targets=connections.filter(c=>c.id===env.connectionId&&c.workspaceId===workspaceId);
   if(targets.length!==1||!productRef(targets[0].id)||!providerOf(targets[0].provider))return;
   const c=targets[0];
+  if(!safeRecordedRegion(env.region,c.provider))return;
   return {source:"request-v1",deploymentId:run.id,workspaceId,projectId:project.id,environmentId:env.id,revisionId:revision.id,
     targetRecordId:c.id,provider:c.provider,label:safeLabel(c.label,c.provider),region:env.region};
 }
 type RunRef=Pick<Deployment,"id"|"projectId"|"environmentId"|"revisionId"|"requestedPlacement">;
 /** Explicit wire allowlist: never spread deserialized historical metadata. */
+function safeRecordedRegion(region:unknown,provider:ProviderId):region is string {
+  return validRegion(region) && !/secret|passw|token|credential|[0-9]{12}|^[a-z0-9]{32,}$/i.test(region)
+    && (provider!=="aws" || /^[a-z]{2}(?:-gov|-iso[a-z]?)?-[a-z]+-[1-9]\d?$/.test(region));
+}
 function publicPlacement(d:RunRef,workspaceId?:string):RequestedDeploymentPlacement|undefined {
   const s=d.requestedPlacement;
   if(!s||s.source!=="request-v1"||!valid(workspaceId)||s.workspaceId!==workspaceId||!valid(d.id)||s.deploymentId!==d.id||
     !valid(d.environmentId)||s.environmentId!==d.environmentId||!valid(d.projectId)||s.projectId!==d.projectId||
-    !valid(d.revisionId)||s.revisionId!==d.revisionId||!productRef(s.targetRecordId)||!providerOf(s.provider)||!validRegion(s.region)) return;
+    !valid(d.revisionId)||s.revisionId!==d.revisionId||!productRef(s.targetRecordId)||!providerOf(s.provider)||!safeRecordedRegion(s.region,s.provider)) return;
   return {source:"request-v1",workspaceId,projectId:d.projectId,environmentId:d.environmentId,revisionId:d.revisionId,
     deploymentId:d.id,targetRecordId:s.targetRecordId,provider:s.provider,label:safeLabel(s.label,s.provider),region:s.region};
 }
 type EnvironmentRef=Pick<Environment,"id"|"projectId"|"deployedRevisionId">;
 export type RecordedDeploymentTarget={state:"unavailable"}|{state:"recorded";label:string;provider:string;region:string};
+/** Selected attempt only. The captured request is not actual execution, a later retry, IAM or current availability. */
+export function attemptRequestedTarget(d:RunRef|undefined,workspaceId?:string,projectId?:string,environmentId?:string):RecordedDeploymentTarget{
+  if(!d||!valid(projectId)||!valid(environmentId)||d.projectId!==projectId||d.environmentId!==environmentId)return {state:"unavailable"};
+  const s=publicPlacement(d,workspaceId);
+  return s?{state:"recorded",label:s.label,provider:providers[s.provider],region:s.region}:{state:"unavailable"};
+}
+/** Do not construct environment from run fields. The caller supplies an independently authorized current environment row. */
+export function currentConfiguredTarget({workspaceId,projectId,environmentId,environment,connections}:{
+    workspaceId?:string;projectId?:string;environmentId?:string;
+    environment:Pick<Environment,"id"|"projectId"|"connectionId"|"region"|"target">|undefined;
+    connections:readonly Pick<CloudConnection,"id"|"workspaceId"|"provider"|"label"|"region">[];
+}):RecordedDeploymentTarget{
+  if(!valid(workspaceId)||!valid(projectId)||!valid(environmentId)||!environment||environment.projectId!==projectId||
+    environment.id!==environmentId||!productRef(environment.connectionId))return {state:"unavailable"};
+  const rows=connections.filter(c=>c.id===environment.connectionId&&c.workspaceId===workspaceId),c=rows[0];
+  if(rows.length!==1||!providerOf(c.provider)||!safeRecordedRegion(environment.region,c.provider)||
+    (environment.target&&(environment.target.region!==environment.region||environment.target.provider!==c.provider)))return {state:"unavailable"};
+  // Environment region is independently configured, not necessarily the account's default region.
+  return {state:"recorded",label:safeLabel(c.label,c.provider),provider:providers[c.provider],region:environment.region};
+}
+/** Guard the existing deployment wire shape's optional receipt independently; leave legacy snapshot/step/permission semantics alone. */
+export function withPublicRequestedPlacement(d:Deployment,workspaceId?:string):Deployment{
+  if(!Object.hasOwn(d,"requestedPlacement"))return d;
+  const copy={...d};delete (copy as {requestedPlacement?:RequestedDeploymentPlacement}).requestedPlacement;
+  const receipt=publicPlacement(d,workspaceId);return receipt?{...copy,requestedPlacement:receipt}:copy;
+}
 /** Two different timestamps/revisions are not joined. Legacy runs lack this
  * field; changes to today's account cannot supply missing historical evidence. */
 export function recordedDeploymentTarget(
@@ -79,7 +111,7 @@ export function workspaceDeploymentPlacement(workspaceId:string,environments:rea
   for(const e of environments){
     if(!owners.get(e.id))continue;
     const last=latest.get(e.id);
-    if(last)deployments.push(last.requestedPlacement ? {...last,requestedPlacement:publicPlacement(last,workspaceId)} : last);
+    if(last)deployments.push(withPublicRequestedPlacement(last,workspaceId));
     const historic=historical.get(e.id);
     const h=historic && publicPlacement(historic,workspaceId);
     if(h)recordedPlacements[e.id]=h;

@@ -1,8 +1,9 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChartLine, History, RotateCcw, SquareTerminal } from "lucide-react";
 import { PageLayout, TwoColumn } from "@/components/flow/page-layout";
 import type { ReleaseFacts } from "@/components/deploy/run/use-release-facts";
+import {canInspectRecovery,focusInspectionDestination} from "@/components/deploy/run/inspection-intent";
 import { releaseLinks } from "@/components/deploy/run/release-links";
 import { GimbalLink } from "@/components/deploy/run/outcome";
 import { SimulatedChip } from "@/components/screens/badges";
@@ -21,12 +22,13 @@ import { ReleaseDetailsCard, useReleaseDetails } from "./release-details";
 import { ReleaseTrace } from "./release-trace";
 import { SANDBOX_RUN } from "./run-view";
 
-export function ReleaseInspection({ deployment: d, facts, logs, onRecovery, focusReview, openLogs }: {
+export function ReleaseInspection({ deployment: d, facts, logs, onRecovery, focusReview, openLogs,focusSummary }: {
   deployment: Deployment;
   facts: ReleaseFacts;
   logs: RunLogLine[];
   onRecovery: () => void;
   focusReview?: boolean;
+  focusSummary?: boolean;
   openLogs?: boolean;
 }) {
   const { targetSnapshot, previousSnapshot, estimates, snapshotsLoading, snapshotsUnavailable, approval } = useReleaseDetails(d, facts.environment);
@@ -39,9 +41,13 @@ export function ReleaseInspection({ deployment: d, facts, logs, onRecovery, focu
     [targetSnapshot, previousSnapshot, d.previousRevisionId]
   );
   const [logsOpen, setLogsOpen] = useState(openLogs === true);
-  const logId = "deployment-log";
+  const logId = "deployment-log-panel";
+  const journalTitle=useRef<HTMLHeadingElement>(null),summaryTitle=useRef<HTMLHeadingElement>(null);
   const review = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (focusReview) review.current?.focus(); }, [focusReview]);
+  useLayoutEffect(() => { if (focusReview) focusInspectionDestination(review.current);
+    else if(openLogs)focusInspectionDestination(journalTitle.current);
+    else if(focusSummary)focusInspectionDestination(summaryTitle.current);
+  },[focusReview,openLogs,focusSummary]);
   const number = facts.revisionNumber ?? targetSnapshot?.number;
   const title = number === undefined ? "Deployment details" : `Revision ${number}`;
   const completion = d.status === "succeeded" ? completedDeploymentResult(d, {
@@ -50,7 +56,7 @@ export function ReleaseInspection({ deployment: d, facts, logs, onRecovery, focu
   }) : null;
   const badge = deploymentBadge(d, false);
   const failed = d.status === "failed" || d.status === "cancelled";
-  const eligible = failed || (d.status === "succeeded" && facts.isLiveNow && !!d.previousRevisionId);
+  const eligible=canInspectRecovery(d,facts.environment);
   const stop = recordedStop(d, { id: d.id, projectId: facts.projectId, environmentId: facts.environment?.id ?? d.environmentId });
   const failure = facts.outcome.failedStep;
   const failedTarget = nodes.find(node => node.id === failure?.targetId);
@@ -74,11 +80,11 @@ export function ReleaseInspection({ deployment: d, facts, logs, onRecovery, focu
             icon={<SquareTerminal aria-hidden="true" className="h-4 w-4" />}
             aria-controls={logId}
             aria-expanded={logsOpen}
-            title={logsOpen ? "Hide deployment log" : "View deployment log"}
+            title={logsOpen ? "Hide recorded run journal" : "Show recorded run journal"}
             className="max-sm:w-11 max-sm:px-0"
             onClick={() => setLogsOpen(open => !open)}
           >
-            <span className="sr-only sm:not-sr-only">{logsOpen ? "Hide logs" : "View logs"}</span>
+            <span className="sr-only sm:not-sr-only">{logsOpen ? "Hide recorded run journal" : "Show recorded run journal"}</span>
           </Button>
           <LinkButton href={links.metrics} className="!h-11 max-sm:w-11 max-sm:!px-0" title={`Current metrics for ${facts.envName}`} icon={<ChartLine aria-hidden="true" size={16} />}>
             <span className="sr-only sm:not-sr-only">View metrics</span>
@@ -91,7 +97,7 @@ export function ReleaseInspection({ deployment: d, facts, logs, onRecovery, focu
       <header className="mb-7 min-w-0 sm:mb-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-3">
-            <h1 className="text-[26px] font-semibold leading-tight text-ink sm:text-[32px]">{title}</h1>
+            <h1 ref={summaryTitle} id="deployment-summary" tabIndex={-1} className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus text-[26px] font-semibold leading-tight text-ink sm:text-[32px]">{title}</h1>
             <StatusBadge tone={badge.tone} variant="pill">{completion?.status ?? badge.label}</StatusBadge>
             {facts.envSimulated && <SimulatedChip title={SANDBOX_RUN} />}
           </div>
@@ -106,7 +112,8 @@ export function ReleaseInspection({ deployment: d, facts, logs, onRecovery, focu
         </p>
       </header>
 
-      <section id={logId} aria-label="Deployment log" hidden={!logsOpen} className="mb-8">
+      <section id={logId} aria-labelledby="deployment-log" hidden={!logsOpen} className="mb-8">
+        <h2 id="deployment-log" ref={journalTitle} tabIndex={-1} className="mb-3 rounded-sm text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">Recorded run journal</h2>
         {logsOpen && <DeploymentLogPanel key={d.id} deploymentId={d.id} />}
       </section>
       <TwoColumn

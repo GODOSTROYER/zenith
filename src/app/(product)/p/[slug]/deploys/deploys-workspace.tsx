@@ -28,7 +28,10 @@ import { useProjectData } from "@/components/shell/project-context";
 import { requiredRoleOf, useShellOptional } from "@/components/shell/shell-context";
 import { ManagementModePanel, type ModeServerStatus } from "@/components/deploy/management-mode-panel";
 import { gate, NEEDS } from "../settings/access";
-import { useSelectedEnv } from "@/components/screens/project-data";
+import { useSelectedEnv, type SelectedEnv } from "@/components/screens/project-data";
+import {checkedHistoryPage, checkedRequestedAttempt, historyUnavailable,sameAttemptIdentity, type HistoryScope, type RunReadEnvelope} from "@/lib/view/history-attempt-scope";
+import {isOverviewEnvironment,reviewRecordId} from "@/lib/view/overview-record-scope";
+import type { ShellData } from "@/components/shell/shell-context";
 import { ErrorNote } from "@/components/screens/shared";
 import { DeploymentDetail } from "./deployment-detail";
 import { DeploymentList } from "./deployment-list";
@@ -37,14 +40,33 @@ import { PAGE_SIZE, type DeploymentPage } from "./status";
 import { readHistoryWindow } from "./history-window";
 
 export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus }) {
-  const shell = useShellOptional();
-  const search = useSearchParams();
-  const requested = search.get("deployment");
-  const logTarget = search.get("section") === "log" ? requested : null;
-  const { data, env, projectId, slug, refresh, setSelectedEnv } = useSelectedEnv();
-  // The polled workspace payload — how this screen learns that a deployment
-  // started somewhere else (the map dock, Gimbal, another tab).
-  const { deployments: liveDeployments } = useProjectData();
+  const shell=useShellOptional(), selected=useSelectedEnv(), {deployments,selectedEnvId}=useProjectData(), search=useSearchParams();
+  const boot=shell?.boot, ws=boot?.workspace?.id, actor=boot?.user?.id??(boot?.auth?.configured===false?"local":undefined);
+  const {projectId,data,env}=selected, requested=search.get("deployment"), explicitEnv=search.get("env");
+  if(!shell||shell.error||!reviewRecordId(ws)||!reviewRecordId(actor)||!["admin","editor","viewer"].includes(boot?.role??"")||
+    search.getAll("env").length>1||search.getAll("deployment").length>1||
+    data?.project?.workspaceId!==ws||data.project.id!==projectId||!isOverviewEnvironment(env,projectId)||selectedEnvId!==env.id||
+    data.environments.filter(e=>e.id===env.id&&e.projectId===projectId).length!==1|| (explicitEnv!==null&&explicitEnv!==env.id))
+    return <PageLayout width="view"><p role="status" className="text-sm text-ink-mute">Deployment history unavailable for the selected environment.</p></PageLayout>;
+  if(requested!==null&&!reviewRecordId(requested))return <PageLayout width="view"><p role="status">This deployment link is unavailable.</p></PageLayout>;
+  // Unmount the whole stateful boundary, including the stream and any confirmation, before a new selection can paint.
+  return <ScopedHistory key={JSON.stringify([ws,actor,boot?.role,projectId,env.id,requested,explicitEnv])}
+    shell={shell} selectedEnv={selected} workspaceId={ws} requested={requested} explicitEnv={explicitEnv}
+    logTarget={search.get("section")==="log"?requested:null} liveDeployments={deployments} modeStatus={modeStatus}/>;
+}
+
+function ScopedHistory({modeStatus,shell,selectedEnv,workspaceId,requested,explicitEnv,logTarget,liveDeployments}:{
+  modeStatus?:ModeServerStatus;shell:ShellData;selectedEnv:SelectedEnv;workspaceId:string;requested:string|null;
+  explicitEnv:string|null;logTarget:string|null;liveDeployments:Deployment[];
+}){
+  const {data,env,projectId,slug,refresh,setSelectedEnv}=selectedEnv;
+  const envId=env?.id;
+  const scope=useMemo<HistoryScope|undefined>(()=>envId?{workspaceId,projectId,environmentId:envId}:undefined,[workspaceId,projectId,envId]);
+  const knownEnvironments=JSON.stringify(data.environments.filter(e=>e.projectId===projectId).map(e=>e.id).sort());
+  const readPage=useCallback(async(url:string)=>{
+    if(!scope)throw historyUnavailable();
+    return checkedHistoryPage(scope,await api<DeploymentPage>(url,{headers:{"x-zenith-workspace":workspaceId}}));
+  },[scope,workspaceId]);
   const [loadedList, setList] = useState<Deployment[]>();
   const [loadedBase, setLoadedBase] = useState<string>();
   const [total, setTotal] = useState(0);
@@ -57,11 +79,10 @@ export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus
   const [linkedError, setLinkedError] = useState<unknown>();
   const [reloadTick, setReloadTick] = useState(0);
   const loadedWindow = useRef({ base: "", count: 0, total: 0 });
-  const generation = useRef(0);
+  const generation = useRef(0),manualChoice=useRef(false);
   const selectEnv = useRef(setSelectedEnv);
   useEffect(() => { selectEnv.current = setSelectedEnv; }, [setSelectedEnv]);
 
-  const envId = env?.id;
   const base = envId ? `/api/environments/${envId}/deployments?limit=${PAGE_SIZE}` : null;
   // Context changes must not paint an old environment's rows under a new name.
   const list = loadedBase === base ? loadedList : undefined;
@@ -74,19 +95,19 @@ export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus
     setLinkedDeployment(undefined);
     setLinkedError(undefined);
     setSelectedId(undefined);
-    if (!requested) return;
+    if (!requested||!scope) return;
     let alive = true;
-    api<{ deployment: Deployment }>(`/api/deployments/${encodeURIComponent(requested)}`)
-      .then(({ deployment }) => {
-        if (!alive) return;
-        if (deployment.projectId !== projectId) throw new Error("This deployment belongs to another project. Open it from that project's Deploys history.");
+    api<RunReadEnvelope>(`/api/deployments/${encodeURIComponent(requested)}`,{headers:{"x-zenith-workspace":workspaceId}})
+      .then((reply) => {
+        if (!alive || manualChoice.current) return;
+        const deployment=checkedRequestedAttempt(scope,requested,reply,JSON.parse(knownEnvironments),explicitEnv);
         setLinkedDeployment(deployment);
         setSelectedId(deployment.id);
-        selectEnv.current(deployment.environmentId);
+        if(deployment.environmentId!==scope.environmentId)selectEnv.current(deployment.environmentId);
       })
-      .catch((e: unknown) => { if (alive) setLinkedError(e); });
+      .catch(() => { if (alive && !manualChoice.current) setLinkedError(historyUnavailable()); });
     return () => { alive = false; };
-  }, [projectId, requested]);
+  }, [scope, requested, knownEnvironments, explicitEnv,workspaceId]);
 
   // Only a different environment drops the selection and the list; a reload
   // after a deploy settles must not yank the operator off the card they are
@@ -102,7 +123,7 @@ export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus
   // this list knows about it. Refetch when that set changes — but not on the
   // first pass, which the fetch below is already covering.
   const liveKey = liveDeployments
-    .filter((d) => d.environmentId === envId)
+    .filter((d) => d.environmentId === envId && d.projectId===projectId)
     .map((d) => `${d.id}:${d.status}`)
     .join(",");
   const seenLive = useRef<string | undefined>(undefined);
@@ -116,7 +137,7 @@ export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus
     let alive = true;
     const request = ++generation.current;
     const previous = loadedWindow.current;
-    readHistoryWindow(base, previous.base === base ? previous.count : 0, previous.total, api<DeploymentPage>, () => alive && generation.current === request)
+    readHistoryWindow(base, previous.base === base ? previous.count : 0, previous.total, readPage, () => alive && generation.current === request)
       .then((page) => {
         if (!alive || !page) return;
         loadedWindow.current = { base, count: page.deployments.length, total: page.total };
@@ -126,29 +147,29 @@ export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus
         setCursor(page.nextCursor);
         setError(undefined);
       })
-      .catch((e: unknown) => alive && setError(e));
+      .catch(() => { if(alive){setList(undefined);setLinkedDeployment(undefined);setSelectedId(undefined);setSucceeded(undefined);setError(historyUnavailable());} });
     return () => {
       alive = false;
     };
-  }, [base, reloadTick]);
+  }, [base, reloadTick,readPage]);
 
   // "N successful deployments": the endpoint's own count, not the loaded page.
   useEffect(() => {
     if (!envId) return;
     let alive = true;
     const url = `/api/environments/${envId}/deployments?limit=1&status=succeeded`;
-    api<DeploymentPage>(url)
-      .then((page) => { if (alive && typeof page?.total === "number") setSucceeded({ base: envId, total: page.total }); })
-      .catch(() => { /* the subline simply omits the count */ });
+    readPage(url)
+      .then((page) => { if (alive && page.deployments.every(d=>d.status==="succeeded")) setSucceeded({ base: envId, total: page.total }); })
+      .catch(() => { if(alive)setSucceeded(undefined); });
     return () => { alive = false; };
-  }, [envId, reloadTick]);
+  }, [envId, reloadTick,readPage]);
 
   const loadOlder = async () => {
     if (!base || !cursor) return;
     const request = generation.current;
     setLoadingOlder(true);
     try {
-      const page = await api<DeploymentPage>(`${base}&cursor=${encodeURIComponent(cursor)}`);
+      const page = await readPage(`${base}&cursor=${encodeURIComponent(cursor)}`);
       if (request !== generation.current) return;
       setList((prev) => {
         const next = [...new Map([...(prev ?? []), ...page.deployments].map((d) => [d.id, d])).values()];
@@ -158,18 +179,17 @@ export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus
       setTotal(page.total);
       setCursor(page.nextCursor);
       setError(undefined);
-    } catch (e) {
-      if (request === generation.current) setError(e);
+    } catch {
+      if (request === generation.current) {setList(undefined);setLinkedDeployment(undefined);setSelectedId(undefined);setError(historyUnavailable());}
     } finally {
       if (request === generation.current) setLoadingOlder(false);
     }
   };
 
-  const selected = useMemo(
-    () => list?.find((d) => d.id === selectedId) ??
-      (linkedDeployment && linkedDeployment.environmentId === envId && (!selectedId || selectedId === linkedDeployment.id) ? linkedDeployment : undefined) ?? list?.[0],
-    [list, selectedId, linkedDeployment, envId]
-  );
+  const chosenList = selectedId?list?.find(d=>d.id===selectedId):undefined;
+  const chosenLink = selectedId && linkedDeployment?.id===selectedId && linkedDeployment.environmentId===envId?linkedDeployment:undefined;
+  const conflict=!!chosenList && !!chosenLink && !sameAttemptIdentity(chosenList,chosenLink);
+  const selected = conflict?undefined:selectedId ? (chosenList??chosenLink) : requested?undefined:list?.[0];
 
   const revisionNumbers = useMemo(
     () => new Map((data?.revisions ?? []).map((r) => [r.id, r.number])),
@@ -199,13 +219,13 @@ export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus
   const connection = shell?.boot?.connections.find((c) => c.id === env.connectionId);
   const cost = data.changesets?.[env.id]?.cost;
   const selectLatest = liveDeployment
-    ? () => { setLinkedDeployment(liveDeployment.id === linkedDeployment?.id ? linkedDeployment : undefined); setSelectedId(liveDeployment.id); }
+    ? () => { manualChoice.current=true;setLinkedError(undefined);setLinkedDeployment(liveDeployment.id === linkedDeployment?.id ? linkedDeployment : undefined); setSelectedId(liveDeployment.id); }
     : undefined;
   const latestDisabledReason = !env.deployedRevisionId
     ? `No release is recorded for ${env.name} yet.`
     : "The recorded release is outside this history window. Load older deployments to find it.";
   const successCount = succeeded?.base === env.id ? succeeded.total : undefined;
-  const empty = list && list.length === 0 && !selected;
+  const empty = list && list.length === 0 && !selected && !requested;
   const auditHref = `/workspace/audit?${new URLSearchParams({ project: slug, env: env.id })}`;
   const restoreHref = buildProjectHref(slug, "deploys/restore", { env: env.id });
   const sourceHref = buildProjectHref(slug, "deploys/source", { env: env.id });
@@ -281,7 +301,7 @@ export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus
       </header>
 
       {error ? <div className="mb-6 space-y-2"><ErrorNote error={error} /><Button size="sm" variant="quiet" onClick={reload}>Retry deployment history</Button></div> : null}
-      {linkedError ? <ErrorNote error={linkedError} className="mb-6" /> : null}
+      {linkedError || conflict ? <ErrorNote error={linkedError??historyUnavailable()} className="mb-6" /> : null}
 
       {empty ? (
         <EmptyHero
@@ -306,7 +326,7 @@ export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus
               revisionNumbers={revisionNumbers}
               revisionMessages={revisionMessages}
               liveId={liveDeployment?.id}
-              onSelect={(id) => { setLinkedDeployment(undefined); setSelectedId(id); }}
+              onSelect={(id) => { manualChoice.current=true;setLinkedDeployment(undefined); setLinkedError(undefined); setSelectedId(id); }}
               onLoadOlder={loadOlder}
               onLatest={selectLatest}
               latestDisabledReason={latestDisabledReason}
@@ -318,6 +338,7 @@ export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus
               <DeploymentDetail
                 key={selected.id}
                 snapshot={selected}
+                currentEnvironment={env}
                 openRunLog={Boolean(logTarget && selected.id === logTarget)}
                 envName={env.name}
                 isProd={env.class === "production"}
@@ -336,7 +357,7 @@ export function DeploysWorkspace({ modeStatus }: { modeStatus?: ModeServerStatus
                   refresh();
                 }}
               />
-            ) : error ? null : (
+            ) : error || linkedError || conflict ? null : (
               <Skeleton height={360} />
             )}
           </section>

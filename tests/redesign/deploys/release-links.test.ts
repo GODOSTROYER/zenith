@@ -12,8 +12,9 @@ describe("deployment destinations", () => {
   });
   it.each([undefined, 0, NaN, -1, 0.5])("falls back to the exact deployment's log for unknown revision %s, never the live one", n => {
     const links = releaseLinks("project", "env/a", "d/1", n);
-    expect(links.logs).toBe("/p/project/deploys?env=env%2Fa&deployment=d%2F1&section=log#deployment-log");
+    expect(links.logs).toBe("/p/project/deploys/d%2F1?env=env%2Fa&view=details&section=log#deployment-log");
     expect(links.logs).toBe(links.runLog);
-    expect(links.logsLabel).toBe("View deployment log");
+    expect(links.logs).toBe(links.journal);
+    expect(links.logsLabel).toBe("Open recorded run journal");
   });
 });

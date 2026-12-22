@@ -50,6 +50,7 @@ export function deploymentBadge(d: Pick<Deployment, "status">, isLiveRelease: bo
 
 /** One page of `GET /api/environments/:id/deployments`. */
 export interface DeploymentPage {
+  scope?: {workspaceId:string;projectId:string;environmentId:string};
   deployments: Deployment[];
   /** how many match the filter in total — so the count on screen is honest */
   total: number;

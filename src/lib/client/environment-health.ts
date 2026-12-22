@@ -10,6 +10,9 @@ export interface EnvironmentHealth {
   simulated: boolean;
   source: "local_sandbox" | null;
   generatedBy: string | null;
+  /** Only explicit local simulation receives a generation timestamp and scoped product identifiers. */
+  generatedAt?: string;
+  sampleScope?: {workspaceId:string;projectId:string;connectionId:string};
   message: string;
   services: Record<string, ServiceHealth>;
 }

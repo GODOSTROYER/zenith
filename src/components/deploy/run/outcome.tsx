@@ -30,6 +30,9 @@ export interface OutcomeHeaderProps {
   tone: OutcomeTone;
   /** "Revision 3 is live", "Deployment stopped" */
   title: ReactNode;
+  /** Optional direct-link destination on the actual heading, not an orphan focusable span. */
+  headingRef?: import("react").Ref<HTMLHeadingElement>;
+  headingId?: string;
   /** "Health checks passed. Your app is now serving traffic on revision 3." */
   sentence?: ReactNode;
   /** chips after the title: Simulated */
@@ -43,12 +46,12 @@ const TONE_ICON: Record<OutcomeTone, ReactNode> = {
   idle: <CircleMinus aria-hidden="true" className="h-7 w-7 text-ink-mute sm:h-8 sm:w-8" strokeWidth={1.75} />,
 };
 
-export function OutcomeHeader({ tone, title, sentence, badges, className }: OutcomeHeaderProps) {
+export function OutcomeHeader({ tone, title, sentence, badges, className,headingRef,headingId }: OutcomeHeaderProps) {
   return (
     <header className={cx("mb-8 min-w-0 sm:mb-12", className)}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         <span className="inline-flex shrink-0">{TONE_ICON[tone]}</span>
-        <h1 className="min-w-0 text-[26px] font-semibold leading-tight tracking-[-0.01em] text-ink sm:text-[32px]">{title}</h1>
+        <h1 ref={headingRef} id={headingId} tabIndex={headingId?-1:undefined} className="min-w-0 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus text-[26px] font-semibold leading-tight tracking-[-0.01em] text-ink sm:text-[32px]">{title}</h1>
         {badges && <span className="inline-flex flex-wrap items-center gap-2">{badges}</span>}
       </div>
       {sentence && <p className="mt-3 text-[15px] leading-6 text-ink-mute sm:mt-4">{sentence}</p>}

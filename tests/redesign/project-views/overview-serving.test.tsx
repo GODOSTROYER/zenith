@@ -9,15 +9,15 @@ import { sourcePreview } from "@/lib/view/env-recovery-compare";
 const state = vi.hoisted(() => ({ historical: false, workflow: false, rehearsal: false, outputs: [] as Output[], runRevision: "r2", status: "succeeded" }));
 vi.mock("@/lib/client/project-views-running", () => ({
   useRunningSystem: () => {
-    const running = { id: "r2", number: 2, manifest: atlas() };
-    return { env: { id: "env", name: "Staging", deployedRevisionId: "r2" }, projectId: "project", slug: "atlas",
-      running, deployed: true, data: { changesets: {}, revisions: [running] }, nodes: [], statuses: {}, provider: { simulated: state.rehearsal, id: state.rehearsal ? "sandbox" : "aws" },
+    const running = { id: "r2", projectId:"project", number: 2, manifest: {version:1,...atlas()} };
+    return { env: { id: "env", projectId:"project", name: "Staging", deployedRevisionId: "r2" }, projectId: "project", slug: "atlas",
+      running, runningLoading:false, deployed: true, data: { project:{id:"project",workspaceId:"ws",slug:"atlas"}, changesets: {}, revisions: [running] }, nodes: [], statuses: {}, provider: { simulated: state.rehearsal, id: state.rehearsal ? "sandbox" : "aws" },
       recordedDeployment: state.historical ? { executor: "workflow", id: "run-r2", environmentId: "env", projectId: "project", revisionId: "r2", status: "succeeded", steps: [], outputs: [output()], changeSummary: "Baseline" } : undefined,
-      latestDeployment: { executor: state.workflow ? "workflow" : "engine", id: "run", environmentId: "env", revisionId: state.runRevision, status: state.status, steps: [], outputs: state.outputs, changeSummary: "Deploy site" } };
+      latestDeployment: { executor: state.workflow ? "workflow" : "engine", id: "run", projectId:"project", environmentId: "env", revisionId: state.runRevision, status: state.status, steps: [], outputs: state.outputs, changeSummary: "Deploy site" } };
   },
 }));
 vi.mock("@/components/shell/use-project-href", () => ({ useProjectHref: () => (path: string) => "/p/atlas/" + path }));
-vi.mock("@/lib/client/alerts", () => ({ useProjectAlerts: () => ({ open: [] }) }));
+vi.mock("@/lib/client/overview-alert-records", () => ({ useOverviewAlertRecords: () => ({ state: "not-evaluated" }) }));
 vi.mock("@/lib/client/dashboard-observability", () => ({ useDashboardMetric: () => ({}) }));
 
 function render(el: React.ReactElement) {
@@ -53,14 +53,15 @@ describe("serving evidence at the Overview page entry", () => {
     Object.assign(state, { outputs: [output()], runRevision: revision, status });
     const h = header();
     expect(h.textContent).not.toContain("portfolio.example");
-    expect(h.textContent).toContain("Configured route");
+    expect((status==="failed"?h.parentElement:h)?.textContent).toContain("Configured route");
   });
   it("keeps the previous recorded release address and its details separate from a later stopped attempt", () => {
     Object.assign(state, { historical: true, workflow: true, runRevision: "r3", status: "failed",
       outputs: [output({ value: "https://failed.example" })] });
     const page = render(<OverviewPage/>);
     expect(page.querySelector('[aria-label="Release status"]')?.textContent).toContain("Environment recordRevision 2");
-    expect(page.textContent).toContain("Reported address · serving not verified");
+    expect(page.textContent).toContain("Reported address");
+    expect(page.textContent).toMatch(/serving for Revision 2 is not verified/i);
     expect(page.textContent).toContain("portfolio.example");
     expect(page.textContent).not.toContain("failed.example");
     expect(Array.from(page.querySelectorAll("a")).find(a => a.textContent?.includes("View run log"))?.getAttribute("href")).toMatch(/deploys\/run.*#deployment-log$/);

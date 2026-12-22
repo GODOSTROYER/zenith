@@ -15,7 +15,11 @@
  * stream just moved has none yet. The stream's own `ts` fills them in, so the
  * narration and durations do not wait for the next poll.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {checkedRequestedAttempt, type RunReadEnvelope} from "@/lib/view/history-attempt-scope";
+import {reviewRecordId} from "@/lib/view/overview-record-scope";
+import {redactText} from "@/lib/observability/redact";
+import {followsStatus} from "@/lib/domain/deployment-status";
 import { useEventStream, useJson } from "@/lib/client/api";
 import type { Deployment, DeploymentEvent, DeploymentStatus, Output, StepStatus } from "@/lib/domain/types";
 import { reconcileDeployment } from "@/components/deploy/deployment-state";
@@ -54,14 +58,26 @@ export interface DeploymentRun {
   refresh: () => void;
 }
 
-export function useDeploymentRun(deploymentId: string): DeploymentRun {
-  const url = deploymentId ? `/api/deployments/${encodeURIComponent(deploymentId)}` : null;
+export interface DeploymentRunScope {
+  workspaceId:string;principalId:string;projectId:string;environmentIds:readonly string[];explicitEnv?:string|null;readOnly:boolean;
+}
+/** The dispatcher keys this hook by actor/role/project/run/intent. The metadata response additionally proves which record was returned. */
+export function useDeploymentRun(deploymentId: string,scope?:DeploymentRunScope): DeploymentRun {
+  const valid=!!scope&&reviewRecordId(scope.workspaceId)&&reviewRecordId(scope.principalId)&&reviewRecordId(scope.projectId)&&reviewRecordId(deploymentId)&&
+    (scope.explicitEnv==null || reviewRecordId(scope.explicitEnv)&&scope.environmentIds.includes(scope.explicitEnv));
+  const path=valid?`/api/deployments/${encodeURIComponent(deploymentId)}`:null;
+  const args=valid?new URLSearchParams({workspace:scope.workspaceId,principal:scope.principalId,project:scope.projectId,...(scope.explicitEnv?{env:scope.explicitEnv}:{})}):undefined;
+  const url=path&&args?path+"?"+args:null;
   const [pollMs, setPollMs] = useState(POLL_MS);
-  const { data, error, loading, refresh } = useJson<{ deployment: Deployment }>(url, pollMs);
+  const { data, error, loading, refresh } = useJson<RunReadEnvelope>(url, pollMs);
+  let selected:Deployment|undefined;
+  if(valid&&!error&&data)try{selected=checkedRequestedAttempt({workspaceId:scope.workspaceId,projectId:scope.projectId,environmentId:scope.explicitEnv??""},deploymentId,data,scope.environmentIds,scope.explicitEnv);}catch{/* No foreign, replaced or malformed receipt authorizes reads. */}
   const [patch, setPatch] = useState<Patch>(EMPTY);
   const [logs, setLogs] = useState<RunLogLine[]>([]);
   const queued = useRef<RunLogLine[]>([]);
-  const seen = useRef(new Set<number>());
+  const highSeq=useRef(-1), allowed=useRef(false);
+  const streamAllowed=!!selected&&!scope?.readOnly&&!TERMINAL.has(selected.status)&&!(patch.status&&TERMINAL.has(patch.status));
+  useLayoutEffect(()=>{allowed.current=streamAllowed;return()=>{allowed.current=false;};},[streamAllowed]);
   const flushTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
@@ -69,26 +85,32 @@ export function useDeploymentRun(deploymentId: string): DeploymentRun {
     setLogs([]);
     setPollMs(POLL_MS);
     queued.current = [];
-    seen.current = new Set();
+    highSeq.current=-1;
     return () => {
       clearTimeout(flushTimer.current);
       flushTimer.current = undefined;
     };
-  }, [deploymentId]);
+  }, [url]);
 
-  const onEvent = useCallback(
-    (type: string, payload: unknown) => {
+  // useEventStream already holds the latest callback in a ref.
+  const onEvent = (type:string,payload:unknown) => {
       const e = payload as DeploymentEvent;
-      if (!e || e.deploymentId !== deploymentId) return;
+      if (!allowed.current || !e || e.deploymentId !== deploymentId||e.type!==type||!Number.isSafeInteger(e.seq)||e.seq<=highSeq.current||e.seq<0) return;
+      if(e.type==="status"&&!["planning","awaiting_approval","applying","verifying","succeeded","failed","rolling_back","rolled_back","cancelled"].includes(e.status))return;
+      if(e.type==="step"&&(!selected?.steps.some(s=>s.id===e.stepId)||!["pending","running","done","failed","skipped"].includes(e.status)))return;
+      if(e.type==="output"&&(!e.output||typeof e.output.key!=="string"||typeof e.output.value!=="string"||typeof e.output.label!=="string"||!["url","hostname","connection","text"].includes(e.output.kind)))return;
+      if(e.type==="log"&&(typeof e.line!=="string"||!["provider","info"].includes(e.stream)))return;
+      highSeq.current=e.seq;
       if (type === "log" && e.type === "log") {
-        if (seen.current.has(e.seq)) return;
-        seen.current.add(e.seq);
-        queued.current.push({ seq: e.seq, ts: e.ts, stepId: e.stepId, stream: e.stream, line: e.line });
+        if(typeof e.ts!=="string"||!Number.isFinite(Date.parse(e.ts)))return;
+        queued.current.push({ seq:e.seq,ts:e.ts,stepId:e.stepId,stream:e.stream,line:redactText(e.line.slice(0,4096)).text });
+        if(queued.current.length>MAX_LINES)queued.current.splice(0,queued.current.length-MAX_LINES);
         if (!flushTimer.current)
           flushTimer.current = setTimeout(() => {
             const incoming = queued.current;
             queued.current = [];
             flushTimer.current = undefined;
+            if(!allowed.current)return;
             setLogs((prev) => {
               const next = [...prev, ...incoming].sort((a, b) => a.seq - b.seq);
               return next.length > MAX_LINES ? next.slice(-MAX_LINES) : next;
@@ -97,8 +119,10 @@ export function useDeploymentRun(deploymentId: string): DeploymentRun {
         return;
       }
       setPatch((p) => {
-        if (type === "status" && e.type === "status") return { ...p, status: e.status };
+        if (type === "status" && e.type === "status") return selected&&followsStatus(p.status??selected.status,e.status)?{...p,status:e.status}:p;
         if (type === "step" && e.type === "step") {
+          const prior=p.steps[e.stepId]?.status??selected?.steps.find(s=>s.id===e.stepId)?.status;
+          if(prior&&(FINISHED_STEP.has(prior)||prior==="running"&&e.status==="pending"))return p;
           const t = p.times[e.stepId] ?? {};
           const times =
             e.status === "running"
@@ -108,7 +132,7 @@ export function useDeploymentRun(deploymentId: string): DeploymentRun {
                 : t;
           return {
             ...p,
-            steps: { ...p.steps, [e.stepId]: { status: e.status, ...(e.error ? { error: e.error } : {}) } },
+            steps: { ...p.steps, [e.stepId]: { status: e.status, ...(typeof e.error==="string" ? { error:redactText(e.error.slice(0,2048)).text } : {}) } },
             times: { ...p.times, [e.stepId]: times },
           };
         }
@@ -116,26 +140,24 @@ export function useDeploymentRun(deploymentId: string): DeploymentRun {
           return { ...p, outputs: [...p.outputs.filter((o) => o.key !== e.output.key), e.output] };
         return p;
       });
-    },
-    [deploymentId]
-  );
+    };
 
-  const { connected } = useEventStream(url ? `${url}/events` : null, EVENTS, onEvent, refresh);
+  const { connected } = useEventStream(streamAllowed&&path&&args ? path+"/events?"+args : null, EVENTS,onEvent,()=>{if(allowed.current)refresh();});
 
-  const recordStatus = data?.deployment?.id === deploymentId ? data.deployment.status : undefined;
+  const recordStatus=selected?.status;
   // Poll until the record itself is terminal; the stream reaching a terminal
   // status first asks for one fresh read so durations and outputs land.
   useEffect(() => {
-    setPollMs(recordStatus && TERMINAL.has(recordStatus) ? 0 : POLL_MS);
-  }, [recordStatus]);
+    setPollMs(!valid||scope?.readOnly||error||data&&!recordStatus||recordStatus&&TERMINAL.has(recordStatus)?0:POLL_MS);
+  }, [recordStatus,valid,scope?.readOnly,error,data]);
   const streamedTerminal = patch.status !== undefined && TERMINAL.has(patch.status);
   useEffect(() => {
     if (streamedTerminal) refresh();
   }, [streamedTerminal, refresh]);
 
   const deployment = useMemo<Deployment | null>(() => {
-    const base = data?.deployment;
-    if (!base || base.id !== deploymentId) return null;
+    const base=selected;
+    if (!base) return null;
     const merged = reconcileDeployment(base, patch);
     return {
       ...merged,
@@ -149,14 +171,14 @@ export function useDeploymentRun(deploymentId: string): DeploymentRun {
         };
       }),
     };
-  }, [data, patch, deploymentId]);
+  }, [selected, patch]);
 
   return {
     deployment,
-    logs,
-    streamOpen: connected,
-    error: deployment ? (error ?? undefined) : error,
-    loading: !deployment && (loading || (!error && !data)),
+    logs:streamAllowed?logs:[],
+    streamOpen:streamAllowed&&connected,
+    error:error??(!valid||data&&!selected?{status:404}:undefined),
+    loading:valid&&!data&&!error&&loading,
     refresh,
   };
 }

@@ -34,6 +34,8 @@ export interface ImpactStatsProps {
   hosting?: string;
   /** the environment runs on the Sandbox: nothing is billed */
   simulated?: boolean;
+  /** Stopped-attempt receipt: never display current configuration/prices as history. */
+  historicalOnly?: boolean;
   /** from `useImpactHeadline` — the detail reads it too, to name the service in "View impact on …" */
   head: ImpactHeadlineState;
 }
@@ -46,9 +48,10 @@ export type ImpactHeadlineState =
 type RevisionBody = { revision: Revision };
 
 /** The revision diff behind the headline: both manifests, then `impactHeadline`. */
-export function useImpactHeadline(projectId: string, revisionId: string, previousRevisionId: string | undefined): ImpactHeadlineState {
-  const next = useJson<RevisionBody>(`/api/revisions/${encodeURIComponent(revisionId)}`);
-  const prev = useJson<RevisionBody>(previousRevisionId ? `/api/revisions/${encodeURIComponent(previousRevisionId)}` : null);
+export function useImpactHeadline(projectId: string, revisionId: string, previousRevisionId: string | undefined,enabled=true): ImpactHeadlineState {
+  const next = useJson<RevisionBody>(enabled?`/api/revisions/${encodeURIComponent(revisionId)}`:null);
+  const prev = useJson<RevisionBody>(enabled && previousRevisionId ? `/api/revisions/${encodeURIComponent(previousRevisionId)}` : null);
+  if(!enabled)return {state:"ready",headline:undefined};
   const error = next?.error ?? prev?.error;
   const nextManifest = matchingRevision(next.data?.revision, projectId, revisionId)?.manifest;
   const prevManifest = matchingRevision(prev.data?.revision, projectId, previousRevisionId)?.manifest;
@@ -78,7 +81,32 @@ function Cell({ label, children, extra, first }: { label: string; children: Reac
   );
 }
 
-export function ImpactStats({ deployment: d, live, currentMonthlyUsd, pricingLabel, hosting, simulated, head }: ImpactStatsProps) {
+function HistoricalImpact({deployment,head}:Pick<ImpactStatsProps,"deployment"|"head">) {
+  // The request records one estimate *change*, not its before/after totals,
+  // a bill, or the AWS account that eventually served the workload.
+  const delta = typeof deployment.estCostDeltaUsd === "number" && Number.isFinite(deployment.estCostDeltaUsd) ? deployment.estCostDeltaUsd : undefined;
+  const estimate = delta === undefined ? "Not recorded" : delta === 0 ? "No estimated change"
+    : Math.abs(delta) < 0.01 ? (delta > 0 ? "Increase under $0.01/mo" : "Decrease under $0.01/mo")
+    : (delta > 0 ? "+" : "") + shortUsd(delta) + "/mo";
+  const headline = head.state === "ready" ? head.headline : undefined;
+  const descriptor = headline && (/^(?:Services|Resources|Changes)$/.test(headline.label) ? headline.label
+    : headline.serviceName && headline.label === headline.serviceName + " instances" ? "Desired instances"
+    : headline.serviceName && headline.label === headline.serviceName + " size" ? "Service size" : undefined);
+  // Headline strings may originate in a user-authored manifest. Show only
+  // bounded numbers or supported size labels, never a free-form value/name.
+  const safeValue = (v:unknown) => typeof v === "string" && /^(?:[0-9]{1,8}|nano|small|standard|performance)$/.test(v);
+  const comparable = descriptor && headline && safeValue(headline.before) && safeValue(headline.after);
+  return <dl aria-label="Recorded revision changes and estimated cost" className="grid grid-cols-1 overflow-hidden rounded-card border border-line bg-bg2 sm:grid-cols-2">
+    <Cell first label={comparable ? descriptor : "Revision changes"}>
+      {comparable && headline ? <>{headline.before} <span aria-label="to">→</span> {headline.after}</>
+        : <span className="text-[14px] font-normal text-ink-mute">{head.state === "error" ? "Revision comparison unavailable" : "Not recorded in this attempt"}</span>}
+    </Cell>
+    <Cell label="Estimated monthly change"><span>{estimate}</span></Cell>
+  </dl>;
+}
+
+export function ImpactStats({ deployment: d, live, currentMonthlyUsd, pricingLabel, hosting, simulated, head, historicalOnly=false }: ImpactStatsProps) {
+  if(historicalOnly)return <HistoricalImpact deployment={d} head={head}/>;
   const headline = head.state === "ready" ? head.headline : undefined;
   const cost = costImpact(d, { live, currentMonthlyUsd });
   const estimateTip = [

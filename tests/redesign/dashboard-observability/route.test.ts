@@ -228,12 +228,15 @@ const unavailable = { state: "unavailable", source: null, generatedBy: null, sim
 describe("per-service runtime health", () => {
   it("simulates only the local Sandbox's deployed services and labels their provenance", async () => {
     db().deployments.push(successful());
+    const start=Date.now();
     const response = await healthResponse(scope.environmentId, "rev=rev-a");
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body).toMatchObject({ state: "simulated", source: "local_sandbox", simulated: true,
       environmentId: scope.environmentId, revisionId: scope.revisionId, provider: { id: "sandbox" },
       services: { web: { status: "ok", replicasReady: 1 }, api: { status: "ok" } } });
+    expect(body.sampleScope).toEqual({workspaceId:scope.workspaceId,projectId:scope.projectId,connectionId:"conn-"+scope.workspaceId});
+    expect(new Date(body.generatedAt).toISOString()).toBe(body.generatedAt);expect(Date.parse(body.generatedAt)).toBeGreaterThanOrEqual(start);expect(Date.parse(body.generatedAt)).toBeLessThanOrEqual(Date.now());
     expect(body.message).toContain("No running service was measured");
   });
 
@@ -241,6 +244,14 @@ describe("per-service runtime health", () => {
     db().deployments.push(successful());
     db().connections[0].provider = provider;
     expect(await (await healthResponse()).json()).toMatchObject({ ...unavailable, provider: { id: provider } });
+  });
+
+  it("does not return a dated synthetic reading after withdrawal of the saved target",async()=>{
+    db().deployments.push(successful());
+    for(const patch of [{revokedAt:at()},{revokedAt:undefined,status:"disconnected" as const}]){
+      Object.assign(db().connections[0],patch);const result=await (await healthResponse(scope.environmentId,"rev=rev-a")).json();
+      expect(result).toMatchObject(unavailable);expect(result).not.toHaveProperty("sampleScope");expect(result).not.toHaveProperty("generatedAt");
+    }
   });
 
   it("never turns an absent or foreign connection into the Sandbox", async () => {

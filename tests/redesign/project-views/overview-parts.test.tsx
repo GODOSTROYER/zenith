@@ -55,7 +55,7 @@ describe("07 overview parts", () => {
 
   it("says plainly when nothing is deployed and offers the next step", () => {
     const el = render(<OverviewNotDeployed envName="production" deploysHref="/p/atlas/deploys?env=env-prod" canvasHref="/p/atlas?env=env-prod" />);
-    expect(el.textContent).toContain("Nothing is running in production yet");
+    expect(el.textContent).toContain("No release recorded in production");
     const links = [...el.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(links).toEqual(["/p/atlas/deploys?env=env-prod", "/p/atlas?env=env-prod"]);
   });
@@ -71,6 +71,7 @@ describe("07 overview parts", () => {
           web: { state: "online", label: "Online", tone: "ok", simulated: true },
           pg: { state: "online", label: "Online", tone: "ok", simulated: true },
         }}
+        healthRead={{state:"simulated",generatedAt:"2026-11-10T09:20:00.000Z",samples:{web:{state:"ok",ready:2,desired:2}}}}
         rowHref={(id) => `/p/atlas?panel=service&service=${id}`}
         simulated
         priced

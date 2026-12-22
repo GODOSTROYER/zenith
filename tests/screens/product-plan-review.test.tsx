@@ -30,7 +30,7 @@ vi.mock("@/components/shell/project-context", () => ({ useProjectData: () => ({
   environments: [{ id: "env-1", name: "Staging", class: "staging", connectionId: "connection-1" }], revisions: [],
 }) }));
 vi.mock("@/components/shell/shell-context", () => ({
-  useShell: () => ({ boot: { workspace: { id: state.workspaceId }, role: state.role, connections: [{ id: "connection-1", provider: "aws" }] }, catalog: [] }),
+  useShell: () => ({ boot: { workspace: { id: state.workspaceId }, role: state.role, user:{id:"fixture-user"},auth:{configured:true}, connections: [{ id: "connection-1", provider: "aws" }] }, catalog: [] }),
   requiredRoleOf: () => "admin",
 }));
 vi.mock("@/components/inspector/plan-first", () => ({

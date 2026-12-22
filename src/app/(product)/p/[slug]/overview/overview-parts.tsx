@@ -11,7 +11,6 @@ import { ArrowRight, Check, ChevronRight, CircleCheck, CircleDashed, CircleX, Lo
 import { cx } from "@/lib/format";
 import { StatTile, StatTileGroup } from "@/components/ui/stat-tile";
 import { Sparkline } from "@/components/ui/sparkline";
-import { StatusBadge } from "@/components/ui/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TimeAgo } from "@/components/ui/time-ago";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -21,6 +20,7 @@ import { SimulatedChip } from "@/components/screens/badges";
 import type { DeployPhase } from "@/lib/view/deploy-phases";
 import type { OverviewRow } from "@/lib/view/project-views-overview";
 import type { ServiceStatusView } from "@/lib/view/service-status";
+import type { OverviewHealthRead } from "@/lib/view/overview-health-read";
 
 /* ------------------------------- stat strip ------------------------------- */
 
@@ -100,35 +100,52 @@ export function OverviewStatStrip({
 
 export interface OverviewServicesTableProps {
   rows: OverviewRow[];
-  statuses: Record<string, ServiceStatusView>;
+  /** Historical compatibility only; a colored global status is not runtime evidence. */
+  statuses?: Record<string, ServiceStatusView>;
+  healthRead?: OverviewHealthRead;
   /** row → its service panel on the canvas */
   rowHref: (id: string) => string;
   /** true when the status words come from simulated health */
-  simulated: boolean;
+  simulated?: boolean;
   /** true when costs are known (the environment has pricing) */
   priced: boolean;
 }
 
-export function OverviewServicesTable({ rows, statuses, rowHref, simulated, priced }: OverviewServicesTableProps) {
+function OverviewRuntimeCell({read,id,service}:{read?:OverviewHealthRead;id:string;service:boolean}){
+  if(!service)return <span className="text-ink-mute">Not measured</span>;
+  if(read?.state==="loading")return <span className="text-ink-mute">Checking health…</span>;
+  if(read?.state==="unavailable")return <span className="text-ink-mute">Health unavailable</span>;
+  const s=read?.state==="simulated"&&Object.hasOwn(read.samples,id)?read.samples[id]:undefined;
+  if(!s)return <span className="text-ink-mute">No health reading</span>;
+  // Counts are the simulator's result, never reported as a real deployment that is Online.
+  return <span className={s.state==="degraded"||s.ready<s.desired?"text-warn":"text-ink"}>{s.state==="degraded"?"Degraded · ":""}{s.ready}/{s.desired} ready</span>;
+}
+const sampleTime=new Intl.DateTimeFormat("en-GB",{timeZone:"UTC",day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+export function OverviewServicesTable({ rows, rowHref, healthRead, priced }: OverviewServicesTableProps) {
+  const simulation=healthRead?.state==="simulated"&&Number.isFinite(Date.parse(healthRead.generatedAt))?healthRead:undefined;
+  const displayRead=healthRead?.state==="simulated"&&!simulation?{state:"unavailable" as const}:healthRead;
   return (
     <section aria-labelledby="overview-services" className="min-w-0">
       <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 id="overview-services" className="text-[20px] font-semibold leading-7 tracking-[-0.01em] text-ink">
           Services
         </h2>
-        {simulated && <SimulatedChip title="Status comes from simulated health checks, not a live probe." />}
+        {simulation && <div id="overview-health-source" className="flex flex-wrap items-center gap-2 text-xs text-ink-mute">
+          <SimulatedChip title="Local Sandbox simulation, not a live measurement."/>
+          <span>Local Sandbox · <time dateTime={simulation.generatedAt}>{sampleTime.format(new Date(simulation.generatedAt))} UTC</time></span>
+        </div>}
       </div>
-      <table className="w-full table-fixed border-collapse text-left text-[14px]">
+      <table aria-labelledby="overview-services" aria-describedby={simulation ? "overview-health-source" : undefined} className="w-full table-fixed border-collapse text-left text-[14px]">
         <thead>
           <tr className="border-b border-line text-[13px] text-ink-mute">
             <th scope="col" className="py-2.5 pr-3 font-medium">
               Service
             </th>
             <th scope="col" className="w-[104px] py-2.5 pr-3 font-medium sm:w-[19%]">
-              Status
+              Runtime health
             </th>
             <th scope="col" className="hidden w-[18%] py-2.5 pr-3 font-medium sm:table-cell">
-              Instances
+              Desired instances
             </th>
             <th scope="col" className="w-[88px] py-2.5 pr-2 text-right font-medium sm:w-[20%] sm:text-left">
               <span className="sm:hidden">Cost (est.)</span>
@@ -141,7 +158,6 @@ export function OverviewServicesTable({ rows, statuses, rowHref, simulated, pric
         </thead>
         <tbody>
           {rows.map((r) => {
-            const status = statuses[r.id];
             const href = rowHref(r.id);
             return (
               <tr key={r.id} className="group relative border-b border-line hover:bg-inset">
@@ -152,7 +168,7 @@ export function OverviewServicesTable({ rows, statuses, rowHref, simulated, pric
                       {/* the name is the row's link; its ::after covers the whole row */}
                       <Link
                         href={href}
-                        className="block truncate font-medium text-ink after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-ctl focus-visible:after:ring-2 focus-visible:after:ring-signal"
+                        className="block min-h-6 truncate rounded-sm font-medium text-ink underline decoration-line-strong underline-offset-4 after:absolute after:inset-0 after:content-[''] hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus-visible:after:rounded-ctl focus-visible:after:ring-2 focus-visible:after:ring-signal"
                       >
                         {r.name}
                       </Link>
@@ -170,19 +186,13 @@ export function OverviewServicesTable({ rows, statuses, rowHref, simulated, pric
                   </div>
                 </td>
                 <td className="py-3 pr-3">
-                  {status ? (
-                    <span title={status.reason ?? status.replicas}>
-                      <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
-                    </span>
-                  ) : (
-                    <Skeleton width="4rem" />
-                  )}
+                  <OverviewRuntimeCell read={displayRead} id={r.id} service={r.nodeType==="service"}/>
                 </td>
                 <td className="hidden py-3 pr-3 tabular-nums text-ink sm:table-cell">
-                  {r.instances ?? <span title="Linked — not run by Zenith">—</span>}
+                  {r.nodeType==="service" && r.instances!==null && Number.isSafeInteger(r.instances) && r.instances>=0 ? r.instances : <span><span aria-hidden="true">—</span><span className="sr-only">Not applicable</span></span>}
                 </td>
                 <td className="py-3 pr-2 text-right tabular-nums text-ink sm:text-left">
-                  {priced ? r.costLabel : "—"}
+                  {priced ? r.costUsd===undefined ? <span className="text-ink-mute">No estimate</span> : r.costLabel : <span><span aria-hidden="true">—</span><span className="sr-only">No estimate</span></span>}
                 </td>
                 <td className="py-3 text-right">
                   <ChevronRight aria-hidden="true" className="ml-auto h-4 w-4 text-ink-mute group-hover:text-ink" />
@@ -315,8 +325,8 @@ export function OverviewNotDeployed({
     <div className="rounded-card border border-line">
       <EmptyState
         icon={<Rocket className="h-5 w-5" />}
-        title={`Nothing is running in ${envName} yet`}
-        body="Deploy a revision to this environment to see its services, health and cost here."
+        title={`No release recorded in ${envName}`}
+        body="A recorded deployment will show the services configured for that revision."
         action={<QuietLink href={deploysHref}>Go to Deploys</QuietLink>}
         secondaryAction={
           <Link href={canvasHref} className="px-2 text-[14px] font-semibold text-signal-text underline-offset-4 hover:underline">

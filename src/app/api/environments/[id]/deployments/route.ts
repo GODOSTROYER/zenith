@@ -9,6 +9,7 @@
  *   ?cursor=<offset>     `nextCursor` from the previous page
  *   ?status=live         "live" | "terminal" | comma-separated DeploymentStatus
  */
+import {withPublicRequestedPlacement} from "@/lib/view/recorded-deployment-target";
 import { inWorkspace, q } from "@/lib/db/store";
 import { DeploymentStatus } from "@/lib/domain/types";
 import { ApiError, intParam, notFound, requireWorkspace, route } from "@/lib/server/context";
@@ -53,12 +54,12 @@ export const GET = route<{ id: string }>(async (req, { id }) => {
     (recorded === null || (Boolean(recorded) && env.deployedRevisionId === recorded && d.revisionId === recorded && d.status === "succeeded")));
   const limit = Math.min(Math.max(intParam(req, "limit", 50), 1), 200);
   const offset = Math.max(intParam(req, "cursor", 0), 0);
-  const deployments = all.slice(offset, offset + limit);
+  const deployments = all.slice(offset, offset + limit).map(d=>withPublicRequestedPlacement(d,workspaceId));
   const next = offset + deployments.length;
 
   return {
     deployments,
-    ...(recorded !== null ? { scope: { workspaceId, projectId: env.projectId, environmentId: env.id, revisionId: env.deployedRevisionId ?? null } } : {}),
+    scope:{workspaceId,projectId:env.projectId,environmentId:env.id,...(recorded!==null?{revisionId:env.deployedRevisionId??null}:{})},
     /** total matching the filter, so the UI can say "50 of 214" honestly */
     total: all.length,
     nextCursor: next < all.length ? String(next) : undefined,

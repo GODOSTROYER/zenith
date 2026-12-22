@@ -49,7 +49,7 @@ export type GithubInspection = SourceInspection;
 /** Static build detection on a connected repository at a ref (nothing is executed). */
 export function inspectRepository(
   workspaceId: string,
-  input: { repository: string; ref: string; root?: string; commit?: string },
+  input: { repository: string; ref: string; root?: string; contextDir?: string; commit?: string },
   signal?: AbortSignal
 ): Promise<GithubInspection> {
   const query = new URLSearchParams({
@@ -57,7 +57,7 @@ export function inspectRepository(
     accessKind: "installed",
     ref: input.commit ?? input.ref,
     root: input.root ?? "",
-    contextDir: "",
+    contextDir: input.contextDir ?? "",
   });
   return api<GithubInspection>(`${BASE}/inspect?${query}`, init(workspaceId, { signal }));
 }

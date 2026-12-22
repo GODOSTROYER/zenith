@@ -127,7 +127,7 @@ describe("GitHub import from the user's entry point", () => {
     expect(new Set(panels.map(p => p.name)).size).toBe(1);
     expect(panels.every(p => !p.open)).toBe(true);
     expect(panels.map(p => p.querySelector("summary")!.textContent)).toEqual([
-      "Runtime & dependencies2 data sources","Configuration1 missing variable","Open decisions1 unknown",
+      "Runtime & dependenciesNew service: 3000","Configuration1 missing variable","Open decisions1 unknown",
     ]);
     const baselineReads = [...observed];
     for (const panel of panels) {
@@ -151,9 +151,11 @@ describe("GitHub import from the user's entry point", () => {
     expect(portChoice.parentElement?.textContent).toContain("Use detected port 8080");
     await act(async () => { portChoice.click(); });
     expect(portChoice.checked).toBe(true);
-    await click(button(el, "Review draft"));
-    expect(el.textContent).toContain("The source is attached.");
-    await click(button(el, "Review draft"));
+    expect(panels[0].querySelector("summary")?.textContent).toContain("Use 8080");
+    expect(panels[0].contains(portChoice)).toBe(true);
+    await click(button(el, "Add to draft"));
+    expect(el.textContent).toContain("Source saved.");
+    await click(button(el, "Continue draft"));
     expect(run).toHaveBeenCalledTimes(2);
     expect(run.mock.calls[0][1]).toEqual(run.mock.calls[1][1]);
     expect(run.mock.calls[1][1].input).toMatchObject({ ref: commit, dockerfile: "Dockerfile", githubImport: { bindingId: "binding", branch: "production", proof: { contextDigest: digest } } });
@@ -193,7 +195,7 @@ describe("GitHub import from the user's entry point", () => {
     await act(async () => {});
     expect(el.textContent).toContain("Choose an app folder");
     expect(el.textContent).not.toContain("MongoDB");
-    expect(button(el, "Review draft").disabled).toBe(true);
+    expect(button(el, "Add to draft").disabled).toBe(true);
     const change = async (select: HTMLSelectElement, value: string) => act(async () => {
       select.value = value;
       select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -223,6 +225,37 @@ describe("GitHub import from the user's entry point", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it("inspects the attached folder with its existing context and resumes without replacement", async () => {
+    const commit = "a".repeat(40), contextDir = "apps/web";
+    const source = { projectId: "project", bindingId: "binding", repository: "acme/web", ref: "main", root: "apps/web", contextDir, version: 3 };
+    const contexts: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (raw: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.method ?? "GET").toBe("GET");
+      const u = new URL(String(raw), "http://localhost");
+      if (u.pathname.endsWith("/binding")) return json({ appConfigured: true, nextCursor: null, bindings:
+        [{ bindingId: "binding", owner: "acme", repo: "web", repositoryId: 7, version: 1, state: "connected" }] });
+      if (u.pathname.endsWith("/branches")) return json({ branches: [{ name: "main", commitSha: commit }], defaultBranch: "main", nextCursor: null });
+      if (u.pathname.endsWith("/project-source")) return json({ source, version: 3 });
+      if (u.pathname.endsWith("/inspect")) {
+        const root = u.searchParams.get("root") ?? "", context = u.searchParams.get("contextDir") ?? "";
+        contexts.push(context);
+        const candidate = { root: "apps/web", strategy: "dockerfile", dockerfile: "apps/web/Dockerfile", confidence: "high", note: "" };
+        return json({ owner: "acme", repo: "web", viaBinding: true, bindingId: "binding", bindingVersion: 1, repositoryId: 7, commitSha: commit,
+          candidates: [candidate], selected: candidate, truncated: false, unknowns: [],
+          ...(root ? { buildSource: { repo: "acme/web", ref: commit, dockerfile: candidate.dockerfile, contextDir: context, contextDigest: "2".repeat(64) } } : {}) });
+      }
+      throw Error("Unexpected request");
+    }));
+    run.mockResolvedValue({ ok: true });
+    const el = render(<ConnectGithub/>);
+    await act(async () => {});
+    expect(contexts.at(-1)).toBe(contextDir);
+    expect(el.textContent).not.toContain("Replace source and add to draft");
+    await click(button(el, "Continue draft"));
+    expect(run.mock.calls[0][1].input.githubImport.proof.contextDir).toBe(contextDir);
+    expect(push).toHaveBeenCalledWith("/p/portfolio/setup/review");
+  });
+
   it.each(["commit", "grant"])("refuses to attach when nested Dockerfile proof changes %s", async (change) => {
     const reviewed = "a".repeat(40);
     let posts = 0;
@@ -249,7 +282,7 @@ describe("GitHub import from the user's entry point", () => {
     vi.stubGlobal("fetch", read);
     const el = render(<ConnectGithub/>);
     await act(async () => {});
-    await click(button(el, "Review draft"));
+    expect(button(el, "Add to draft").disabled).toBe(true);
     expect(el.textContent).toContain("The inspected revision or repository grant changed");
     expect(posts).toBe(0);
     expect(run).not.toHaveBeenCalled();

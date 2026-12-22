@@ -61,6 +61,8 @@ export interface SetupGithubRepositoryOption {
   disabled: boolean;
   /** "access revoked" etc. — appended to the option label */
   note?: string;
+  /** Safe, human-readable explanation for this unavailable workspace binding. */
+  accessNotice?: string;
 }
 
 export interface SetupGithubModel {
@@ -137,7 +139,7 @@ export function safeReturnTo(value: string | null | undefined, slug: string): st
 }
 
 const REVOKED_WHY: Record<NonNullable<GithubBindingSummary["revokedReason"]>, string> = {
-  user_unbind: "an admin stopped access",
+  user_unbind: "the workspace connection was disconnected",
   installation_deleted: "the GitHub App was uninstalled",
   installation_suspended: "the GitHub App installation is suspended",
   repositories_removed: "it was removed from the GitHub App installation",
@@ -145,6 +147,27 @@ const REVOKED_WHY: Record<NonNullable<GithubBindingSummary["revokedReason"]>, st
 
 function fullName(binding: GithubBindingSummary): string {
   return `${binding.owner}/${binding.repo}`;
+}
+
+/** Never infer a reason or actor from a missing or unfamiliar stored reason. */
+function unavailableNotice(binding: GithubBindingSummary): string {
+  const why = binding.revokedReason && Object.hasOwn(REVOKED_WHY, binding.revokedReason)
+    ? REVOKED_WHY[binding.revokedReason]
+    : undefined;
+  return why
+    ? `Access to ${fullName(binding)} is no longer available: ${why}.`
+    : `Access to ${fullName(binding)} is no longer available.`;
+}
+
+/** Selected-source warnings and unrelated workspace notices are not interchangeable. */
+export function githubAccessNotices(repositories: readonly SetupGithubRepositoryOption[], selectedBindingId: string) {
+  const unavailable = repositories.filter(row => row.disabled);
+  const selected = unavailable.find(row => row.bindingId === selectedBindingId);
+  const notice = (row: SetupGithubRepositoryOption) => row.accessNotice ?? `Access to ${row.fullName} is no longer available.`;
+  return {
+    ...(selected ? { selected: notice(selected) } : {}),
+    other: unavailable.filter(row => row.bindingId !== selectedBindingId).map(notice),
+  };
 }
 
 /** The owner most of the connected repositories belong to (ties: alphabetical). */
@@ -213,14 +236,14 @@ export function setupGithubModel(input: SetupGithubInput): SetupGithubModel {
     bindingId: b.bindingId,
     fullName: fullName(b),
     disabled: b.state !== "connected",
-    ...(b.state !== "connected" ? { note: "access revoked" } : {}),
+    ...(b.state !== "connected" ? { note: "access revoked", accessNotice: unavailableNotice(b) } : {}),
   }));
   const connected = read.bindings.filter((b) => b.state === "connected");
   const revoked = read.bindings.filter((b) => b.state !== "connected");
   const revokedNote = revoked.length
     ? revoked.length === 1
-      ? `Access to ${fullName(revoked[0])} was revoked: ${REVOKED_WHY[revoked[0].revokedReason ?? "user_unbind"]}.`
-      : `Access to ${revoked.length} repositories was revoked. Authorize GitHub again to restore it.`
+      ? unavailableNotice(revoked[0])
+      : `Access to ${revoked.length} repositories is no longer available. Review your GitHub App repository access.`
     : undefined;
 
   if (connected.length === 0) {

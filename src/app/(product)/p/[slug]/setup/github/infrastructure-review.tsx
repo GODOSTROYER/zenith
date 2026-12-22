@@ -22,11 +22,16 @@ function Disclosure({ title, icon: Icon, note, group, children }: {
   </details>;
 }
 
-function Signal({ icon: Icon, label, value, caption, connect = false }: { icon: LucideIcon; label: string; value: string; caption: string; connect?: boolean }) {
-  return <div className="relative min-w-0">
-    <dt className="flex items-center gap-1.5 text-xs font-medium text-ink-mute"><Icon size={14} strokeWidth={1.7} aria-hidden="true" />{label}{connect && <ArrowRight size={12} aria-hidden="true" className="absolute -right-2 top-6 -translate-x-1/2 text-ink-faint" />}</dt>
+function Signal({ icon: Icon, label, value, caption, connect = false, evidence = false }: {
+  icon: LucideIcon; label: string; value: string; caption: string; connect?: boolean; evidence?: boolean;
+}) {
+  return <div className={evidence ? "relative min-w-0 border-l border-dashed border-line pl-3 sm:pl-4" : "relative min-w-0"}>
+    <dt className="flex items-start gap-1.5 text-xs font-medium leading-tight text-ink-mute">
+      <Icon size={14} strokeWidth={1.7} aria-hidden="true" className="shrink-0" />{label}
+      {connect && <ArrowRight size={12} aria-hidden="true" className="absolute -right-3 top-7 text-ink-mute" />}
+    </dt>
     <dd className="mt-2 text-sm font-semibold leading-snug text-ink [overflow-wrap:anywhere]">{value}</dd>
-    <dd className="mt-1 font-mono text-[11.5px] leading-snug text-ink-mute [overflow-wrap:anywhere]">{caption}</dd>
+    <dd className="mt-1 text-xs leading-snug text-ink-mute [overflow-wrap:anywhere]">{caption}</dd>
   </div>;
 }
 
@@ -37,8 +42,9 @@ function Decision({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** The renderer only projects labels from the inspected revision and the service draft. */
-export function InfrastructureReview({ result, branch, root, identity, manifest, buildDetail }: {
+export function InfrastructureReview({ result, branch, root, identity, manifest, buildDetail, portControl, draftPortLabel }: {
   result: GithubInspection; branch?: string; root?: string; identity?: string; manifest?: AnyManifest; buildDetail: string;
+  portControl?: ReactNode; draftPortLabel?: string;
 }) {
   const group = useId();
   const [draft, setDraft] = useState<{ identity: string; id: string }>();
@@ -53,9 +59,7 @@ export function InfrastructureReview({ result, branch, root, identity, manifest,
   if (plan.needsAppChoice) return null;
   const variables = importConfiguration(plan.envVars, root, identity ? manifest : undefined, identity && draft?.identity === identity ? draft.id : undefined);
   const missing = variables.filter(v => v.status === "Not in service draft");
-  const kinds = [...new Set(plan.services.map(s => serviceKindLabel(s.kind)))];
   const stores = [...new Set(plan.datastores.map(d => datastoreLabel(d.kind)))];
-  const secondStore = plan.datastores.find(d => datastoreLabel(d.kind) === stores[1]);
   const tools = [...new Set(plan.migrations.map(m => toolLabel(m.tool)))];
   const unknowns = new Set([...plan.unknowns, ...result.unknowns]).size;
   const summary = [unknowns ? count(unknowns,"unknown") : "", plan.risks.length ? count(plan.risks.length,"risk flag") : "", plan.proposal?.unresolved.length ? count(plan.proposal.unresolved.length,"plan decision") : ""].filter(Boolean).join(" · ");
@@ -63,20 +67,23 @@ export function InfrastructureReview({ result, branch, root, identity, manifest,
   const portUnknown = plan.services.some(s => s.kind === "web" && !s.port);
   return <section aria-label="Infrastructure recommendation" className="text-ink">
     <h3 className="sr-only">Infrastructure recommendation</h3>
-    <dl aria-label="Source, runtime and data dependency signals" className="mb-2 grid grid-cols-3 items-start gap-4 rounded-xl bg-inset px-3.5 py-4 sm:gap-6 sm:px-5">
+    <dl aria-label="Import scope and detected dependencies" className="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,1.15fr)] items-start gap-3 rounded-xl bg-inset px-3.5 py-4 sm:gap-5 sm:px-5">
       <Signal connect icon={GitFork} label="Source" value={result.owner + "/" + result.repo} caption={branch ?? "Branch not identified"} />
-      <Signal connect icon={Box} label="Runtime" value={kinds[0] ?? "Unconfirmed"} caption={plan.services.length ? count(plan.services.length,"service") : "No signal"} />
-      <Signal icon={Database} label="Data" value={stores[0] ?? "Unconfirmed"} caption={stores.length === 2 ? stores[1] + (secondStore?.supportedInV1 ? "" : " · external") : stores.length > 2 ? "+"+(stores.length-1)+" more" : stores.length ? (plan.datastores[0]?.supportedInV1 ? "Detected" : "Keep external") : "No signal"} />
+      <Signal icon={Box} label={identity && root !== undefined ? "Service to stage" : "Supported draft scope"} value="Web service" caption="One service per import" />
+      <Signal evidence icon={Database} label="Detected dependencies"
+        value={stores.length > 2 ? `${stores.length} dependencies` : stores.join(" · ") || "None detected"}
+        caption={stores.length ? "Not provisioned" : "Static inspection only"} />
     </dl>
     <p className="mb-4 text-xs leading-5 text-ink-mute [overflow-wrap:anywhere]">{plan.root === undefined ? "Repository-wide" : plan.root === "" ? "Root app" : `App folder: ${plan.root}`} <span aria-hidden="true">·</span> Commit <code>{result.commitSha.slice(0,12)}</code></p>
-    <Disclosure title="Runtime & dependencies" icon={Layers3} note={stores.length ? count(stores.length,"data source") : undefined} group={group}>
+    <Disclosure title="Runtime & dependencies" icon={Layers3} note={draftPortLabel ?? (stores.length ? count(stores.length,"data source") : undefined)} group={group}>
       <p className="mb-2 text-ink-mute">{buildDetail}</p>
       {plan.services.map(s => <div key={s.root+":"+s.name} className="mb-2">
         <span className="font-medium">{s.name}</span> <span className="text-ink-mute">· {serviceKindLabel(s.kind)} · {confidenceLabel(s.confidence)}</span>
         {s.kind === "web" && <p className="text-ink-mute">{s.port ? `Detected port ${s.port}` : "Port unconfirmed"} · {s.healthPath ? "Health endpoint detected; verify in draft." : "Health endpoint unconfirmed."}</p>}
       </div>)}
       <p className="text-ink-mute">{plan.datastores.length ? plan.datastores.map(d => datastoreLabel(d.kind)+(d.supportedInV1 ? "" : " (keep external)")).filter((v,i,a)=>a.indexOf(v)===i).join(", ") : "No datastore detected; check whether the app stores data."}</p>
-      <p className="mt-3 text-xs text-ink-mute">Review draft stages one web service; Deploy is a separate action. No database is provisioned and nothing deploys on import or push. A new web service defaults to port 3000 unless you confirm the detected port.</p>
+      {portControl && <div className="mt-3 border-t border-line pt-3">{portControl}</div>}
+      <p className="mt-3 text-xs text-ink-mute">Deploy is a separate action. No database is provisioned and nothing deploys on import or push.</p>
     </Disclosure>
     <Disclosure title="Configuration" icon={SlidersHorizontal} note={missing.length ? count(missing.length,"missing variable") : count(variables.length,"detected name")} group={group}>
       {variables.length ? <ul className="mb-3 space-y-1.5">{variables.map(v=><li key={v.name} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">

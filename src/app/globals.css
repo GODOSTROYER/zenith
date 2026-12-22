@@ -268,6 +268,13 @@ input, textarea { caret-color: var(--signal); }
 /* Text controls focus the way the design draws them: an orange edge and a soft halo.
    The resting edge (control-line) is under 3:1 as drawn, so focus doubles the edge to 2px
    (border + 1px inner ring) in the focus colour, which holds 3:1 on every surface. */
+/* Source selection is a primary decision on the import screen, not a decorative card.
+   Strengthen only the edges of enabled controls; preserve semantic error/focus colors. */
+[data-import-source] .ui-select:not(:disabled) {
+  --control-line: color-mix(in srgb, var(--ink-mute) 72%, var(--bg2));
+  --line-strong: var(--ink-mute);
+}
+
 .ui-input:focus-within, .ui-select:focus-visible, .ui-textarea:focus-visible { outline: none; border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px var(--signal-dim); }
 .ui-input:has([aria-invalid="true"]):focus-within, .ui-select[aria-invalid="true"]:focus-visible, .ui-textarea[aria-invalid="true"]:focus-visible { border-color: var(--err); box-shadow: inset 0 0 0 1px var(--err), 0 0 0 3px var(--err-dim); }
 .ui-input input:focus-visible { outline: none; }
@@ -566,6 +573,7 @@ input, textarea { caret-color: var(--signal); }
 }
 
 @media (forced-colors: active) {
+  [data-import-source] .ui-select:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
   .gimbal-status { color: CanvasText; }
   .gimbal-state-dot { background: CanvasText; }
 }

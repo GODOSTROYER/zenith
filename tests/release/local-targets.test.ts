@@ -1,5 +1,5 @@
 /** Contract-only planner/runner tests. Faked exec never establishes engine or live evidence. */
-import { mkdtempSync, writeFileSync, readFileSync, unlinkSync, symlinkSync } from "node:fs";
+import { statSync, mkdtempSync, writeFileSync, readFileSync, unlinkSync, symlinkSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
@@ -164,6 +164,20 @@ describe("local targets in the release orchestrator", () => {
   }
   const options = () => ({ root: process.cwd(), outDir: temp(), runId, only: ["stateful-traffic"], includeLive: false, localTargets: true });
   const env = { ZENITH_LOCAL_TARGETS: "1", ZENITH_LOCAL_RUN_ID: runId, ZENITH_LOCAL_ROOT: temp() };
+  it("keeps separate retained receipts for identical operation IDs in different output roots", async () => {
+    const [a, b] = await Promise.all((["pass", "skipped-check"] as const).map(mode =>
+      runAcceptance(options(), { exec: fakeExec(mode), env, store: memoryStore() })));
+    const retained = [a!, b!].map(r => {
+      const command = r.scenarios[0]!.lanes.find(l => l.evidenceLabel)?.command ?? [];
+      const index = command.indexOf("--receipt");
+      expect(index).toBeGreaterThan(-1);
+      return command[index + 1]!;
+    });
+    expect(path.dirname(retained[0]!)).not.toBe(path.dirname(retained[1]!));
+    for (const file of retained) expect(statSync(path.dirname(file)).mode & 0o077).toBe(0);
+    expect(JSON.parse(readFileSync(retained[0]!, "utf8")).checks[0].status).toBe("passed");
+    expect(JSON.parse(readFileSync(retained[1]!, "utf8")).checks[0].status).toBe("skipped");
+  });
   it("accepts a bound local receipt but never promotes its deferred live lane", async () => {
     const calls: NodeJS.ProcessEnv[] = [];
     const exec = fakeExec();

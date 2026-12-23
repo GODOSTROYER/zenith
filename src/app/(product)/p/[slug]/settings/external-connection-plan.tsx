@@ -4,7 +4,7 @@ import {ScopedExternalRequest} from "./external-request-control";
 import {requestProfile} from "@/lib/view/external-request-wire";
 import {Button} from "@/components/ui/button";
 import {manifestScopeLabel} from "@/lib/view/service-config-comparison";
-import {planId,planIntent,planProfile,planProfileLabels,planResponse,planReviewFreshness,planStatusLabels,planNextLabels,type PlanProfile,type PlanScope,type PublicExternalPlan} from "@/lib/view/scoped-external-plan";
+import {eligibleExternalServices,planId,planIntent,planProfile,planProfileLabels,planResponse,planReviewFreshness,planStatusLabels,planNextLabels,type PlanProfile,type PlanScope,type PublicExternalPlan} from "@/lib/view/scoped-external-plan";
 
 export interface ExternalPlanEntryProps {
   workspaceId:string;principalId:string;role:string|undefined;environmentId:string;projectId:string;
@@ -16,9 +16,7 @@ const scopesMatch=(actual:PlanScope,want:PlanScope)=>Object.entries(want).every(
 const classes="min-h-9 rounded-ctl border border-control-line bg-bg px-2 py-1 text-sm text-ink";
 export function ExternalConnectionPlanEntry(p:ExternalPlanEntryProps) {
   if(!p.signed||p.role!=="admin"||![p.workspaceId,p.principalId,p.projectId,p.environmentId].every(v=>planId.safeParse(v).success))return null;
-  const counts=new Map<string,number>();
-  for(const s of p.services)if(s && planId.safeParse(s.id).success)counts.set(s.id,(counts.get(s.id)??0)+1);
-  const services=p.services.filter(s=>s && counts.get(s.id)===1).map((s,i)=>({id:s.id,label:manifestScopeLabel(s.name,"Service "+(i+1))}));
+  const services=eligibleExternalServices(p.services).map((s,i)=>({id:s.id,label:manifestScopeLabel(s.name,"Service "+(i+1))}));
   const labels=new Map<string,number>();for(const s of services)labels.set(s.label,(labels.get(s.label)??0)+1);
   const choices=services.map((s,i)=>labels.get(s.label)!>1?{...s,label:s.label+" ("+(i+1)+")"}:s);
   return <ScopedEntry key={JSON.stringify([p.workspaceId,p.principalId,p.role,p.projectId,p.projectSlug,p.environmentId,choices])}

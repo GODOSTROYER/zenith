@@ -24,6 +24,18 @@ const infraPlan = {
   envVars: [{ name: "DATABASE_URL", classification: "secret", roots: [""] }],
   migrations: [{ root: "", tool: "prisma", command: "SECRET-MIGRATION-CANARY" }], risks: [], unknowns: ["Confirm the database owner."],
 } satisfies SourcePlan;
+function connectedFixture(url: URL) {
+  const commit = "a".repeat(40), df = { root: "", strategy: "dockerfile", dockerfile: "Dockerfile", confidence: "high", note: "" };
+  if (url.pathname.endsWith("/binding")) return json({ appConfigured: true, nextCursor: "next", bindings:
+    [{ bindingId: "binding", owner: "acme", repo: "web", repositoryId: 7, version: 1, state: "connected" }] });
+  if (url.pathname.endsWith("/branches")) return json({ branches: [{ name: "main", commitSha: commit }], defaultBranch: "main", nextCursor: "2" });
+  if (url.pathname.endsWith("/project-source")) return json({ source: null, version: 0 });
+  if (url.pathname.endsWith("/inspect")) return json({ owner: "acme", repo: "web", viaBinding: true,
+    repositoryId: 7, bindingId: "binding", bindingVersion: 1, commitSha: commit, candidates: [df], selected: df,
+    truncated: false, unknowns: [], plan: infraPlan, runtimePreview: { draftState: "new", detected: { port: 8080 } },
+    buildSource: { repo: "acme/web", ref: commit, dockerfile: "Dockerfile", contextDir: "", contextDigest: "b".repeat(64) } });
+  throw Error("Unexpected request");
+}
 let cleanup: (() => void) | undefined;
 function resetMount() { cleanup?.(); cleanup = undefined; }
 function render(el: React.ReactNode) {
@@ -70,6 +82,68 @@ describe("GitHub import from the user's entry point", () => {
     expect(viewer.querySelector('[data-tour="first-github-import"], [data-tour="new-project"]')).toBeNull();
     expect(viewer.querySelector('a[href^="/projects/new"]')).toBeNull();
   });
+  it.each([
+    ["binding", 401], ["binding", 403], ["binding", 404], ["binding", 503],
+    ["branches", 401], ["branches", 403], ["branches", 404], ["branches", 503],
+  ] as const)("uses only the still-authorized GitHub draft after paging %s returns %i", async (endpoint, status) => {
+    const read = vi.fn(async (raw: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.method ?? "GET").toBe("GET");
+      const u = new URL(String(raw), "http://localhost");
+      if (u.pathname.endsWith("/" + endpoint) && u.searchParams.has("cursor"))
+        return new Response(JSON.stringify({ error: { message: "Unavailable" } }), { status });
+      return connectedFixture(u);
+    });
+    vi.stubGlobal("fetch", read);
+    const el = render(<ConnectGithub/>); await act(async () => {});
+    expect(button(el, "Add to draft").disabled).toBe(false);
+    const more = endpoint === "binding" ? "Load more repositories" : "Load more branches";
+    await click(button(el, more));
+    expect(button(el, "Add to draft")?.disabled === false).toBe(status === 503);
+    expect(el.textContent?.includes("Dockerfile detected")).toBe(status === 503);
+    if (status !== 503) {
+      expect(button(el, more)).toBeUndefined();
+      await click(button(el, "Retry"));
+      expect(button(el, "Add to draft").disabled).toBe(false);
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("does not attach a stale source if the repository read is denied during a pending draft recheck", async () => {
+    let deny!: () => void, release!: () => void, sourceReads = 0;
+    const writes: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (raw: RequestInfo | URL, init?: RequestInit) => {
+      const u = new URL(String(raw), "http://localhost");
+      if (init?.method === "POST") writes.push(u.pathname);
+      if (u.pathname.endsWith("/branches") && u.searchParams.has("cursor")) {
+        await new Promise<void>(resolve => { deny = resolve; });
+        return new Response("{}", { status: 403 });
+      }
+      if (u.pathname.endsWith("/project-source") && ++sourceReads === 2) await new Promise<void>(resolve => { release = resolve; });
+      return connectedFixture(u);
+    }));
+    const el = render(<ConnectGithub/>); await act(async () => {});
+    await click(button(el, "Load more branches"));
+    await click(button(el, "Add to draft"));
+    expect(release).toBeTypeOf("function");
+    await act(async () => { deny(); });
+    await act(async () => { release(); });
+    expect(writes).toEqual([]);
+    expect(button(el, "Add to draft").disabled).toBe(true);
+    expect(run).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("offers a read-only retry, not an empty repository claim, when the inventory payload is malformed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (raw: RequestInfo | URL) => connectedFixture(new URL(String(raw), "http://localhost")))
+      .mockImplementationOnce(async () => json({ appConfigured: true })));
+    const el = render(<ConnectGithub/>); await act(async () => {});
+    expect(el.textContent).toContain("GitHub access couldn't be read");
+    expect(button(el, "Authorize GitHub").disabled).toBe(true);
+    await click(button(el, "Retry"));
+    expect(button(el, "Add to draft").disabled).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it("finds a connected repository beyond page one, respects a non-main default, preserves selection when paging and resumes a partial write", async () => {
     const observed: string[] = [];
     let attached: Record<string, unknown> | null = null;

@@ -19,10 +19,13 @@
  *   local_passed_live_pending   every local lane passed; the live lane is deferred or skipped
  *   verified_live               every local lane passed AND every live lane passed
  *
+ * CLI: exit 1 for a failed lane; exit 2 for incomplete evidence. An explicit --include-live request
+ * requires at least one verified live scenario and no pending selected live lanes. Offline rehearsals do not.
+ *
  * Resumable: lane results are checkpointed (`checkpoint.json` in the run directory) and a resumed run does not repeat
  * a lane that finished. The checkpoint never claims unattended work.
  */
-import { mkdirSync, existsSync, readFileSync, writeFileSync, unlinkSync, readdirSync, realpathSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync, readdirSync, realpathSync } from "node:fs";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -241,15 +244,25 @@ export async function runAcceptance(options: RunOptions, deps: RunDeps = {}): Pr
   return report;
 }
 
+// Run IDs may repeat across separate output roots or checkouts. Never share a reporter path.
+function privateReceiptPath(filename: string): string {
+  return path.join(mkdtempSync(path.join(realpathSync(os.tmpdir()), "zenith-report-")), filename);
+}
+async function withVitestOutput<T>(filename: string, run: (out: string) => Promise<T>): Promise<T> {
+  const out = privateReceiptPath(filename);
+  try { return await run(out); }
+  finally { rmSync(path.dirname(out), { recursive: true, force: true }); }
+}
+
 async function localLane(scenario: Scenario, lane: Exclude<Extract<Lane, { kind: "contract" | "local_engine" }>, LocalCommandLane>, ctx: { options: RunOptions; exec: Exec; env: Readonly<Record<string, string | undefined>>; readFile: (file: string) => string }): Promise<LaneResult> {
-  const out = path.join(os.tmpdir(), `zenith-acceptance-${ctx.options.runId}-${scenario.id}-${lane.id}.json`);
-  const argv = ["node", "node_modules/vitest/vitest.mjs", "run", ...lane.files, "--project=node", "--no-file-parallelism", "--maxWorkers=1", "--reporter=json", `--outputFile=${out}`];
-  if (existsSync(out)) unlinkSync(out);
-  const run = await ctx.exec(argv, { cwd: ctx.options.root, timeoutMs: ctx.options.timeoutMs ?? 30 * 60_000, env: ctx.options.localTargets ? localEnvironment(ctx.env) : { ...process.env, ...(ctx.env as NodeJS.ProcessEnv) } });
-  let json: VitestJson | undefined;
-  try { json = JSON.parse(ctx.readFile(out)) as VitestJson; } catch { json = undefined; }
-  const verdict = classifyVitest(run.code, json);
-  return { scenarioId: scenario.id, laneId: lane.id, kind: lane.kind, ...verdict, command: argv.slice(0, 5) };
+  return withVitestOutput(`vitest-${scenario.id}-${lane.id}.json`, async out => {
+    const argv = ["node", "node_modules/vitest/vitest.mjs", "run", ...lane.files, "--project=node", "--no-file-parallelism", "--maxWorkers=1", "--reporter=json", `--outputFile=${out}`];
+    const run = await ctx.exec(argv, { cwd: ctx.options.root, timeoutMs: ctx.options.timeoutMs ?? 30 * 60_000, env: ctx.options.localTargets ? localEnvironment(ctx.env) : { ...process.env, ...(ctx.env as NodeJS.ProcessEnv) } });
+    let json: VitestJson | undefined;
+    try { json = JSON.parse(ctx.readFile(out)) as VitestJson; } catch { json = undefined; }
+    const verdict = classifyVitest(run.code, json);
+    return { scenarioId: scenario.id, laneId: lane.id, kind: lane.kind, ...verdict, command: argv.slice(0, 5) };
+  });
 }
 
 async function liveLane(scenario: Scenario, lane: LiveLane, ctx: { options: RunOptions; exec: Exec; env: Readonly<Record<string, string | undefined>>; scope: Scope | undefined; scopeRefusal: string; readFile: (file: string) => string }): Promise<LaneResult> {
@@ -260,19 +273,18 @@ async function liveLane(scenario: Scenario, lane: LiveLane, ctx: { options: RunO
   catch (error) { return { ...base, status: "deferred", detail: `Deferred: the scope grants nothing to ${lane.scopeHarness} (${error instanceof ScopeError ? error.code : "refused"}).` }; }
   const gates = missingGates(lane, ctx.env);
   if (gates.length) return { ...base, status: "deferred", detail: `Deferred: ${gates.length} gate(s) not set.`, missingGates: gates };
-  const vitest = lane.command.includes("vitest");
-  const out = path.join(os.tmpdir(), `zenith-live-${ctx.options.runId}-${scenario.id}-${lane.id}.json`);
-  if (vitest && existsSync(out)) unlinkSync(out);
-  const argv = vitest ? [...lane.command, "--no-file-parallelism", "--maxWorkers=2", "--reporter=json", `--outputFile=${out}`] : lane.command;
-  const run = await ctx.exec(argv, { cwd: ctx.options.root, timeoutMs: ctx.options.timeoutMs ?? 4 * 60 * 60_000, env: { ...process.env, ...(ctx.env as NodeJS.ProcessEnv) } });
-  if (vitest) {
+  const execute = (argv: readonly string[]) => ctx.exec(argv, { cwd: ctx.options.root, timeoutMs: ctx.options.timeoutMs ?? 4 * 60 * 60_000, env: { ...process.env, ...(ctx.env as NodeJS.ProcessEnv) } });
+  if (lane.command.includes("vitest")) return withVitestOutput(`vitest-${scenario.id}-${lane.id}.json`, async out => {
+    const argv = [...lane.command, "--no-file-parallelism", "--maxWorkers=2", "--reporter=json", `--outputFile=${out}`];
+    const run = await execute(argv);
     let json: VitestJson | undefined;
     try { json = JSON.parse(ctx.readFile(out)); } catch { /* missing output is not evidence */ }
     const verdict = classifyVitest(run.code, json);
-    return { ...base, command: [...argv], counts: verdict.counts,
+    return { ...base, command: argv, counts: verdict.counts,
       status: verdict.status === "passed" ? "passed_live" : verdict.status === "no_tests" || verdict.status === "passed_with_skips" ? "skipped" : "failed",
       detail: `Live vitest receipt: ${verdict.detail}. Skipped cases never establish live verification.` };
-  }
+  });
+  const run = await execute(lane.command);
   if (run.code === 0) return { ...base, status: "passed_live", detail: "The live harness exited 0." };
   if (lane.skipExitCodes.includes(run.code)) return { ...base, status: "skipped", detail: `The live harness declined to run (exit ${run.code}); a skip is not a pass.` };
   return { ...base, status: "failed", detail: `The live harness exited ${run.code}.` };
@@ -290,7 +302,7 @@ export function checkScenarios(root: string, scenarios: readonly Scenario[] = SC
   return problems;
 }
 
-export async function runOrchestratorCli(argv: readonly string[], io: { out: (s: string) => void; err: (s: string) => void } = { out: (s) => { process.stdout.write(s); }, err: (s) => { process.stderr.write(s); } }, root: string = process.cwd()): Promise<number> {
+export async function runOrchestratorCli(argv: readonly string[], io: { out: (s: string) => void; err: (s: string) => void } = { out: (s) => { process.stdout.write(s); }, err: (s) => { process.stderr.write(s); } }, root: string = process.cwd(), deps: RunDeps = {}): Promise<number> {
   const [command, ...rest] = argv;
   const value = (flag: string): string | undefined => { const i = rest.indexOf(flag); return i >= 0 ? rest[i + 1] : undefined; };
   if (command === "list") { io.out(`${renderList(rest.includes("--local-targets") ? SCENARIOS.map(s => ({ ...s, lanes: [...s.lanes, localTargetLane(s)] })) : SCENARIOS)}\n`); return 0; }
@@ -303,9 +315,18 @@ export async function runOrchestratorCli(argv: readonly string[], io: { out: (s:
     const only = value("--only")?.split(",").map((s) => s.trim()).filter(Boolean);
     const runId = value("--run-id") ?? `accept-${new Date().toISOString().replace(/[-:T]/g, "").slice(0, 12)}`;
     try {
-      const report = await runAcceptance({ root, outDir: path.resolve(value("--out") ?? ".data-live/acceptance"), runId, includeLive: rest.includes("--include-live"), localTargets: rest.includes("--local-targets"), ...(only ? { only } : {}) });
+      const includeLive = rest.includes("--include-live");
+      const report = await runAcceptance({ root, outDir: path.resolve(value("--out") ?? ".data-live/acceptance"), runId, includeLive, localTargets: rest.includes("--local-targets"), ...(only ? { only } : {}) }, deps);
       io.out(`${report.scenarios.map((s) => `${s.status.padEnd(26)} ${s.id}`).join("\n")}\n${JSON.stringify(report.summary)}\n${report.statement}\n`);
-      return report.summary.failed > 0 ? 1 : report.summary.incomplete > 0 || report.summary.not_run > 0 ? 2 : 0;
+      if (report.summary.failed > 0) return 1;
+      if (report.summary.incomplete > 0 || report.summary.not_run > 0) return 2;
+      if (includeLive && (report.summary.local_passed_live_pending > 0 || report.summary.verified_live === 0)) {
+        io.err(report.summary.local_passed_live_pending > 0
+          ? "Requested live verification is incomplete: one or more selected live lanes are pending.\n"
+          : "No live lane was verified for the selected scenarios.\n");
+        return 2;
+      }
+      return 0;
     } catch (error) { io.err(`${error instanceof Error ? error.message : "unexpected error"}\n`); return 2; }
   }
   io.err("usage: acceptance-orchestrator <list|check|run [--only a,b] [--out DIR] [--run-id ID] [--include-live|--local-targets]>\n");
@@ -337,8 +358,9 @@ async function localCommandLane(scenario: Scenario, lane: LocalCommandLane, ctx:
   const base = { scenarioId: scenario.id, laneId: lane.id, kind: "local_engine" as const, evidenceLabel: lane.evidenceLabel };
   const gates = missingGates(lane, ctx.env);
   if (gates.length) return { ...base, status: "deferred", detail: "Local target not run: missing explicit local gate or target prerequisites.", missingGates: gates };
-  const out = path.join(realpathSync(os.tmpdir()), `zenith-local-${ctx.options.runId}-${scenario.id}.json`);
-  if (existsSync(out)) unlinkSync(out);
+  // Unlike raw Vitest output, operated receipts and any sidecars are operator evidence.
+  // Keep them at the recorded path in their private directory; never replace another run's receipt.
+  const out = privateReceiptPath(`zenith-local-${ctx.options.runId}-${scenario.id}.json`);
   const argv = [...lane.command, "--run-id", ctx.options.runId, "--receipt", out];
   const run = await ctx.exec(argv, { cwd: ctx.options.root, timeoutMs: ctx.options.timeoutMs ?? (lane.evidenceLabel === "local_operated_rehearsal" ? 45 : 30) * 60_000, env: localEnvironment(ctx.env) });
   if (run.code === 2) return { ...base, command: argv, status: "skipped", detail: "Local target declined: needs its joined scenario driver and prerequisites. Not run, not counted." };

@@ -73,7 +73,7 @@ function validateBindings(i:ExecutionConfigScope,r:ExecutionRequirements,s:Servi
    egress:egress.map(({kind,host,port,policyReceipt})=>({kind,host,port,policyReceipt})),validUntil}};
 
 }
-export async function resolveConfigurationParts(tx:Sql,i:ExecutionConfigScope,retained?:RetainedOperation){
+async function readParts(tx:Sql,i:ExecutionConfigScope,purpose:'execution'|'planning-inventory',retained?:RetainedOperation){
  try{
   if(![i.workspaceId,i.projectId,i.serviceId,i.environmentId].every(x=>keyId.safeParse(x).success)||!mode.safeParse(i.mode).success||! /^[0-9]{12}$/.test(i.accountId)||i.accountId==='000000000000'||! /^[a-z]{2}-[a-z]+-\d$/.test(i.region)||!sha.safeParse(i.sourceDigest).success)return deny('configuration_unavailable');
   const draft=manifest.safeParse(i.manifest);if(!draft.success)return deny('unsupported_requirements');
@@ -90,6 +90,10 @@ export async function resolveConfigurationParts(tx:Sql,i:ExecutionConfigScope,re
   };
   if(r.state!=='complete'||r.dependencies.some(d=>d!=='postgres'&&d!=='supabase-auth'))return deny('unsupported_requirements');
   if((r.port!==null&&s.port!==r.port)||(r.healthPath!==null&&s.healthPath!==r.healthPath))return deny('configuration_unavailable');
+  // A v1 binding proves only a project-shared vault row and a destination in the
+  // selected environment. It never demonstrates that environment's ownership of
+  // the source bytes. Applies equally to initial review, stage reads and rollback.
+  if(purpose==='execution'&&(s.env.some(entry=>'secretRef' in entry)||r.variables.some(v=>v.classification==='secret')))return deny('secret_binding_unavailable');
   const rows=await tx.query<Record<string,unknown>>('select * from public.zenith_read_execution_config($1,$2,$3,$4,$5,$6,$7,$8)',[i.workspaceId,i.projectId,i.environmentId,i.serviceId,i.mode,i.accountId,i.region,i.sourceDigest]);
   if(!rows.length){
    return finish(validateBindings(i,r,s,{schema:'zenith.runtime-config.v1',secrets:[],egress:[]},{},0,noExpiry));
@@ -98,4 +102,16 @@ export async function resolveConfigurationParts(tx:Sql,i:ExecutionConfigScope,re
   if(rows.length!==1||x.state!=='active'||!b.success||!until||!Number.isSafeInteger(x.generation)||Number(x.generation)<1||!obj(x.vault_versions))return deny('configuration_unavailable');
   return finish(validateBindings(i,r,s,b.data,x.vault_versions,Number(x.generation),until));
  }catch{return deny('configuration_unavailable');}
+}
+
+/** The ONLY projection that can return worker coordinates. Never accepts a
+ * browser-selected mode switch to the planning-only v1 inventory reader. */
+export const resolveConfigurationParts=(tx:Sql,i:ExecutionConfigScope,retained?:RetainedOperation)=>readParts(tx,i,'execution',retained);
+
+/** Private planner only: a recorded binding can be reviewed as inventory without
+ * supplying execution authority. Deliberately discard values, ARN/version pairs
+ * and source identities here, not in the browser-facing route. */
+export async function inspectPlanningBindingRecords(tx:Sql,i:ExecutionConfigScope) {
+ const parts=await readParts(tx,i,'planning-inventory');
+ return parts.ok ? {ok:true as const,summary:parts.summary,egress:parts.runtime.egress} : parts;
 }

@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { api, ApiError } from "@/lib/client/api";
+import { lostReadAccess } from "@/lib/client/read-recovery";
 import { RepositoryPicker, githubUrl, sourceError, type RepositorySelection, type SourceBindingView, type SourceInspection } from "@/components/sources/repository-picker";
 import { browserMutation } from "../_lib/browser-api";
 import { ApplyPlan, type ProjectOption } from "./apply-plan";
@@ -63,12 +64,21 @@ function GithubDiscovery({ workspaceId, session, disabled, onAuthorize }: { work
     const current = ++request.current;
     const signal = lifetime.current?.signal;
     setBusy(true); setError(undefined);
+    // Search results authorize a particular choice; do not keep the previous query's rows
+    // actionable if the new search fails. A retryable next-page failure may keep its current page.
+    if (!cursor) setPage(undefined);
     const params = new URLSearchParams({ session, q: search });
     if (cursor) params.set("cursor", cursor);
     try {
       const next = await api<DiscoveryPage>(`/api/platform/v1/github/discovery?${params}`, { credentials: "same-origin", headers: { "x-zenith-workspace": workspaceId }, signal });
+      if (!Array.isArray(next.repositories)) throw new Error("Invalid repository discovery response");
       if (current === request.current && !signal?.aborted) { setPage(next); setActiveQuery(search); }
-    } catch (failure) { if (current === request.current && !signal?.aborted) setError(sourceError(failure)); }
+    } catch (failure) {
+      if (current === request.current && !signal?.aborted) {
+        if (failure instanceof ApiError && (lostReadAccess(failure) || failure.status === 410)) setPage(undefined);
+        setError(sourceError(failure));
+      }
+    }
     finally { if (current === request.current && !signal?.aborted) setBusy(false); }
   }, [session, workspaceId]);
   useEffect(() => { const controller = new AbortController(); lifetime.current = controller; void load(""); return () => controller.abort(); }, [load]);
@@ -94,7 +104,10 @@ function GithubDiscovery({ workspaceId, session, disabled, onAuthorize }: { work
 export function SourcePanel({ workspaceId, viewerRole, discoverySession, projects = [] }: { workspaceId: string; viewerRole: RoleName; discoverySession?: string; projects?: ProjectOption[] }) {
   const router = useRouter();
   const blocked = viewerRole !== "admin";
-  const [bindings, setBindings] = useState<SourceBindingView[]>([]);
+  // Only a successful full read can establish an empty workspace. Never reuse old grants while
+  // reconciling a revocation or after a denied/unavailable inventory read.
+  const [inventory, setInventory] = useState<SourceBindingView[] | "loading" | "unavailable">("loading");
+  const bindings = Array.isArray(inventory) ? inventory : null;
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [appState, setAppState] = useState<GithubAppState>("loading");
   const [repository, setRepository] = useState("");
@@ -115,16 +128,27 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession, project
     if (blocked || currentScope.current !== scope) return;
     const epoch = lifetime.current, request = ++readRequest.current;
     const current = () => !signal?.aborted && epoch === lifetime.current && request === readRequest.current && currentScope.current === scope;
+    if (!cursor) {
+      setInventory("loading"); setNextCursor(null);
+      setSelection(null); setInspected(undefined); setConfirmRevoke(undefined);
+    }
     try {
       const url = "/api/platform/v1/github/binding" + (cursor ? `?${new URLSearchParams({ cursor })}` : "");
       const out = await api<{ appConfigured: boolean; bindings: SourceBindingView[]; nextCursor?: string | null }>(url, { credentials: "same-origin", headers: { "x-zenith-workspace": workspaceId }, signal });
       if (!current()) return;
-      setBindings(previous => [...new Map([...(cursor ? previous : []), ...(out.bindings ?? [])].map(binding => [binding.bindingId, binding])).values()]);
+      if (!Array.isArray(out.bindings) || typeof out.appConfigured !== "boolean") throw new Error("Invalid repository inventory");
+      setInventory(previous => [...new Map([...(cursor && Array.isArray(previous) ? previous : []), ...out.bindings].map(binding => [binding.bindingId, binding])).values()]);
       setNextCursor(out.nextCursor ?? null); setAppState(out.appConfigured === true ? "configured" : "unconfigured"); setSelection(null);
     } catch (failure) {
       if (!current()) return;
+      // A transient error fetching another page does not erase an already loaded page. Losing
+      // workspace access, however, invalidates every page, its picker selection and the plan.
+      if (!cursor || (failure instanceof ApiError && lostReadAccess(failure))) {
+        setInventory("unavailable"); setNextCursor(null);
+        setSelection(null); setInspected(undefined); setConfirmRevoke(undefined);
+        setAppState("unknown");
+      }
       if (githubAppNotConfigured(failure)) { setAppState("unconfigured"); return; }
-      setAppState(previous => previous === "loading" ? "unknown" : previous);
       setError(sourceError(failure));
     }
   }, [workspaceId, blocked, scope]);
@@ -132,7 +156,7 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession, project
     const controller = new AbortController();
     const epoch = ++lifetime.current;
     inFlight.current = false;
-    setBindings([]); setNextCursor(null); setAppState("loading"); setRepository(""); setSelection(null); setInspected(undefined); setConfirmRevoke(undefined);
+    setInventory("loading"); setNextCursor(null); setAppState("loading"); setRepository(""); setSelection(null); setInspected(undefined); setConfirmRevoke(undefined);
     setBusy(undefined); setError(undefined); setNotice(undefined);
     void load(controller.signal);
     return () => { controller.abort(); lifetime.current = epoch + 1; };
@@ -212,7 +236,9 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession, project
     </Card>
     {discoverySession && <Card title="Choose a repository"><GithubDiscovery key={`${workspaceId}:${discoverySession}`} workspaceId={workspaceId} session={discoverySession} disabled={!!busy} onAuthorize={authorize} /></Card>}
     <Card title="Workspace repositories" subtitle="Stopping workspace access leaves the GitHub repository and running applications intact.">
-      {!bindings.length ? <p className="text-[13px] text-ink-mute">No repositories connected yet.</p> : <ul className="divide-y divide-line">{bindings.map(binding => <li key={binding.bindingId} className="space-y-3 py-4 first:pt-0 last:pb-0">
+      {inventory === "loading" ? <p role="status" className="text-[13px] text-ink-mute">Loading workspace repositories…</p>
+        : !bindings ? <p className="text-[13px] text-ink-mute">Couldn’t load workspace repositories. Refresh connections to retry.</p>
+        : !bindings.length ? <p className="text-[13px] text-ink-mute">No repositories connected yet.</p> : <ul className="divide-y divide-line">{bindings.map(binding => <li key={binding.bindingId} className="space-y-3 py-4 first:pt-0 last:pb-0">
         <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h3 className="break-all text-[14px] font-semibold">{binding.owner}/{binding.repo}</h3><p className="text-[12px] text-ink-mute">{binding.state === "connected" ? "Connected · read access" : "Access revoked"} · permission version {binding.version}{binding.affectedProjectCount !== undefined ? ` · ${binding.affectedProjectCount} attached project${binding.affectedProjectCount === 1 ? "" : "s"}` : ""}</p></div>
           <div className="flex flex-wrap gap-2">{githubUrl(binding.manageUrl) && <a href={githubUrl(binding.manageUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center rounded-ctl border border-line px-3 text-[13px] text-signal hover:underline">Manage access on GitHub</a>}{binding.state === "connected" && <Button size="sm" busy={busy === `verify-${binding.bindingId}`} disabled={!!busy} onClick={() => void verify(binding)} aria-label={`Verify access to ${binding.owner}/${binding.repo}`}>Verify access</Button>}{binding.state === "connected" && <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => setConfirmRevoke(binding.bindingId)} aria-label={`Stop workspace access to ${binding.owner}/${binding.repo}`}>Stop workspace access</Button>}</div>
         </div>

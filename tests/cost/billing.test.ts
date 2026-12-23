@@ -76,10 +76,39 @@ describe("AWS Cost Explorer adapter (contract-level recorded response)", () => {
   });
 
   it("is provisional while the period is open or AWS marks it Estimated", async () => {
-    const open = await reader(awsCostExplorerAdapter, transport(200, AWS_BODY)).read({ ...AWS_QUERY, periodStart: "2026-10-01", periodEnd: "2026-11-01" });
+    const openBody = JSON.parse(AWS_BODY);
+    openBody.ResultsByTime[0].TimePeriod = { Start: "2026-10-01", End: "2026-11-01" };
+    const open = await reader(awsCostExplorerAdapter, transport(200, JSON.stringify(openBody))).read({ ...AWS_QUERY, periodStart: "2026-10-01", periodEnd: "2026-11-01" });
     expect(open.finalization).toBe("provisional");
     const estimated = AWS_BODY.replace('"Estimated":false', '"Estimated":true');
     expect((await reader(awsCostExplorerAdapter, transport(200, estimated)).read(AWS_QUERY)).finalization).toBe("provisional");
+  });
+
+  const period = (Start: string, End: string, Estimated = false) => ({ TimePeriod: { Start, End }, Estimated, Groups: [] });
+  const result = (rows: unknown[]) => reader(awsCostExplorerAdapter, transport(200, JSON.stringify({ ResultsByTime: rows })));
+  it.each([
+    ["missing all periods", []],
+    ["unrelated month", [period("2026-08-01", "2026-09-01")]],
+    ["missing beginning", [period("2026-09-02", "2026-10-01")]],
+    ["missing end", [period("2026-09-01", "2026-09-30")]],
+    ["outside requested end", [period("2026-09-01", "2026-10-02")]],
+    ["gap", [period("2026-09-01", "2026-09-14"), period("2026-09-15", "2026-10-01")]],
+    ["overlap", [period("2026-09-01", "2026-09-17"), period("2026-09-15", "2026-10-01")]],
+    ["duplicate", [period("2026-09-01", "2026-10-01"), period("2026-09-01", "2026-10-01")]],
+  ] as const)("refuses incomplete coverage: %s", async (_label, rows) => {
+    await expect(result([...rows]).read(AWS_QUERY)).rejects.toMatchObject({ code: "incomplete_response" });
+  });
+  it.each([
+    null, { Groups: [] }, period("2026-09-31", "2026-10-01"), period("2026-09-01", "2026-09-01"),
+  ])("refuses missing or impossible result boundaries (%j)", async (row) => {
+    await expect(result([row]).read(AWS_QUERY)).rejects.toMatchObject({ code: "malformed_response" });
+  });
+  it("permits explicit zero only for reported intervals and honors AWS estimates across the full period", async () => {
+    const august = period("2026-08-15", "2026-09-01");
+    const september = period("2026-09-01", "2026-10-01");
+    const query = { ...AWS_QUERY, periodStart: "2026-08-15" };
+    await expect(result([september, august]).read(query)).resolves.toMatchObject({ totalUsd: 0, finalization: "final" });
+    await expect(result([august, { ...september, Estimated: true }]).read(query)).resolves.toMatchObject({ totalUsd: 0, finalization: "provisional" });
   });
 
   it("refuses an incomplete page, a non-USD amount and a bad account scope", async () => {

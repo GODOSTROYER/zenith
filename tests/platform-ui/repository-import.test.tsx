@@ -30,6 +30,13 @@ beforeEach(() => {
 });
 
 describe("repository input", () => {
+  it("does not mislabel a failed repository list as empty when used outside the source page", async () => {
+    fetchMock.mockImplementationOnce(async () => reply({ error: { message: "unavailable" } }, 503));
+    const el = mount(<RepositoryPicker workspaceId="ws_one" onChange={() => {}} />); await settle();
+    expect(text(el)).toContain("temporarily unavailable");
+    expect(text(el)).not.toContain("No private repositories connected");
+    expect(el.querySelector('option[value="public"]')).not.toBeNull();
+  });
   it("resolves a deep-linked stable binding outside the first connection page", async () => {
     fetchMock.mockImplementation(async url => String(url).includes("bindingId=")
       ? reply({ bindings: [second], nextCursor: null })
@@ -53,6 +60,26 @@ describe("repository input", () => {
     expect(el.querySelector("select")!.value).toBe(binding.bindingId);
     expect(el.querySelector(`option[value="${second.bindingId}"]`)).not.toBeNull();
     expect(text(el)).not.toContain("Load more authorized repositories");
+  });
+  it.each([403, 404, 503])("withdraws a previous selection only when a next-page failure loses read access (%s)", async status => {
+    const changed = vi.fn();
+    const report = vi.fn();
+    const el = mount(<RepositoryPicker workspaceId="ws_one" initialBindings={[binding]} initialNextCursor="next" onChange={changed} onInspection={report} />);
+    select(el.querySelector("select")!, binding.bindingId);
+    click(button(el, "Inspect repository")); await settle();
+    expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ ref: commit }));
+    fetchMock.mockImplementationOnce(async () => reply({ error: { message: "listing unavailable" } }, status));
+    click(button(el, "Load more authorized repositories")); await settle();
+    if (status === 503) {
+      expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ ref: commit }));
+      expect(text(el)).toContain("Source inspection");
+      expect(text(el)).toContain("Load more authorized repositories");
+    } else {
+      expect(changed).toHaveBeenLastCalledWith(null);
+      expect(report).toHaveBeenLastCalledWith(undefined, expect.any(Function));
+      expect(el.querySelector('option[value="bind_one"]')).toBeNull();
+      expect(text(el)).not.toMatch(/No private repositories connected|Source inspection|Load more authorized repositories/);
+    }
   });
   it("reads only the explicitly selected repository and emits a pinned, authorized source", async () => {
     const changed = vi.fn<(selection: RepositorySelection | null) => void>();
@@ -194,6 +221,15 @@ describe("workspace connections", () => {
     expect((el.querySelector('option[value="bind_two"]') as HTMLOptionElement).disabled).toBe(true);
     expect(text(el)).not.toContain("Load more connections");
   });
+  it.each([403, 404, 503])("treats a denied next page differently from a transient error (%s)", async status => {
+    fetchMock.mockImplementation(async url => String(url).includes("cursor=")
+      ? reply({ error: { message: "listing unavailable" } }, status)
+      : reply({ appConfigured: true, bindings: [binding], nextCursor: "more" }));
+    const el = mount(<SourcePanel workspaceId="ws_one" viewerRole="admin" />); await settle();
+    click(button(el, "Load more connections")); await settle();
+    expect(Boolean(el.querySelector('[aria-label="Verify access to acme/web"]'))).toBe(status === 503);
+    expect(text(el)).not.toContain("No repositories connected yet");
+  });
   it("confirms and revokes only the selected binding/version", async () => {
     const el = mount(<SourcePanel workspaceId="ws_one" viewerRole="admin" />); await settle();
     click(button(el, "Stop workspace access to acme/api"));
@@ -201,6 +237,29 @@ describe("workspace connections", () => {
     expect(text(el)).toContain("Other repository connections and running applications continue");
     click(button(el, "Confirm stop access")); await settle();
     expect(requests().find(row => row.url.endsWith("/binding/unbind"))?.body).toEqual({ bindingId: "bind_two", version: 8 });
+  });
+
+  it("never presents a just-revoked grant as usable when the inventory refresh is delayed or fails", async () => {
+    let finish!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(async () => reply({ appConfigured: true, bindings: [binding, second] }));
+    const el = mount(<SourcePanel workspaceId="ws_one" viewerRole="admin" />); await settle();
+    select(el.querySelector("select")!, binding.bindingId);
+    fetchMock.mockImplementationOnce(async () => reply({ state: "revoked" }))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    click(button(el, "Stop workspace access to acme/web")); click(button(el, "Confirm stop access")); await settle();
+    expect(el.querySelector('option[value="bind_one"]:not(:disabled)')).toBeNull();
+    expect(text(el)).not.toContain("No repositories connected yet");
+    finish(reply({ error: { message: "unavailable" } }, 503)); await settle();
+    expect(text(el)).toContain("Workspace source access to acme/web has stopped");
+    expect(text(el)).toContain("temporarily unavailable");
+    expect(text(el)).not.toMatch(/Connected · read access|No (?:private )?repositories connected/i);
+    expect(el.querySelector('[aria-label="Verify access to acme/web"]')).toBeNull();
+    expect(button(el, "Inspect repository").disabled).toBe(true);
+    fetchMock.mockImplementationOnce(async () => reply({ appConfigured: true, bindings: [{ ...binding, state: "revoked", version: 4 }, second] }));
+    click(button(el, "Refresh connections")); await settle();
+    expect((el.querySelector('option[value="bind_one"]') as HTMLOptionElement).disabled).toBe(true);
+    expect((el.querySelector('option[value="bind_two"]') as HTMLOptionElement).disabled).toBe(false);
+    expect(requests().filter(row => row.init?.method === "POST")).toHaveLength(1);
   });
 
   it("does not fetch or show source metadata to a viewer", async () => {

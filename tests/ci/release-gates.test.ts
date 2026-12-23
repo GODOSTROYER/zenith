@@ -118,6 +118,7 @@ const requiredCommands: Record<string, string[]> = {
   verify: [
     '"$RUNNER_TEMP/actionlint" .github/workflows/ci.yml .github/workflows/tick.yml .github/workflows/agent-control.yml .github/workflows/live-acceptance.yml .github/workflows/live-azure-signin.yml .github/workflows/packaged-workers.yml .github/workflows/skipped-platforms.yml .github/workflows/release.yml .github/workflows/clean-host-default-stack.yml .github/workflows/clean-host-journey.yml .github/workflows/clean-host-kind-guest.yml .github/workflows/clean-host-kind-adoption.yml .github/workflows/build-profiles-linux.yml .github/workflows/product-store-postgrest.yml .github/workflows/linux-runner-lifecycle.yml .github/workflows/operated-gate-linux.yml .github/workflows/publish-aws-template.yml',
     INSTALL,
+    "node --test scripts/ops/beta-canary.test.mjs scripts/ops/beta-cost-plan.test.mjs",
     coreRun("typecheck"),
     coreRun("lint"),
     coreRun("smoke"),

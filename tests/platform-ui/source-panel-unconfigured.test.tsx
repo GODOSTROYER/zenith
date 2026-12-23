@@ -1,5 +1,6 @@
 /** GitHub App configuration states on the source panel. HTTP replies are test fakes; no live GitHub App is claimed. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
 import { SourcePanel, githubAppNotConfigured } from "@/app/(product)/platform/source/source-panel";
 import { ApiError } from "@/lib/client/api";
 import { button, click, flush, mount, text, type } from "../screens/platform/render";
@@ -22,12 +23,14 @@ describe("GitHub App configuration states", () => {
     fetchMock.mockImplementation(async url => String(url).includes("/github/binding") ? new Promise<Response>(resolve => { answer = resolve; }) : reply({ bindings: [] }));
     const el = mount(<SourcePanel workspaceId="ws_one" viewerRole="admin" />); await settle();
     expect(text(el)).toContain("Checking GitHub App configuration");
+    expect(text(el)).not.toMatch(/No (?:private )?repositories connected/i);
     expect(text(el)).not.toContain(NOT_CONFIGURED);
     expect(connect(el).disabled).toBe(true);
     type(el.querySelector<HTMLInputElement>('input[maxlength="140"]')!, "acme/web");
     expect(installByName(el).disabled).toBe(true);
     answer(reply({ appConfigured: true, bindings: [] })); await settle();
     expect(text(el)).not.toContain("Checking GitHub App configuration");
+    expect(text(el)).toContain("No repositories connected yet.");
     expect(connect(el).disabled).toBe(false);
   });
 
@@ -71,8 +74,57 @@ describe("GitHub App configuration states", () => {
     const el = mount(<SourcePanel workspaceId="ws_one" viewerRole="admin" />); await settle();
     expect(text(el)).not.toContain(NOT_CONFIGURED);
     expect(text(el)).toContain("temporarily unavailable");
+    expect(text(el)).not.toMatch(/No (?:private )?repositories connected/i);
     expect(connect(el).disabled).toBe(true);
     expect(githubAppNotConfigured(new ApiError("GitHub App not configured.", 503))).toBe(true);
     expect(githubAppNotConfigured(new ApiError("GitHub App not configured.", 400))).toBe(false);
+  });
+});
+
+const oldRepo = { repositoryId: 42, owner: "acme", repo: "archive", private: true, defaultBranch: "main" };
+const newRepo = { ...oldRepo, repositoryId: 43, repo: "new-app" };
+const discovered = (repositories = [oldRepo], nextCursor: string | null = null) => reply({ repositories, nextCursor, expiresAt: "2030-01-01T00:00:00Z" });
+
+describe("GitHub installation repository discovery", () => {
+  it("never offers a result from the previous search under a new query that failed; a retry finds the new repository", async () => {
+    let resolveSearch!: (response: Response) => void;
+    let attempts = 0;
+    fetchMock.mockImplementation(async (url) => {
+      const parsed = new URL(String(url), "https://zenith.test");
+      if (parsed.pathname.endsWith("/binding")) return reply({ bindings: [], appConfigured: true });
+      if (parsed.searchParams.get("q") === "new-app") {
+        attempts++;
+        if (attempts === 1) return new Promise(resolve => { resolveSearch = resolve; });
+        return discovered([newRepo]);
+      }
+      return discovered();
+    });
+    const el = mount(<SourcePanel workspaceId="one" viewerRole="admin" discoverySession="session-test" />); await settle();
+    const search = el.querySelector('[aria-label="Choose an authorized repository"] form')!;
+    expect(button(el, "Connect acme/archive").disabled).toBe(false);
+    type(search.querySelector("input")!, "new-app");
+    const submit = () => act(() => { search.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    submit(); await settle();
+    expect(el.querySelector('[aria-label="Connect acme/archive"]')).toBeNull();
+    resolveSearch(reply({ error: { message: "upstream unavailable" } }, 503)); await settle();
+    expect(text(el)).toContain("temporarily unavailable");
+    expect(el.querySelector('[aria-label="Connect acme/archive"]')).toBeNull();
+    submit(); await settle();
+    expect(button(el, "Connect acme/new-app").disabled).toBe(false);
+    expect(requests().filter(row => row.method === "POST")).toHaveLength(0);
+  });
+
+  it.each([403, 410, 503])("keeps the last page only for a retryable discovery paging error (%s)", async status => {
+    fetchMock.mockImplementation(async url => {
+      const parsed = new URL(String(url), "https://zenith.test");
+      if (parsed.pathname.endsWith("/binding")) return reply({ bindings: [], appConfigured: true });
+      if (parsed.searchParams.has("cursor")) return reply({ error: { message: "failed page" } }, status);
+      return discovered([oldRepo], "50");
+    });
+    const el = mount(<SourcePanel workspaceId="one" viewerRole="admin" discoverySession="session-test" />); await settle();
+    click(button(el, "Next repositories")); await settle();
+    expect(Boolean(el.querySelector('[aria-label="Connect acme/archive"]'))).toBe(status === 503);
+    expect(text(el).includes("Next repositories")).toBe(status === 503);
+    if (status === 410) expect(text(el)).toContain("This selection session expired");
   });
 });

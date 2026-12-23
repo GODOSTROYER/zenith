@@ -3,6 +3,13 @@ import {z} from "zod";
 import {EXTERNAL_CONNECTION_PROFILES} from "@/lib/beta/external-connections/families";
 
 export const planId=z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/);
+/** Same inventory eligibility at the onboarding entrance and the actual settings planner. */
+export function eligibleExternalServices<T extends {id:string}>(services:readonly T[] | undefined):T[]{
+  if(!Array.isArray(services))return [];
+  const counts=new Map<string,number>();
+  for(const service of services)if(service&&planId.safeParse(service.id).success)counts.set(service.id,(counts.get(service.id)??0)+1);
+  return services.filter(service=>service&&counts.get(service.id)===1);
+}
 // This is an expiry on a saved-record read, not a lease or approval. Allow small clock variance only.
 export function planReviewFreshness(recheckBy:string,now=Date.now()):"valid"|"expired"|"invalid"{
   const t=Date.parse(recheckBy);

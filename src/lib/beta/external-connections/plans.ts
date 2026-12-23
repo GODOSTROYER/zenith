@@ -6,7 +6,7 @@ import {z} from 'zod';
 import type {Sql} from '@/lib/controlplane/types';
 import {digest} from '@/lib/controlplane/digest';
 import {readReviewedGithubSource} from '@/lib/sources/github/release-source-witness';
-import {resolveConfigurationParts,type ExecutionConfigScope} from '../execution-config/private';
+import {inspectPlanningBindingRecords,type ExecutionConfigScope} from '../execution-config/private';
 import {readCustomerExecutionPolicy} from '../customer-execution/policy';
 import {customerEgressQualified} from '../customer-execution/egress';
 import {readQualifiedManagedContext} from '../managed-aws/execution/policy';
@@ -116,7 +116,7 @@ async function inspect(tx:Sql, who:ExternalConnectionPlanSubject, q:ExternalConn
     return note('needs-review','runtime-unconfirmed','review-runtime');
   const scope:ExecutionConfigScope={...sc,serviceId,sourceDigest:source.digest,commitSha:source.witness.commitSha,mode,manifest,
     region:target.target.region,accountId:target.target.accountId};
-  const parts=await resolveConfigurationParts(tx,scope);
+  const parts=await inspectPlanningBindingRecords(tx,scope);
   if (!parts.ok) {
     if (parts.code==='egress_unavailable') return note('needs-review','egress-unconfirmed','review-egress');
     if (parts.code==='source_requirements_unavailable'||parts.code==='unsupported_requirements') return note('needs-review','source-unconfirmed','review-source');
@@ -131,7 +131,7 @@ async function inspect(tx:Sql, who:ExternalConnectionPlanSubject, q:ExternalConn
   const now=await dbNow(tx);
   // Use the same canonical private proof checks as execution, with a fresh DB time and the
   // exact matched relay expiry (not a broad account-policy expiry). Return no private parts.
-  const egress=parts.runtime.egress, relayExpiries:number[]=[];
+  const egress=parts.egress, relayExpiries:number[]=[];
   if (!egress.some(e=>e.kind===(pg?'postgres':'supabase-auth'))) return note('needs-review','egress-unconfirmed','review-egress');
   if (customer) {
     if (customer.accountId!==scope.accountId||customer.region!==scope.region||!hash(customer.networkReviewDigest)||

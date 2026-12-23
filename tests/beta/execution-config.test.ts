@@ -7,7 +7,7 @@ import {readReviewedGithubSource,retainStagedGithubSource} from '@/lib/sources/g
 import type {ExecutionRequirements} from '@/lib/sources/github/execution-requirements';
 import {withIsolatedExecutionDestination} from '@/lib/beta/isolated-execution-destination';
 import {inspectExecutionConfiguration,type ExecutionConfigScope} from '@/lib/beta/execution-config';
-import {resolveConfigurationParts} from '@/lib/beta/execution-config/private';
+import {inspectPlanningBindingRecords,resolveConfigurationParts} from '@/lib/beta/execution-config/private';
 const ws='studio',p='portfolio',e='staging',svc='portfolio-web',sha='a'.repeat(40),ctx='c'.repeat(64),mode='customer-owned' as const,region='ap-south-1',account='333333333333';
 const source={type:'git' as const,repo:'https://github.com/acme/app',ref:sha,dockerfile:'Dockerfile',contextDir:'',contextDigest:ctx};
 const base:Omit<ExecutionConfigScope,'sourceDigest'|'manifest'>={workspaceId:ws,projectId:p,serviceId:svc,environmentId:e,commitSha:sha,mode,region,accountId:account};
@@ -57,7 +57,7 @@ describe('actual environment-bound execution config; safe summary vs private wor
   const d=await stage(req({variables:[{name:'APP_MODE',classification:'config'}]}));expect(await currentConfig(d)).toMatchObject({ok:false,code:'configuration_unavailable'});
   const r=await currentConfig(d,envSpec([{key:'APP_MODE',value:'demo-mode'}]));expect(r).toMatchObject({ok:true,plainCount:1});expect(JSON.stringify(r)).not.toContain('demo-mode');
  },seq);
- it('binds postgres and Supabase Auth to exact current vault generation, provider version, account/region, endpoint and policy; never reveals private metadata in the browser projection',async()=>{
+ it('does not mistake a project-shared source and target-shaped v1 receipt for environment-scoped delivery, including Postgres and Supabase Auth',async()=>{
   const names=['DATABASE_URL','SUPABASE_ANON_KEY'];const vars=names.map(key=>({key,secretRef:vault(key)})),url={key:'SUPABASE_URL',value:'https://login.fixture.dev'};
   const d=await stage(req({variables:[...names.map(name=>({name,classification:'secret' as const})),{name:'SUPABASE_URL',classification:'config'}],dependencies:['postgres','supabase-auth']}));
   const m=envSpec([...vars,url]);expect((await currentConfig(d,m)).ok).toBe(false);
@@ -65,9 +65,20 @@ describe('actual environment-bound execution config; safe summary vs private wor
    {kind:'supabase-auth',host:'login.fixture.dev',port:443,key:'SUPABASE_URL',policyReceipt:'e'.repeat(64)}];const valid={schema:'zenith.runtime-config.v1',secrets,egress};
   await register(d,valid);const good=await currentConfig(d,m);
   // A privileged control-plane key is never required by the narrow Auth-only workload.
-  expect((await currentConfig(d,envSpec([...vars,url,{key:'SUPABASE_SERVICE_ROLE_KEY',secretRef:vault('SUPABASE_SERVICE_ROLE_KEY')}]))).ok).toBe(false);expect(good).toMatchObject({ok:true,plainCount:1,secretCount:2,externalCount:2});
+  expect((await currentConfig(d,envSpec([...vars,url,{key:'SUPABASE_SERVICE_ROLE_KEY',secretRef:vault('SUPABASE_SERVICE_ROLE_KEY')}]))).ok).toBe(false);expect(good).toEqual({ok:false,code:'secret_binding_unavailable'});
   for(const x of ['fixture.dev','arn:aws','never-read','vault:','anon-key-value'])expect(JSON.stringify(good)).not.toContain(x);
-  const internal=await db.tx(t=>resolveConfigurationParts(t,{...base,sourceDigest:d,manifest:m}));expect(internal).toMatchObject({ok:true,runtime:{secrets:secrets.map(({key,targetArn,targetVersion})=>({key,targetArn,targetVersion})),egress:egress.map(({kind,host,port,policyReceipt})=>({kind,host,port,policyReceipt}))}});
+  // v1 planning still checks the native row fence. Recreating the same ref at
+  // the same version AND timestamp may not resurrect the previous inventory record.
+  expect((await db.tx(t=>inspectPlanningBindingRecords(t,{...base,sourceDigest:d,manifest:m}))).ok).toBe(true);
+  const undo=Error('fixture rollback');
+  await expect(db.tx(async t=>{
+   const [before]=await t.query<{updated_at:Date|string}>('select updated_at from public.secrets where workspace_id=$1 and ref=$2',[ws,vault(names[0])]);
+   await t.query('delete from public.secrets where workspace_id=$1 and ref=$2',[ws,vault(names[0])]);
+   await t.query("insert into public.secrets(workspace_id,ref,iv,auth_tag,ciphertext,updated_at,version) values($1,$2,'opaque','opaque','different-fixture',$3,1)",[ws,vault(names[0]),before.updated_at]);
+   expect(await inspectPlanningBindingRecords(t,{...base,sourceDigest:d,manifest:m})).toEqual({ok:false,code:'secret_binding_unavailable'});
+   throw undo;
+  })).rejects.toBe(undo);
+  const internal=await db.tx(t=>resolveConfigurationParts(t,{...base,sourceDigest:d,manifest:m}));expect(internal).toEqual({ok:false,code:'secret_binding_unavailable'});
   for(const [key,patch] of [['targetArn',arn('DATABASE_URL').replace(account,'777777777777')],['ref',vault('OTHER')],['targetVersion','AWSCURRENT'],['rowFence','3']] as const){await register(d,{...valid,secrets:[{...secrets[0],[key]:patch},secrets[1]]});expect((await currentConfig(d,m)).ok).toBe(false);}
   for(const alter of [[{...egress[0],host:'127.0.0.1'},egress[1]],[egress[0],{...egress[1],host:'other.fixture.dev'}],[egress[1]]]){await register(d,{...valid,egress:alter});expect((await currentConfig(d,m)).ok).toBe(false);}
   await register(d,valid);expect((await currentConfig(d,m,{mode:'zenith-managed'})).ok).toBe(false);await db.query('update public.secrets set version=version+1 where workspace_id=$1 and ref=$2',[ws,vault(names[0])]);expect(await currentConfig(d,m)).toMatchObject({ok:false,code:'secret_binding_unavailable'});

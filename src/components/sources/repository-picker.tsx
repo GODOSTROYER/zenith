@@ -4,6 +4,7 @@ import type { SourcePlan } from "@/lib/analysis/summary";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/client/api";
+import { lostReadAccess } from "@/lib/client/read-recovery";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Field } from "@/components/ui/field";
@@ -105,7 +106,8 @@ export function githubUrl(value: string | undefined): string | undefined {
 
 export function RepositoryPicker({ workspaceId, initialBindings, initialNextCursor, initialSource, disabled = false, onChange, onInspection }: {
   workspaceId: string;
-  initialBindings?: SourceBindingView[];
+  /** undefined: read our own inventory; null: parent inventory is pending or unavailable (not known empty). */
+  initialBindings?: SourceBindingView[] | null;
   initialNextCursor?: string | null;
   initialSource?: RepositoryDraft;
   disabled?: boolean;
@@ -114,7 +116,7 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
   onInspection?: (inspection: SourceInspection | undefined, reinspect: (root: string) => void) => void;
 }) {
   const id = useId();
-  const [bindings, setBindings] = useState<SourceBindingView[]>(initialBindings ?? []);
+  const [bindings, setBindings] = useState<SourceBindingView[] | null>(initialBindings ?? null);
   const [nextCursor, setNextCursor] = useState<string | null>(initialNextCursor ?? null);
   const [bindingId, setBindingId] = useState(initialSource?.bindingId ?? "");
   const [publicRepository, setPublicRepository] = useState(initialSource?.repository ?? "");
@@ -137,6 +139,8 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
   const branchInFlight = useRef(false);
   const change = useRef(onChange);
   change.current = onChange;
+  const inspectionChanged = useRef(onInspection);
+  inspectionChanged.current = onInspection;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -150,17 +154,19 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
     setError(undefined); setErrorTitle(undefined);
     setBusy(undefined);
     change.current(null);
+    inspectionChanged.current?.(undefined, () => undefined);
     if (initialBindings !== undefined) {
       setBindings(initialBindings);
       setNextCursor(initialNextCursor ?? null);
       return cancel;
     }
-    setBindings([]);
+    setBindings(null);
     setNextCursor(null);
     setBusy("connections");
     void api<{ bindings: SourceBindingView[]; nextCursor?: string | null }>("/api/platform/v1/github/binding", { credentials: "same-origin", headers: { "x-zenith-workspace": workspaceId }, signal: controller.signal })
       .then(async out => {
-        let rows = out.bindings ?? [];
+        if (!Array.isArray(out.bindings)) throw new Error("Invalid repository inventory");
+        let rows = out.bindings;
         // A deep link can refer to a grant beyond the first page. Fetch that
         // exact workspace-scoped identity without scanning connection history.
         const selected = initialSource?.bindingId;
@@ -185,14 +191,20 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
       const query = new URLSearchParams({ cursor: nextCursor });
       const out = await api<{ bindings: SourceBindingView[]; nextCursor?: string | null }>(`/api/platform/v1/github/binding?${query}`, { credentials: "same-origin", headers: { "x-zenith-workspace": workspaceId }, signal: controller.signal });
       if (current()) {
-        setBindings(previous => [...new Map([...previous, ...out.bindings].map(row => [row.bindingId, row])).values()]);
+        setBindings(previous => [...new Map([...(previous ?? []), ...out.bindings].map(row => [row.bindingId, row])).values()]);
         setNextCursor(out.nextCursor ?? null);
       }
-    } catch (failure) { if (current()) setError(sourceError(failure)); }
-    finally { if (current()) { paging.current = false; setBusy(undefined); } }
+    } catch (failure) {
+      if (current()) {
+        if (failure instanceof ApiError && lostReadAccess(failure)) {
+          setBindings(null); setNextCursor(null); invalidate();
+        }
+        setError(sourceError(failure));
+      }
+    } finally { if (current()) { paging.current = false; setBusy(undefined); } }
   };
 
-  const binding = bindings.find(row => row.bindingId === bindingId);
+  const binding = bindings?.find(row => row.bindingId === bindingId);
   const isPublic = bindingId === "public";
   const location = isPublic ? publicRepository.trim() : binding ? `${binding.owner}/${binding.repo}` : "";
   const validLocation = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/.test(location);
@@ -245,7 +257,11 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
     abort.current = controller;
     setBusy("inspect");
     setError(undefined); setErrorTitle(undefined);
+    // A plan belongs to exactly one successful inspection, not to the next attempt at a moving ref.
+    // Keep the candidate roots for pinned app selection, but withdraw all previous actionable evidence.
+    setInspection(undefined);
     onChange(null);
+    onInspection?.(undefined, () => undefined);
     const query = new URLSearchParams({ repository: location, accessKind: isPublic ? "public" : "installed", ref: pinnedCommit ?? (requestedRef.trim() || "HEAD"), root: selectedRoot });
     // Empty means repository root, distinct from the selected application's root.
     query.set("contextDir", contextDir.trim());
@@ -290,12 +306,12 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
   return <div className="space-y-4" aria-label="Repository input">
     <Field label="Repository" help="Only repositories connected to this workspace can be used as private source.">
       <Select value={bindingId} disabled={disabled || !!busy} placeholder="Select a repository" onChange={event => { invalidate(); setBindingId(event.target.value); setRoot(""); setContextDir(""); }} options={[
-        ...bindings.map(row => ({ value: row.bindingId, label: `${row.owner}/${row.repo}${row.nameCurrent === false ? ` · previous repository ${row.repositoryId}` : ""}${row.state === "revoked" ? " · access revoked" : ""}`, disabled: row.state !== "connected" })),
+        ...(bindings ?? []).map(row => ({ value: row.bindingId, label: `${row.owner}/${row.repo}${row.nameCurrent === false ? ` · previous repository ${row.repositoryId}` : ""}${row.state === "revoked" ? " · access revoked" : ""}`, disabled: row.state !== "connected" })),
         { value: "public", label: "Inspect a public repository" },
       ]} />
     </Field>
     {nextCursor && <Button size="sm" variant="ghost" busy={busy === "connections"} disabled={disabled || !!busy} onClick={() => void loadMoreConnections()}>Load more authorized repositories</Button>}
-    {!bindings.length && busy !== "connections" && <p className="text-[13px] text-ink-mute">No private repositories connected. <Link href="/platform/source" className="text-signal hover:underline">Connect GitHub access</Link> to choose which repositories Zenith may read.</p>}
+    {bindings?.length === 0 && busy !== "connections" && <p className="text-[13px] text-ink-mute">No private repositories connected. <Link href="/platform/source" className="text-signal hover:underline">Connect GitHub access</Link> to choose which repositories Zenith may read.</p>}
     {isPublic && <Field label="Public repository (owner/name)" help="Choose public access explicitly. A revoked private connection never falls back to public access.">
       <Input value={publicRepository} maxLength={140} autoComplete="off" disabled={disabled || !!busy} onChange={event => { invalidate(); setPublicRepository(event.target.value); }} />
     </Field>}

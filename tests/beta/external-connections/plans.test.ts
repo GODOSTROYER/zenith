@@ -11,6 +11,7 @@ import {EXTERNAL_CONNECTION_PROFILES} from '@/lib/beta/external-connections/fami
 import {changeProjectRepository} from '@/lib/sources/github/project-source';
 import {readReviewedGithubSource,retainStagedGithubSource} from '@/lib/sources/github/release-source-witness';
 import {inspectExecutionConfiguration} from '@/lib/beta/execution-config';
+import {inspectPlanningBindingRecords} from '@/lib/beta/execution-config/private';
 import {reviewManagedAwsDestination,selectManagedAwsDestination} from '@/lib/beta/release-intake';
 import {readCustomerExecutionPolicy} from '@/lib/beta/customer-execution/policy';
 import {readManagedExecutionPolicy} from '@/lib/beta/managed-aws/execution/policy';
@@ -67,8 +68,15 @@ async function populate(s:Scope,mode:'customer-owned'|'zenith-managed'){
   const egress=[{kind:'postgres' as const,host,port:5432,key:'DATABASE_URL',policyReceipt:digest(['db',w])},{kind:'supabase-auth' as const,host:authHost,port:443,key:'SUPABASE_URL',policyReceipt:mode==='customer-owned'?customerGatewayReceipt(body,key):digest(['auth',w])}];
   await db.query(`insert into public.beta_execution_config_bindings(workspace_id,project_id,environment_id,service_id,mode,account_id,region,source_digest,generation,state,bindings,observed_at,valid_until)
     values($1,$2,$3,$4,$5,$6,$7,$8,1,'active',$9::text::jsonb,now()-interval '2 seconds',now()+interval '1 hour')`,[w,p,e,serviceId,mode,account,region,src.digest,JSON.stringify({schema:'zenith.runtime-config.v1',secrets,egress})]);
-  const conf=await db.tx(tx=>inspectExecutionConfiguration(tx,{...s,serviceId,commitSha:source.ref,sourceDigest:src.digest,manifest,mode,region,accountId:account}));
-  if(!conf.ok)throw Error('Synthetic versioned bindings were not accepted: '+conf.code);
+  const confScope={...s,serviceId,commitSha:source.ref,sourceDigest:src.digest,manifest,mode,region,accountId:account};
+  const records=await db.tx(tx=>inspectPlanningBindingRecords(tx,confScope));
+  if(!records.ok)throw Error('Synthetic versioned inventory could not be reviewed: '+records.code);
+  const conf=records.summary;
+  // A records-only review of legacy data cannot return task secret locators or
+  // authorize either production path, even when all legacy gates are current.
+  expect(Object.keys(records).sort()).toEqual(['egress','ok','summary']);
+  expect(JSON.stringify(records)).not.toContain('arn:aws:secretsmanager');
+  expect(await db.tx(tx=>inspectExecutionConfiguration(tx,confScope))).toEqual({ok:false,code:'secret_binding_unavailable'});
   let driver;
   if(mode==='customer-owned'){
     await seedSyntheticCustomerReview(db,{scope:s,productId:c,nativeId:native,region,accountId:account});

@@ -8,12 +8,32 @@
  */
 import { createHmac } from "node:crypto";
 import { sha256Hex } from "@/lib/controlplane/digest";
-import { newActualSpend } from "@/lib/cost/kinds";
+import { daysBetween, newActualSpend } from "@/lib/cost/kinds";
 import { BillingError, type BillingAdapter, type ProviderHttpRequest, type RequestAuthorizer } from "@/lib/cost/billing/types";
 import { requireUsd, usd } from "@/lib/cost/billing/reader";
 
 export const AWS_COST_EXPLORER_ENDPOINT = "https://ce.us-east-1.amazonaws.com/";
 const ACCOUNT_ID = /^\d{12}$/;
+
+type CostPeriod = { TimePeriod?: { Start?: unknown; End?: unknown }; Estimated?: boolean; Groups?: unknown };
+
+/** Results must account for the whole requested half-open interval. Empty groups in an explicit slice are valid. */
+function requireCoverage(periods: CostPeriod[], start: string, end: string): void {
+  const spans = periods.map((p) => {
+    const from = p?.TimePeriod?.Start, to = p?.TimePeriod?.End;
+    if (typeof from === "string" && typeof to === "string") {
+      try { if (daysBetween(from, to) > 0) return [from, to] as const; }
+      catch { /* Normalize invalid provider dates into a redacted billing error below. */ }
+    }
+    throw new BillingError("malformed_response", "A Cost Explorer result has no valid time period.");
+  }).sort(([a], [b]) => a.localeCompare(b));
+  let through = start;
+  for (const [from, to] of spans) {
+    if (from !== through || to > end) throw new BillingError("incomplete_response", "Cost Explorer intervals do not cover the requested period exactly.");
+    through = to;
+  }
+  if (through !== end) throw new BillingError("incomplete_response", "Cost Explorer did not report the entire requested period.");
+}
 
 export const awsCostExplorerAdapter: BillingAdapter = {
   provider: "aws",
@@ -42,11 +62,13 @@ export const awsCostExplorerAdapter: BillingAdapter = {
     } catch {
       throw new BillingError("malformed_response", "The Cost Explorer response is not JSON.");
     }
-    if (json.NextPageToken) throw new BillingError("incomplete_response", "Cost Explorer returned a further page; paginated results are not supported, so the total would be incomplete.");
-    if (!Array.isArray(json.ResultsByTime)) throw new BillingError("malformed_response", "The Cost Explorer response has no ResultsByTime.");
+    if (json?.NextPageToken) throw new BillingError("incomplete_response", "Cost Explorer returned a further page; paginated results are not supported, so the total would be incomplete.");
+    if (!Array.isArray(json?.ResultsByTime)) throw new BillingError("malformed_response", "The Cost Explorer response has no ResultsByTime.");
+    const periods = json.ResultsByTime as CostPeriod[];
+    requireCoverage(periods, query.periodStart, query.periodEnd);
     const byService = new Map<string, number>();
     let estimated = false;
-    for (const period of json.ResultsByTime as { Estimated?: boolean; Groups?: unknown }[]) {
+    for (const period of periods) {
       if (period.Estimated !== false) estimated = true;
       if (!Array.isArray(period.Groups)) throw new BillingError("malformed_response", "A Cost Explorer period has no Groups.");
       for (const g of period.Groups as { Keys?: unknown; Metrics?: { UnblendedCost?: { Amount?: unknown; Unit?: unknown } } }[]) {

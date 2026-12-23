@@ -80,6 +80,24 @@ describe("source page", () => {
     expect(outsideJson).not.toMatch(/\bpostgres\b|\bdockerfile\b/);
   });
 
+  it("removes the previous plan during reinspection and keeps it gone when the read fails", async () => {
+    const el = await inspect(singlePlan);
+    expect(text(el)).toContain("Review changes");
+    let finish!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    click(button(el, "Inspect repository")); await flush();
+    expect(text(el)).toContain("Resolving the commit");
+    expect(text(el)).not.toMatch(/Review changes|Apply to project|Proposed deploy plan/);
+    expect(el.querySelector('a[href*="platform/coding-agent"]')).toBeNull();
+    finish(reply({ error: { code: "github_unavailable", message: "x" } }, 503)); await flush();
+    expect(text(el)).toContain("GitHub or Zenith is unreachable");
+    expect(text(el)).not.toMatch(/Review changes|Apply to project|Proposed deploy plan/);
+    expect(calls("/api/actions/")).toHaveLength(0);
+    inspectReplies.push(reply(inspection(singlePlan)));
+    click(button(el, "Inspect repository")); await flush();
+    expect(text(el)).toContain("Review changes");
+  });
+
   it("plans and applies to a new project, then links to it", async () => {
     const el = await inspect(singlePlan);
     actionReplies.push(reply({ plan: { summary: "Create a project from acme/shop.", details: ["Adds web."], warnings: [], risk: "medium", costDeltaUsd: 0, requiresApproval: false } }));

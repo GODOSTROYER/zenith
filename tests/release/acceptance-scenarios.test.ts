@@ -21,6 +21,12 @@ describe("the scenario map", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  it("requires the invite-before-import rehearsal as a separate private-source lane", () => {
+    expect(SCENARIOS.find(s => s.id === "private-source")?.lanes).toContainEqual({
+      id: "invite-before-import", kind: "local_engine", files: ["tests/waitlist/private-beta-entry.test.ts"],
+    });
+  });
+
   it("maps only to files that exist and checks clean", () => {
     expect(allLaneFiles().filter((f) => !existsSync(path.join(root, f)))).toEqual([]);
     expect(checkScenarios(root)).toEqual([]);

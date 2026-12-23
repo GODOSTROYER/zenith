@@ -3,13 +3,13 @@
 // different UIDs; the worker does not receive the web OAuth or webhook secrets.
 import fs from 'node:fs';
 import path from 'node:path';
+import { assertServiceFiles, serviceFileComposition } from './private-service-files.mjs';
 
 /** @typedef {{appId:string, clientId:string}} InstallerGithubApp */
 export const GITHUB_MOUNT_FILE = 'github-app.compose.json';
 const HOST_DIR = 'github-app-files';
 const TARGET = '/run/zenith-github';
-const refused = () => { throw new Error('installation:github-app-file-custody'); };
-/** @type {Record<'api'|'worker',{uid:number,files:[string,string,number,number][]}>} */
+/** @type {import('./private-service-files.mjs').ServiceFileRoles} */
 const roles = {
   api: { uid: 1001, files: [
     ['api-app.pem', 'app-key.pem', 1, 65536],
@@ -18,6 +18,8 @@ const roles = {
   ] },
   worker: { uid: 10001, files: [['worker-app.pem', 'app-key.pem', 1, 65536]] },
 };
+
+const layout = { hostDir: HOST_DIR, target: TARGET, error: 'installation:github-app-file-custody', roles };
 
 /** @param {unknown} value @param {string} mode */
 export function validateGithubApp(value, mode) {
@@ -42,49 +44,12 @@ export function createGithubAppDirectory(dir) {
   fs.mkdirSync(path.join(dir, HOST_DIR), { mode: 0o700 });
 }
 
-/** Fixed file binds (not the whole host directory). A service-owned tmpfs parent
- * satisfies the runtime's 0700 webhook-directory custody check. Compose must not
- * create a missing file's path on the host. No migration or unrelated services.
- * @param {string} dir @param {string} [workerId] */
+/** @param {string} dir @param {string} [workerId] */
 export function githubAppComposition(dir, workerId) {
-  /** @param {'api'|'worker'} role */
-  const mounts = role => {
-    const { uid, files } = roles[role];
-    return {
-      tmpfs: [`${TARGET}:rw,noexec,nosuid,nodev,size=64k,uid=${uid},gid=${uid},mode=0700`],
-      volumes: files.map(([host, name]) => ({ type: 'bind', source: path.join(dir, HOST_DIR, host),
-        target: TARGET + '/' + name, read_only: true, bind: { create_host_path: false } })),
-    };
-  };
-  return { services: workerId ? { [`execution-worker-${workerId}`]: mounts('worker') }
-    : { api: mounts('api'), 'execution-worker': mounts('worker') } };
+  return serviceFileComposition(dir, layout, workerId);
 }
 
-/** Metadata only: never open, copy, print, hash or parse a credential. Check the
- * native Docker host, not a remote daemon. The parent installer already checks
- * that its private path has no symlink components. Errors carry no host paths.
- * @param {string} dir @param {boolean} workerOnly @param {(p:string)=>import('node:fs').Stats} statAt */
-export function assertGithubAppFiles(dir, workerOnly, statAt = p => fs.lstatSync(p)) {
-  try {
-    if (process.platform !== 'linux') refused();
-    const owner = process.getuid?.();
-    if (owner === undefined || !path.isAbsolute(dir) || path.normalize(dir) !== dir) refused();
-    for (let p = dir; ; p = path.dirname(p)) {
-      const ancestor = statAt(p);
-      const trustedSticky = ancestor.uid === 0 && (ancestor.mode & 0o1000) !== 0;
-      if (!ancestor.isDirectory() || ![0, owner].includes(ancestor.uid) || ((ancestor.mode & 0o022) !== 0 && !trustedSticky)) refused();
-      if (p === dir && (ancestor.uid !== owner || (ancestor.mode & 0o7777) !== 0o700)) refused();
-      if (p === path.dirname(p)) break;
-    }
-    const root = path.join(dir, HOST_DIR);
-    const parent = statAt(root);
-    if (!parent.isDirectory() || parent.uid !== owner || (parent.mode & 0o7777) !== 0o700) refused();
-    for (const role of workerOnly ? [roles.worker] : [roles.api, roles.worker]) {
-      for (const [host, , min, max] of role.files) {
-        const file = statAt(path.join(root, host));
-        if (!file.isFile() || file.nlink !== 1 || file.uid !== role.uid || ![0o400, 0o600].includes(file.mode & 0o7777)
-          || file.size < min || file.size > max) refused();
-      }
-    }
-  } catch { refused(); }
+/** @param {string} dir @param {boolean} workerOnly @param {(p:string)=>import('node:fs').Stats} [statAt] */
+export function assertGithubAppFiles(dir, workerOnly, statAt) {
+  assertServiceFiles(dir, workerOnly, layout, statAt);
 }

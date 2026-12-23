@@ -25,14 +25,14 @@ function bundle(t, options = {}) {
     awsAccountId:"111111111111", region:"ap-south-1", workspaceId:"ws-pilot", environmentId:"env-pilot",
     serviceId:"portfolio", origin:"https://canary.zenith-unit.net", candidateRevision:"r2", rollbackRevision:"r1",
     operator:"operator-a", reviewer:"reviewer-b", stopOwner:"stop-c", cleanupOwner:"cleanup-d",
-    windowStart:at(0), windowEnd:at(180), ceilingUsdCents:1000, maxActiveOperations:1, ...options.scope };
+    windowStart:at(0), windowEnd:at(180), ceilingUsdCents:1000, stopBudgetUsdCents:750, maxActiveOperations:1, ...options.scope };
   const pins = {scopeFile:join(dir,"scope.json"),evidenceDir:dir,scopeDigest:store("scope",s)};
   const target = {runId:s.runId, releaseCommit:s.releaseCommit, awsAccountId:s.awsAccountId, region:s.region,
     workspaceId:s.workspaceId, projectId:s.projectId, environmentId:s.environmentId, serviceId:s.serviceId, ownershipMode:s.ownershipMode, targetBindingId:s.targetBindingId, targetBindingVersion:s.targetBindingVersion};
   const probe = rev => ({finalOrigin:s.origin, tlsVerified:true, httpStatus:200, followedRedirects:0, servedRevision:rev, servedImageDigest:rev==="r1"?s.rollbackImageDigest:s.candidateImageDigest, identitySource:"gateway-release-binding", edgeObserverId:s.edgeObserverId});
   const facts = {
     controls:["operator-control-readback",{access:"invite-only",data:"synthetic-only",maxActiveOperations:1,quotaAtLimit:"refused-before-claim",
-      maxAppInstances:1,resourcePlanSha256:s.resourcePlanSha256,stopBudgetUsdCents:1000,budgetAlert:"routed",stopOwner:"stop-c"}],
+      maxAppInstances:1,resourcePlanSha256:s.resourcePlanSha256,stopBudgetUsdCents:s.stopBudgetUsdCents,budgetAlert:"routed",stopOwner:"stop-c"}],
     baseline:["external-https",probe("r1")],
     provider:["aws-resource-readback",{state:"ready",revision:"r2",imageDigest:s.candidateImageDigest,runningAppInstances:1}],
     https:["external-https",probe("r2")],
@@ -100,6 +100,27 @@ for(const [label,scope] of [
   ["unscoped DB",{dataProfile:"postgres-restore-copy"}], ["unknown profile",{dataProfile:"live-shared-db"}],
   ["credential in origin",{origin:"https://user:pass@canary.unit.net"}], ["local URL",{origin:"https://127.0.0.1"}], ["extra permission",{allowProduction:true}],
 ]) test(label,t=>{assert.equal(bundle(t,{scope}).run().status,"HOLD");});
+for (const ownershipMode of ["customer-owned", "zenith-managed"]) {
+  test(`${ownershipMode}: different revision labels do not demonstrate an image rollback by themselves`, t => {
+    const sameImage = "sha256:" + "1".repeat(64);
+    const {run} = bundle(t, {scope:{ownershipMode, candidateImageDigest:sameImage, rollbackImageDigest:sameImage}});
+    assert.deepEqual(run().reasons, ["scope-images-not-distinct"]);
+    assert.equal(bundle(t, {scope:{ownershipMode}}).run().status, "CANARY_EVIDENCE_COMPLETE_FOR_HUMAN_REVIEW");
+  });
+}
+test("approved stop threshold must reserve headroom and match the operator readback", t => {
+  const scope = {ceilingUsdCents:1000, stopBudgetUsdCents:750};
+  assert.equal(bundle(t, {scope}).run().status, "CANARY_EVIDENCE_COMPLETE_FOR_HUMAN_REVIEW");
+  for (const value of [undefined, 0, -1, 7.5, 1000, 1001]) {
+    assert.equal(bundle(t, {scope:{...scope, stopBudgetUsdCents:value}}).run().status, "HOLD");
+  }
+  for (const observed of [700, 999, 1000]) {
+    const {run} = bundle(t, {scope, change:(g,o) => {
+      if (g === "controls") o.facts.stopBudgetUsdCents = observed;
+    }});
+    assert.deepEqual(run().reasons, ["controls:criteria-not-met"]);
+  }
+});
 test("customer AWS evidence cannot reuse HTTPS, rollback or cleanup observations from another account", t => {
   const customerAccount = "111111111111";
   const managedAccount = "222222222222";
@@ -170,7 +191,7 @@ for (const [gate,key,value] of [
   const {run}=bundle(t,{change:(g,o)=>{if(g===gate)o.facts[key]=value;}});
   assert.deepEqual(run().reasons,[gate+":criteria-not-met"]);
 });
-test("rejects unbound legacy v1 packets and missing expected inventory", t=>{
-  for(const scope of [{format:"zenith.disposable-aws-canary.scope/v1"},{expectedResourceKeys:[]},{expectedResourceKeys:["x","x"]}])
+test("rejects legacy scope packets and missing expected inventory", t=>{
+  for(const scope of [{format:"zenith.disposable-aws-canary.scope/v1"},{format:"zenith.disposable-aws-canary.scope/v2"},{expectedResourceKeys:[]},{expectedResourceKeys:["x","x"]}])
     assert.equal(bundle(t,{scope}).run().status,"HOLD");
 });

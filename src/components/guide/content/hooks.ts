@@ -43,7 +43,7 @@ export const TOUR_HOOKS: TourHook[] = [
   { id: "get-access", owner: "S1", element: "The \"How to get access\" button in the \"No projects in this workspace yet\" empty state on /overview (viewer without projects, 54 s3)", status: "in tree" },
   { id: "project-name", owner: "S1", element: "The Project name text input on /projects/new (03 / 55 s1)", status: "missing" },
   // S3
-  { id: "first-service-options", owner: "S3", element: "The bordered list of first-service options (Import from GitHub, Add PostgreSQL, Connect Supabase, Use a Docker image) on /p/[slug]/setup — the list container, not one row", status: "missing" },
+  { id: "first-service-options", owner: "S3", element: "The bordered list of first-service options (Import from GitHub, Add PostgreSQL, Use Supabase, Use a Docker image) on /p/[slug]/setup — the list container, not one row", status: "in tree" },
   { id: "review-estimate", owner: "S3", element: "The bordered cost rows box (Current estimate / After deployment) in the Review changes card on /p/[slug]/setup/review", status: "missing" },
   { id: "view-plan", owner: "S3", element: "The \"View infrastructure plan →\" link in the Review changes card on /p/[slug]/setup/review", status: "missing" },
   { id: "edit-draft", owner: "S3", element: "The Edit draft button under the Review changes card on /p/[slug]/setup/review", status: "missing" },

@@ -44,7 +44,7 @@ export function CanvasScreen() {
                   github: { href: href("setup/github"), label: "Import from GitHub" },
                   docker: { href: href("setup", { add: "docker" }), label: "Use a Docker image" },
                   postgres: { href: href("setup", { add: "postgres" }), label: "Add PostgreSQL" },
-                  supabase: { href: href("setup", { add: "supabase" }), label: "Connect Supabase" },
+                  supabase: { href: href("setup", { add: "supabase" }), label: "Use Supabase" },
                 }}
               />
             }

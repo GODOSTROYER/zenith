@@ -17,6 +17,8 @@ import { useGithubImportProject } from "@/components/shell/github-import-scope";
 import { buildProjectHref } from "@/components/shell/use-project-href";
 import { InfrastructureReview } from "./infrastructure-review";
 import { sourceError } from "@/components/sources/repository-picker";
+import { ApiError } from "@/lib/client/api";
+import { lostReadAccess } from "@/lib/client/read-recovery";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Field } from "@/components/ui/field";
@@ -126,7 +128,7 @@ export function ChooseStep({
     scopeTicket.current = ticket;
     inFlight.current = false; setBusy(false); setFailure(undefined);
     return () => { ticket.active = false; };
-  }, [workspaceId, project.id, reviewHref, bindingId, available]);
+  }, [workspaceId, project.id, reviewHref, bindingId, available, branch, root]);
 
 
 
@@ -190,8 +192,18 @@ export function ChooseStep({
       if (out.nextCursor === nextBranches) throw new Error("Branch list did not advance. Refresh and retry.");
       setBranches(prior => prior.status !== "ready" ? prior : ({ status: "ready", data: [...new Map([...prior.data, ...out.branches].map(b => [b.name, b])).values()] }));
       setNextBranches(out.nextCursor ?? null);
-    } catch (err) { if (!signal.aborted) setBranchPageError(sourceError(err)); }
-    finally { if (!signal.aborted) { paging.current = false; setLoadingBranches(false); } }
+    } catch (err) {
+      if (!signal.aborted) {
+        const message = sourceError(err);
+        if (err instanceof ApiError && lostReadAccess(err)) {
+          // Losing permission to this repository invalidates its old branches and draft evidence.
+          // Do not attach or continue staging after an in-flight source recheck returns.
+          scopeTicket.current.active = false;
+          setBranch(undefined); setNextBranches(null); setProviderDefault(undefined);
+          setInspection({ status: "idle" }); setBranches({ status: "error", message });
+        } else setBranchPageError(message);
+      }
+    } finally { if (!signal.aborted) { paging.current = false; setLoadingBranches(false); } }
   };
 
   const inspectedContext = startupSource && !startupSource.revoked && startupSource.bindingId === bindingId &&

@@ -8,6 +8,10 @@ This file tracks runtime behavior of the redesign. [STUBS.md](STUBS.md) is the g
 
 32 implemented, 26 available only within the stated scope, and 4 blocked. At the end of this pass, 46 unique stub IDs are directly referenced by product source, down from 83. One of the 62 IDs in this pass remains a direct callsite: the explicitly unavailable external database setup. The 128 registered definitions are retained for documentation, fixtures and supported fallbacks.
 
+## Follow-up: first-service external dependency
+
+The Supabase first-service preview no longer calls `firstService.connectExternalDatabase`. It guides the user to add an app service, then opens the existing scoped external dependency planner for an eligible authenticated workspace admin. The planner reviews saved records and may request a review; it does not connect a database, accept secrets, deploy or claim provider access. The historical count above describes the earlier pass; the retained definition remains a fixture, not live behavior.
+
 ## Status definitions
 
 - **Implemented:** Wired to real code or stored data for the stated scope. Local verification is not provider or production acceptance.

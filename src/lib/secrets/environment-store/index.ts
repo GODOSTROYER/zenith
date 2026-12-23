@@ -1,13 +1,21 @@
 /** Private, opt-in native store. Never imported by HTTP, the legacy vault, AWS or runtime admission.
  * No general sealed-value writer, plaintext reader or automatic migration. One trusted composition
  * owns one scoped sealer, current-session reader and opaque issuer; none are per-call inputs. */
+import {randomUUID} from 'node:crypto';
+import type {EnvironmentSecretSource,EnvironmentSecretStatusWire} from '@/lib/view/environment-secret-status';
 import type {Sql} from '@/lib/controlplane/types';
 import {isOpenedPlatformDbHandle} from '@/lib/controlplane/db/open';
 import {createEnvSecretEnvelopeIssuer,FRESH_ENV_SECRET_PURPOSE,type EnvSecretEnrollmentExpectation,type EnvSecretSealedParts} from '@/lib/beta/environment-secrets/custody';
 import {bindEnvSecretVersion,validEnvSecretGeneration,validEnvSecretVersionId} from '@/lib/beta/environment-secrets/identity';
 import {guarded,ids,millis,nativeGeneration,preparation,refuse,slot,uuid,type IntentAction,type Prepared,type Slot,type SourceMetadata,type StorePorts,type StoredReceipt} from './contract';
+import {readFreshEnrollmentInput,readRetirementConfirmation} from './enrollment-http';
 import {authority,hostWritable,logical,readOutcome,readSlot,scopeWhere,sessionFor,type Authority} from './native';
 export type {Slot,Prepare,SourceMetadata,Prepared,Outcome,StorePorts,StoredReceipt,VerifiedSession} from './contract';
+
+/** Minimal acknowledgement for a human. Historical recording is not current state, delivery or runtime use. */
+export type EnrollmentRecord = Readonly<{state:'stored'|'retired';generation:number;recordedAt:string;delivery:'not-established'}>;
+export type EnrollmentReview=Readonly<{operationId:string;consequence:'enroll'|'replace'|'re-enroll'|'retire';expiresAt:string}>;
+const enrollmentRecord=(r:StoredReceipt):EnrollmentRecord=>Object.freeze({state:r.state,generation:r.generation,recordedAt:r.recordedAt,delivery:'not-established'});
 
 type Intent={operation_id:string;action:IntentAction;slot_id:string;proposed_version_id:string|null;prior_generation:number;
  recovery_epoch:string|number;lineage_id:string;mandate_version:number;mandate_fence:string;resource_fence:string;write_fence:string;issuer_id:string;key_generation:number;expires_at:string|Date};
@@ -75,10 +83,8 @@ export function createEnvironmentSecretStore(ports:StorePorts){
  }});
  const readStatus=(scope:unknown)=>guarded(async()=>{const s=slot(scope);return inScope(s,false,(tx,a)=>readSlot(tx,s,a));});
  const readReceipt=(scope:unknown,operationId:unknown)=>guarded(async()=>{const s=slot(scope),id=uuid(operationId);return inScope(s,false,(tx,a)=>readOutcome(tx,s,a,id));});
- const prepare=(scope:unknown,request:unknown)=>guarded<Prepared>(async()=>{
-  const s=slot(scope),q=preparation(request);
-  return inScope(s,true,async(tx,a)=>{
-   const current=await readSlot(tx,s,a);let i=await getIntent(tx,s,a,q.operationId);
+ async function prepareNative(tx:Sql,a:Authority,s:Slot,q:ReturnType<typeof preparation>,current:SourceMetadata):Promise<Prepared>{
+   let i=await getIntent(tx,s,a,q.operationId);
    if(i){
     if(i.action!==q.action||i.prior_generation!==q.expectedGeneration||nativeGeneration(i.recovery_epoch)!==q.recoveryEpoch)return refuse('stale');
     const last=await readOutcome(tx,s,a,q.operationId);if(last)return {kind:'recorded',receipt:last};
@@ -94,18 +100,38 @@ export function createEnvironmentSecretStore(ports:StorePorts){
     i=await getIntent(tx,s,a,q.operationId);if(!i)return refuse('unavailable');
    }
    return {kind:'prepared',operationId:i.operation_id,expiresAt:new Date(millis(i.expires_at)).toISOString(),expectation:expectation(s,a,i,current)};
+ }
+ const prepare=(scope:unknown,request:unknown)=>guarded<Prepared>(async()=>{
+  const s=slot(scope),q=preparation(request);
+  return inScope(s,true,async(tx,a)=>prepareNative(tx,a,s,q,await readSlot(tx,s,a)));
+ });
+ // A human supplies a named change, never a client-picked UUID, action, generation, or epoch.
+ // Compute the actual consequence and register the native review under the same database lock.
+ const reviewHumanChange=(scope:unknown,change:unknown)=>guarded<EnrollmentReview>(async()=>{
+  if(change!=='store'&&change!=='retire')return refuse('invalid');
+  const s=slot(scope);
+  return inScope<EnrollmentReview>(s,true,async(tx,a)=>{
+   if(!a.declared)return refuse('not_authorized');
+   const current=await readSlot(tx,s,a);
+   const action:IntentAction=change==='retire'?'retire':current.state==='stored'?'rotate':'enroll';
+   const q=preparation({operationId:randomUUID(),action,expectedGeneration:current.generation,recoveryEpoch:a.epoch});
+   const result=await prepareNative(tx,a,s,q,current);
+   if(result.kind!=='prepared')return refuse('not_confirmed');
+   const consequence=change==='retire'?'retire':current.state==='stored'?'replace':current.state==='absent'?'enroll':'re-enroll';
+   return {operationId:result.operationId,consequence,expiresAt:result.expiresAt};
   });
  });
- const commit=(scope:unknown,operationId:unknown,opaque?:unknown)=>guarded<StoredReceipt>(async()=>{
+ const commitNative=(scope:unknown,operationId:unknown,opaque?:unknown,retiring?:AbortSignal)=>guarded<StoredReceipt>(async()=>{
   const s=slot(scope),id=uuid(operationId);
   const pre=await inScope(s,true,async(tx,a)=>{
    const prior=await readOutcome(tx,s,a,id);if(prior){
     // A new or replayed payload can never be treated as matching already-stored bytes. Reconcile by operation ID only.
-    if(opaque!==undefined)return refuse('not_confirmed');return {type:'receipt' as const,prior};
+    if(opaque!==undefined||retiring)return refuse('not_confirmed');return {type:'receipt' as const,prior};
    }
    const i=await getIntent(tx,s,a,id);if(!i)return refuse('stale');
    const ex=expectation(s,a,i,await readSlot(tx,s,a));
-   if(!ex){if(opaque!==undefined)return refuse('invalid');return {type:'receipt' as const,prior:await persist(tx,s,a,i,null,Math.min(a.until,millis(i.expires_at)))};}
+   if(retiring&&(!a.declared||retiring.aborted||ex!==null))return refuse('stale');
+   if(!ex){if(opaque!==undefined)return refuse('invalid');return {type:'receipt' as const,prior:await persist(tx,s,a,i,null,Math.min(a.until,millis(i.expires_at)),retiring)};}
    return {type:'fresh' as const,ex};
   });
   if(pre.type==='receipt')return pre.prior;
@@ -122,5 +148,90 @@ export function createEnvironmentSecretStore(ports:StorePorts){
   if(!confirmed)return refuse('not_confirmed');
   try{return await inScope(s,false,async(tx,a)=>(await readOutcome(tx,s,a,id))??refuse('not_confirmed'));}catch{return refuse('not_confirmed');}
  });
- return Object.freeze({readStatus,readReceipt,prepare,commit,freshEnrollment:Object.freeze({issue:issuer.issueFreshEnvSecretEnvelope})});
+ const commit=(scope:unknown,operationId:unknown,opaque?:unknown)=>commitNative(scope,operationId,opaque);
+ // The web boundary must separately bind its signed human session and reviewed intent to
+ // the exact HTTP request, enforce the canonical origin and prove no capture at every hop.
+ // This private operation performs the native, pre-body admission; it is not that boundary.
+ const pendingInputs = new Set<string>();
+ async function withReviewedBody<T>(
+  scope:unknown,operationId:unknown,request:Request,change:'store'|'retire',
+  next:(s:Slot,id:string,expected:EnvSecretEnrollmentExpectation|null,signal:AbortSignal)=>Promise<T>,
+ ):Promise<T>{
+  const s=slot(scope),id=uuid(operationId),key=JSON.stringify(ids(s));
+  if(!(request instanceof Request)||request.method!=='POST'||request.signal.aborted)return refuse('invalid');
+  const started=performance.now();
+  // No DB transaction is held for body streaming or sealing. Wrong scope, stale reviews,
+  // retire-vs-store mismatches, and already-recorded operations never reach the body reader.
+  const pre=await inScope(s,true,async(tx,a)=>{
+   if(!a.declared)return refuse('not_authorized');
+   if(await readOutcome(tx,s,a,id))return refuse('not_confirmed'); // reconcile, don't send again
+   const i=await getIntent(tx,s,a,id);if(!i)return refuse('stale');
+   const expected=expectation(s,a,i,await readSlot(tx,s,a));
+   if((change==='retire')!==(expected===null))return refuse('invalid');
+   const until=Math.min(a.until,millis(i.expires_at));
+   return {expected,until,remaining:until-a.now};
+  });
+  // Use actual remaining DB time as well as wall time. A slow DB round-trip or a host
+  // clock lagging the DB cannot extend the capture window past the native intent.
+  const budget=Math.floor(Math.min(5000,pre.until-Date.now(),pre.remaining-(performance.now()-started)));
+  if(request.signal.aborted||budget<=0)return refuse('stale');
+  if(pendingInputs.has(key)||pendingInputs.size>=8)return refuse('unavailable');
+  pendingInputs.add(key);
+  try{
+   return await next(s,id,pre.expected,AbortSignal.any([request.signal,AbortSignal.timeout(budget)]));
+  }finally{pendingInputs.delete(key);}
+ }
+ const commitReviewedFresh=(scope:unknown,operationId:unknown,request:Request)=>guarded<EnrollmentRecord>(()=>
+  withReviewedBody(scope,operationId,request,'store',async(s,id,expected,signal)=>{
+   if(!expected)return refuse('invalid');
+   const input=await readFreshEnrollmentInput(request,signal);
+   let issue:ReturnType<typeof issuer.issueFreshEnvSecretEnvelope>;
+   try{
+    if(signal.aborted)return refuse('not_confirmed');
+    // The existing issuer snapshots bounded bytes synchronously, before its first await.
+    issue=issuer.issueFreshEnvSecretEnvelope({...expected,bytes:input});
+   }finally{input.fill(0);}
+   const envelope=await issue;if(!envelope||request.signal.aborted)return refuse('not_confirmed');
+   const r=await commitNative(s,id,envelope);if(!r.ok)return refuse(r.code);
+   return enrollmentRecord(r.value);
+  }));
+ const commitReviewedRetire=(scope:unknown,operationId:unknown,request:Request)=>guarded<EnrollmentRecord>(()=>
+  withReviewedBody(scope,operationId,request,'retire',async(s,id,_expected,signal)=>{
+   await readRetirementConfirmation(request,signal);if(signal.aborted)return refuse('not_confirmed');
+   // Only the already reviewed, still current retirement may write a tombstone. A concurrent
+   // or already-recorded transition is not attributed to this request.
+   const r=await commitNative(s,id,undefined,request.signal);if(!r.ok)return refuse(r.code);
+   return enrollmentRecord(r.value);
+  }));
+ // Only native read-side authority can establish absence. Keep observation and its actual
+ // actor, scope, DB check time and authorization expiry together; never spread a native
+ // metadata object into a view. There is no provider or legacy inspection on this path.
+ const readHumanStatus=(scope:unknown)=>guarded<EnvironmentSecretStatusWire>(async()=>{
+  const s=slot(scope);
+  return inScope<EnvironmentSecretStatusWire>(s,false,async(tx,a)=>{
+   if(!a.declared)return refuse('not_authorized'); // absence of a declaration is not an empty environment slot
+   const m=await readSlot(tx,s,a);
+   let source:EnvironmentSecretSource;
+   if(m.state==='absent'){
+    if(m.slotId!==null||m.versionId!==null||m.generation!==0||m.recordedEpoch!==null||m.updatedAt!==null)return refuse('unavailable');
+    source={state:'not-enrolled'};
+   } else {
+    if(!validEnvSecretVersionId(m.slotId)||!validEnvSecretGeneration(m.generation)||!m.updatedAt||
+      millis(m.updatedAt)>a.now||m.recordedEpoch===null||
+      (m.state==='stored'?(!validEnvSecretVersionId(m.versionId)||m.recordedEpoch!==a.epoch):m.versionId!==null))return refuse('unavailable');
+    source={state:m.state==='stored'?'active':m.state,generation:m.generation,updatedAt:m.updatedAt};
+   }
+   return {format:'zenith.environment-secret.metadata.v1',scope:{...s,principalId:a.actor},checkedAt:new Date(a.now).toISOString(),
+    validUntil:new Date(Math.min(a.until,a.now+120000)).toISOString(),source,legacy:'not-checked',delivery:'not-established',effect:'none'};
+  });
+ });
+ const readEnrollmentRecord=(scope:unknown,operationId:unknown)=>guarded<EnrollmentRecord|null>(async()=>{
+  const s=slot(scope),id=uuid(operationId);
+  return inScope(s,false,async(tx,a)=>{
+   if(!a.declared)return refuse('not_authorized');
+   const r=await readOutcome(tx,s,a,id);return r?enrollmentRecord(r):null;
+  });
+ });
+ return Object.freeze({readStatus,readReceipt,prepare,commit,reviewHumanChange,commitReviewedFresh,commitReviewedRetire,readHumanStatus,readEnrollmentRecord,
+  freshEnrollment:Object.freeze({issue:issuer.issueFreshEnvSecretEnvelope})});
 }

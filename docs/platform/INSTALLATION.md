@@ -74,10 +74,11 @@ SQLite development server does not establish production HA or recovery. The root
   cannot select another project, database or role. Disposable preparation derives
   `supabase-db:5432/postgres` as `postgres` from the CLI credentials; only this
   private network's direct connection is non-TLS. Runtime still requires pooler TLS.
-- Production Temporal requires an existing explicit namespace, address and TLS
-  API key. This preparation package implements the API-key form. A self-managed
-  cluster requiring mTLS needs an operator-reviewed certificate mount extension;
-  it must not disable authentication or TLS. Use the server's supported durable
+- Production Temporal requires an existing namespace, TLS endpoint and authentication.
+  By default the installer uses an API key. For a **new preparation** on native
+  rootful Linux, a self-hosted cluster can instead use the fixed client-certificate
+  mounts [documented below](#self-hosted-temporal-with-client-certificates).
+  Do not disable authentication or TLS. Use the server's supported durable
   persistence/visibility databases, replicas across failure domains, backups and
   namespace retention. CLI `start-dev` proves none of those properties.
 - Disposable Temporal is one Temporal Server 1.32.0 on SQLite
@@ -200,6 +201,34 @@ Stop/cleanup must use that exact generated project and inspect its ownership
 labels first. Never run global prune, delete a supplied Supabase project, or remove
 unrelated volumes. Production database/Temporal backups are outside Compose cleanup.
 Destroying disposable project volumes deliberately destroys its engine fixture data.
+
+## Self-hosted Temporal with client certificates
+
+For a **new** production installation, set the top-level JSON field `"temporalClientMtls": true`,
+omit `ZENITH_TEMPORAL_API_KEY`, and set `ZENITH_TEMPORAL_TLS=true`, the existing namespace,
+and the reachable server address. The endpoint name must match the server certificate;
+do not disable verification or substitute a dummy token. The installer does not create or
+configure your Temporal server, CA, namespace or authorization policy.
+
+After preparation, put these regular files in the installer-owned (0700)
+`<private-installation>/temporal-client-files/` directory on the native Docker host:
+
+| Target | Owner | Host files |
+| --- | --- | --- |
+| API | 1001 | `api-ca.crt`, `api-client.crt`, `api-client.key` |
+| Execution worker | 10001 | `worker-ca.crt`, `worker-client.crt`, `worker-client.key` |
+
+Use the trusted server CA and properly authorized client certificate/key pair for each role.
+Each file must be an independently provisioned, single-link regular file, 0400 or 0600.
+Do not mount a CA signing key. A joined worker needs only its own three worker files.
+Use `preflight`, then `compose-check`; use the exact generated Compose arguments for
+any separately approved start. Each service gets only its own read-only files. The migrator
+gets none. The overlay is restricted to the local rootful Linux Docker socket; remote/rootless
+Docker is not qualified. These checks do **not** establish valid certificates, namespace
+access, polling or recovery: verify those separately against the authorized host after startup.
+After rotating mounted files, recreate affected containers (file binds pin inodes).
+Do not re-prepare an existing installation to enable this: preserve its signing keys
+and plan an in-place configuration migration. See the [existing-install commissioning guide](operations/EXISTING-INSTALLATION-COMMISSIONING.md).
 
 ## Readiness and customer agent acceptance
 

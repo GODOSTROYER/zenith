@@ -5,9 +5,9 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const SCOPE = "zenith.disposable-aws-canary.scope/v2";
-export const OBS = "zenith.disposable-aws-canary.observation/v2";
-export const REVIEW = "zenith.disposable-aws-canary.review/v2";
+export const SCOPE = "zenith.disposable-aws-canary.scope/v3";
+export const OBS = "zenith.disposable-aws-canary.observation/v3";
+export const REVIEW = "zenith.disposable-aws-canary.review/v3";
 const DAY = 24 * 60 * 60 * 1000;
 const LIMIT = 32 * 1024;
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -47,7 +47,7 @@ export function template() {
     projectId: null, ownershipMode: null, targetBindingId: null, targetBindingVersion: null, edgeObserverId: null,
     candidateImageDigest: null, rollbackImageDigest: null, rollbackConfigDigest: null, expectedResourceKeys: [],
     serviceId: null, origin: null, sourceDatabaseId: null, restoreCopyId: null, candidateRevision: null, rollbackRevision: null, operator: null, reviewer: null,
-    stopOwner: null, cleanupOwner: null, windowStart: null, windowEnd: null, ceilingUsdCents: null, maxActiveOperations: null,
+    stopOwner: null, cleanupOwner: null, windowStart: null, windowEnd: null, ceilingUsdCents: null, stopBudgetUsdCents: null, maxActiveOperations: null,
   };
 }
 function validateScope(s, now) {
@@ -64,6 +64,9 @@ function validateScope(s, now) {
       !["customer-owned","zenith-managed"].includes(s.ownershipMode) || !positive(s.targetBindingVersion) ||
       !image(s.candidateImageDigest) || !image(s.rollbackImageDigest) || !sha(s.rollbackConfigDigest) ||
       !resourceKeys(s.expectedResourceKeys) || !positive(s.ceilingUsdCents) || !positive(s.maxActiveOperations)) return "scope-values";
+  if (!positive(s.stopBudgetUsdCents) || s.stopBudgetUsdCents >= s.ceilingUsdCents) return "scope-stop-threshold";
+  // This drill proves an artifact rollback, not just a revision label change.
+  if (s.candidateImageDigest === s.rollbackImageDigest) return "scope-images-not-distinct";
   const start = when(s.windowStart), end = when(s.windowEnd);
   if (!Number.isFinite(now) || !Number.isFinite(start) || !Number.isFinite(end) || end <= start || end-start > DAY ||
       now < start || now >= end) return "scope-window";
@@ -80,7 +83,7 @@ const zeroDrain = {queuedOperations:0, runningOperations:0, queuedRunnerJobs:0, 
 const CHECKS = {
   controls: { source:"operator-control-readback", after:[], facts:(f,s) => same(f,{
     access:"invite-only", data:"synthetic-only", maxActiveOperations:s.maxActiveOperations,
-    quotaAtLimit:"refused-before-claim", maxAppInstances:1, resourcePlanSha256:s.resourcePlanSha256, stopBudgetUsdCents:s.ceilingUsdCents, budgetAlert:"routed", stopOwner:s.stopOwner,
+    quotaAtLimit:"refused-before-claim", maxAppInstances:1, resourcePlanSha256:s.resourcePlanSha256, stopBudgetUsdCents:s.stopBudgetUsdCents, budgetAlert:"routed", stopOwner:s.stopOwner,
   }) },
   baseline: { source:"external-https", after:["controls"], facts:(f,s) => same(f,https(s,s.rollbackRevision,s.rollbackImageDigest)) },
   provider: { source:"aws-resource-readback", after:["baseline"], facts:(f,s) => same(f,{ state:"ready", revision:s.candidateRevision, imageDigest:s.candidateImageDigest, runningAppInstances:1 }) },

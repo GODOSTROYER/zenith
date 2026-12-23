@@ -638,6 +638,9 @@ jobs:
 
       - run: npm ci --ignore-scripts
 
+      - name: Test offline beta canary and cost controls
+        run: node --test scripts/ops/beta-canary.test.mjs scripts/ops/beta-cost-plan.test.mjs
+
       - name: Typecheck
         # The complete current source graph exceeds Node's default heap.
         env:

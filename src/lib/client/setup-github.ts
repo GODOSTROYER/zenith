@@ -7,7 +7,8 @@
  * `platform/source/source-panel.tsx` make, with the workspace header.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "@/lib/client/api";
+import { api, ApiError } from "@/lib/client/api";
+import { lostReadAccess } from "@/lib/client/read-recovery";
 import type { importInspectionResponse } from "@/lib/sources/github/import-inspection";
 import type { GithubBindingRead, GithubBindingSummary } from "@/lib/view/setup-github";
 
@@ -23,8 +24,10 @@ export interface BindingList {
   nextCursor: string | null;
 }
 
-export function readBindings(workspaceId: string, signal?: AbortSignal, cursor?: string): Promise<BindingList> {
-  return api<BindingList>(`${BASE}/binding${cursor ? `?${new URLSearchParams({ cursor })}` : ""}`, init(workspaceId, { signal }));
+export async function readBindings(workspaceId: string, signal?: AbortSignal, cursor?: string): Promise<BindingList> {
+  const result = await api<BindingList>(`${BASE}/binding${cursor ? `?${new URLSearchParams({ cursor })}` : ""}`, init(workspaceId, { signal }));
+  if (!Array.isArray(result?.bindings) || typeof result.appConfigured !== "boolean") throw new Error("Invalid repository inventory");
+  return result;
 }
 
 export interface GithubBranch {
@@ -160,8 +163,15 @@ export function useGithubBindings(
       setNext(out.nextCursor);
       setRead(prior => prior.status !== "ready" ? prior : ({ ...prior, appConfigured: out.appConfigured,
         bindings: [...new Map([...prior.bindings, ...out.bindings].map(b => [b.bindingId, b])).values()], hasMore: Boolean(out.nextCursor) }));
-    } catch (err) { if (!signal.aborted) setPageError(describe(err)); }
-    finally { if (!signal.aborted) { busy.current = false; setLoadingMore(false); } }
+    } catch (err) {
+      if (!signal.aborted) {
+        const message = describe(err);
+        if (err instanceof ApiError && lostReadAccess(err)) {
+          setNext(null);
+          setRead({ status: "error", message });
+        } else setPageError(message);
+      }
+    } finally { if (!signal.aborted) { busy.current = false; setLoadingMore(false); } }
   };
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   return { read: enabled ? read : null, retry, more: !!next, loadingMore, pageError, loadMore };

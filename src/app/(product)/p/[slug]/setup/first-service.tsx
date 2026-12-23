@@ -2,11 +2,11 @@
 /**
  * 04 First service — "Add your first service".
  *
- * Four ways in, each on a real path except one:
+ * Four ways in; existing external dependencies go to scoped planning:
  *   - Import from GitHub → 33 Connect GitHub (`setup/github`), admin only
  *   - Add PostgreSQL     → `system.addResource {kind: postgres, ownership: managed}` → 04b
  *   - Use a Docker image → `system.addService {name, image}` → 04b
- *   - Connect Supabase   → stub `firstService.connectExternalDatabase` (changes nothing, says so)
+ *   - Supabase           → external connection planning after an app service exists; no credential form here
  * Every edit lands in the draft (`project.workingManifest`); nothing deploys
  * until 04b.
  */
@@ -16,7 +16,6 @@ import { FocusedFlow } from "@/components/flow/focused-flow";
 import { ServiceMark, StarterStackIllustration } from "@/components/marks";
 import { useSelectedEnv } from "@/components/screens/project-data";
 import { useRefreshAfterAction } from "@/components/screens/use-run-action";
-import { useStubAction } from "@/components/screens/use-stub";
 import { useProjectHref } from "@/components/shell/use-project-href";
 import { useShell } from "@/components/shell/shell-context";
 import { Button } from "@/components/ui/button";
@@ -25,8 +24,8 @@ import { ChoiceList, ChoiceListItem } from "@/components/ui/choice-list";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useToasts } from "@/components/ui/toast";
+import { eligibleExternalServices, planId } from "@/lib/view/scoped-external-plan";
 import { runInline, shortHash } from "@/lib/client/setup-first-service";
-import { firstService } from "@/lib/stubs/first-service";
 import {
   firstServiceOptions,
   isPlausibleImage,
@@ -43,7 +42,8 @@ export function FirstService() {
   const { boot } = useShell();
   const href = useProjectHref();
   // The blank canvas's tiles link here with the choice already made.
-  const asked = useSearchParams().get("add");
+  const search = useSearchParams();
+  const asked = search.get("add");
   const [open, setOpen] = useState<FormId | null>(null);
   const formRef = useRef<HTMLDivElement>(null);
 
@@ -57,6 +57,12 @@ export function FirstService() {
     if (askedId) setOpen(askedId);
   }, [askedId]);
   const pending = env ? (data.changesets[env.id]?.items.length ?? 0) : 0;
+  const hasAppService = eligibleExternalServices(data.project.workingManifest?.services).length > 0;
+  const canPlanExternal = boot?.awsPrivateBeta === true && boot?.auth?.configured === true && boot.role === "admin"
+    && [boot.workspace.id, boot.user?.id, projectId, env?.id].every(value=>planId.safeParse(value).success)
+    && boot.workspace.id === data.project.workspaceId && !!env && env.projectId === projectId
+    && search.getAll("env").length <= 1 && (!search.has("env") || search.get("env") === env.id)
+    && data.environments.filter((item) => item.id === env.id && item.projectId === projectId).length === 1;
 
   return (
     <FocusedFlow
@@ -86,7 +92,7 @@ export function FirstService() {
       <div ref={formRef} className="scroll-mt-6">
         {open === "postgres" && <PostgresForm projectId={projectId} onCancel={() => setOpen(null)} />}
         {open === "docker" && <DockerForm projectId={projectId} onCancel={() => setOpen(null)} />}
-        {open === "supabase" && <SupabaseForm projectId={projectId} onCancel={() => setOpen(null)} />}
+        {open === "supabase" && <SupabasePlan canPlan={canPlanExternal} hasAppService={hasAppService} planHref={env ? `${href("settings", { env: env.id })}#connections` : undefined} onCancel={() => setOpen(null)} />}
       </div>
 
       {pending > 0 && env && (
@@ -209,7 +215,7 @@ function PostgresForm({ projectId, onCancel }: { projectId: string; onCancel: ()
   return (
     <FormCard
       title="Add PostgreSQL"
-      description="A managed database Zenith provisions for this project. It is added to the draft; nothing runs until you deploy."
+      description="Record the database this project needs. This step does not provision a database or connect an existing one."
       mark={<ServiceMark kind="postgres" size={24} />}
       onSubmit={(e) => {
         e.preventDefault();
@@ -303,39 +309,29 @@ function DockerForm({ projectId, onCancel }: { projectId: string; onCancel: () =
   );
 }
 
-function SupabaseForm({ projectId, onCancel }: { projectId: string; onCancel: () => void }) {
-  const [name, setName] = useState("supabase");
-  const stub = useStubAction(firstService.connectExternalDatabase);
-  const reason = !name.trim() ? "Give the database a name first." : undefined;
+/** No dummy submission or editable example credential. Route to the existing
+ * signed, scoped planner only when the project already contains an app service. */
+export function SupabasePlan({ canPlan, hasAppService, planHref, onCancel }: {
+  canPlan: boolean;
+  hasAppService: boolean;
+  planHref?: string;
+  onCancel: () => void;
+}) {
   return (
-    <FormCard
-      title="Connect Supabase"
-      description="Preview how an existing database would be linked. This preview does not connect to Supabase, change the draft or store credentials."
-      mark={<ServiceMark kind="supabase" size={24} />}
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (reason) return;
-        void stub.run(projectId, { provider: "supabase", name: name.trim() });
-      }}
-    >
-      <Field label="Name">
-        <Input value={name} mono autoFocus onChange={(e) => setName(e.target.value)} />
-      </Field>
-      <Field label="Example connection string" help="Read-only example. No real credentials are needed.">
-        <Input value="postgresql://example.invalid/demo" mono readOnly />
-      </Field>
-      {stub.last && (
-        <Callout tone="info" compact>
-          <p className="text-ink">{stub.last.message}</p>
-        </Callout>
-      )}
-      <FormActions
-        onCancel={onCancel}
-        submitLabel="Preview connection"
-        busy={stub.pending}
-        disabled={Boolean(reason)}
-        disabledReason={reason}
-      />
-    </FormCard>
+    <section aria-label="Plan Supabase connection" className="mt-4 rounded-card border border-line bg-bg2 p-5 shadow-card sm:p-6">
+      <div className="flex items-start gap-3">
+        <span aria-hidden="true" className="mt-0.5 inline-flex shrink-0"><ServiceMark kind="supabase" size={24} /></span>
+        <div>
+          <h2 className="text-[15px] font-semibold text-ink">Use an existing Supabase project</h2>
+          <p className="mt-1 text-[13px] leading-[18px] text-ink-mute">Review how your app would use Supabase. Planning does not connect a database, collect credentials or deploy anything.</p>
+          {!hasAppService ? <p className="mt-3 text-[13px] text-ink">Add an app service from GitHub or a Docker image first.</p> : !canPlan ? <p className="mt-3 text-[13px] text-ink">A workspace admin can review a connection when private beta setup is available.</p> : <p className="mt-3 text-[13px] text-ink">Choose the service and dependency under Settings → Connections.</p>}
+        </div>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
+        <Button variant="ghost" onClick={onCancel}>Back</Button>
+        <LinkButton href="/samples/railway/connections" variant="link">Connection guide</LinkButton>
+        {canPlan && hasAppService && planHref && <LinkButton href={planHref} arrow>Open connection planning</LinkButton>}
+      </div>
+    </section>
   );
 }

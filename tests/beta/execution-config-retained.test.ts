@@ -1,5 +1,5 @@
 /** Actual PostgreSQL schema, scope/grant, versioned vault, stage/serving CAS and
- * original-source capsule; observer and deployment activity are inert fixtures.
+ * original no-secret source capsule; observer and deployment activity are inert fixtures.
  * This is a historical configuration test, not a real AWS recovery/traffic test. */
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {randomUUID} from 'node:crypto';
@@ -21,26 +21,25 @@ import {readServingEnrollment} from '@/lib/beta/trusted-release/enrollment';
 import {binding,ports} from './trusted-release/fixtures';
 import {seedTestIngress} from './trusted-release/enrollment.fixture';
 const W='retained-w',P='retained-p',E='retained-e',S='portfolio-web',O='retained-A',D='deploy-A',R='rev-A',recipe='Dockerfile',contextDigest='e'.repeat(64),repo='acme/project';
-const scope={workspaceId:W,projectId:P,environmentId:E},previous={operationId:O,revisionId:R},requirements:ExecutionRequirements={format:'zenith.github.runtime-requirements.v1',state:'complete',port:8080,healthPath:'/healthz',variables:[{name:'API_TOKEN',classification:'secret'},{name:'MODE',classification:'config'}],dependencies:[]};
-const b=binding(),{accountId,region,mode}=b.target;const ref='vault:'+P+'/'+S+'/API_TOKEN',targetArn='arn:aws:secretsmanager:'+region+':'+accountId+':secret:zenith/'+[W,P,E,S,'API_TOKEN'].join('/')+'-ABCDEF';
+const scope={workspaceId:W,projectId:P,environmentId:E},previous={operationId:O,revisionId:R},requirements:ExecutionRequirements={format:'zenith.github.runtime-requirements.v1',state:'complete',port:8080,healthPath:'/healthz',variables:[{name:'MODE',classification:'config'}],dependencies:[]};
+const b=binding(),{accountId,region,mode}=b.target;
 let db:PlatformDbHandle,pg:Awaited<ReturnType<typeof temporaryNativePostgres>>|undefined;
 beforeAll(async()=>{const binary=process.env.ZENITH_HELD_INTAKE_FIXTURE_PG_BIN;if(binary){pg=await temporaryNativePostgres(binary);db=pg.db;}else db=await openPlatformDb({kind:'pglite',migrate:false});
  await db.exec('create role anon;create role authenticated;create role service_role;');await migratePlatformDb(db);
  for(const f of ['0001_system_of_record.sql','0041_explicit_execution.sql','0042_beta_execution_configuration.sql','0043_verified_release_observations.sql'])await db.exec(readFileSync('supabase/migrations/'+f,'utf8'));
 },120000);afterAll(async()=>{if(pg)await pg.cleanup();else await db?.close();});
 async function stage(sha:string,value:string){
- const source={type:'git',repo:'https://github.com/'+repo,ref:sha,dockerfile:recipe,contextDir:'',contextDigest},manifest={version:1,services:[{id:S,name:'web',kind:'web',source,port:8080,healthPath:'/healthz',env:[{key:'API_TOKEN',secretRef:ref},{key:'MODE',value}],replicas:1,size:'small',ownership:'managed'}],resources:[],routes:[],bindings:[]};
+ const source={type:'git',repo:'https://github.com/'+repo,ref:sha,dockerfile:recipe,contextDir:'',contextDigest},manifest={version:1,services:[{id:S,name:'web',kind:'web',source,port:8080,healthPath:'/healthz',env:[{key:'MODE',value}],replicas:1,size:'small',ownership:'managed'}],resources:[],routes:[],bindings:[]};
  await retainStagedGithubSource(db,{workspaceId:W,projectId:P,serviceId:S,bindingId:'installed',bindingVersion:1,sourceVersion:1,repositoryId:7,root:'',branch:'main',repository:repo,commitSha:sha,dockerfile:recipe,contextDir:'',contextDigest,requirements},async()=>{});
  const w=await readReviewedGithubSource(db,{workspaceId:W,projectId:P,serviceId:S,source});if(!w.ok)throw Error('Synthetic GitHub grant not current');
- const [v]=await db.query<{version:number;rowFence:string;updatedAt:string}>(`select version,xmin::text "rowFence",to_char(updated_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') "updatedAt" from public.secrets where workspace_id=$1 and ref=$2`,[W,ref]);
- const registered={schema:'zenith.runtime-config.v1',egress:[],secrets:[{key:'API_TOKEN',ref,...v,targetArn,targetVersion:'A'.repeat(32),deliveryReceipt:'c'.repeat(64)}]};
+ const registered={schema:'zenith.runtime-config.v1',egress:[],secrets:[]};
  await db.query(`insert into public.beta_execution_config_bindings(workspace_id,project_id,environment_id,service_id,mode,account_id,region,source_digest,generation,state,bindings,observed_at,valid_until)
  values($1,$2,$3,$4,$5,$6,$7,$8,1,'active',$9::text::jsonb,now(),now()+interval '1 hour')`,[W,P,E,S,mode,accountId,region,w.digest,JSON.stringify(registered)]);
  return {...scope,mode,accountId,region,serviceId:S,commitSha:sha,sourceDigest:w.digest,manifest};
 }
 async function change(f:(tx:Sql)=>Promise<void>){await expect(db.tx(async tx=>{await f(tx);throw Error('ROLLBACK_TEST_BRANCH');})).rejects.toThrow('ROLLBACK_TEST_BRANCH');}
 describe('retained exact configuration after independently staging another commit',()=>{
- it('recovers original A after B; denies source, target, value or secret generation drift without substituting B',async()=>{
+ it('recovers original A after B; denies source, target and configuration drift without substituting B',async()=>{
   await db.query("insert into public.workspaces(id,workspace_id,slug,name) values($1,$1,$1,$1)",[W]);
   await db.query("insert into public.members(id,workspace_id,role) values('alice',$1,'admin')",[W]);
   await db.query("insert into public.projects(id,workspace_id,slug,name) values($1,$2,$1,$1)",[P,W]);
@@ -49,7 +48,6 @@ describe('retained exact configuration after independently staging another commi
   await db.query("insert into public.deployments(id,workspace_id,project_id,environment_id,revision_id,status,data) values($1,$2,$3,$4,$5,'planning',jsonb_build_object('executionProtocol','explicit-v1','executor','workflow','operationId',$6::text))",[D,W,P,E,R,O]);
   await db.query("insert into platform.github_source_bindings(workspace_id,binding_id,app_id,installation_id,repository_id,owner,repo,version,bound_by) values($1,'installed','1',2,7,'acme','project',1,'alice')",[W]);
   await changeProjectRepository(db,W,'alice',{projectId:P,bindingId:'installed',expectedVersion:0,ref:'main',root:'',contextDir:''},async()=>{});
-  await db.query("insert into public.secrets(workspace_id,ref,iv,auth_tag,ciphertext) values($1,$2,'stub','stub','never-read-test-value')",[W,ref]);
   const a=await stage('a'.repeat(40),'BLUE'),cfg=await db.tx(t=>resolveConfigurationParts(t,a));if(!cfg.ok)throw Error('Real source/config refused '+cfg.code);
   await db.query("insert into public.revision_manifests(workspace_id,revision_id,manifest) values($1,$2,$3::text::jsonb)",[W,R,JSON.stringify(a.manifest)]);
   const until=new Date(Date.now()+20*60000).toISOString(),c=b.claim;Object.assign(c,{...scope,deploymentId:D,revisionId:R,operationId:O,claimId:randomUUID(),previousRevisionId:null,sourceDigest:a.sourceDigest,requirementsDigest:cfg.summary.requirementsDigest,configDigest:cfg.summary.configDigest,secretSetDigest:cfg.summary.secretSetDigest,validUntil:until});
@@ -84,11 +82,11 @@ describe('retained exact configuration after independently staging another commi
    expect(await leases.release(tx,{scope:'env:'+E,holder:'explicit:'+O,fenceToken:c.operationFence})).toBeTruthy();
   });
   const newer=await stage('b'.repeat(40),'GREEN');expect((await db.tx(t=>resolveConfigurationParts(t,a))).ok).toBe(false);expect((await db.tx(t=>resolveConfigurationParts(t,newer))).ok).toBe(true);
-  const old=await db.tx(t=>resolveRetainedConfigurationParts(t,a,previous));expect(old,old.ok?'matched':old.code).toMatchObject({ok:true,runtime:{variables:[{key:'MODE',value:'BLUE'}],secrets:[{targetVersion:'A'.repeat(32)}]}});expect(JSON.stringify(old)).not.toContain('never-read-test-value');
+  const old=await db.tx(t=>resolveRetainedConfigurationParts(t,a,previous));expect(old,old.ok?'matched':old.code).toMatchObject({ok:true,runtime:{variables:[{key:'MODE',value:'BLUE'}],secrets:[]}});expect(JSON.stringify(old)).not.toContain('never-read-test-value');
   for(const q of [{...a,accountId:'999999999999'},{...a,environmentId:'other'},{...a,manifest:newer.manifest},{...a,sourceDigest:newer.sourceDigest},{...a,commitSha:newer.commitSha}])expect((await db.tx(t=>resolveRetainedConfigurationParts(t,q,previous))).ok).toBe(false);
   expect((await db.tx(t=>resolveRetainedConfigurationParts(t,a,{operationId:'foreign',revisionId:R}))).ok).toBe(false);
   await change(async t=>{await t.query("update platform.github_source_bindings set version=version+1,revoked_at=now() where workspace_id=$1",[W]);expect((await resolveRetainedConfigurationParts(t,a,previous)).ok).toBe(false);});
   await change(async t=>{await t.query("update public.beta_execution_config_bindings set generation=generation+1,state='revoked' where workspace_id=$1 and source_digest=$2",[W,a.sourceDigest]);expect((await resolveRetainedConfigurationParts(t,a,previous)).ok).toBe(false);expect((await resolveConfigurationParts(t,newer)).ok).toBe(true);});
-  await change(async t=>{const [before]=await t.query<{updated_at:Date|string}>('select updated_at from public.secrets where workspace_id=$1 and ref=$2',[W,ref]);await t.query('delete from public.secrets where workspace_id=$1 and ref=$2',[W,ref]);await t.query("insert into public.secrets(workspace_id,ref,iv,auth_tag,ciphertext,updated_at,version) values($1,$2,'x','x','other-test-value',$3,1)",[W,ref,before.updated_at]);expect((await resolveRetainedConfigurationParts(t,a,previous)).ok).toBe(false);});
+
  },120000);
 });

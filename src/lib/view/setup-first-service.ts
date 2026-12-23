@@ -37,8 +37,8 @@ export interface FirstServiceOption {
 
 const OPTIONS: Omit<FirstServiceOption, "disabled" | "disabledReason">[] = [
   { id: "github", title: "Import from GitHub", description: "Start with a repository", mark: "github", requiredRole: "admin" },
-  { id: "postgres", title: "Add PostgreSQL", description: "Create a managed database", mark: "postgres", requiredRole: "editor" },
-  { id: "supabase", title: "Connect Supabase", description: "Preview linking an existing database", mark: "supabase", requiredRole: "editor" },
+  { id: "postgres", title: "Add PostgreSQL", description: "Add a database to the draft", mark: "postgres", requiredRole: "editor" },
+  { id: "supabase", title: "Use Supabase", description: "Plan an existing external dependency", mark: "supabase", requiredRole: "editor" },
   { id: "docker", title: "Use a Docker image", description: "Run an existing container", mark: "docker", requiredRole: "editor" },
 ];
 

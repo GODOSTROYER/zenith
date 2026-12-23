@@ -73,8 +73,9 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     id: "private-source", title: "Private source admitted by approved snapshot", requirements: ["PROD-REL-01"],
-    lanes: [{ id: "source-authority", kind: "local_engine", files: ["tests/execution/approved-source.test.ts", "tests/controlplane/approved-source-snapshots.test.ts", "tests/sources/github-app.test.ts", "tests/sources/github-lifecycle.test.ts", "tests/release/drivers/drv1.test.ts"], optionalGates: ["ZENITH_TEST_PLATFORM_PG_URL", "ZENITH_TEST_SOURCE_GITHUB_APP"] }],
-    limits: "The gated local target operates snapshot admission, browser approval, J6 isolated private build, verified provenance, independent running digest readback and subsequent revoked-source refusal. Native enforcing runtime/CNI are required. GitHub is an authenticated local emulator; live acceptance remains deferred.",
+    lanes: [{ id: "invite-before-import", kind: "local_engine", files: ["tests/waitlist/private-beta-entry.test.ts"] },
+      { id: "source-authority", kind: "local_engine", files: ["tests/execution/approved-source.test.ts", "tests/controlplane/approved-source-snapshots.test.ts", "tests/sources/github-app.test.ts", "tests/sources/github-lifecycle.test.ts", "tests/release/drivers/drv1.test.ts"], optionalGates: ["ZENITH_TEST_PLATFORM_PG_URL", "ZENITH_TEST_SOURCE_GITHUB_APP"] }],
+    limits: "The gated local target operates snapshot admission, browser approval, J6 isolated private build, verified provenance, independent running digest readback and subsequent revoked-source refusal. Native enforcing runtime/CNI are required. Local PGlite checks OAuth identity vs product admission; neither hosted Supabase setup nor a real GitHub App grant is asserted. GitHub is an authenticated local emulator; live acceptance remains deferred.",
   },
   {
     id: "plan-approval", title: "Plan, human approval bound to exact effects", requirements: ["PROD-REL-01"],

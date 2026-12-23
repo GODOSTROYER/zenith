@@ -6,9 +6,10 @@ import { spawnSync } from 'node:child_process';
 import { load } from 'js-yaml';
 import { z } from 'zod';
 import { stagedComposition, stagingArguments } from './private-staging.mjs';
+import { TEMPORAL_MTLS_MOUNT_FILE, assertTemporalMtlsFiles, createTemporalMtlsDirectory, temporalMtlsComposition, temporalMtlsEnvironment } from './temporal-client-mtls.mjs';
 import { GITHUB_MOUNT_FILE, assertGithubAppFiles, createGithubAppDirectory, githubAppComposition, githubAppEnvironment, validateGithubApp } from './github-app-installation.mjs';
 
-/** @typedef {{mode:'production'|'disposable', apiPort:number, images:{api:string,worker:string,migration:string}, environment:Record<string,string>, githubApp?:import('./github-app-installation.mjs').InstallerGithubApp}} InstallationInput */
+/** @typedef {{mode:'production'|'disposable', apiPort:number, images:{api:string,worker:string,migration:string}, environment:Record<string,string>, temporalClientMtls?:true, githubApp?:import('./github-app-installation.mjs').InstallerGithubApp}} InstallationInput */
 /** @typedef {InstallationInput & {schemaVersion:2,installationId:string,projectName:string,workerId?:string,source:{head:string,contentSha256:string,dirty:boolean}}} PreparedInstallation */
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const compose = path.join(root, 'deploy/self-hosted/compose.yml');
@@ -153,7 +154,7 @@ function assertPrivateBetaInput(mode, env) {
 export function validateInput(input, prepared = false) {
   if (prepared) assertPreparedVersion(input);
   if (!input || typeof input !== 'object' || Array.isArray(input) || !['production', 'disposable'].includes(input.mode)) refuse('mode');
-  const allowed = new Set(['mode', 'apiPort', 'images', 'environment', 'githubApp', ...(prepared ? ['schemaVersion', 'installationId', 'projectName', 'source', 'workerId'] : [])]);
+  const allowed = new Set(['mode', 'apiPort', 'images', 'environment', 'githubApp', 'temporalClientMtls', ...(prepared ? ['schemaVersion', 'installationId', 'projectName', 'source', 'workerId'] : [])]);
   if (Object.keys(input).some(key => !allowed.has(key))) refuse('unknown-installation-field');
   if (!Number.isInteger(input.apiPort) || input.apiPort < 1024 || input.apiPort > 65535) refuse('apiPort');
   if (!input.images || typeof input.images !== 'object' || Array.isArray(input.images)) refuse('images');
@@ -162,6 +163,8 @@ export function validateInput(input, prepared = false) {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9./:_-]*@sha256:[a-f0-9]{64}$/.test(text(input.images?.[id], `images.${id}`))) refuse(`images.${id}`);
   }
   validateGithubApp(input.githubApp, input.mode);
+  // When omitted, keep the existing API-key path. No arbitrary host paths or alternate trust targets.
+  if (input.temporalClientMtls !== undefined && (input.temporalClientMtls !== true || input.mode !== 'production')) refuse('temporal-mtls-input');
   const env = input.environment;
   if (!env || typeof env !== 'object' || Array.isArray(env)) refuse('environment');
   for (const key of Object.keys(env)) {
@@ -202,7 +205,10 @@ export function validateInput(input, prepared = false) {
     if (!address.port || address.pathname !== '/' || address.username || address.password || address.search || address.hash) refuse('ZENITH_TEMPORAL_ADDRESS');
     if (input.mode === 'production') {
       if (loopback(address.hostname) || env.ZENITH_TEMPORAL_TLS !== 'true') refuse('ZENITH_TEMPORAL_TLS');
-      if (text(env.ZENITH_TEMPORAL_API_KEY, 'ZENITH_TEMPORAL_API_KEY').length < 20) refuse('ZENITH_TEMPORAL_API_KEY');
+      if (input.temporalClientMtls) {
+        if (env.ZENITH_TEMPORAL_API_KEY !== undefined) refuse('temporal-auth-mode');
+        if (!/^[A-Za-z0-9._-]{1,255}$/.test(env.ZENITH_TEMPORAL_NAMESPACE)) refuse('ZENITH_TEMPORAL_NAMESPACE');
+      } else if (text(env.ZENITH_TEMPORAL_API_KEY, 'ZENITH_TEMPORAL_API_KEY').length < 20) refuse('ZENITH_TEMPORAL_API_KEY');
     } else if (address.host !== 'temporal:7233' || env.ZENITH_TEMPORAL_TLS !== 'true'
       || env.ZENITH_TEMPORAL_API_KEY) refuse('disposable-engine-binding');
   } else if (['ZENITH_TEMPORAL_ADDRESS', 'ZENITH_TEMPORAL_NAMESPACE', 'ZENITH_TEMPORAL_TLS', 'ZENITH_TEMPORAL_API_KEY'].some(key => env[key])) {
@@ -341,8 +347,8 @@ export function environmentsFor(config, dir) {
     ...(config.mode === 'disposable' ? disposableTemporalClient : {}) };
   return {
     // Plugin publisher trust is a web-app setting; the worker never registers plugins.
-    'api.env': { ...common, ...admission, ...githubAppEnvironment(config.workerId ? undefined : config.githubApp, 'api', runtime.NEXT_PUBLIC_SITE_URL), PORT: '3400', HOSTNAME: '0.0.0.0', ZENITH_DATA: '/data', ...(publishers ? { ZENITH_PLUGIN_TRUSTED_PUBLISHERS: publishers } : {}) },
-    'worker.env': { ...common, ...githubAppEnvironment(config.githubApp, 'worker', runtime.NEXT_PUBLIC_SITE_URL), ZENITH_PLAN_ARTIFACT_KEY: artifactKey, ...(artifactPrevious ? { ZENITH_PLAN_ARTIFACT_PREVIOUS_KEYS: artifactPrevious } : {}), ZENITH_DATA: '/var/lib/zenith', HOME: '/var/lib/zenith', ZENITH_WORKER_PLAN_DIR: '/var/lib/zenith/plans', ZENITH_WORKER_HEALTH_PORT: '9464', ZENITH_WORKER_TASK_QUEUE: 'zenith-execution',
+    'api.env': { ...common, ...admission, ...(config.temporalClientMtls && !config.workerId ? temporalMtlsEnvironment : {}), ...githubAppEnvironment(config.workerId ? undefined : config.githubApp, 'api', runtime.NEXT_PUBLIC_SITE_URL), PORT: '3400', HOSTNAME: '0.0.0.0', ZENITH_DATA: '/data', ...(publishers ? { ZENITH_PLUGIN_TRUSTED_PUBLISHERS: publishers } : {}) },
+    'worker.env': { ...common, ...(config.temporalClientMtls ? temporalMtlsEnvironment : {}), ...githubAppEnvironment(config.githubApp, 'worker', runtime.NEXT_PUBLIC_SITE_URL), ZENITH_PLAN_ARTIFACT_KEY: artifactKey, ...(artifactPrevious ? { ZENITH_PLAN_ARTIFACT_PREVIOUS_KEYS: artifactPrevious } : {}), ZENITH_DATA: '/var/lib/zenith', HOME: '/var/lib/zenith', ZENITH_WORKER_PLAN_DIR: '/var/lib/zenith/plans', ZENITH_WORKER_HEALTH_PORT: '9464', ZENITH_WORKER_TASK_QUEUE: 'zenith-execution',
       // A disposable installation owns its whole engine and namespace; production keeps the operator's observe default.
       ...(config.mode === 'disposable' ? { ZENITH_WORKER_RECONCILE_SCHEDULE_MODE: 'provision' } : {}) },
     'migration.env': { NODE_ENV: 'production', ZENITH_PLATFORM_DB: 'postgres', ZENITH_PLATFORM_DB_URL: migrationUrl, ZENITH_PLATFORM_DB_MAX: '1' },
@@ -369,6 +375,10 @@ export function prepare(input, directory) {
   fs.mkdirSync(dir, { mode: 0o700, recursive: true });
   assertPrivate(dir, true);
   if (result.mode === 'disposable') issueTemporalTls(dir);
+  if (result.temporalClientMtls) {
+    createTemporalMtlsDirectory(dir);
+    writeJson(path.join(dir, TEMPORAL_MTLS_MOUNT_FILE), temporalMtlsComposition(dir));
+  }
   if (result.githubApp) {
     createGithubAppDirectory(dir);
     writeJson(path.join(dir, GITHUB_MOUNT_FILE), githubAppComposition(dir));
@@ -462,9 +472,7 @@ export function joinedConfiguration(parent, workerId) {
 export function prepareJoin(keyringFile, directory) {
   const file = privateLocation(keyringFile), dir = privateLocation(directory);
   if (path.basename(file) !== 'keyring.json') refuse('join-keyring');
-  assertPrivate(file);
   const parent = readPrepared(path.dirname(file));
-  if (fs.readFileSync(file, 'utf8') !== `${JSON.stringify(parent, null, 2)}\n`) refuse('join-keyring-drift');
   if (fs.existsSync(dir)) refuse('private-directory-already-exists');
   const config = joinedConfiguration(parent, randomBytes(12).toString('hex'));
   fs.mkdirSync(dir, { mode: 0o700, recursive: true });
@@ -473,6 +481,10 @@ export function prepareJoin(keyringFile, directory) {
     fs.mkdirSync(path.join(dir, 'temporal-tls'), { mode: 0o700 });
     for (const name of TEMPORAL_CLIENT_FILES) fs.copyFileSync(path.join(path.dirname(file), 'temporal-tls', name), path.join(dir, 'temporal-tls', name), fs.constants.COPYFILE_EXCL);
     for (const name of TEMPORAL_CLIENT_FILES) fs.chmodSync(path.join(dir, 'temporal-tls', name), 0o600);
+  }
+  if (config.temporalClientMtls) {
+    createTemporalMtlsDirectory(dir);
+    writeJson(path.join(dir, TEMPORAL_MTLS_MOUNT_FILE), temporalMtlsComposition(dir, config.workerId));
   }
   if (config.githubApp) {
     createGithubAppDirectory(dir);
@@ -514,6 +526,7 @@ export function planFor(config) {
     networkValidated: false, productionReady: false,
     pendingAcceptance: ['image-build-and-baked-public-auth', 'supabase-migrations-and-sign-in', 'pooler-and-platform-tls', 'temporal-auth-and-recovery', 'api-browser-and-mcp-live', 'customer-agent-registration-and-real-execution', 'multiworker-concurrency-and-backup-restore'],
     ...(config.githubApp ? { githubApp: { configured: true, liveInstallationVerified: false, privateImportVerified: false, revocationVerified: false } } : {}),
+    ...(config.temporalClientMtls ? { temporalClientMtls: { configured: true, namespaceAuthenticated: false, workerPollVerified: false } } : {}),
     mcpOAuthConfigured: Boolean(config.environment.ZENITH_AGENT_OAUTH_ISSUER),
   };
 }
@@ -544,10 +557,24 @@ export function readPrepared(directory) {
     assertPrivate(file);
     if (fs.readFileSync(file, 'utf8') !== `${JSON.stringify(githubAppComposition(dir, config.workerId), null, 2)}\n`) refuse('effective-configuration-drift');
   }
+  if (config.temporalClientMtls) {
+    const file = path.join(dir, TEMPORAL_MTLS_MOUNT_FILE);
+    assertPrivate(file);
+    if (fs.readFileSync(file, 'utf8') !== `${JSON.stringify(temporalMtlsComposition(dir, config.workerId), null, 2)}\n`) refuse('effective-configuration-drift');
+  }
   const linuxBinds = path.join(dir, LINUX_BINDS_FILE);
   if (fs.existsSync(linuxBinds)) {
     assertPrivate(linuxBinds);
     if (fs.readFileSync(linuxBinds, 'utf8') !== `${JSON.stringify(linuxPrivateBinds(config, dir).document, null, 2)}\n`) refuse('effective-configuration-drift');
+  }
+  // A primary carries an exact private copy for worker joins and recovery.
+  // An incomplete restore must not pass preflight or be overwritten by rotate.
+  // Joined workers deliberately receive no keyring.json.
+  if (!config.workerId) {
+    const keyring = path.join(dir, 'keyring.json');
+    if (!fs.existsSync(keyring)) refuse('primary-keyring-missing');
+    assertPrivate(keyring);
+    if (fs.readFileSync(keyring, 'utf8') !== `${JSON.stringify(config, null, 2)}\n`) refuse('join-keyring-drift');
   }
   return config;
 }
@@ -561,8 +588,12 @@ export function composeArgs(config, directory) {
     assertGithubAppFiles(dir, Boolean(config.workerId));
     staged.push('-f', path.join(dir, GITHUB_MOUNT_FILE));
   }
+  if (config.temporalClientMtls) {
+    assertTemporalMtlsFiles(dir, Boolean(config.workerId));
+    staged.push('-f', path.join(dir, TEMPORAL_MTLS_MOUNT_FILE));
+  }
   // These binds were verified on this host, not on a daemon selected by a remote Docker context.
-  const command = config.githubApp ? ['--host', 'unix:///var/run/docker.sock', 'compose'] : ['compose'];
+  const command = (config.githubApp || config.temporalClientMtls) ? ['--host', 'unix:///var/run/docker.sock', 'compose'] : ['compose'];
   if (config.workerId) return [...command, '--project-name', config.projectName, '--env-file', path.join(dir, 'compose.env'), '-f', path.join(dir, 'worker.compose.json'), ...staged];
   return [...command, '--project-name', config.projectName, '--env-file', path.join(privateLocation(directory), 'compose.env'), '-f', compose,
     ...(config.mode === 'disposable' ? ['-f', overlay] : []), ...staged];
@@ -671,6 +702,7 @@ async function main(args) {
   const config = readPrepared(directory);
   if (command === 'preflight') {
     if (config.githubApp) assertGithubAppFiles(privateLocation(directory), Boolean(config.workerId));
+    if (config.temporalClientMtls) assertTemporalMtlsFiles(privateLocation(directory), Boolean(config.workerId));
     process.stdout.write(`${JSON.stringify(planFor(config))}\n`);
   } else if (command === 'compose-check') process.stdout.write(`${JSON.stringify(checkCompose(config, directory))}\n`);
   else if (command === 'stage-linux-binds') process.stdout.write(`${JSON.stringify(stageLinuxBinds(config, directory))}\n`);

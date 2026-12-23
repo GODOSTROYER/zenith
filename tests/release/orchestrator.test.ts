@@ -3,7 +3,7 @@
  * JSON a vitest run would write; nothing is executed and no cloud is reached. What is asserted is the honesty of the
  * report: a skip, a deferral or a missing gate is never a pass.
  */
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -147,6 +147,31 @@ describe("runAcceptance", () => {
     expect(store.snapshot()!.nextCommands).toEqual([]);
   });
 
+  it.each([false, true])("isolates concurrent reporter evidence for identical run IDs in separate output directories (live = %s)", async live => {
+    const firstWritten = Promise.withResolvers<void>(), releaseFirst = Promise.withResolvers<void>();
+    const paths: string[] = [];
+    const fixture = fakeExec();
+    const child = (first: boolean): Exec => async (argv, opts) => {
+      if (argv[0] === "git" || (live && argv[0] === "node")) return fixture.exec(argv, opts);
+      const report = argv.find(a => a.startsWith("--outputFile="))!.slice("--outputFile=".length);
+      paths.push(report);
+      writeFileSync(report, JSON.stringify({ numPassedTests: 3, numFailedTests: 0, numPendingTests: first ? 1 : 0 }));
+      if (first) { firstWritten.resolve(); await releaseFirst.promise; }
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    const selected = { runId: "same-run-id", includeLive: live, only: [live ? "dns-tls" : "install"] };
+    const deps = { now: () => NOW, scope: approvedScope(), env: { ZENITH_LIVE_MIXED: "1", ZENITH_LIVE_MIXED_API_URL: "https://fixture.invalid", ZENITH_LIVE_MIXED_PLAN_ID: "fixture", ZENITH_LIVE_MIXED_TOKEN_FILE: "/fixture", ZENITH_LIVE_MIXED_CLIENT_CERT_FILE: "/fixture", ZENITH_LIVE_MIXED_CLIENT_KEY_FILE: "/fixture" } };
+    // The older run reads after the newer run has completed; neither shares checkpoint/output storage.
+    const a = runAcceptance(base(selected), { ...deps, exec: child(true), store: memoryStore() });
+    await firstWritten.promise;
+    const b = await runAcceptance(base(selected), { ...deps, exec: child(false), store: memoryStore() }).finally(() => releaseFirst.resolve());
+    const older = await a;
+    expect(older.scenarios[0]!.status).toBe(live ? "local_passed_live_pending" : "incomplete");
+    expect(b.scenarios[0]!.status).toBe(live ? "verified_live" : "local_passed");
+    expect(new Set(paths).size).toBe(2);
+    // Raw Vitest output is transient; the persistent lane files contain only the reduced evidence.
+    expect(paths.some(p => existsSync(p))).toBe(false);
+  });
   it("records the exact resume command before the first lane runs, quoting the out directory", async () => {
     const store = memoryStore();
     const dir = path.join(outDir(), "it's here");
@@ -175,6 +200,27 @@ describe("runAcceptance", () => {
 
 describe("cli", () => {
   const io = () => { const out: string[] = []; const err: string[] = []; return { out, err, io: { out: (s: string) => { out.push(s); }, err: (s: string) => { err.push(s); } } }; };
+  // The child commands are synthetic; this drives the real CLI, classifier and report writer, never a provider.
+  it.each([
+    { name: "offline rehearsal", only: "mixed-recovery", live: false, gated: false, child: 0, code: 0, evidence: "local_passed_live_pending" },
+    { name: "approved scope but missing gates", only: "mixed-recovery", live: true, gated: false, child: 0, code: 2, evidence: "local_passed_live_pending" },
+    { name: "declined live harness", only: "mixed-recovery", live: true, gated: true, child: 2, code: 2, evidence: "local_passed_live_pending" },
+    { name: "only a local lane", only: "install", live: true, gated: true, child: 0, code: 2, evidence: "local_passed" },
+    { name: "one verified and one pending", only: "mixed-recovery,stateful-traffic", live: true, gated: true, child: 0, code: 2, evidence: "verified_live" },
+    { name: "one verified live lane alongside local-only coverage", only: "mixed-recovery,install", live: true, gated: true, child: 0, code: 0, evidence: "verified_live" },
+    { name: "failed live harness and pending lane", only: "mixed-recovery,stateful-traffic", live: true, gated: true, child: 1, code: 1, evidence: "failed" },
+  ])("reports $name honestly at process exit", async ({ only, live, gated, child, code, evidence }) => {
+    const a = io();
+    const dir = outDir();
+    const args = ["run", "--only", only, "--out", dir, "--run-id", "cli-gate", ...(live ? ["--include-live"] : [])];
+    const env = gated ? { ZENITH_LIVE_MIXED: "1", ZENITH_LIVE_MIXED_RECOVERY: "1", ZENITH_LIVE_MIXED_FAULT: "blackhole", ZENITH_LIVE_MIXED_RUN_ID: "zlive-202610071200-abcd", ZENITH_LIVE_MIXED_ENTRY_URL: "https://fixture.invalid", ZENITH_LIVE_MIXED_READBACK_DB_URL_FILE: "/fixture" } : {};
+    const { exec } = fakeExec({ liveExit: child });
+    expect(await runOrchestratorCli(args, a.io, process.cwd(), { exec, store: memoryStore(), now: () => NOW, scope: approvedScope(), env })).toBe(code);
+    expect(a.out.join("")).toContain(evidence);
+    const report = JSON.parse(readFileSync(path.join(dir, "cli-gate", "acceptance-report.json"), "utf8"));
+    expect(report.scenarios.some((scenario: { status: string }) => scenario.status === evidence)).toBe(true);
+    if (code === 2) expect(a.err.join("")).toMatch(/live/i);
+  });
   it("lists and checks the map", async () => {
     const a = io();
     expect(await runOrchestratorCli(["list"], a.io)).toBe(0);

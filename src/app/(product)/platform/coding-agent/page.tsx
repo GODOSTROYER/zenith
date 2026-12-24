@@ -7,6 +7,7 @@ import { createRunSourceAccessChecker } from "@/lib/coding-agent/platform";
 import { Card } from "@/components/ui/card";
 import { loadPage } from "../_lib/loaders";
 import { PageState } from "../_components/page-state";
+import { PlatformPage } from "../_components/platform-page";
 import { AutoRefresh, StartRun, type StartTarget } from "./run-controls";
 import { RUN_STATUS_LABEL, formatBudget } from "./labels";
 
@@ -69,14 +70,11 @@ export default async function CodingAgentPage({ searchParams }: { searchParams?:
       })),
     };
   });
-  if ("error" in result) return <PageState {...result} />;
+  const header = { title: "Repository analysis", meta: <span className="block max-w-[70ch]">Attach a repository, inspect its applications, and prepare a deployment proposal with Gimbal. Start with static analysis or choose bounded model reasoning. Every run names an exact commit; infrastructure changes follow the normal review and deployment path.</span> };
+  if ("error" in result) return <PlatformPage {...header}><PageState {...result} /></PlatformPage>;
   const { admin, rows, targets, unavailable } = result.data;
   return (
-    <div className="space-y-5">
-      <h1 className="app-page-title">Gimbal repository analysis</h1>
-      <p className="text-[13px] text-ink-mute">
-        Attach a repository, inspect its applications, and prepare a deployment proposal. Start with static analysis or choose bounded model reasoning. Every run names an exact commit; infrastructure changes follow the normal review and deployment path.
-      </p>
+    <PlatformPage {...header} className="space-y-6">
       {!admin ? (
         <PageState error="Only workspace admins can start or manage coding agent runs." missing />
       ) : (
@@ -108,7 +106,7 @@ export default async function CodingAgentPage({ searchParams }: { searchParams?:
                   {rows.map((r) => (
                     <tr key={r.id} className="border-b border-line last:border-0">
                       <th scope="row" className="px-4 py-2 font-normal">
-                        <Link className="text-signal hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-signal" href={`/platform/coding-agent/${encodeURIComponent(r.id)}`}>
+                        <Link className="font-medium text-ink underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus" href={`/platform/coding-agent/${encodeURIComponent(r.id)}`}>
                           {r.repository}
                         </Link>
                         <span className="block max-w-[44ch] truncate text-[12px] text-ink-mute">{r.task}</span>
@@ -125,6 +123,6 @@ export default async function CodingAgentPage({ searchParams }: { searchParams?:
           </Card>
         </>
       )}
-    </div>
+    </PlatformPage>
   );
 }

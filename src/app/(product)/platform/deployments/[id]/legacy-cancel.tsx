@@ -26,15 +26,15 @@ export function LegacyCancel({ deploymentId, canCancel }: { deploymentId: string
     } catch { setMessage("Cancellation could not be confirmed. Verify your authenticator and reload to check the current deployment before retrying."); }
     finally { pending.current = false; setBusy(false); }
   }
-  return <section aria-labelledby="legacy-cancel-title" className="space-y-3">
-    <h2 id="legacy-cancel-title" className="text-lg font-medium">Cancel deployment</h2>
+  return <section aria-labelledby="legacy-cancel-title" className="space-y-3 text-[14px]">
+    <h2 id="legacy-cancel-title" className="text-[16px] font-semibold text-ink">Cancel deployment</h2>
     <p id="legacy-cancel-help">Cancellation stops remaining work. It does not undo changes already applied.</p>
     {!canCancel && <p id="legacy-cancel-role">An editor or admin must cancel this deployment.</p>}
     {message && <p ref={resultRef} role="status" tabIndex={-1}>{message}</p>}
-    {!message.startsWith("Cancellation recorded") && (confirm ? <>
+    {!message.startsWith("Cancellation recorded") && <div className="flex flex-wrap items-center gap-2">{confirm ? <>
       <Button ref={confirmRef} busy={busy} variant="danger" aria-describedby="legacy-cancel-help" onClick={() => void cancel()}>Confirm cancellation</Button>
       <Button disabled={busy} disabledReason="Wait for the cancellation response." onClick={() => setConfirm(false)}>Keep deployment running</Button>
-    </> : <Button disabled={!canCancel} busy={busy} disabledReason="An editor or admin must cancel this deployment." aria-describedby={!canCancel ? "legacy-cancel-role legacy-cancel-help" : "legacy-cancel-help"} onClick={() => setConfirm(true)}>Cancel deployment</Button>)}
-    <Link href={`/account/mfa/challenge?next=${encodeURIComponent(`/platform/deployments/${deploymentId}`)}`} className="text-signal underline">Verify authenticator before cancelling</Link>
+    </> : <Button disabled={!canCancel} busy={busy} disabledReason="An editor or admin must cancel this deployment." aria-describedby={!canCancel ? "legacy-cancel-role legacy-cancel-help" : "legacy-cancel-help"} onClick={() => setConfirm(true)}>Cancel deployment</Button>}</div>}
+    <Link href={`/account/mfa/challenge?next=${encodeURIComponent(`/platform/deployments/${deploymentId}`)}`} className="inline-block font-medium text-signal-text underline-offset-4 hover:underline">Verify authenticator before cancelling</Link>
   </section>;
 }

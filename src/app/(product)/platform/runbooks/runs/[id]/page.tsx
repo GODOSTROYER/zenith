@@ -1,11 +1,11 @@
 /** One runbook run: exact effect diff against the previous version, bound approval, live progress, cancellation, uncertainty. */
-import Link from "next/link";
 import { Callout } from "@/components/ui/callout";
 import { Chip } from "@/components/ui/chip";
 import { DigestValue } from "@/components/platform/badges";
 import { projectRunbookRun, runbookApprovalEligibility, type RunbookRunLike, type RunbookStepLike, type StepDiffRow } from "@/lib/platform/operator-journey";
 import { JourneyLive } from "../../../_components/journey-live";
-import { EvidenceNote, PageState } from "../../../_components/page-state";
+import { PageState } from "../../../_components/page-state";
+import { PlatformPage } from "../../../_components/platform-page";
 import { loadRunbookRun } from "../../../_lib/loaders";
 import { RunActions } from "./run-actions";
 export const dynamic = "force-dynamic";
@@ -18,7 +18,8 @@ type TargetRow = { transport: string; resourceId: string; targetId: string };
 export default async function RunbookRunPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const result = await loadRunbookRun(id);
-  if ("error" in result) return <PageState {...result} />;
+  const back = { href: "/platform/runbooks", label: "Runbooks" };
+  if ("error" in result) return <PlatformPage back={back} title="Runbook run"><PageState {...result} /></PlatformPage>;
   const { data, context } = result;
   const run = data.run as unknown as RunbookRunLike & { runbookId: string; version: number; definitionDigest: string; requester: { id: string; name: string; onBehalfOf?: string }; deadlineAt: string; maxParallelTargets: number };
   const steps = data.steps as unknown as RunbookStepLike[];
@@ -29,14 +30,12 @@ export default async function RunbookRunPage({ params }: { params: Promise<{ id:
   const view = projectRunbookRun(run, steps, titles);
   const eligibility = runbookApprovalEligibility({ status: run.status, viewerId: context.principal.id, viewerRole: context.role, requester: run.requester });
   const cls = data.classification;
-  return <div className="space-y-5">
-    <nav aria-label="Breadcrumb" className="text-[12.5px]"><Link className="text-signal hover:underline" href="/platform/runbooks">Runbooks</Link><span aria-hidden="true"> / </span><span aria-current="page">Run</span></nav>
-    <h1 className="app-page-title">{data.name}, version {run.version}</h1><EvidenceNote />
+  return <PlatformPage back={back} title={`${data.name}, version ${run.version}`} meta={run.requester?.name ? `Requested by ${run.requester.name}` : undefined} evidence className="space-y-6">
     <JourneyLive workspaceId={context.workspaceId} target={{ kind: "runbook_run", runId: run.id, stepTitles: titles }} initial={view} heading="Run progress"
       actions={<RunActions workspaceId={context.workspaceId} runId={run.id} bindingDigest={run.bindingDigest} approve={eligibility} cancel={view.cancel} />} />
 
     <section aria-labelledby="effect-h" className="space-y-3 rounded-card border border-line bg-bg1 p-4">
-      <h2 id="effect-h" className="text-[15px] font-medium text-ink">Exact effect</h2>
+      <h2 id="effect-h" className="text-[16px] font-semibold text-ink">Exact effect</h2>
       <p className="text-[13px] text-ink-mute">Approval binds digest <DigestValue digest={run.bindingDigest} what="binding digest" />: this runbook version ({run.runbookId} v{run.version}, definition <DigestValue digest={run.definitionDigest} what="definition digest" />), these targets and these bounds. A different version, target set or bound needs its own approval.</p>
       {cls && <div className="flex flex-wrap gap-2"><Chip tone={cls.risk === "critical" || cls.risk === "high" ? "err" : cls.risk === "medium" ? "warn" : "ok"}>Risk: {cls.risk}</Chip>{cls.requiresApproval ? <Chip tone="warn">Needs an independent approver</Chip> : <Chip>Read-only</Chip>}</div>}
       {cls && cls.escapeHatchSteps.length > 0 && <Callout tone="err" title="Raw command steps">Steps {cls.escapeHatchSteps.join(", ")} run caller-supplied command lines. Zenith does not inspect them or treat them as safe: they are an approved high-risk escape hatch, never a sandbox.</Callout>}
@@ -55,9 +54,9 @@ export default async function RunbookRunPage({ params }: { params: Promise<{ id:
     </section>
 
     <section aria-labelledby="audit-h" className="space-y-2 rounded-card border border-line bg-bg1 p-4">
-      <h2 id="audit-h" className="text-[15px] font-medium text-ink">Audit trail</h2>
+      <h2 id="audit-h" className="text-[16px] font-semibold text-ink">Audit trail</h2>
       {audit.length === 0 ? <p className="text-[13px] text-ink-mute">No audit entries are recorded yet.</p> :
         <ol className="divide-y divide-line text-[13px]">{audit.map((a) => <li key={a.seq} className="flex flex-wrap justify-between gap-2 py-2"><span><span className="font-mono text-[12px]">{a.event}</span> by {a.actor}</span><time className="text-[12px] text-ink-faint" dateTime={a.createdAt}>{a.createdAt}</time></li>)}</ol>}
     </section>
-  </div>;
+  </PlatformPage>;
 }

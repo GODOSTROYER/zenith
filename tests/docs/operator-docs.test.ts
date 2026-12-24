@@ -882,15 +882,15 @@ describe("operator claims match current wiring", () => {
     expect(builds).toContain("`0026_platform_core.sql`, remain unchanged");
     expect(builds).toContain("ZENITH_ALLOW_CONTRACT_MIGRATIONS=64,66,67");
     expect(builds).toContain("Do not replace an unknown budget or spend value with zero");
-    expect(builds).toContain("**Repositories** in the Platform navigation");
+    expect(builds).toContain("**Repository connections** in the Settings navigation");
     expect(builds).toContain("[GITHUB-ANALYSIS.md](GITHUB-ANALYSIS.md)");
     expect(builds).not.toContain("separate from the platform migration ledger");
     expect(builds).not.toContain("navigation link in the product settings is an orchestrator follow-up");
     expect(source("src/lib/sources/github/migrate.ts")).toContain("await migratePlatformDb(db)");
     expect(source("src/lib/sources/github/migrate.ts")).not.toContain("installGithubSourceSchema");
-    const layout = source("src/app/(product)/platform/layout.tsx");
-    expect(layout).toContain("<PlatformNav />");
-    expect(source("src/app/(product)/platform/_components/platform-nav.tsx")).toContain('{ href: "/platform/source", label: "Repositories" }');
+    // The Settings sub-navigation replaced the platform bar; it lists the repository page.
+    expect(source("src/app/(product)/platform/layout.tsx")).not.toContain("PlatformNav");
+    expect(source("src/components/shell/destinations.ts")).toContain('label: "Repository connections", href: "/platform/source"');
     const panel = source("src/app/(product)/platform/source/source-panel.tsx");
     expect(panel).toContain('viewerRole !== "admin"');
     expect(panel).toContain('browserMutation<{ installUrl: string }>(workspaceId, "/api/platform/v1/github/binding"');

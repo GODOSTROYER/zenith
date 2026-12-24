@@ -126,7 +126,7 @@ export function StandingGrantsPanel({ workspaceId, viewerRole, viewerId, environ
     </Card>
 
     <section aria-labelledby="grants-h" className="space-y-3">
-      <h2 id="grants-h" className="text-[15px] font-medium text-ink">Grants</h2>
+      <h2 id="grants-h" className="text-[16px] font-semibold text-ink">Grants</h2>
       {rows.length === 0 ? <p className="text-[13px] text-ink-mute">No standing grants yet. Until you create one, every agent change waits for a person.</p> :
         <ul className="space-y-4">{rows.map(({ grant: g, uses }) => {
           const state = stateOf(g, now);
@@ -143,7 +143,7 @@ export function StandingGrantsPanel({ workspaceId, viewerRole, viewerId, environ
             <details className="mt-3"><summary className="cursor-pointer text-[13px] font-medium">Usage history ({uses.length})</summary>
               {uses.length === 0 ? <p className="mt-2 text-[13px] text-ink-mute">Not used yet.</p> :
                 <ul className="mt-2 divide-y divide-line text-[13px]">{uses.map((u) => <li key={u.id} className="flex flex-wrap justify-between gap-2 py-2">
-                  <span><a className="text-signal hover:underline" href={`/platform/operations/${encodeURIComponent(u.operationId)}`}>{u.operationId}</a> · {u.principalKey}</span>
+                  <span><a className="text-signal-text hover:underline" href={`/platform/operations/${encodeURIComponent(u.operationId)}`}>{u.operationId}</a> · {u.principalKey}</span>
                   <span className="text-ink-mute"><time dateTime={u.createdAt}>{when(u.createdAt)}</time>{u.voidedAt ? " · returned unused" : ""}</span>
                 </li>)}</ul>}
             </details>

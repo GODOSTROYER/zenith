@@ -6,7 +6,11 @@ import { currentWorkspace } from "@/lib/server/context";
 import { v1View } from "@/lib/resources/upgrade";
 import { isSimulatedProvider } from "@/components/cost/cost-provenance";
 import { computeMinimumFor } from "@/components/placement/compute-request";
+import { Callout } from "@/components/ui/callout";
+import { PlatformPage } from "../_components/platform-page";
 import { PlacementPlanner, type PlacementProject } from "./placement-planner";
+
+const HEADER = { title: "Placement", meta: <span className="block max-w-[70ch]">Where should this run? Compare your working manifest across clouds, then choose one for an environment. Every step shows its plan and cost before anything is saved.</span> };
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Placement" };
@@ -14,7 +18,7 @@ export const metadata: Metadata = { title: "Placement" };
 export default async function PlacementPage() {
   return runInStoreScope(async () => {
     const workspace = await currentWorkspace();
-    if (!workspace) return <p className="p-6">Choose a workspace before planning placement.</p>;
+    if (!workspace) return <PlatformPage {...HEADER}><Callout tone="info" title="No workspace yet">Choose a workspace before planning placement.</Callout></PlatformPage>;
     const data = db();
     const projects: PlacementProject[] = data.projects.filter((p) => p.workspaceId === workspace.id).map((p) => {
       let services: { name: string; size: string; replicas: number }[] = [];
@@ -35,6 +39,6 @@ export default async function PlacementPage() {
         }),
       };
     });
-    return <PlacementPlanner workspaceId={workspace.id} projects={projects} />;
+    return <PlatformPage {...HEADER}><PlacementPlanner workspaceId={workspace.id} projects={projects} /></PlatformPage>;
   });
 }

@@ -221,7 +221,7 @@ describe("reviewing a proposal", () => {
     const approve = button("Approve exact proposal")!;
     await act(async () => approve.click());
     expect(approve.getAttribute("aria-busy")).toBe("true");
-    expect(host.querySelector('[aria-busy="true"].product-page')).not.toBeNull();
+    expect(host.querySelector('[data-screen="agent-integrations"][aria-busy="true"]')).not.toBeNull();
     await act(async () => {
       release(undefined);
       await settle();

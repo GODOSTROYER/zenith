@@ -59,7 +59,8 @@ describe("runbook run page", () => {
     expect(text(el)).toContain("Compared with version 1");
     expect(headingsDoNotSkip(el)).toBe(true);
     expect(el.querySelectorAll("section[aria-labelledby]").length).toBeGreaterThanOrEqual(3);
-    expect(el.querySelector('nav[aria-label="Breadcrumb"]')).not.toBeNull();
+    // The way back to the list is the page header's back link.
+    expect(el.querySelector('header a[href="/platform/runbooks"]')?.textContent).toContain("Runbooks");
   });
   it("lets an independent admin approve and keeps the requester out with the reason on the control", async () => {
     state.value = { context: context("admin", "approver"), data: runData() };

@@ -5,6 +5,7 @@ import { controlOrigin } from "@/lib/agent-access/control/boundary";
 import { grantView, view } from "@/lib/plugins/view";
 import { loadPage } from "../_lib/loaders";
 import { PageState } from "../_components/page-state";
+import { PlatformPage } from "../_components/platform-page";
 import { PluginsManager } from "./plugins-manager";
 
 export const dynamic = "force-dynamic";
@@ -29,14 +30,11 @@ export default async function PluginsPage() {
       resource,
     };
   });
-  if ("error" in result) return <PageState {...result} />;
+  const header = { title: "Plugins", meta: <span className="block max-w-[70ch]">A plugin reaches Zenith only through the tools an admin approves here, using its own revocable token. It never receives your credential, and revoking it takes effect on its next request.</span> };
+  if ("error" in result) return <PlatformPage {...header}><PageState {...result} /></PlatformPage>;
   return (
-    <div className="space-y-5">
-      <h1 className="app-page-title">Plugins</h1>
-      <p className="text-[13px] text-ink-mute">
-        A plugin reaches Zenith only through the tools an admin approves here, using its own revocable token. It never receives your credential, and revoking it takes effect on its next request.
-      </p>
+    <PlatformPage {...header}>
       <PluginsManager workspaceId={result.context.workspaceId} role={result.context.role} plugins={result.data.plugins} tokens={result.data.tokens} resource={result.data.resource} />
-    </div>
+    </PlatformPage>
   );
 }

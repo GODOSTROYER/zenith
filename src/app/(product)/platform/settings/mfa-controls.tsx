@@ -49,8 +49,8 @@ export function MfaControls({ workspaceId, viewerRole }: { workspaceId: string; 
           : "The controls could not be saved. Reload before retrying.");
     } finally { inFlight.current = false; setPending(false); }
   };
-  return <section aria-labelledby="workspace-mfa-title" className="space-y-3 rounded border border-line p-4">
-    <h2 id="workspace-mfa-title" className="text-lg font-medium">Workspace authenticator controls</h2>
+  return <section aria-labelledby="workspace-mfa-title" className="space-y-3 rounded-card border border-line bg-bg1 p-5 text-[14px]">
+    <h2 id="workspace-mfa-title" className="text-[16px] font-semibold text-ink">Workspace authenticator controls</h2>
     <p>Approval, destructive actions, connections, trust and access changes require a verified authenticator in every workspace.</p>
     {policy?.workspaceId === workspaceId ? <>
       <p>{policy.requireForAllMutations ? "This workspace requires verification for all changes by people." : "This workspace requires verification for privileged changes."}</p>
@@ -58,20 +58,23 @@ export function MfaControls({ workspaceId, viewerRole }: { workspaceId: string; 
       <p>Version {policy.version}{policy.isDefault ? " · workspace defaults" : " · saved workspace controls"}. Workspace role and approval controls still apply.</p>
       <form onSubmit={(event) => void save(event)} className="space-y-3">
         <fieldset disabled={blocked || pending} className="space-y-3" aria-describedby="workspace-mfa-help">
-          <legend className="font-medium">MFA enforcement</legend>
+          <legend className="font-medium text-ink">MFA enforcement</legend>
           <label htmlFor="workspace-mfa-all" className="flex items-center gap-2"><input id="workspace-mfa-all" type="checkbox" checked={allMutations} onChange={(event) => { setAllMutations(event.target.checked); setSaved(false); }} />Require verification for all changes by people</label>
-          <label htmlFor="workspace-mfa-age" className="block">Verification lifetime (seconds)</label>
+          <label htmlFor="workspace-mfa-age" className="block font-medium text-ink">Verification lifetime (seconds)</label>
           <Input id="workspace-mfa-age" type="number" min={60} max={86400} step={1} value={maxAge} onChange={(event) => { setMaxAge(event.target.value); setSaved(false); }} aria-describedby="workspace-mfa-help" />
         </fieldset>
-        <p id="workspace-mfa-help">Leave the lifetime blank to use your current verified session. Otherwise use 60 to 86400 seconds since authenticator verification. Privileged actions always require an authenticator.</p>
+        <p id="workspace-mfa-help" className="text-[13px] text-ink-mute">Leave the lifetime blank to use your current verified session. Otherwise use 60 to 86400 seconds since authenticator verification. Privileged actions always require an authenticator.</p>
         {blocked && <p>Only a workspace admin can change these controls.</p>}
         <Button type="submit" busy={pending} disabled={blocked} disabledReason={blocked ? "Only workspace admins can change MFA controls." : undefined}>Save MFA controls</Button>
       </form>
     </> : <p role="status">Loading workspace controls…</p>}
     {error && <p ref={alert} tabIndex={-1} role="alert">{error}</p>}
     {saved && <p ref={success} tabIndex={-1} role="status">MFA controls saved at version {policy?.version}.</p>}
-    <Button variant="quiet" disabled={pending} onClick={() => setReload((value) => value + 1)}>Reload MFA controls</Button>
-    <Link href="/account/mfa/enrol" className="text-signal underline">Set up an authenticator</Link>{" · "}
-    <Link href="/account/mfa/challenge?next=%2Fplatform%2Fsettings" className="text-signal underline">Verify before changing controls</Link>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-4">
+      <Button variant="quiet" disabled={pending} onClick={() => setReload((value) => value + 1)}>Reload MFA controls</Button>
+      <Link href="/account/mfa/enrol" className="font-medium text-signal-text underline-offset-4 hover:underline">Set up an authenticator</Link>
+      <span aria-hidden="true" className="text-ink-faint">·</span>
+      <Link href="/account/mfa/challenge?next=%2Fplatform%2Fsettings" className="font-medium text-signal-text underline-offset-4 hover:underline">Verify before changing controls</Link>
+    </div>
   </section>;
 }

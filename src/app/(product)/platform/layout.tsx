@@ -1,11 +1,11 @@
-/** Platform navigation lives inside the existing product shell, which supplies the one main landmark. */
+/**
+ * Platform pages sit inside the product shell, which supplies the one main landmark, the
+ * Settings sub-navigation (`SETTINGS_NAV`) and the scroll region. This layout only sets the
+ * document column; each page renders its own header and the authenticator notice through
+ * `PlatformPage`.
+ */
 import type { ReactNode } from "react";
-import { PlatformNav } from "./_components/platform-nav";
-import Link from "next/link";
+import { PageLayout } from "@/components/flow/page-layout";
 export default function PlatformLayout({ children }: { children: ReactNode }) {
-  return <div className="product-page mx-auto h-full max-w-[1320px] overflow-y-auto">
-    <PlatformNav />
-    <p className="mb-4 text-sm">Privileged actions require authenticator verification. <Link href="/account/mfa/challenge" className="text-signal underline">Verify your authenticator</Link>.</p>
-    {children}
-  </div>;
+  return <PageLayout width="document">{children}</PageLayout>;
 }

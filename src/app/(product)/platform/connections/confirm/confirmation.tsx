@@ -70,6 +70,6 @@ export function ConnectionConfirmation({ workspaceId, viewerRole, connections }:
       <Button variant={request.action === "connection.revoke" ? "danger" : "primary"} busy={busy} disabled={!consent || !!blocked || busy || result?.ok} disabledReason={blocked ?? (result?.ok ? "This draft was already confirmed." : "Review the identifiers, check the confirmation box and type the id for revocation.")} onClick={() => void confirm()}>Confirm {TITLES[request.action].toLowerCase()}</Button>
     </>}
     {result && <div role={result.ok ? "status" : "alert"}><Callout tone={result.ok ? "ok" : "err"} title={result.ok ? "Change confirmed" : "Change not completed"}>{result.summary}{result.error && <p>{result.error}</p>}</Callout></div>}
-    <Link href="/platform/connections" className="inline-block text-[13px] text-signal underline">Return to Cloud connections to verify, rotate or revoke</Link>
+    <Link href="/platform/connections" className="inline-block text-[13px] text-signal-text underline">Return to Cloud connections to verify, rotate or revoke</Link>
   </section>;
 }

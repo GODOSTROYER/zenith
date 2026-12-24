@@ -68,7 +68,7 @@ export function EnvironmentTeardownReview({ workspaceId, environmentId, viewerRo
     {review && <div role="status" className="space-y-2 text-[13px]">
       <p>{review.status === "awaiting_approval" ? "Teardown review is awaiting human approval." : `Teardown review: ${review.status}.`}</p>
       {review.planDigest && <p className="break-all">Plan digest: {review.planDigest}</p>}
-      <Link href={`/platform/operations/${encodeURIComponent(review.operationId ?? review.reviewOperationId)}`} className="text-signal underline underline-offset-4">
+      <Link href={`/platform/operations/${encodeURIComponent(review.operationId ?? review.reviewOperationId)}`} className="text-signal-text underline underline-offset-4">
         {review.operationId ? "Review teardown operation for approval" : "View review progress"}</Link>
       {review.operationId && !review.planReview && <Callout tone="warn">The recorded PlanView is unavailable. Approval requires a readable matching plan.</Callout>}
     </div>}

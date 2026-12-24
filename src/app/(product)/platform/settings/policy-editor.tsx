@@ -43,8 +43,10 @@ export function WorkspacePolicyEditor({ initial, viewerRole }: { initial: Worksp
       {blocked && <p className="text-[13px] text-ink-mute">{blocked}</p>}
       {error && <Callout tone="err">{error}</Callout>}
       {saved && <p role="status" className="text-[13px] text-ink-mute">Policy saved at version {current.version}.</p>}
-      <Button onClick={() => void save()} busy={pending} disabled={Boolean(blocked)} disabledReason={blocked}>Save workspace policy</Button>
-      <Button variant="quiet" onClick={() => router.refresh()}>Reload policy</Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button onClick={() => void save()} busy={pending} disabled={Boolean(blocked)} disabledReason={blocked}>Save workspace policy</Button>
+        <Button variant="quiet" onClick={() => router.refresh()}>Reload policy</Button>
+      </div>
     </div>
   </Card>;
 }

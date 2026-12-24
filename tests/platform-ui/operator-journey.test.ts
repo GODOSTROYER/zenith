@@ -16,7 +16,9 @@ import {
   runbookApprovalEligibility,
   type RunbookStepSpec,
 } from "@/lib/platform/operator-journey";
-import { currentHref, PLATFORM_LINKS } from "@/app/(product)/platform/_components/platform-nav";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { SETTINGS_PAGES } from "@/components/shell/destinations";
 
 const D1 = "a".repeat(64);
 const D2 = "b".repeat(64);
@@ -180,16 +182,15 @@ describe("runbook effect diff and approval eligibility", () => {
   });
 });
 
-describe("platform navigation current page", () => {
-  it("marks exactly one link and keeps related pages under their section", () => {
-    expect(currentHref("/platform")).toBe("/platform");
-    expect(currentHref("/platform/operations/op_1")).toBe("/platform");
-    expect(currentHref("/platform/deployments/dep_1")).toBe("/platform");
-    expect(currentHref("/platform/runbooks/runs/run_1")).toBe("/platform/runbooks");
-    expect(currentHref("/platform/connections/aws")).toBe("/platform/connections/aws");
-    expect(currentHref("/platform/readiness")).toBe("/platform/readiness");
-    expect(currentHref("/overview")).toBeUndefined();
-    expect(PLATFORM_LINKS.map((l) => l.href)).toEqual(expect.arrayContaining(["/platform/runbooks", "/platform/readiness", "/platform/connections"]));
+describe("platform navigation", () => {
+  // The Settings sub-navigation (SETTINGS_NAV) is the one navigation for these pages; the old
+  // horizontal platform bar is gone. Current-page selection is the shell's (tests/platform-ui/interactions).
+  it("reaches every platform section from Settings, and Connect AWS from Cloud connections", () => {
+    const hrefs = SETTINGS_PAGES.map((p) => p.href);
+    expect(hrefs).toEqual(expect.arrayContaining(["/platform", "/platform/environments", "/platform/releases", "/platform/runbooks", "/platform/readiness", "/platform/runners", "/platform/source", "/platform/plugins", "/platform/coding-agent", "/platform/connections", "/platform/standing-grants", "/platform/settings"]));
+    const read = (rel: string) => readFileSync(path.resolve("src/app/(product)/platform", rel), "utf8");
+    expect(read("connections/page.tsx")).toContain('href="/platform/connections/aws"');
+    expect(read("layout.tsx")).not.toContain("PlatformNav");
   });
   it("explains next steps for every stage a person can land on", () => {
     expect(nextStepsFor("failed", "platform_operation").length).toBeGreaterThan(0);

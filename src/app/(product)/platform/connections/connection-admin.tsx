@@ -117,7 +117,7 @@ export function ConnectionAdmin({ workspaceId, viewerRole, initial, awsOnly = fa
     {awsOnly ? <section aria-labelledby="beta-connect-title" className="space-y-3 rounded-ctl border border-line bg-bg1 p-4">
       <h2 id="beta-connect-title" className="text-[14px] font-medium">Connect AWS</h2>
       <p className="text-[12.5px] text-ink-mute">A workspace admin connects an AWS account, then verifies the connection. This does not deploy anything.</p>
-      {admin ? <Link href="/platform/connections/aws" className="text-signal underline">Set up an AWS connection</Link> : <p className="text-[12.5px] text-ink-mute">Ask your workspace admin to set up AWS.</p>}
+      {admin ? <Link href="/platform/connections/aws" className="text-signal-text underline">Set up an AWS connection</Link> : <p className="text-[12.5px] text-ink-mute">Ask your workspace admin to set up AWS.</p>}
       <div className="mt-3 flex items-center gap-2"><span className="text-[13px] text-ink-mute">Other hosting options</span><Chip tone="neutral">Coming soon</Chip></div>
       <div className="flex flex-wrap gap-2" aria-label="Unavailable in the AWS private beta">{LIFECYCLE_PROVIDERS.filter(p => p !== "aws").map(p => <Button key={p} size="sm" variant="quiet" disabled>{PROVIDER_LABEL[p]}</Button>)}</div>
     </section> : <CreatePanel admin={admin} busy={busy} call={call} />}
@@ -243,7 +243,7 @@ function CreatePanel({ admin, busy, call }: { admin: boolean; busy: string | und
   const body = parsed.success ? (runner ? parsed.data : { provider, ...parsed.data }) : undefined;
   return <div className="rounded-ctl border border-line bg-bg1 p-4">
     <h2 className="text-[14px] font-medium">Connect a cloud</h2>
-    <p className="mt-1 text-[12.5px] text-ink-mute">Saving records identifiers only and runs no cloud call. Register a runner before selecting it here, then verify its readiness. Zenith managed needs no cloud account: it stores and grants nothing of yours, then verify confirms the platform is configured. For hosted trust use <Link href="/platform/connections/aws" className="text-signal underline">Connect AWS</Link>, or Settings, Connections for Kubernetes.</p>
+    <p className="mt-1 text-[12.5px] text-ink-mute">Saving records identifiers only and runs no cloud call. Register a runner before selecting it here, then verify its readiness. Zenith managed needs no cloud account: it stores and grants nothing of yours, then verify confirms the platform is configured. For hosted trust use <Link href="/platform/connections/aws" className="text-signal-text underline">Connect AWS</Link>, or Settings, Connections for Kubernetes.</p>
     <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Provider">
       {LIFECYCLE_PROVIDERS.map((p) => <Button key={p} size="sm" aria-pressed={provider === p} variant={provider === p ? "primary" : "quiet"} disabled={!!busy} onClick={() => { setProvider(p); setValues({}); }}>{PROVIDER_LABEL[p]}</Button>)}
     </div>

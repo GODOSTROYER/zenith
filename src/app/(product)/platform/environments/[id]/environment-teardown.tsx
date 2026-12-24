@@ -142,11 +142,11 @@ function TeardownControl({ environmentId, environmentName, viewerRole }: Teardow
     {(phase === "refused" || phase === "unavailable" || phase === "uncertain") && <Callout tone={phase === "refused" ? "err" : "warn"}
       title={phase === "refused" ? "Teardown refused" : phase === "uncertain" ? "Request outcome unknown" : "Teardown unavailable"}>
       {message}
-      {phase === "uncertain" && <Link href={operationsHref} className="mt-2 block text-signal underline underline-offset-4">Review environment operations</Link>}
+      {phase === "uncertain" && <Link href={operationsHref} className="mt-2 block text-signal-text underline underline-offset-4">Review environment operations</Link>}
     </Callout>}
     {phase === "submitted" && createdId && <div role="status" className="space-y-2 text-[13px]">
       <p>Teardown request recorded. Review the operation’s plan and approval state.</p>
-      <Link href={`/platform/operations/${encodeURIComponent(createdId)}`} className="text-signal underline underline-offset-4">Review teardown operation for approval</Link>
+      <Link href={`/platform/operations/${encodeURIComponent(createdId)}`} className="text-signal-text underline underline-offset-4">Review teardown operation for approval</Link>
     </div>}
   </section>;
 }

@@ -91,8 +91,8 @@ describe("route wiring", () => {
 describe("operator page", () => {
   const page = (...p: string[]) => readFileSync(path.resolve("src/app/(product)/platform/coding-agent", ...p), "utf8");
 
-  it("is in the platform navigation and keeps to the existing page conventions", () => {
-    const nav = readFileSync(path.resolve("src/app/(product)/platform/_components/platform-nav.tsx"), "utf8");
+  it("is in the Settings navigation and keeps to the existing page conventions", () => {
+    const nav = readFileSync(path.resolve("src/components/shell/destinations.ts"), "utf8");
     expect(nav).toContain('href: "/platform/coding-agent"');
     for (const file of [page("page.tsx"), page("[id]", "page.tsx")]) {
       expect(file).toContain("loadPage(");

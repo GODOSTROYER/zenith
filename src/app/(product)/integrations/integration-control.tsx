@@ -15,6 +15,8 @@
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { KeyRound, Link2, RefreshCw, ScrollText } from "lucide-react";
+import { PageLayout } from "@/components/flow/page-layout";
+import { PageHeader } from "@/components/screens/page-header";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Card } from "@/components/ui/card";
@@ -297,18 +299,17 @@ export default function IntegrationControl() {
   const viewer = role === "viewer";
 
   return (
-    <div
-      className="product-page mx-auto h-full w-full max-w-[1100px] overflow-y-auto"
-      aria-busy={busy || undefined}
-    >
-      <header className="app-page-heading">
-        <div className="min-w-0">
-          <h1 className="app-page-title">Agent integrations</h1>
-          <p className="mt-2 max-w-[70ch] text-[14px] leading-relaxed text-ink-mute">
+    <PageLayout width="document">
+    <div data-screen="agent-integrations" aria-busy={busy || undefined}>
+      <PageHeader
+        title="Agent integrations"
+        meta={
+          <span className="block max-w-[70ch]">
             Authorize narrowly scoped clients, and review the exact proposals they prepare. An
             agent can never approve its own request, and nothing on this screen deploys anything.
-          </p>
-        </div>
+          </span>
+        }
+        actions={
         <Button
           icon={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
           busy={busyKey === "refresh"}
@@ -318,7 +319,8 @@ export default function IntegrationControl() {
         >
           Refresh status
         </Button>
-      </header>
+        }
+      />
 
       {/* One outcome region, and it stays until it is dismissed or replaced. */}
       <div ref={noteRef} tabIndex={-1} className="mb-6 space-y-3 outline-none">
@@ -363,7 +365,7 @@ export default function IntegrationControl() {
           </div>
         )
       ) : (
-        <div className="space-y-10 pb-16">
+        <div className="space-y-10">
           <section aria-labelledby="connect-heading" className="space-y-4">
             <h2 className="text-[20px] font-medium text-ink" id="connect-heading">
               Connect an OAuth client
@@ -872,5 +874,6 @@ export default function IntegrationControl() {
         </div>
       )}
     </div>
+    </PageLayout>
   );
 }

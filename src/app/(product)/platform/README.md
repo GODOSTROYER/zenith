@@ -1,6 +1,10 @@
 # Platform page wiring
 
-The product navigation links to `/platform`. Server pages read through the
+The Settings sub-navigation (`SETTINGS_NAV` in `src/components/shell/destinations.ts`) links
+to every platform section; there is no separate platform bar. Each page renders through
+`_components/platform-page.tsx` (kit `PageHeader`, the authenticator notice and, where it
+reads stored cloud state, the evidence notice) inside the layout's `PageLayout width="document"`.
+Server pages read through the
 same broker facade as REST, inside `runInStoreScope`; there is no internal
 HTTP request built from a Host header. The browser sends same-origin cookies
 and the reviewed workspace, never a bearer token, for decisions and settings.
@@ -70,4 +74,5 @@ next steps; a workflow deployment defers to its linked operation.
   diff against the previous version, bound approval (independent admin only),
   cancellation, uncertain steps, audit trail (MACH-03).
 - `/platform/readiness`: execution-plane prerequisites per provider (editors and admins).
-- Connection admin pages are built by LIFE-01; the nav links to `/platform/connections`.
+- Connection admin pages are built by LIFE-01; Settings links to `/platform/connections`, whose
+  header action opens the guided `/platform/connections/aws` setup.

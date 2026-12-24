@@ -132,7 +132,7 @@ backup and compatible application release together if rollback is required.
 
 ### Connecting and managing repository access
 
-As a signed-in **workspace admin**, open **Repositories** in the Platform navigation
+As a signed-in **workspace admin**, open **Repository connections** in the Settings navigation
 at `/platform/source`.
 Install or configure the App for selected repositories, authorize discovery, search
 the available repositories, and connect exactly one repository at a time. Each

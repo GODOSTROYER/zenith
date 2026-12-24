@@ -1,6 +1,7 @@
 /** Keyless AWS setup uses the existing human-only product actions. Only non-secret launch settings are serialized. */
 import { loadPage } from "../../_lib/loaders";
-import { EvidenceNote, PageState } from "../../_components/page-state";
+import { PageState } from "../../_components/page-state";
+import { PlatformPage } from "../../_components/platform-page";
 import { loadCredentialsConfig } from "@/lib/credentials/config";
 import { verifyPublishedTemplate } from "@/lib/credentials/aws/template-check";
 import { AwsConnectionFlow, type AwsLaunchSettings } from "./aws-flow";
@@ -22,8 +23,9 @@ async function launchSettings(): Promise<AwsLaunchSettings> {
 
 export default async function AwsConnectionPage() {
   const result = await loadPage(async () => null);
-  if ("error" in result) return <PageState {...result} />;
-  return <div className="space-y-5"><h1 className="app-page-title">Connect AWS</h1><EvidenceNote />
+  const header = { back: { href: "/platform/connections", label: "Cloud connections" }, title: "Connect AWS", meta: "Set up keyless access to your AWS account." };
+  if ("error" in result) return <PlatformPage {...header}><PageState {...result} /></PlatformPage>;
+  return <PlatformPage {...header} evidence>
     <AwsConnectionFlow workspaceId={result.context.workspaceId} viewerRole={result.context.role} launch={await launchSettings()} />
-  </div>;
+  </PlatformPage>;
 }

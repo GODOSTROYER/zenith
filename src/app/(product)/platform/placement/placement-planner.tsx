@@ -57,6 +57,10 @@ function choiceFor(c: RecommendedCandidate): CloudChoice | undefined {
 
 type Step = { kind: "stage"; candidate: RecommendedCandidate; choice: CloudChoice } | { kind: "target"; choice: CloudChoice; staged: boolean };
 
+/** Native selects keep their change events; they take the kit control's height, edge and type. */
+const SELECT = "mt-1.5 block h-10 w-full min-w-0 rounded-ctl border border-control-line bg-bg2 px-3 text-[14px] text-ink sm:w-auto";
+const LABEL = "block w-full text-[14px] font-medium text-ink sm:w-auto";
+
 export function PlacementPlanner({ workspaceId, projects }: { workspaceId: string; projects: PlacementProject[] }) {
   const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
   const [environmentId, setEnvironmentId] = useState("");
@@ -107,11 +111,9 @@ export function PlacementPlanner({ workspaceId, projects }: { workspaceId: strin
       onClick={() => choice && use(choice, c)}>Use this cloud: {candidateLabel(c)}</Button>;
   };
 
-  return <div className="mx-auto max-w-[1200px] space-y-6 p-4 sm:p-8">
-    <div><h1 className="text-xl font-medium text-ink">Where should this run?</h1>
-      <p className="mt-2 text-sm text-ink-mute">Compare your working manifest across clouds, then choose one for an environment. Every step shows its plan and cost before anything is saved.</p></div>
+  return <div className="space-y-6">
     {projects.length === 0 ? <Callout tone="info" title="No projects yet">Create a project to compare placement options.</Callout> : <div className="flex flex-wrap items-end gap-4">
-      <label className="space-y-1 text-sm">Project<select className="block rounded border border-line bg-bg2 p-2" value={projectId} onChange={(e) => {
+      <label className={LABEL}>Project<select className={SELECT} value={projectId} onChange={(e) => {
         clear(); setDone(undefined); setProjectId(e.target.value); setEnvironmentId("");
         const next = projects.find((p) => p.id === e.target.value);
         const id = defaultTargetEnvironment(next?.environments ?? []); setTargetEnvironmentId(id);
@@ -119,22 +121,22 @@ export function PlacementPlanner({ workspaceId, projects }: { workspaceId: strin
       }}>
         {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select></label>
-      <label className="space-y-1 text-sm">User region<select className="block rounded border border-line bg-bg2 p-2" value={userRegion} onChange={(e) => { clear(); setUserRegion(e.target.value); }}>
+      <label className={LABEL}>User region<select className={SELECT} value={userRegion} onChange={(e) => { clear(); setUserRegion(e.target.value); }}>
         <option value="">Use manifest user regions</option>{["india", "singapore", "us-east", "us-west", "europe", "japan", "australia", "brazil"].map((r) => <option key={r} value={r}>{r}</option>)}
       </select></label>
-      <label className="space-y-1 text-sm">Compare with the limits of<select aria-label="Environment" className="block rounded border border-line bg-bg2 p-2" value={environmentId} onChange={(e) => { clear(); setEnvironmentId(e.target.value); }}>
+      <label className={LABEL}>Compare with the limits of<select aria-label="Environment" className={SELECT} value={environmentId} onChange={(e) => { clear(); setEnvironmentId(e.target.value); }}>
         <option value="">Working copy without an environment</option>{project?.environments.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
       </select></label>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeUnconnected} onChange={(e) => { clear(); setIncludeUnconnected(e.target.checked); }} />Also explore unconnected clouds</label>
+      <label className="flex min-h-10 items-center gap-2 text-[14px] text-ink"><input type="checkbox" className="h-4 w-4 accent-signal" checked={includeUnconnected} onChange={(e) => { clear(); setIncludeUnconnected(e.target.checked); }} />Also explore unconnected clouds</label>
       <Button variant="primary" busy={busy} disabled={!projectId || busy} disabledReason={busy ? "Placement is being computed." : "Choose a project."} onClick={() => void request()}>Compare placement</Button>
     </div>}
     {compareEnv && <p className="text-[13px] text-ink-mute">Options are checked against {compareEnv.name}&apos;s budget and policies. Choose &quot;Working copy without an environment&quot; to see every option.</p>}
     {error ? (isSignerUnavailable(error) ? <SignerUnavailableNote /> : <ErrorNote error={error} />) : null}
 
-    {project && <section aria-label="Environment to use the cloud for" className="space-y-3 rounded-card border border-line p-4">
-      <h2 className="font-medium">Use a cloud for</h2>
+    {project && <section aria-label="Environment to use the cloud for" className="space-y-3 rounded-card border border-line bg-bg1 p-5">
+      <h2 className="text-[16px] font-semibold text-ink">Use a cloud for</h2>
       {project.environments.length === 0 ? <Callout tone="info" title="No environments yet">Create an environment for {project.name} before choosing its cloud.</Callout> : <>
-        <label className="block space-y-1 text-sm">Environment<select aria-label="Target environment" className="block rounded border border-line bg-bg2 p-2" value={targetEnvironmentId} onChange={(e) => { setStep(undefined); setDone(undefined); pickTarget(e.target.value); }}>
+        <label className={`block ${LABEL}`}>Environment<select aria-label="Target environment" className={SELECT} value={targetEnvironmentId} onChange={(e) => { setStep(undefined); setDone(undefined); pickTarget(e.target.value); }}>
           {project.environments.map((e) => <option key={e.id} value={e.id}>{e.name}{e.class === "production" ? " (production)" : ""}</option>)}
         </select></label>
         {targetEnv && <p className="flex flex-wrap items-center gap-2 text-[13px] text-ink-mute">
@@ -147,12 +149,12 @@ export function PlacementPlanner({ workspaceId, projects }: { workspaceId: strin
 
     <PlacementComparison result={recommendation?.result} feasibility={recommendation?.feasibility} loading={busy} simulated={simulated} />
     {recommendation && <>
-      <section aria-label="Placement explanation"><h2 className="mb-2 font-medium">Why this placement</h2><pre className="whitespace-pre-wrap break-words text-sm text-ink-mute">{recommendation.explanation}</pre></section>
-      {candidates.length > 0 && <section className="space-y-2" aria-label="Apply placement"><h2 className="font-medium">Choose a connected option</h2>
-        <p className="text-sm text-ink-mute">Stages the option in the working manifest, then points {targetEnv?.name ?? "the environment"} at that cloud. You review each step&apos;s plan and cost first.</p>
+      <section aria-label="Placement explanation"><h2 className="mb-2 text-[16px] font-semibold text-ink">Why this placement</h2><pre className="whitespace-pre-wrap break-words text-[14px] text-ink-mute">{recommendation.explanation}</pre></section>
+      {candidates.length > 0 && <section className="space-y-2" aria-label="Apply placement"><h2 className="text-[16px] font-semibold text-ink">Choose a connected option</h2>
+        <p className="text-[14px] text-ink-mute">Stages the option in the working manifest, then points {targetEnv?.name ?? "the environment"} at that cloud. You review each step&apos;s plan and cost first.</p>
         <div>{candidates.map(cloudButton)}</div>
       </section>}
-      {recommendation.unconnectedCandidates.length > 0 && <section aria-label="Unconnected discovery" className="space-y-2"><h2 className="font-medium">Explore after connecting</h2><p className="text-sm text-ink-mute">These options need a verified connection before the manifest can be staged. You can still choose one as {targetEnv?.name ?? "the environment"}&apos;s target: it is priced there and keeps deploying through its current connection until you connect.</p>
+      {recommendation.unconnectedCandidates.length > 0 && <section aria-label="Unconnected discovery" className="space-y-2"><h2 className="text-[16px] font-semibold text-ink">Explore after connecting</h2><p className="text-[14px] text-ink-mute">These options need a verified connection before the manifest can be staged. You can still choose one as {targetEnv?.name ?? "the environment"}&apos;s target: it is priced there and keeps deploying through its current connection until you connect.</p>
         {recommendation.unconnectedCandidates.map((c) => <Callout key={c.id} tone="warn" title={candidateLabel(c)}>
           <p className="flex flex-wrap items-center gap-2">Estimate {fmtUsd(c.cost.monthlyUsd)}/month (catalog {c.cost.catalogVersion}{c.cost.computedAt ? `, prices as of ${c.cost.computedAt.slice(0, 10)}` : ""}). {simulated && <SimulatedChip />} Connect and verify {c.missingProviders.join(", ")} to stage it.</p>
           <div className="mt-2">{cloudButton(c)}</div>
@@ -165,7 +167,7 @@ export function PlacementPlanner({ workspaceId, projects }: { workspaceId: strin
       onUse={(choice) => use(choice)} />}
 
     {done && <Callout tone="ok" title={done.summary}>
-      <p>The deploy plan for {done.envName} is now priced for this cloud. <Link className="underline" href={`/p/${encodeURIComponent(project?.slug ?? "")}/deploys`}>Review the deploy plan</Link></p>
+      <p>The deploy plan for {done.envName} is now priced for this cloud. <Link className="font-medium underline underline-offset-4" href={`/p/${encodeURIComponent(project?.slug ?? "")}/deploys`}>Review the deploy plan</Link></p>
     </Callout>}
 
     {recommendation && step?.kind === "stage" && targetEnv && <ActionConfirm open onClose={() => setStep(undefined)} actionId="placement.apply"

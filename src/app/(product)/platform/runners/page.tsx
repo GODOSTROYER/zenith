@@ -13,6 +13,7 @@ import { getRunnerRuntime } from "@/lib/runners/runtime";
 import { RunnerConfigError } from "@/lib/runners/types";
 import { loadPage } from "../_lib/loaders";
 import { PageState } from "../_components/page-state";
+import { PlatformPage } from "../_components/platform-page";
 
 export const dynamic = "force-dynamic";
 
@@ -33,11 +34,11 @@ async function loadAgents(workspaceId: string): Promise<{ runners: AgentRow[]; m
 function AgentTable({ title, rows, empty }: { title: string; rows: AgentRow[]; empty: string }) {
   return (
     <section className="space-y-3">
-      <h2 className="text-[15px] font-medium">{title}</h2>
+      <h2 className="text-[16px] font-semibold text-ink">{title}</h2>
       {rows.length === 0 ? (
-        <p className="text-ink-mute">{empty}</p>
+        <p className="text-[14px] text-ink-mute">{empty}</p>
       ) : (
-        <ul className="divide-y divide-line">
+        <ul className="divide-y divide-line border-y border-line">
           {rows.map((a) => (
             <li key={a.id} className="space-y-1 py-4">
               <div className="flex flex-wrap items-center gap-3">
@@ -67,17 +68,16 @@ function AgentTable({ title, rows, empty }: { title: string; rows: AgentRow[]; e
 
 export default async function RunnersPage() {
   const result = await loadPage(async (context) => loadAgents(context.workspaceId));
-  if ("error" in result) return <PageState {...result} />;
+  const header = {
+    title: "Runners and machines",
+    meta: <span className="block max-w-[70ch]">A runner or machine that stops sending heartbeats is shown as offline and receives no work. Results it finished while offline are saved on the host and delivered once it reconnects. A revoked one takes no work and is told to stop.</span>,
+  };
+  if ("error" in result) return <PlatformPage {...header}><PageState {...result} /></PlatformPage>;
   const { runners, machines } = result.data;
   return (
-    <div className="space-y-8">
-      <h1 className="app-page-title">Runners and machines</h1>
-      <p className="text-[13px] text-ink-mute">
-        A runner or machine that stops sending heartbeats is shown as offline and receives no work. Results it finished while offline are saved on the host and delivered once it reconnects.
-        A revoked one takes no work and is told to stop.
-      </p>
+    <PlatformPage {...header}>
       <AgentTable title="Runners" rows={runners} empty="No runners are registered in this workspace." />
       <AgentTable title="Machines" rows={machines} empty="No machines are registered in this workspace." />
-    </div>
+    </PlatformPage>
   );
 }

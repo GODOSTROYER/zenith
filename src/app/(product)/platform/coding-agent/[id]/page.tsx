@@ -16,6 +16,7 @@ import { Card } from "@/components/ui/card";
 import { Callout } from "@/components/ui/callout";
 import { loadPage } from "../../_lib/loaders";
 import { PageState } from "../../_components/page-state";
+import { PlatformPage, TEXT_LINK } from "../../_components/platform-page";
 import { AutoRefresh, RunControls } from "../run-controls";
 import { AnalysisFindings } from "../analysis-findings";
 import { BUDGET_LABEL, RUN_STATUS_LABEL, formatBudget, stopReasonText } from "../labels";
@@ -60,7 +61,8 @@ export default async function CodingAgentRunPage({ params }: { params: Promise<{
     return { run: view, operation, adoptReady, adoptReason, review };
 
   });
-  if ("error" in result) return <PageState {...result} />;
+  const back = { href: "/platform/coding-agent", label: "Repository analysis" };
+  if ("error" in result) return <PlatformPage back={back} title="Gimbal analysis"><PageState {...result} /></PlatformPage>;
   const { run, operation, adoptReady, adoptReason, review } = result.data;
   const status = String(run.status);
   const usage = run.usage as Record<string, number>;
@@ -74,9 +76,7 @@ export default async function CodingAgentRunPage({ params }: { params: Promise<{
   const toolCalls = run.toolCalls as Record<string, number>;
   const finalText = (run.result as { finalText?: unknown } | null)?.finalText;
   return (
-    <div className="space-y-5">
-      <p className="text-[12px]"><Link className="text-signal hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-signal" href="/platform/coding-agent">All repository analyses</Link></p>
-      <h1 className="app-page-title">Gimbal analysis</h1>
+    <PlatformPage back={back} title="Gimbal analysis" meta={[RUN_STATUS_LABEL[status] ?? status, source.repository]} className="space-y-6">
       <AutoRefresh workspaceId={result.context.workspaceId} runs={status === "running" ? [{ id: String(run.id), status, version: Number(run.version) }] : []} refreshOnProgress />
       <section aria-labelledby="run-summary" className="space-y-1 text-[13px]">
         <h2 id="run-summary" className="sr-only">Summary</h2>
@@ -98,7 +98,7 @@ export default async function CodingAgentRunPage({ params }: { params: Promise<{
           <p className="text-[12px] text-ink-mute">Analysis base: <code>{review.baseHash ?? "not recorded"}</code>. Current project: <code>{review.currentHash}</code>.</p>
           {review.changes.items.length ? <ul className="divide-y divide-line">{review.changes.items.map(change => <li key={`${change.nodeType}-${change.nodeId}`} className="space-y-1 py-2"><strong className={change.op === "delete" ? "text-err" : undefined}>{change.op === "delete" ? "Remove" : change.op === "create" ? "Add" : "Update"} {change.nodeName}</strong><p className="text-ink-mute">{change.explanation}</p>{change.fields?.length ? <p className="text-[12px] text-ink-mute">Fields: {change.fields.map(field => field.field).join(", ")}</p> : null}</li>)}</ul> : <p>No infrastructure differences detected.</p>}
           {review.changes.warnings.map((warning, index) => <Callout key={index} tone="warn">{warning}</Callout>)}
-          <Link href={`/p/${encodeURIComponent(review.projectSlug)}/source`} className="text-signal hover:underline">Open project infrastructure</Link>
+          <Link href={`/p/${encodeURIComponent(review.projectSlug)}/source`} className={`font-medium ${TEXT_LINK}`}>Open project infrastructure</Link>
         </div>
       </Card>}
 
@@ -149,7 +149,7 @@ export default async function CodingAgentRunPage({ params }: { params: Promise<{
             {operation ? (
               <p>
                 Approval: this proposal is <strong>{operation.status.replaceAll("_", " ")}</strong>.{" "}
-                <Link className="text-signal hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-signal" href={`/platform/operations/${encodeURIComponent(operation.id)}`}>Open the approval page</Link>
+                <Link className={`font-medium ${TEXT_LINK}`} href={`/platform/operations/${encodeURIComponent(operation.id)}`}>Open the approval page</Link>
               </p>
             ) : (
               <p className="text-ink-mute">Not submitted for approval{run.target ? " yet" : ": this run had no target environment"}.</p>
@@ -157,6 +157,6 @@ export default async function CodingAgentRunPage({ params }: { params: Promise<{
           </div>
         )}
       </Card>
-    </div>
+    </PlatformPage>
   );
 }

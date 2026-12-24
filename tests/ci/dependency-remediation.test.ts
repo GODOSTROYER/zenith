@@ -30,15 +30,28 @@ describe("approved dependency remediation", () => {
     expect(require("@vitest/mocker/package.json").version).toBe("5.1.2");
   });
 
-  it("resolves the root HTTP client and the E2B alias to the fixed branch and keeps E2B on fixed Undici 7", () => {
-    expect(require("undici/package.json").version).toBe("8.12.3");
-    expect(require("undici8/package.json").version).toBe("8.12.3");
+  it("resolves every Undici in the tree, E2B's included, to the fixed 8.x release", () => {
+    // GHSA-4qv8-2p9j-2685, GHSA-f72v-6w45-q472, GHSA-xjj6-f33q-929c (2026-10-24) are fixed in 8.12.3 and 7.30.1.
+    // The 8.x floor is now 8.14.1, the minimum E2B 2.68 and jsdom 31 declare. E2B 2.68 uses Undici 8 directly,
+    // so its Undici 7 dependency and its `undici8` alias are gone; the 7.x override still guards any future consumer.
+    expect(pkg.overrides["undici@8"]).toBe("8.14.1");
+    expect(pkg.overrides["undici@7"]).toBe("7.30.1");
+    expect(require("undici/package.json").version).toBe("8.14.1");
     expect(typeof require("undici").fetch).toBe("function");
-    expect(typeof require("undici8").fetch).toBe("function");
     const e2bRequire = createRequire(require.resolve("e2b/package.json"));
-    // GHSA-4qv8-2p9j-2685, GHSA-f72v-6w45-q472, GHSA-xjj6-f33q-929c (2026-10-24): Undici 7 needs 7.30.1.
-    expect(e2bRequire("undici/package.json").version).toBe("7.30.1");
-    expect(pkg.overrides.e2b.undici8).toBe("npm:undici@8.12.3");
+    expect(e2bRequire("undici/package.json").version).toBe("8.14.1");
+    expect(typeof e2bRequire("undici").fetch).toBe("function");
+    const undici = Object.entries(lock.packages).filter(
+      ([path, entry]) => path.endsWith("node_modules/undici") || (entry as { name?: string }).name === "undici",
+    );
+    expect(undici.length).toBeGreaterThan(0);
+    for (const [, entry] of undici) expect(entry).toMatchObject({ version: "8.14.1" });
+  });
+
+  it("keeps E2B's tar on the release pinned after the 3 December advisories", () => {
+    expect(pkg.overrides.e2b.tar).toBe("8.1.12");
+    const e2bRequire = createRequire(require.resolve("e2b/package.json"));
+    expect(e2bRequire("tar/package.json").version).toBe("8.1.12");
   });
 
   it.each([

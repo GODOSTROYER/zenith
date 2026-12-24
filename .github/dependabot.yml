@@ -40,6 +40,17 @@ updates:
       default-days: 3
     commit-message:
       prefix: deps
+    ignore:
+      # eslint-config-next 16.5.x accepts typescript ">=4.8.4 <6.1.0", so any
+      # newer TypeScript fails `npm ci` with ERESOLVE (TypeScript 7 in #109).
+      # Remove this once eslint-config-next widens that peer range.
+      - dependency-name: "typescript"
+        versions: [">=6.1.0"]
+      # @types/node follows the Node runtime this repository supports
+      # (package.json engines: Node 22), not the newest Node release; a newer
+      # major types APIs that Node 22 does not have (@types/node 26 in #110).
+      - dependency-name: "@types/node"
+        versions: [">=23.0.0"]
     groups:
       temporal:
         patterns:

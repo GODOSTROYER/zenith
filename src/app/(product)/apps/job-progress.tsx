@@ -141,7 +141,7 @@ export function JobProgress({
       title={job.status === "succeeded" ? `${appName} is live` : `Publishing ${appName}`}
       subtitle={JOB_STATUS_TEXT[job.status]}
       actions={
-        <span className="tnum text-[12.5px] text-ink-mute">
+        <span className="tnum text-[13px] text-ink-mute">
           {settled ? `Took ${elapsed}` : `Running for ${elapsed}`}
         </span>
       }
@@ -166,7 +166,7 @@ export function JobProgress({
                   <span className="sr-only"> — {MARK[row.state]}</span>
                 </p>
                 {(row.state === "current" || row.state === "failed") && (
-                  <p className="mt-0.5 max-w-[70ch] text-[12.5px] leading-relaxed text-ink-mute">
+                  <p className="mt-0.5 max-w-[70ch] text-[13px] leading-relaxed text-ink-mute">
                     {row.detail}
                   </p>
                 )}
@@ -194,7 +194,7 @@ export function JobProgress({
         {job.status === "succeeded" && (
           <Callout tone="ok" title={activeRelease ? `Release ${activeRelease.number} is live` : "Published"}>
             <p>Everyone you have invited can open it at this address.</p>
-            <p className="mt-1.5 font-mono text-[12.5px] break-all text-ink">{url}</p>
+            <p className="mt-1.5 font-mono text-[13px] break-all text-ink">{url}</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button
                 variant="primary"
@@ -235,7 +235,7 @@ export function JobProgress({
               Publish again
             </Button>
             {job.status !== "succeeded" && (
-              <span className="text-[12.5px] text-ink-mute">
+              <span className="text-[13px] text-ink-mute">
                 Retry sends the same publish again, so it can never start a second one. Publish again
                 starts a new one.
               </span>

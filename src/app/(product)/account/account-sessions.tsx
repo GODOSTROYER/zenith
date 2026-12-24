@@ -108,7 +108,7 @@ export function ExportCard() {
     >
       <p className="max-w-[74ch] text-[13px] text-ink-mute">
         No secret values, no provider credentials, and nothing about other members. Manifests and
-        runnable files are a different export, per environment, under Settings → Export.
+        runnable files are a different export, per environment, under each project&apos;s Project settings → Export.
       </p>
       <div className="mt-4">
         <Button

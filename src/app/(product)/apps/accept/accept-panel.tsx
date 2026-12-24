@@ -12,7 +12,7 @@ import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { Card } from "@/components/ui/card";
+import { DetailCard } from "@/components/flow/detail-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorNote, errorText, useSafeToasts } from "@/components/screens/shared";
 import { useShell } from "@/components/shell/shell-context";
@@ -72,38 +72,39 @@ export function AcceptPanel({ token }: AcceptPanelProps) {
 
   if (!token)
     return (
-      <Card title="This invitation link is incomplete">
-        <p className="max-w-[60ch] text-[13px] text-ink">
+      <DetailCard title="This invitation link is incomplete">
+        <p className="max-w-[60ch] text-[14px] leading-relaxed text-ink">
           The link is missing its invitation code, so there is nothing to accept.
         </p>
-        <p className="mt-1.5 max-w-[60ch] text-[13px] text-ink-mute">
+        <p className="mt-1.5 max-w-[60ch] text-[14px] leading-relaxed text-ink-mute">
           Open the link from the invitation exactly as it was sent — copying only part of it leaves
           the code behind.
         </p>
-      </Card>
+      </DetailCard>
     );
 
   if (busy)
     return (
-      <Card title="Checking your invitation">
+      <DetailCard title="Checking your invitation">
         <div className="space-y-2">
           <Skeleton height={14} width="60%" />
           <Skeleton height={12} />
           <Skeleton height={12} width="80%" />
         </div>
-      </Card>
+      </DetailCard>
     );
 
   if (result)
     return (
-      <Card title={`You now have access to ${result.app.name}`}>
-        <p className="max-w-[60ch] text-[13px] text-ink">
+      <DetailCard title={`You now have access to ${result.app.name}`}>
+        <p className="max-w-[60ch] text-[14px] leading-relaxed text-ink">
           You can open {result.app.name} as {result.grant.role}. This is the only Zenith page you
           need — from now on, go straight to the app.
         </p>
-        <div className="mt-4">
+        <div className="mt-5">
           <Button
             variant="primary"
+            block
             busy={opening}
             onClick={() => void open()}
             icon={<ExternalLink className="h-4 w-4" aria-hidden="true" />}
@@ -111,14 +112,14 @@ export function AcceptPanel({ token }: AcceptPanelProps) {
             Open {result.app.name}
           </Button>
         </div>
-      </Card>
+      </DetailCard>
     );
 
   return (
-    <Card title="This invitation cannot be accepted">
+    <DetailCard title="This invitation cannot be accepted">
       <ErrorNote error={error} />
-      <p className="mt-4 text-[13px] text-ink">An invitation stops working for three reasons:</p>
-      <ul className="mt-2 space-y-1.5 border-l border-line pl-4 text-[13px] text-ink-mute">
+      <p className="mt-4 text-[14px] text-ink">An invitation stops working for three reasons:</p>
+      <ul className="mt-2 space-y-1.5 border-l border-line pl-4 text-[14px] leading-relaxed text-ink-mute">
         {WHY.map((why) => (
           <li key={why}>{why}</li>
         ))}
@@ -131,16 +132,16 @@ export function AcceptPanel({ token }: AcceptPanelProps) {
           </p>
         </Callout>
       ) : null}
-      <p className="mt-4 max-w-[60ch] text-[13px] text-ink-mute">
+      <p className="mt-4 max-w-[60ch] text-[14px] leading-relaxed text-ink-mute">
         Ask whoever invited you to send a new invitation, then open that link.{" "}
         <Link
           href="/apps"
-          className="underline decoration-line-strong underline-offset-4 hover:text-ink"
+          className="rounded-ctl font-semibold text-signal-text underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
           Your own apps
         </Link>{" "}
         are unaffected.
       </p>
-    </Card>
+    </DetailCard>
   );
 }

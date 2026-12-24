@@ -66,7 +66,7 @@ export function LimitsTable({ limits, enforcement, labels, className }: LimitsTa
           header: "Where it applies",
           width: 320,
           render: (row) => (
-            <span className="flex items-start gap-2 text-[12.5px] text-ink-mute">
+            <span className="flex items-start gap-2 text-[13px] text-ink-mute">
               <StatusDot status={DOT[row.enforcement]} label={wording(row)} className="mt-1.5" />
               <span className="min-w-[180px]">{wording(row)}</span>
             </span>

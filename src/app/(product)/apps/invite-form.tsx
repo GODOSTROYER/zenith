@@ -101,7 +101,7 @@ export function InviteForm({ appId, appName, disabledReason, onInvited }: Invite
           Send invitation
         </Button>
         {disabledReason ? (
-          <span className="max-w-[60ch] text-[12.5px] text-ink-mute">{disabledReason}</span>
+          <span className="max-w-[60ch] text-[13px] text-ink-mute">{disabledReason}</span>
         ) : null}
       </div>
 

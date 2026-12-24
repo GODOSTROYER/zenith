@@ -5,11 +5,12 @@
  * stay above it and clickable. A banner stacked over them hid the mobile
  * header and blocked its controls.
  */
+/* The error tokens: red with white text in light, salmon with dark text in dark. */
 .banner {
   padding: 6px 16px;
-  background: #b42318;
-  color: #fff;
-  font: 600 13px/1.4 system-ui, sans-serif;
+  background: var(--err);
+  color: var(--on-danger);
+  font: 600 13px/1.4 var(--zenith-font-ui), system-ui, sans-serif;
   text-align: center;
 }
 

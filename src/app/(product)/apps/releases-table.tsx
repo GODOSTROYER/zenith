@@ -111,7 +111,7 @@ export function ReleasesTable({
             key: "created",
             header: "Built",
             width: 130,
-            render: (r) => <TimeAgo iso={r.createdAt} className="text-[12.5px] text-ink-mute" />,
+            render: (r) => <TimeAgo iso={r.createdAt} className="text-[13px] text-ink-mute" />,
           },
           {
             key: "digest",
@@ -131,7 +131,7 @@ export function ReleasesTable({
             header: "Health checks",
             render: (r) => (
               <div className="min-w-[180px]">
-                <p className="text-[12.5px] text-ink-mute">{probeSummary(r)}</p>
+                <p className="text-[13px] text-ink-mute">{probeSummary(r)}</p>
                 {r.probe && !r.probe.ok && (
                   <ul className="mt-1 space-y-0.5 text-[12px] text-err">
                     {r.probe.checks

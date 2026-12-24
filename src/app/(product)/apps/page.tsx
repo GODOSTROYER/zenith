@@ -16,15 +16,17 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorNote, errorText, useSafeToasts } from "@/components/screens/shared";
-import { PageHeading } from "@/components/screens/page-heading";
+import { PageLayout } from "@/components/flow/page-layout";
+import { PageHeader } from "@/components/screens/page-header";
 import { useShell } from "@/components/shell/shell-context";
+import { LINK_BUTTON_PRIMARY } from "@/app/(product)/account/account-styles";
 import { AppCard } from "./app-card";
+import { createNeedsRole } from "./gating";
 import { RuntimeBanner } from "./runtime-banner";
 import { launchHostedApp, useHostedApps } from "@/lib/client/hosted";
 
 /** A Link that has to look like the primary Button; the kit has no `asChild`. */
-const PRIMARY_LINK =
-  "inline-flex h-9 items-center rounded-ctl bg-signal px-3.5 text-[13px] font-medium text-on-signal transition-colors hover:bg-signal-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal";
+const PRIMARY_LINK = LINK_BUTTON_PRIMARY;
 
 export default function AppsPage() {
   const { data, error, loading, refresh } = useHostedApps();
@@ -35,9 +37,7 @@ export default function AppsPage() {
   // Creating an app needs editor or admin in the workspace. While the shell is
   // still loading nobody knows yet, and the create screen re-checks anyway.
   const viewerOnly = boot?.role === "viewer";
-  const createReason = viewerOnly
-    ? `Creating an app needs the editor role in ${boot?.workspace.name ?? "this workspace"} and you are viewer. Ask a workspace admin to raise your role in Settings → Members.`
-    : undefined;
+  const createReason = viewerOnly ? createNeedsRole(boot?.workspace.name) : undefined;
 
   const open = async (appId: string, name: string) => {
     setOpeningId(appId);
@@ -53,10 +53,11 @@ export default function AppsPage() {
   const apps = data?.apps ?? [];
 
   return (
-    <div className="product-page mx-auto h-full w-full max-w-[1320px] overflow-y-auto">
-      <PageHeading
-        title="Apps"
-        description="Publish a supported app to a private URL, and choose who can open it. People you invite never see this screen."
+    <div className="h-full overflow-y-auto">
+    <PageLayout width="document">
+      <PageHeader
+        title="Hosted apps"
+        meta="Publish a supported app to a private URL, and choose who can open it. People you invite never see this screen."
         actions={
           createReason ? (
             <Button variant="primary" disabled disabledReason={createReason}>
@@ -73,14 +74,14 @@ export default function AppsPage() {
       {error && !data ? (
         <Card>
           <ErrorNote error={error} />
-          <Button className="mt-3" size="sm" variant="quiet" onClick={refresh}>
+          <Button className="mt-4" variant="quiet" onClick={refresh}>
             Try again
           </Button>
         </Card>
       ) : loading && !data ? (
         <div className="space-y-6">
           <Skeleton height={168} />
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <Skeleton height={220} />
             <Skeleton height={220} />
           </div>
@@ -109,7 +110,7 @@ export default function AppsPage() {
               />
             </Card>
           ) : (
-            <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <ul aria-label="Your hosted apps" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {apps.map((app) => (
                 <li key={app.id} className="min-w-0">
                   <AppCard
@@ -123,6 +124,7 @@ export default function AppsPage() {
           )}
         </div>
       ) : null}
+    </PageLayout>
     </div>
   );
 }

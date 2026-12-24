@@ -48,7 +48,7 @@ describe("publish gating", () => {
     const reason = publishBlockedReason({ ...base, workspaceRole: "viewer" });
     expect(reason).toContain("needs the editor role in Kepler Labs");
     expect(reason).toContain("you are viewer");
-    expect(reason).toContain("Settings → Members");
+    expect(reason).toContain("Settings → Team & access");
   });
 
   it("names the missing app role separately from the workspace role", () => {

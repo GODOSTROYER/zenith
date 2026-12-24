@@ -8,7 +8,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
     <AuthShell configured={isSupabaseConfigured()}>
       {children}
-      <p className="mt-8 text-center text-[12.5px] text-ink-faint">
+      <p className="mt-8 text-center text-[13px] text-ink-mute">
         <Link href="/" className="transition-colors hover:text-ink">
           ← Back to the front page
         </Link>

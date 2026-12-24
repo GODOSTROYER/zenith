@@ -38,7 +38,7 @@ export function DeliveryNote({ delivery, acceptUrl, email, className }: Delivery
   return (
     <div className={className}>
       {label && delivery && (
-        <p className="flex items-start gap-2 text-[12.5px] text-ink">
+        <p className="flex items-start gap-2 text-[13px] text-ink">
           <StatusDot status={DOT[delivery.state]} className="mt-1.5" label={label.text} />
           <span className="min-w-0">{label.text}</span>
         </p>
@@ -59,12 +59,12 @@ export function DeliveryNote({ delivery, acceptUrl, email, className }: Delivery
       )}
 
       {transportNote && delivery?.state !== "failed" && (
-        <p className="mt-1.5 max-w-[70ch] text-[12.5px] text-ink-mute">{transportNote}</p>
+        <p className="mt-1.5 max-w-[70ch] text-[13px] text-ink-mute">{transportNote}</p>
       )}
 
       {acceptUrl && (
         <div className="mt-2 space-y-2 rounded-card border border-line bg-bg1 p-3">
-          <p className="max-w-[70ch] text-[12.5px] text-ink">
+          <p className="max-w-[70ch] text-[13px] text-ink">
             This link is shown once. Copy it now and send it to {email} yourself — Zenith cannot show
             it again, and it only works for that address.
           </p>

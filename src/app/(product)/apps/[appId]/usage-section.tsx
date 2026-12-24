@@ -98,7 +98,7 @@ export function UsageSection({
                   <p className="mt-1 text-[13px] text-ink">{fmtCount(requests)}</p>
                 </>
               )}
-              <p className="mt-1.5 max-w-[70ch] text-[12.5px] leading-relaxed text-ink-mute">
+              <p className="mt-1.5 max-w-[70ch] text-[13px] leading-relaxed text-ink-mute">
                 {usage?.quota.disclosure ??
                   "Counted on every request that resolved to this app, whatever the outcome, and reset at 00:00 UTC."}
                 {denied > 0 ? ` ${fmtCount(denied)} were refused.` : ""}
@@ -123,7 +123,7 @@ export function UsageSection({
                   </p>
                 </>
               )}
-              <p className="mt-1.5 max-w-[70ch] text-[12.5px] leading-relaxed text-ink-mute">
+              <p className="mt-1.5 max-w-[70ch] text-[13px] leading-relaxed text-ink-mute">
                 Counted as the logical bytes of the fields stored in this app&apos;s database, not
                 the size of the file on disk.
               </p>
@@ -180,12 +180,12 @@ export function UsageSection({
                   for {workspaceName}, so nothing is measured against one.
                 </p>
               )}
-              <p className="max-w-[70ch] text-[12.5px] leading-relaxed text-ink-mute">
+              <p className="max-w-[70ch] text-[13px] leading-relaxed text-ink-mute">
                 {spending.disclosure}
               </p>
               {Object.keys(spending.thresholds ?? {}).length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[12.5px] text-ink-mute">Alerts at</span>
+                  <span className="text-[13px] text-ink-mute">Alerts at</span>
                   {Object.values(spending.thresholds).map((t) => (
                     <Chip key={t.threshold} tone={t.crossed ? "warn" : "neutral"}>
                       {t.threshold}%{t.crossed ? " · reached" : ""}

@@ -143,7 +143,7 @@ export function AudiencePanel({
           {manageDisabledReason ??
             `Only an owner of ${appName} can see and change who may open it.`}
         </p>
-        <p className="mt-1.5 max-w-[70ch] text-[12.5px] text-ink-mute">
+        <p className="mt-1.5 max-w-[70ch] text-[13px] text-ink-mute">
           Ask an owner to invite you, or to make you an owner of this app.
         </p>
       </Card>
@@ -184,7 +184,7 @@ export function AudiencePanel({
                 key: "email",
                 header: "Person",
                 render: (g) => (
-                  <span className="break-all text-[13px] text-ink">{g.email}</span>
+                  <span className="block min-w-[9rem] text-[13px] text-ink [overflow-wrap:anywhere]">{g.email}</span>
                 ),
               },
               {
@@ -197,7 +197,7 @@ export function AudiencePanel({
                       ? `${g.email} does not have access, so there is no role to change.`
                       : lastOwnerReason(g);
                   return (
-                    <>
+                    <div className="w-[16rem] max-w-full">
                       <Select
                         value={g.role}
                         options={APP_ROLE_OPTIONS}
@@ -209,7 +209,7 @@ export function AudiencePanel({
                       <span className="mt-1 block text-[12px] text-ink-faint">
                         {reason ?? APP_ROLE_TEXT[g.role]}
                       </span>
-                    </>
+                    </div>
                   );
                 },
               },
@@ -232,7 +232,7 @@ export function AudiencePanel({
                 key: "since",
                 header: "Since",
                 width: 120,
-                render: (g) => <TimeAgo iso={g.createdAt} className="text-[12.5px] text-ink-mute" />,
+                render: (g) => <TimeAgo iso={g.createdAt} className="text-[13px] text-ink-mute" />,
               },
               {
                 key: "act",
@@ -300,7 +300,7 @@ export function AudiencePanel({
                 >
                   <div className="min-w-[200px] flex-1">
                     <p className="break-all text-[13px] text-ink">{invite.email}</p>
-                    <p className="mt-0.5 text-[12.5px] text-ink-mute">
+                    <p className="mt-0.5 text-[13px] text-ink-mute">
                       Invited as {invite.role} ·{" "}
                       {invite.state === "pending" ? (
                         <>

@@ -15,13 +15,16 @@
  * busy control and a disabled reason read the same here as everywhere else.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link2, ShieldCheck } from "lucide-react";
+import { Link2, ShieldCheck, SquareTerminal } from "lucide-react";
+import { DetailCard } from "@/components/flow/detail-card";
+import { FlowActions, FocusedFlow } from "@/components/flow/focused-flow";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field } from "@/components/ui/field";
+import { IconTile } from "@/components/ui/icon-tile";
 import { Input } from "@/components/ui/input";
+import { KeyValueList, KeyValueRow } from "@/components/ui/key-value";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fmtDate } from "@/lib/format";
@@ -169,20 +172,64 @@ export default function LinkApproval() {
     }
   }
 
-  return (
-    <div className="product-page mx-auto h-full w-full max-w-[860px] overflow-y-auto">
-      <header className="app-page-heading">
-        <div className="min-w-0">
-          <h1 className="app-page-title">Link an agent</h1>
-          <p className="mt-2 max-w-[70ch] text-[14px] leading-relaxed text-ink-mute">
-            A program on your machine is asking to act on this account through the Zenith agent
-            API. Approving issues it a credential. It does not deploy anything: every change this
-            agent proposes is reviewed again on the Integrations screen before it runs.
-          </p>
-        </div>
-      </header>
+  const pending = !outcome && Boolean(code) && !loadError && Boolean(request);
+  const legend = "text-[14px] font-medium text-ink";
+  const legendHelp = "mt-0.5 mb-2 text-[13px] leading-relaxed text-ink-mute";
 
-      <div ref={outcomeRef} tabIndex={-1} className="mb-6 space-y-3 outline-none">
+  return (
+    <div className="h-full overflow-y-auto">
+    <FocusedFlow
+      title="Link an agent"
+      subtitle="A program on your machine is asking to act on this account through the Zenith agent API. Approving issues it a credential. It does not deploy anything: every change this agent proposes is reviewed again on the Integrations screen before it runs."
+      illustration={
+        <span className="flex items-center gap-3" aria-hidden="true">
+          <IconTile tone="outline" size={46}>
+            <SquareTerminal strokeWidth={1.75} />
+          </IconTile>
+          <Link2 className="h-4 w-4 text-ink-mute" strokeWidth={1.75} />
+          <IconTile tone="signal" size={46}>
+            <ShieldCheck strokeWidth={1.75} />
+          </IconTile>
+        </span>
+      }
+      footer={
+        pending && request ? (
+          <FlowActions
+            secondary={
+              <Button
+                variant="quiet"
+                size="lg"
+                icon={<Link2 className="h-4 w-4" aria-hidden="true" />}
+                busy={busyKey === "deny"}
+                disabled={busy && busyKey !== "deny"}
+                disabledReason="This is available again when the current request settles."
+                onClick={() => void answer(false)}
+              >
+                Deny
+              </Button>
+            }
+            primary={
+              <Button
+                variant="primary"
+                size="lg"
+                icon={<ShieldCheck className="h-4 w-4" aria-hidden="true" />}
+                busy={busyKey === "approve"}
+                disabled={projectIds.length === 0 || !workspaceId || (busy && busyKey !== "approve")}
+                disabledReason={
+                  projectIds.length === 0
+                    ? "Choose at least one project before this agent can be linked."
+                    : "This is available again when the current request settles."
+                }
+                onClick={() => void answer(true)}
+              >
+                Approve and issue a credential
+              </Button>
+            }
+          />
+        ) : undefined
+      }
+    >
+      <div ref={outcomeRef} tabIndex={-1} className="space-y-3 outline-none empty:hidden [&:not(:empty)]:mb-6">
         {outcome === "approved" && (
           <Callout tone="ok" live="status" title="Approved">
             <p>
@@ -217,7 +264,7 @@ export default function LinkApproval() {
       </div>
 
       {outcome ? null : !code || loadError ? (
-        <Card title="Enter the code from your terminal">
+        <DetailCard title="Enter the code from your terminal">
           <form
             className="flex flex-wrap items-end gap-3"
             onSubmit={(event) => {
@@ -226,7 +273,7 @@ export default function LinkApproval() {
               void load(typed);
             }}
           >
-            <Field label="Code" required help="Eight characters, as shown in your terminal.">
+            <Field label="Code" required help="Eight characters, as shown in your terminal." className="min-w-0 flex-1">
               <Input
                 value={typed}
                 onChange={(e) => setTyped(e.target.value)}
@@ -234,68 +281,61 @@ export default function LinkApproval() {
                 autoComplete="off"
                 spellCheck={false}
                 mono
-                className="w-44"
+                className="w-full max-w-56"
               />
             </Field>
-            <Button type="submit" variant="primary" disabled={typed.trim().length < 8}>
+            <Button type="submit" variant="primary" disabled={typed.trim().length < 8} disabledReason="Enter the eight characters your terminal shows.">
               Check this code
             </Button>
           </form>
-        </Card>
+        </DetailCard>
       ) : !request ? (
         <div className="space-y-4" role="status" aria-label="Checking this code">
           <Skeleton height={20} width="30%" />
           <Skeleton height={260} />
         </div>
       ) : (
-        <div className="space-y-8 pb-16">
-          <Card title="The request">
-            <dl className="grid gap-x-6 gap-y-2 text-[13px] sm:grid-cols-2">
-              <div className="flex flex-wrap gap-2">
-                <dt className="text-ink-faint">Code</dt>
-                <dd className="tnum font-mono text-[15px] tracking-[0.12em] text-ink">
-                  {request.userCode}
-                </dd>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <dt className="text-ink-faint">Program</dt>
-                <dd className="min-w-0 break-all text-ink">
-                  {request.client.name}
-                  {request.client.version ? ` ${request.client.version}` : ""}
-                </dd>
-              </div>
+        <div className="space-y-6">
+          <DetailCard title="The request">
+            <KeyValueList aria-label="What the terminal sent">
+              <KeyValueRow
+                label="Code"
+                value={<span className="tnum font-mono text-[15px] tracking-[0.12em] text-ink">{request.userCode}</span>}
+              />
+              <KeyValueRow
+                label="Program"
+                value={
+                  <span className="break-all text-[14px] font-medium text-ink">
+                    {request.client.name}
+                    {request.client.version ? ` ${request.client.version}` : ""}
+                  </span>
+                }
+              />
               {request.client.label && (
-                <div className="flex flex-wrap gap-2">
-                  <dt className="text-ink-faint">Called itself</dt>
-                  <dd className="min-w-0 break-all text-ink">{request.client.label}</dd>
-                </div>
+                <KeyValueRow
+                  label="Called itself"
+                  value={<span className="break-all text-[14px] font-medium text-ink">{request.client.label}</span>}
+                />
               )}
-              <div className="flex flex-wrap gap-2">
-                <dt className="text-ink-faint">Asked for</dt>
-                <dd className="text-ink">{request.requestedScopes.join(", ") || "read"}</dd>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <dt className="text-ink-faint">Started</dt>
-                <dd className="text-ink" title={fmtDate(request.startedAt)}>
-                  {fmtDate(request.startedAt)}
-                </dd>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <dt className="text-ink-faint">Expires</dt>
-                <dd className="text-ink" title={fmtDate(request.expiresAt)}>
-                  {fmtDate(request.expiresAt)}
-                </dd>
-              </div>
-            </dl>
+              <KeyValueRow label="Asked for" value={request.requestedScopes.join(", ") || "read"} />
+              <KeyValueRow
+                label="Started"
+                value={<span className="text-[14px] font-medium text-ink" title={fmtDate(request.startedAt)}>{fmtDate(request.startedAt)}</span>}
+              />
+              <KeyValueRow
+                label="Expires"
+                value={<span className="text-[14px] font-medium text-ink" title={fmtDate(request.expiresAt)}>{fmtDate(request.expiresAt)}</span>}
+              />
+            </KeyValueList>
             <Callout tone="warn" compact className="mt-4" title="This text is not verified">
               <p>
                 The program supplied its own name, version and label. Nothing checks them. Approve
                 only if this code is the one your own terminal is showing you right now.
               </p>
             </Callout>
-          </Card>
+          </DetailCard>
 
-          <Card title="What this agent may reach">
+          <DetailCard title="What this agent may reach">
             <div className="space-y-6">
               <Field label="Workspace" required help="The agent can act in this workspace only.">
                 <Select
@@ -309,13 +349,13 @@ export default function LinkApproval() {
                     value: w.id,
                     label: `${w.name} · ${w.role}`,
                   }))}
-                  className="max-w-[26rem]"
+                  className="w-full"
                 />
               </Field>
 
               <fieldset className="min-w-0">
-                <legend className="text-[13px] font-medium text-ink">Projects</legend>
-                <p className="mt-0.5 mb-2 text-[12px] text-ink-faint">
+                <legend className={legend}>Projects</legend>
+                <p className={legendHelp}>
                   The agent sees nothing outside what you tick here. At least one is required, and
                   what you tick is recorded as those projects — not as a standing “everything”.
                 </p>
@@ -353,7 +393,7 @@ export default function LinkApproval() {
 
               {projectIds.length > 0 && environments.length > 0 && (
                 <fieldset className="min-w-0">
-                  <legend className="text-[13px] font-medium text-ink">Environments</legend>
+                  <legend className={legend}>Environments</legend>
                   <Checkbox
                     className="mt-1"
                     label="Narrow to specific environments"
@@ -384,13 +424,13 @@ export default function LinkApproval() {
               )}
 
               <fieldset className="min-w-0">
-                <legend className="text-[13px] font-medium text-ink">Permitted operations</legend>
-                <p className="mt-0.5 mb-2 text-[12px] text-ink-faint">
+                <legend className={legend}>Permitted operations</legend>
+                <p className={legendHelp}>
                   Starts as exactly what the program asked for; you can untick, not add. Read is
                   always included. Approving a proposal is still a separate act by a person,
                   whatever is ticked here.
                 </p>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-2">
                   {SCOPES.map((scope) => {
                     const locked = scope === "read";
                     const roleBlocked = viewer && (scope === "write" || scope === "publish");
@@ -454,36 +494,10 @@ export default function LinkApproval() {
                 />
               </Field>
             </div>
-          </Card>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant="primary"
-              icon={<ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />}
-              busy={busyKey === "approve"}
-              disabled={projectIds.length === 0 || !workspaceId || (busy && busyKey !== "approve")}
-              disabledReason={
-                projectIds.length === 0
-                  ? "Choose at least one project before this agent can be linked."
-                  : "This is available again when the current request settles."
-              }
-              onClick={() => void answer(true)}
-            >
-              Approve and issue a credential
-            </Button>
-            <Button
-              variant="quiet"
-              icon={<Link2 className="h-3.5 w-3.5" aria-hidden="true" />}
-              busy={busyKey === "deny"}
-              disabled={busy && busyKey !== "deny"}
-              disabledReason="This is available again when the current request settles."
-              onClick={() => void answer(false)}
-            >
-              Deny
-            </Button>
-          </div>
+          </DetailCard>
         </div>
       )}
+    </FocusedFlow>
     </div>
   );
 }

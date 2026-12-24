@@ -96,12 +96,12 @@ export function OverviewSection({
     >
       <div className="space-y-5">
         <div>
-          <p className="text-[12px] tracking-[0.02em] text-ink-mute uppercase">Private URL</p>
+          <p className="text-[13px] text-ink-mute">Private URL</p>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <span className="font-mono text-[13px] break-all text-ink">{url}</span>
             <CopyButton value={url} what={`the address of ${app.name}`} />
           </div>
-          <p className="mt-1.5 max-w-[70ch] text-[12.5px] text-ink-mute">
+          <p className="mt-1.5 max-w-[70ch] text-[13px] text-ink-mute">
             {state.note} People you invite sign in on this address; they never see this screen.
           </p>
         </div>
@@ -136,7 +136,7 @@ export function OverviewSection({
 
         <dl className="grid gap-4 sm:grid-cols-2">
           <div>
-            <dt className="text-[12px] tracking-[0.02em] text-ink-mute uppercase">Live now</dt>
+            <dt className="text-[13px] text-ink-mute">Live now</dt>
             <dd className="mt-1 text-[13px] text-ink">
               {activeRelease ? (
                 <>
@@ -154,7 +154,7 @@ export function OverviewSection({
             </dd>
           </div>
           <div>
-            <dt className="text-[12px] tracking-[0.02em] text-ink-mute uppercase">
+            <dt className="text-[13px] text-ink-mute">
               Who can publish
             </dt>
             <dd className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -170,7 +170,7 @@ export function OverviewSection({
                 needs app owner
               </Chip>
             </dd>
-            <dd className="mt-1.5 max-w-[46ch] text-[12.5px] text-ink-mute">
+            <dd className="mt-1.5 max-w-[46ch] text-[13px] text-ink-mute">
               Publishing needs both: the editor role in {workspaceName} and the owner role on this
               app.
             </dd>

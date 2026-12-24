@@ -9,13 +9,14 @@
  * app — so nobody has to press a button to find out which one they are missing.
  */
 import { use, useState } from "react";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorNote, errorText, useSafeToasts } from "@/components/screens/shared";
-import { PageHeading } from "@/components/screens/page-heading";
+import { PageLayout } from "@/components/flow/page-layout";
+import { PageHeader } from "@/components/screens/page-header";
 import { SectionNavigation } from "@/components/screens/section-navigation";
+import { DOCUMENT_SCROLL_COLUMN } from "@/app/(product)/account/account-styles";
 import { useShell } from "@/components/shell/shell-context";
 import { AudiencePanel } from "../audience-panel";
 import { HealthPanel } from "../health-panel";
@@ -113,55 +114,53 @@ export default function AppDetailPage({ params }: { params: Promise<{ appId: str
 
   if (detail.error && !payload)
     return (
-      <div className="product-page mx-auto h-full w-full max-w-[820px] overflow-y-auto">
-        <PageHeading title="App" description="This app could not be loaded." />
-        <Card>
-          <ErrorNote error={detail.error} />
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="quiet" onClick={detail.refresh}>
-              Try again
-            </Button>
-            <Link
-              href="/apps"
-              className="inline-flex h-8 items-center rounded-ctl px-2.5 text-[12.5px] text-ink-mute hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
-            >
-              Back to apps
-            </Link>
-          </div>
-        </Card>
+      <div className="h-full overflow-y-auto">
+        <PageLayout width="document">
+          <PageHeader
+            back={{ href: "/apps", label: "Hosted apps" }}
+            title="App"
+            meta="This app could not be loaded."
+          />
+          <Card className="max-w-[696px]">
+            <ErrorNote error={detail.error} />
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <Button variant="quiet" onClick={detail.refresh}>
+                Try again
+              </Button>
+            </div>
+          </Card>
+        </PageLayout>
       </div>
     );
 
   if (!payload || !app)
     return (
-      <div className="product-page mx-auto h-full w-full max-w-[1100px] overflow-y-auto">
-        <div className="space-y-4">
-          <Skeleton height={34} width="40%" />
-          <Skeleton height={14} width="60%" />
-          <Skeleton height={200} />
-          <Skeleton height={260} />
-        </div>
+      <div className="h-full overflow-y-auto">
+        <PageLayout width="document">
+          <div className="space-y-4" role="status" aria-label="Loading this app">
+            <Skeleton height={16} width="12%" />
+            <Skeleton height={34} width="40%" />
+            <Skeleton height={14} width="60%" />
+            <Skeleton height={200} />
+            <Skeleton height={260} />
+          </div>
+        </PageLayout>
       </div>
     );
 
   return (
-    <div className="product-page mx-auto h-full w-full max-w-[1100px] overflow-y-auto">
-      <PageHeading
+    // The section navigation observes its parent as the scroll root, so the
+    // scrolling element carries the document column itself.
+    <div className={DOCUMENT_SCROLL_COLUMN}>
+      <PageHeader
+        back={{ href: "/apps", label: "Hosted apps" }}
         title={app.name}
-        description="Publish new versions, choose who can open it, and watch how it is doing."
-        actions={
-          <Link
-            href="/apps"
-            className="inline-flex h-9 items-center rounded-ctl px-3 text-[13px] text-ink-mute transition-colors hover:bg-inset hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
-          >
-            All apps
-          </Link>
-        }
+        meta="Publish new versions, choose who can open it, and watch how it is doing."
       />
 
       <SectionNavigation sections={SECTIONS} label={`Sections of ${app.name}`} />
 
-      <div className="space-y-10 pb-16">
+      <div className="space-y-10">
         <section id="overview" tabIndex={-1}>
           <OverviewSection
             app={app}

@@ -83,8 +83,8 @@ export function DeleteAccountCard({
       <Card className="border-err/25">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
-            <h3 className="text-[14px] text-ink">Delete your account</h3>
-            <p className="mt-1 max-w-[66ch] text-[12.5px] text-ink-mute">
+            <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-ink">Delete your account</h3>
+            <p className="mt-1 max-w-[66ch] text-[13px] leading-relaxed text-ink-mute">
               Removes your Zenith sign-in and your membership of{" "}
               {workspaceCount === 1 ? "the workspace" : `all ${workspaceCount} workspaces`} you are
               in. Nothing you built is torn down and nobody else loses anything — but you will not
@@ -169,7 +169,7 @@ export function DeleteAccountCard({
             </Callout>
           ) : (
             <label className="block space-y-1.5">
-              <span className="text-[12px] tracking-[0.02em] text-ink-mute uppercase">
+              <span className="text-[13px] font-medium text-ink-mute">
                 Type <span className="font-mono text-ink">{email}</span> to confirm
               </span>
               <Input

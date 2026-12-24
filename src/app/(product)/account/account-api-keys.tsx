@@ -247,7 +247,7 @@ export function RevokeKeyDialog({
         <div className="space-y-3 text-[13px] text-ink">
           <p>
             Revoke <strong className="font-medium">{key.name}</strong>{" "}
-            (<span className="font-mono text-[12.5px]">{key.prefix}</span>)?
+            (<span className="font-mono text-[13px]">{key.prefix}</span>)?
           </p>
           <p className="text-ink-mute">
             Any script or service using this key is refused on its next request. This cannot be
@@ -366,7 +366,7 @@ function CreateKeyDialog({
           <div className="flex items-start gap-2 rounded-card border border-line bg-bg1 px-3 py-2.5">
             <code
               data-testid="api-key-secret"
-              className="min-w-0 flex-1 select-all break-all font-mono text-[12.5px] text-ink"
+              className="min-w-0 flex-1 select-all break-all font-mono text-[13px] text-ink"
             >
               {created.secret}
             </code>

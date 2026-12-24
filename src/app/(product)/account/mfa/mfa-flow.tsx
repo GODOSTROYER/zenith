@@ -7,6 +7,8 @@ import { api } from "@/lib/client/api";
 import { mfaReturnPath } from "@/lib/auth/mfa-navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FlowActions, FocusedFlow } from "@/components/flow/focused-flow";
+import { LINK_BUTTON_PRIMARY, LINK_BUTTON_QUIET, TEXT_LINK } from "../account-styles";
 
 type Factor = { id: string; friendly_name?: string };
 type Enrollment = { id: string; secret: string; qr: string };
@@ -99,40 +101,60 @@ export function MfaFlow({ mode, returnTo }: { mode: "enrol" | "challenge"; retur
     finally { pending.current = false; setBusy(false); }
   }
 
-  return <section aria-labelledby="mfa-title" className="mx-auto max-w-xl space-y-5 p-6">
-    <h1 id="mfa-title" className="app-page-title">{mode === "enrol" ? "Set up an authenticator" : "Verify your authenticator"}</h1>
-    <p>Privileged actions require a second factor. Verification lets you return to the review; you submit the action yourself.</p>
-    {busy && <p role="status">{ready ? "Verifying with the identity provider…" : "Checking your authenticators…"}</p>}
-    {error && <p ref={alertRef} role="alert" tabIndex={-1}>{error}</p>}
-    {success ? <>
-      <h2 ref={successRef} tabIndex={-1}>Authenticator verified</h2>
-      <p>Review the current plan and workspace before submitting your action.</p>
-      <Link className="text-signal underline" href={destination}>Return to review</Link>
-    </> : <>
-      {ready && mode === "enrol" && !enrollment && <>
-        <Button variant="primary" busy={busy} onClick={() => void enrol()}>Set up authenticator</Button>
-        {factors.length > 0 && <p>You already have an authenticator. <Link href={`/account/mfa/challenge?next=${encodeURIComponent(destination)}`} className="text-signal underline">Verify an existing authenticator</Link>.</p>}
-      </>}
-      {enrollment && <>
-        <p>Scan this code in your authenticator app, or enter the setup key manually. Keep the key private.</p>
-        {/* Supabase returns an SVG data URL. Never inject provider markup as HTML. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={enrollment.qr} alt="Authenticator setup QR code. The setup key is also available below." width={220} height={220} />
-        <label htmlFor="mfa-setup-key">Setup key</label>
-        <Input id="mfa-setup-key" readOnly autoComplete="off" value={enrollment.secret} mono className="w-full" />
-        <Button busy={busy} onClick={() => void cancelEnrollment()}>Cancel setup</Button>
-      </>}
-      {ready && mode === "challenge" && factors.length === 0 && <p>No verified authenticator is enrolled. <Link href={`/account/mfa/enrol?next=${encodeURIComponent(destination)}`} className="text-signal underline">Set up an authenticator</Link>.</p>}
-      {ready && (enrollment || (mode === "challenge" && factors.length > 0)) && <form onSubmit={(event) => void verify(event)} className="space-y-3">
-        {!enrollment && <><label htmlFor="mfa-factor">Authenticator</label><select id="mfa-factor" value={factorId} disabled={busy} onChange={(event) => setFactorId(event.target.value)} className="h-9 w-full rounded-ctl border border-line bg-bg1 px-3 text-ink focus-visible:outline-2 focus-visible:outline-signal">
-          {factors.map((factor, index) => <option key={factor.id} value={factor.id}>{factor.friendly_name || `Authenticator ${index + 1}`}</option>)}
-        </select></>}
-        <label htmlFor="mfa-code">Six-digit authenticator code</label>
-        <p id="mfa-code-help">Enter the current code from your authenticator app.</p>
-        <Input ref={codeRef} id="mfa-code" aria-describedby="mfa-code-help" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={code} disabled={busy} onChange={(event) => setCode(event.target.value)} className="w-full" />
-        <Button type="submit" busy={busy} disabled={!/^\d{6}$/.test(code)} disabledReason="Enter the six-digit code from your authenticator." variant="primary">Verify authenticator</Button>
-      </form>}
-    </>}
-    <Link href="/account" className="text-signal underline">Back to account</Link>
-  </section>;
+  const label = "block text-[14px] font-medium text-ink";
+  const help = "text-[13px] leading-relaxed text-ink-mute";
+  const back = <Link href="/account" className={LINK_BUTTON_QUIET}>Back to account</Link>;
+
+  // A focused flow (03): one narrow, left-aligned column under the minimal bar.
+  // The provider's QR code stays an <img>; no icon is drawn here, so the only
+  // SVG this screen could ever hold would be one injected from the provider.
+  return <div className="h-full overflow-y-auto">
+    <FocusedFlow
+      title={mode === "enrol" ? "Set up an authenticator" : "Verify your authenticator"}
+      titleId="mfa-title"
+      subtitle="Privileged actions require a second factor. Verification lets you return to the review; you submit the action yourself."
+      width="narrow"
+      align="start"
+      footer={success
+        ? <FlowActions layout="spread" secondary={back} primary={<Link className={LINK_BUTTON_PRIMARY} href={destination}>Return to review</Link>} />
+        : <FlowActions layout="spread" secondary={back} />}
+    >
+      <section aria-labelledby="mfa-title" className="space-y-5">
+        {busy && <p role="status" className={help}>{ready ? "Verifying with the identity provider…" : "Checking your authenticators…"}</p>}
+        {error && <p ref={alertRef} role="alert" tabIndex={-1} className="rounded-ctl border border-err/25 bg-err-dim px-3 py-2 text-[14px] leading-relaxed text-err outline-none">{error}</p>}
+        {success ? <div className="rounded-card border border-line bg-bg2 p-5">
+          <h2 ref={successRef} tabIndex={-1} className="text-[17px] font-semibold text-ink outline-none">Authenticator verified</h2>
+          <p className={`mt-1 ${help}`}>Review the current plan and workspace before submitting your action.</p>
+        </div> : <>
+          {ready && mode === "enrol" && !enrollment && <>
+            <Button variant="primary" busy={busy} onClick={() => void enrol()}>Set up authenticator</Button>
+            {factors.length > 0 && <p className={help}>You already have an authenticator. <Link href={`/account/mfa/challenge?next=${encodeURIComponent(destination)}`} className={TEXT_LINK}>Verify an existing authenticator</Link>.</p>}
+          </>}
+          {enrollment && <div className="space-y-4">
+            <p className={help}>Scan this code in your authenticator app, or enter the setup key manually. Keep the key private.</p>
+            {/* Supabase returns an SVG data URL. Never inject provider markup as HTML. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={enrollment.qr} alt="Authenticator setup QR code. The setup key is also available below." width={220} height={220} className="rounded-card border border-line" />
+            <div className="space-y-1.5">
+              <label htmlFor="mfa-setup-key" className={label}>Setup key</label>
+              <Input id="mfa-setup-key" readOnly autoComplete="off" value={enrollment.secret} mono className="w-full" />
+            </div>
+            <Button busy={busy} onClick={() => void cancelEnrollment()}>Cancel setup</Button>
+          </div>}
+          {ready && mode === "challenge" && factors.length === 0 && <p className={help}>No verified authenticator is enrolled. <Link href={`/account/mfa/enrol?next=${encodeURIComponent(destination)}`} className={TEXT_LINK}>Set up an authenticator</Link>.</p>}
+          {ready && (enrollment || (mode === "challenge" && factors.length > 0)) && <form onSubmit={(event) => void verify(event)} className="space-y-4">
+            {!enrollment && <div className="space-y-1.5"><label htmlFor="mfa-factor" className={label}>Authenticator</label><select id="mfa-factor" value={factorId} disabled={busy} onChange={(event) => setFactorId(event.target.value)} className="ui-select h-10 w-full rounded-ctl border border-control-line bg-bg2 px-3 text-[14px] text-ink disabled:opacity-60">
+              {factors.map((factor, index) => <option key={factor.id} value={factor.id}>{factor.friendly_name || `Authenticator ${index + 1}`}</option>)}
+            </select></div>}
+            <div className="space-y-1.5">
+              <label htmlFor="mfa-code" className={label}>Six-digit authenticator code</label>
+              <p id="mfa-code-help" className={help}>Enter the current code from your authenticator app.</p>
+              <Input ref={codeRef} id="mfa-code" aria-describedby="mfa-code-help" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={code} disabled={busy} onChange={(event) => setCode(event.target.value)} mono className="w-full" />
+            </div>
+            <Button type="submit" busy={busy} disabled={!/^\d{6}$/.test(code)} disabledReason="Enter the six-digit code from your authenticator." variant="primary">Verify authenticator</Button>
+          </form>}
+        </>}
+      </section>
+    </FocusedFlow>
+  </div>;
 }

@@ -45,10 +45,10 @@ export function AppCard({ app, onOpen, opening = false, openDisabledReason }: Ap
   return (
     <Card className="flex h-full flex-col">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <h3 className="min-w-0 text-[16px] font-medium text-ink">
+        <h3 className="min-w-0 text-[17px] font-semibold leading-6 text-ink">
           <Link
             href={`/apps/${app.id}`}
-            className="rounded-ctl break-words underline decoration-line-strong underline-offset-4 hover:text-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+            className="rounded-ctl break-words underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           >
             {app.name}
           </Link>
@@ -59,16 +59,16 @@ export function AppCard({ app, onOpen, opening = false, openDisabledReason }: Ap
       </div>
 
       <div className="mt-3 min-w-0">
-        <p className="text-[12px] tracking-[0.02em] text-ink-mute uppercase">Private URL</p>
+        <p className="text-[13px] text-ink-mute">Private URL</p>
         <div className="mt-1 flex min-w-0 items-center gap-1">
-          <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-ink" title={url}>
+          <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink" title={url}>
             {url}
           </span>
           <CopyButton value={url} what={`the address of ${app.name}`} />
         </div>
       </div>
 
-      <dl className="mt-4 space-y-1.5 text-[12.5px] text-ink-mute">
+      <dl className="mt-4 space-y-1.5 text-[13px] text-ink-mute">
         <div className="flex flex-wrap items-center gap-x-2">
           <dt className="sr-only">Live release</dt>
           <dd>
@@ -107,7 +107,7 @@ export function AppCard({ app, onOpen, opening = false, openDisabledReason }: Ap
         {job ? (
           <div className="flex flex-wrap items-center gap-x-2">
             <dt className="sr-only">In progress</dt>
-            <dd className="flex items-center gap-2 text-signal">
+            <dd className="flex items-center gap-2 text-signal-text">
               <StatusDot status="running" />
               {job.kind === "publish" ? "Publishing" : job.kind === "rollback" ? "Rolling back" : "Working"}
               {" — "}
@@ -131,7 +131,7 @@ export function AppCard({ app, onOpen, opening = false, openDisabledReason }: Ap
         </Button>
         <Link
           href={`/apps/${app.id}`}
-          className="inline-flex h-8 items-center rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] text-ink transition-colors hover:bg-inset focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
+          className="inline-flex h-8 items-center rounded-ctl border border-control-line bg-bg2 px-2.5 text-[13px] font-semibold text-ink transition-colors hover:border-line-strong hover:bg-inset focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
           Manage
         </Link>

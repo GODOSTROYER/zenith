@@ -48,7 +48,7 @@ const COPY: Record<AuthMode, { title: string; body: string; cta: string }> = {
 /** Placeholder while the client form (it reads the query string) hydrates. */
 export function AuthFormSkeleton() {
   return (
-    <div className="rounded-[12px] border border-line bg-bg1 p-6 sm:p-7" aria-hidden="true">
+    <div className="rounded-card border border-line bg-bg2 p-6 sm:p-8" aria-hidden="true">
       <Skeleton height={26} width="60%" />
       <div className="mt-3">
         <Skeleton height={16} width="80%" />
@@ -72,7 +72,7 @@ function RevealButton({ shown, onToggle }: { shown: boolean; onToggle: () => voi
       aria-pressed={shown}
       aria-label={shown ? "Hide password" : "Show password"}
       title={shown ? "Hide password" : "Show password"}
-      className="-mr-1 grid h-6 w-6 place-items-center rounded-[6px] text-ink-faint transition-colors duration-[120ms] hover:text-ink"
+      className="-mr-1 grid h-7 w-7 place-items-center rounded-ctl text-ink-mute transition-colors duration-[120ms] hover:bg-inset hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus"
     >
       <Icon className="h-3.5 w-3.5" aria-hidden="true" />
     </button>
@@ -256,7 +256,7 @@ export function AuthForm({ mode, waitlistRequired = false }: { mode: AuthMode; w
   return (
     <div className="rounded-card border border-line bg-bg2 p-6 sm:p-8">
       <h1 className="app-page-title">{c.title}</h1>
-      <p className="mt-2 text-[14px] leading-relaxed text-ink-mute">{c.body}</p>
+      <p className="mt-3 text-[15px] leading-relaxed text-ink-mute">{c.body}</p>
 
       {mode === "login" && waitlistRequired && <p className="mt-3 text-[13px] leading-relaxed text-ink-mute">Already have access? Sign in as usual. New here? Use a connected sign-in provider to verify your identity and continue to the waitlist. Access requires approval.</p>}
 
@@ -280,7 +280,7 @@ export function AuthForm({ mode, waitlistRequired = false }: { mode: AuthMode; w
               </OAuthButton>
             ))}
           </div>
-          <div className="mt-5 flex items-center gap-3 text-[12px] text-ink-faint">
+          <div className="mt-5 flex items-center gap-3 text-[13px] text-ink-mute">
             <span aria-hidden className="h-px flex-1 bg-line" />
             or
             <span aria-hidden className="h-px flex-1 bg-line" />
@@ -296,7 +296,7 @@ export function AuthForm({ mode, waitlistRequired = false }: { mode: AuthMode; w
           {done}
           {unconfirmed && resendButton && <div className="mt-3">{resendButton}</div>}
           <div className="mt-3">
-            <Link href={authPageUrl("/login", next)} className="text-signal hover:underline">
+            <Link href={authPageUrl("/login", next)} className="font-semibold text-signal-text underline-offset-4 hover:underline">
               Back to sign in
             </Link>
           </div>
@@ -314,7 +314,7 @@ export function AuthForm({ mode, waitlistRequired = false }: { mode: AuthMode; w
           Open the reset link from your email first. This page can only set a new password while
           that link&apos;s session is active — it expires an hour after it is sent.
           <div className="mt-3">
-            <Link href={authPageUrl("/forgot-password", next)} className="text-signal hover:underline">
+            <Link href={authPageUrl("/forgot-password", next)} className="font-semibold text-signal-text underline-offset-4 hover:underline">
               Send me a new reset link
             </Link>
           </div>
@@ -399,15 +399,15 @@ export function AuthForm({ mode, waitlistRequired = false }: { mode: AuthMode; w
         </form>
       )}
 
-      <div className="mt-5 flex flex-wrap justify-between gap-2 text-[13px] text-ink-faint">
+      <div className="mt-6 flex flex-wrap justify-between gap-2 text-[14px] text-ink-mute">
         {mode === "login" && (
           <>
-            <Link href={authPageUrl("/forgot-password", next)} className="hover:text-ink">
+            <Link href={authPageUrl("/forgot-password", next)} className="underline-offset-4 hover:text-ink hover:underline">
               Forgot password?
             </Link>
             <span>
               New here?{" "}
-              <Link href={waitlistRequired ? authPageUrl("/waitlist", next) : authPageUrl("/signup", next)} className="text-signal hover:underline">
+              <Link href={waitlistRequired ? authPageUrl("/waitlist", next) : authPageUrl("/signup", next)} className="font-semibold text-signal-text underline-offset-4 hover:underline">
                 {waitlistRequired ? "Join the waitlist" : "Create an account"}
               </Link>
             </span>
@@ -416,13 +416,13 @@ export function AuthForm({ mode, waitlistRequired = false }: { mode: AuthMode; w
         {mode === "signup" && (
           <span>
             Already have an account?{" "}
-            <Link href={authPageUrl("/login", next)} className="text-signal hover:underline">
+            <Link href={authPageUrl("/login", next)} className="font-semibold text-signal-text underline-offset-4 hover:underline">
               Sign in
             </Link>
           </span>
         )}
         {(mode === "forgot" || mode === "reset") && (
-          <Link href={authPageUrl("/login", next)} className="hover:text-ink">
+          <Link href={authPageUrl("/login", next)} className="underline-offset-4 hover:text-ink hover:underline">
             Back to sign in
           </Link>
         )}

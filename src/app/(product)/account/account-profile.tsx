@@ -167,7 +167,7 @@ export function EmailCard({ currentEmail }: { currentEmail: string }) {
       <p className="mt-3 max-w-[74ch] text-[12px] text-ink-faint">
         An invite somebody sent to {currentEmail} is an offer to that address and is unaffected by
         this — if you are waiting on one, accept it before you move, or ask them to re-send it to
-        the new address from Settings → Members.
+        the new address from Settings → Team & access.
       </p>
       <NoteLine note={note} />
     </Card>

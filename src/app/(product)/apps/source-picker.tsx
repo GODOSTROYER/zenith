@@ -87,7 +87,7 @@ export function SourcePicker({ value, onChange, disabled = false, className }: S
             />
             <span className="min-w-0">
               <span className="block text-[13px] font-medium text-ink">{option.title}</span>
-              <span className="mt-1 block max-w-[70ch] text-[12.5px] leading-relaxed text-ink-mute">
+              <span className="mt-1 block max-w-[70ch] text-[13px] leading-relaxed text-ink-mute">
                 {option.body}
               </span>
             </span>
@@ -116,12 +116,12 @@ export function SourcePicker({ value, onChange, disabled = false, className }: S
             <FileArchive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             Your own app, as a .tar.gz
           </span>
-          <span className="mt-1 block max-w-[70ch] text-[12.5px] leading-relaxed text-ink-mute">
+          <span className="mt-1 block max-w-[70ch] text-[13px] leading-relaxed text-ink-mute">
             A React app built with Vite. Zenith builds it with its own pinned toolchain — React{" "}
             {RECIPE_V1.react}, Vite {RECIPE_V1.vite} — so the archive never brings a build of its own
             and nothing inside it is ever run to build it.
           </span>
-          <span className="mt-2 block max-w-[70ch] text-[12.5px] leading-relaxed text-ink-mute">
+          <span className="mt-2 block max-w-[70ch] text-[13px] leading-relaxed text-ink-mute">
             Send <span className="font-mono">index.html</span>,{" "}
             <span className="font-mono">package.json</span>,{" "}
             <span className="font-mono">zenith.app.json</span> and the{" "}
@@ -137,14 +137,14 @@ export function SourcePicker({ value, onChange, disabled = false, className }: S
             type="file"
             accept=".tar.gz,.tgz,application/gzip,application/x-gzip"
             aria-label="Choose a .tar.gz archive"
-            className="mt-3 block w-full text-[12.5px] text-ink-mute file:mr-3 file:rounded-ctl file:border file:border-control-line file:bg-bg2 file:px-2.5 file:py-1.5 file:text-[12.5px] file:text-ink hover:file:bg-bg3"
+            className="mt-3 block w-full text-[13px] text-ink-mute file:mr-3 file:rounded-ctl file:border file:border-control-line file:bg-bg2 file:px-2.5 file:py-1.5 file:text-[13px] file:text-ink hover:file:bg-inset"
             onChange={(event) => {
               const chosen = event.target.files?.[0];
               onChange(chosen ? { kind: "tarball", file: chosen } : null);
             }}
           />
           {file && !problem && (
-            <span className="mt-2 block text-[12.5px] text-ink">
+            <span className="mt-2 block text-[13px] text-ink">
               {file.name} · {fmtBytes(file.size)}
             </span>
           )}

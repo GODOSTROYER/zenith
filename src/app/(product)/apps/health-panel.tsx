@@ -81,7 +81,7 @@ export function HealthPanel({ health, loading, error, onRetry, className }: Heal
             measured
           </Chip>
         )}
-        <span className="text-[12.5px] text-ink-mute">
+        <span className="text-[13px] text-ink-mute">
           <TimeAgo iso={health.checkedAt} prefix="checked" />
         </span>
         {onRetry && (
@@ -91,7 +91,7 @@ export function HealthPanel({ health, loading, error, onRetry, className }: Heal
         )}
       </div>
 
-      <p className="mt-2 max-w-[70ch] text-[12.5px] leading-relaxed text-ink-mute">
+      <p className="mt-2 max-w-[70ch] text-[13px] leading-relaxed text-ink-mute">
         {health.release ? (
           <>
             These checks ran against release {health.release.number} (build fingerprint{" "}
@@ -118,7 +118,7 @@ export function HealthPanel({ health, loading, error, onRetry, className }: Heal
               <StatusDot status={check.ok ? "ok" : "err"} className="mt-1.5" />
               <div className="min-w-0">
                 <p className="text-[13px] text-ink">{checkTitle(check.id)}</p>
-                <p className="mt-0.5 max-w-[70ch] text-[12.5px] leading-relaxed text-ink-mute">
+                <p className="mt-0.5 max-w-[70ch] text-[13px] leading-relaxed text-ink-mute">
                   {check.detail}
                 </p>
               </div>
@@ -129,7 +129,7 @@ export function HealthPanel({ health, loading, error, onRetry, className }: Heal
 
       {events && (
         <div className="mt-5 border-t border-line pt-4">
-          <p className="text-[12px] tracking-[0.02em] text-ink-mute uppercase">
+          <p className="text-[13px] text-ink-mute">
             What the app recorded
           </p>
           <p className="mt-1 text-[13px] text-ink">
@@ -145,7 +145,7 @@ export function HealthPanel({ health, loading, error, onRetry, className }: Heal
             )}
           </p>
           {events.total > 0 && (
-            <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[12.5px] text-ink-mute">
+            <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-ink-mute">
               {COUNTS.map(({ key, label }) => (
                 <li key={key}>
                   <span className="tnum text-ink">{fmtCount(events[key])}</span> {label}

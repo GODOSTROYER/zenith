@@ -76,7 +76,7 @@ export function ExportSection({
               Export JSON
             </Button>
             {exportDisabledReason ? (
-              <span className="max-w-[60ch] text-[12.5px] text-ink-mute">
+              <span className="max-w-[60ch] text-[13px] text-ink-mute">
                 {exportDisabledReason}
               </span>
             ) : null}
@@ -84,7 +84,7 @@ export function ExportSection({
         </div>
 
         <div className="border-t border-line pt-4">
-          <p className="text-[12px] tracking-[0.02em] text-ink-mute uppercase">Last backup</p>
+          <p className="text-[13px] text-ink-mute">Last backup</p>
           <p className="mt-1 text-[13px] text-ink">
             {lastBackupAt ? (
               <TimeAgo iso={lastBackupAt} />

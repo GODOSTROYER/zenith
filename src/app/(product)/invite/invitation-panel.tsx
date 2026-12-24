@@ -6,11 +6,16 @@ import { useRouter } from "next/navigation";
 import { useShell } from "@/components/shell/shell-context";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
-import { Card } from "@/components/ui/card";
+import { Mail } from "lucide-react";
+import { DetailCard } from "@/components/flow/detail-card";
+import { FocusedFlow } from "@/components/flow/focused-flow";
+import { IconTile } from "@/components/ui/icon-tile";
+import { KeyValueList, KeyValueRow } from "@/components/ui/key-value";
 import { api, ApiError, useJson } from "@/lib/client/api";
 import type { Invite } from "@/lib/domain/types";
 import { fmtDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
+import { TEXT_LINK } from "@/app/(product)/account/account-styles";
 
 interface WorkspaceInvitation extends Invite {
   workspaceName: string;
@@ -69,7 +74,7 @@ function AuthenticatorRequired({ step }: { step: AuthenticatorStep }) {
   const next = encodeURIComponent(step.next);
   const enrol = `/account/mfa/enrol?next=${next}`;
   const challenge = `/account/mfa/challenge?next=${next}`;
-  const link = "text-[13px] text-signal underline underline-offset-4";
+  const link = TEXT_LINK;
   if (step.hasFactor)
     return (
       <Callout tone="warn" title={`Verify your authenticator to join ${step.workspaceName}`}>
@@ -146,18 +151,22 @@ export function InvitationPanel({ inviteId }: { inviteId: string | null }) {
   }
 
   return (
-    <div className="product-page mx-auto h-full w-full max-w-[720px] overflow-y-auto">
-      <header className="app-page-heading">
-        <div className="min-w-0">
-          <h1 className="app-page-title">{inviteId ? "Workspace invitation" : "Workspace invitations"}</h1>
-          <p className="mt-2 text-[14px] leading-relaxed text-ink-mute">
-            Join a workspace with the access its admin has offered you.
-          </p>
-          {email ? <p className="mt-2 break-all text-[13px] text-ink-mute">Signed in as <span className="text-ink">{email}</span>.</p> : null}
-        </div>
-      </header>
-
-      <div className="space-y-4 pb-16">
+    <div className="h-full overflow-y-auto">
+    <FocusedFlow
+      title={inviteId ? "Workspace invitation" : "Workspace invitations"}
+      subtitle={
+        <>
+          Join a workspace with the access its admin has offered you.
+          {email ? <span className="mt-2 block break-all text-[14px]">Signed in as <span className="text-ink">{email}</span>.</span> : null}
+        </>
+      }
+      illustration={
+        <IconTile tone="signal" size={46}>
+          <Mail aria-hidden="true" strokeWidth={1.75} />
+        </IconTile>
+      }
+    >
+      <div className="space-y-4">
         {authenticator ? <AuthenticatorRequired step={authenticator} /> : null}
 
         {acceptError ? (
@@ -193,33 +202,26 @@ export function InvitationPanel({ inviteId }: { inviteId: string | null }) {
                   <Button type="submit">Sign out to use another email</Button>
                 </form>
               ) : null}
-              {inviteId ? <Link href="/invite" className="text-[13px] text-signal underline underline-offset-4">View my pending invitations</Link> : null}
-              {shell.boot?.workspace ? <Link href="/overview" className="text-[13px] text-signal underline underline-offset-4">Go to workspace</Link> : null}
+              {inviteId ? <Link href="/invite" className={TEXT_LINK}>View my pending invitations</Link> : null}
+              {shell.boot?.workspace ? <Link href="/overview" className={TEXT_LINK}>Go to workspace</Link> : null}
             </div>
           </Callout>
         ) : visible.map((invite) => {
           const reason = unavailableReason(invite);
           return (
-            <Card key={invite.id} title={invite.workspaceName} subtitle="You have been invited to join this workspace.">
-              <dl className="space-y-3 text-[13px]">
-                <div>
-                  <dt className="text-ink-faint">Invited email</dt>
-                  <dd className="mt-1 break-all text-ink">{invite.email}</dd>
-                </div>
-                <div>
-                  <dt className="text-ink-faint">Your role</dt>
-                  <dd className="mt-1 text-ink"><span className="capitalize">{invite.role}</span> · {ROLE_HELP[invite.role]}</dd>
-                </div>
+            <DetailCard key={invite.id} title={invite.workspaceName} subtitle="You have been invited to join this workspace.">
+              <KeyValueList aria-label={`Invitation to ${invite.workspaceName}`}>
+                <KeyValueRow label="Invited email" value={<span className="break-all text-[14px] font-medium text-ink">{invite.email}</span>} />
+                <KeyValueRow label="Your role" value={<span className="text-[14px] font-medium text-ink capitalize">{invite.role}</span>} />
                 {invite.expiresAt ? (
-                  <div>
-                    <dt className="text-ink-faint">Expires</dt>
-                    <dd className="mt-1 text-ink"><time dateTime={invite.expiresAt}>{fmtDate(invite.expiresAt)}</time></dd>
-                  </div>
+                  <KeyValueRow label="Expires" value={<time dateTime={invite.expiresAt} className="text-[14px] font-medium text-ink">{fmtDate(invite.expiresAt)}</time>} />
                 ) : null}
-              </dl>
+              </KeyValueList>
+              <p className="mt-2 text-[13px] leading-relaxed text-ink-mute">{ROLE_HELP[invite.role]}</p>
               {reason ? <Callout tone="warn" compact className="mt-4">{reason}</Callout> : null}
               <Button
                 variant="primary"
+                block
                 className="mt-5"
                 aria-label={`Accept invitation to ${invite.workspaceName}`}
                 busy={accepting === invite.id}
@@ -229,11 +231,12 @@ export function InvitationPanel({ inviteId }: { inviteId: string | null }) {
               >
                 Accept invitation
               </Button>
-              <p className="mt-3 text-[12.5px] text-ink-mute">Accepting opens {invite.workspaceName} as your active workspace.</p>
-            </Card>
+              <p className="mt-3 text-[13px] text-ink-mute">Accepting opens {invite.workspaceName} as your active workspace.</p>
+            </DetailCard>
           );
         })}
       </div>
+    </FocusedFlow>
     </div>
   );
 }

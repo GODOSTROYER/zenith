@@ -13,8 +13,11 @@ import { Card } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ErrorNote, useSafeToasts } from "@/components/screens/shared";
-import { PageHeading } from "@/components/screens/page-heading";
+import { PageLayout } from "@/components/flow/page-layout";
+import { PageHeader } from "@/components/screens/page-header";
 import { useShell } from "@/components/shell/shell-context";
+import { LINK_BUTTON_QUIET } from "@/app/(product)/account/account-styles";
+import { createNeedsRole } from "../gating";
 import { SLUG_RULE, deriveSlug, slugProblem } from "../slug";
 import { createHostedApp, domainHint, useHostedApps } from "@/lib/client/hosted";
 
@@ -39,7 +42,7 @@ export default function NewAppPage() {
 
   const viewerOnly = boot?.role === "viewer";
   const createReason = viewerOnly
-    ? `Creating an app needs the editor role in ${boot?.workspace.name ?? "this workspace"} and you are viewer. Ask a workspace admin to raise your role in Settings → Members.`
+    ? createNeedsRole(boot?.workspace.name)
     : !trimmedName
       ? "Give the app a name first."
       : problem;
@@ -62,13 +65,15 @@ export default function NewAppPage() {
   };
 
   return (
-    <div className="product-page mx-auto h-full w-full max-w-[760px] overflow-y-auto">
-      <PageHeading
+    <div className="h-full overflow-y-auto">
+    <PageLayout width="document">
+      <PageHeader
+        back={{ href: "/apps", label: "Hosted apps" }}
         title="New app"
-        description="One published frontend, with its own address and its own invited audience."
+        meta="One published frontend, with its own address and its own invited audience."
       />
 
-      <Card>
+      <Card className="max-w-[696px]">
         <form
           className="space-y-5"
           onSubmit={(event) => {
@@ -108,19 +113,19 @@ export default function NewAppPage() {
             />
           </Field>
 
-          <div className="rounded-card border border-line bg-bg1 px-4 py-3">
-            <p className="text-[12px] tracking-[0.02em] text-ink-mute uppercase">Its address</p>
+          <div className="rounded-card border border-line bg-inset px-4 py-3">
+            <p className="text-[13px] font-medium text-ink-mute">Its address</p>
             {domain ? (
               <p className="mt-1 font-mono text-[13px] break-all text-ink">
                 {scheme}://{effectiveSlug || "your-app"}.{domain}/
               </p>
             ) : (
-              <p className="mt-1 text-[12.5px] text-ink-mute">
+              <p className="mt-1 text-[13px] text-ink-mute">
                 This install has not published an app yet, so this screen cannot show the domain
                 they sit under. The full address appears on the app&apos;s own page once it exists.
               </p>
             )}
-            <p className="mt-1.5 max-w-[70ch] text-[12.5px] text-ink-mute">
+            <p className="mt-1.5 max-w-[70ch] text-[13px] text-ink-mute">
               Only people you invite can open it. Nothing answers on this address until you publish a
               version.
             </p>
@@ -144,7 +149,7 @@ export default function NewAppPage() {
 
           {error ? <ErrorNote error={error} /> : null}
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
             <Button
               type="submit"
               variant="primary"
@@ -154,15 +159,13 @@ export default function NewAppPage() {
             >
               Create app
             </Button>
-            <Link
-              href="/apps"
-              className="inline-flex h-9 items-center rounded-ctl px-3 text-[13px] text-ink-mute transition-colors hover:bg-inset hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
-            >
+            <Link href="/apps" className={LINK_BUTTON_QUIET}>
               Cancel
             </Link>
           </div>
         </form>
       </Card>
+    </PageLayout>
     </div>
   );
 }

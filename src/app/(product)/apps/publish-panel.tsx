@@ -135,7 +135,7 @@ export function PublishPanel({
             Publish
           </Button>
           {publishReason && !busy ? (
-            <span className="max-w-[60ch] text-[12.5px] text-ink-mute">{publishReason}</span>
+            <span className="max-w-[60ch] text-[13px] text-ink-mute">{publishReason}</span>
           ) : null}
         </div>
       </div>

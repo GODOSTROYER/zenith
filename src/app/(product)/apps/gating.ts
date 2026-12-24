@@ -32,6 +32,16 @@ export interface GateInput {
 
 const canEdit = (role: WorkspaceRole): boolean => role === "admin" || role === "editor";
 
+/**
+ * Where a workspace admin changes someone's role. Role names stay the
+ * permission names (`editor`, `viewer`) the role chips and the server use.
+ */
+const ROLE_FIX = "Ask a workspace admin to raise your role in Settings → Team & access.";
+
+/** Why a workspace viewer cannot create an app (the list and the create screen say the same). */
+export const createNeedsRole = (workspaceName = "this workspace"): string =>
+  `Creating an app needs the editor role in ${workspaceName} and you are viewer. ${ROLE_FIX}`;
+
 /** App state and the two roles — everything that is about the person, not the machine. */
 function accessReason(input: GateInput): string | undefined {
   if (input.appState === "suspended")
@@ -40,7 +50,7 @@ function accessReason(input: GateInput): string | undefined {
     return `${input.appName} is in recovery. Publishing is closed until an operator finishes the check.`;
   if (input.appState === "deleted") return `${input.appName} has been deleted.`;
   if (!canEdit(input.workspaceRole))
-    return `Publishing needs the editor role in ${input.workspaceName} and you are ${input.workspaceRole ?? "not signed in"}. Ask a workspace admin to raise your role in Settings → Members.`;
+    return `Publishing needs the editor role in ${input.workspaceName} and you are ${input.workspaceRole ?? "not signed in"}. ${ROLE_FIX}`;
   if (!input.isOwner)
     return `Publishing needs the owner role on ${input.appName}. Ask an owner to publish, or to make you an owner in Audience.`;
   return undefined;

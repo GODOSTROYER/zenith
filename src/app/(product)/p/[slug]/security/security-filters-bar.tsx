@@ -81,8 +81,8 @@ export function FiltersBar({
           { value: "all", label: `All ${open.length}`, title: "Every open finding" },
           ...SEVERITY_ORDER.map((s) => ({
             value: s,
-            label: `${s} ${open.filter((f) => f.severity === s).length}`,
-            title: `${s} severity only`,
+            label: `${s[0].toUpperCase()}${s.slice(1)} ${open.filter((f) => f.severity === s).length}`,
+            title: `${s[0].toUpperCase()}${s.slice(1)} severity only`,
           })),
         ]}
       />

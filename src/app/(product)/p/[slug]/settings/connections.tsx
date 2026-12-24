@@ -175,7 +175,7 @@ function ConnectionCard({
         <span className="flex flex-wrap items-center gap-2.5">
           <StatusDot status={CONN_DOT[connection.status]} label={connection.status} />
           <span className="break-words">{connection.label}</span>
-          <span className="text-[12px] font-normal text-ink-mute">{connection.status}</span>
+          <span className="text-[12px] font-normal text-ink-mute">{connection.status[0].toUpperCase() + connection.status.slice(1)}</span>
         </span>
       }
       subtitle={

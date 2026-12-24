@@ -58,7 +58,7 @@ export function DismissDialog({ finding, scope, onClose, onDone }: DismissDialog
     >
       <div className="space-y-3">
         <p className="text-[13px] text-ink-mute">
-          Dismissing changes nothing about the system. The finding moves to History with the reason
+          Dismissing changes nothing about the system. The finding moves to Decision history with the reason
           below, which is permanent — reopening it later does not erase this.
         </p>
         {finding?.severity === "high" && (
@@ -67,7 +67,7 @@ export function DismissDialog({ finding, scope, onClose, onDone }: DismissDialog
           </Callout>
         )}
         <label className="block space-y-1.5">
-          <span className="text-[12px] tracking-[0.02em] text-ink-mute uppercase">Reason</span>
+          <span className="text-[13px] font-medium text-ink">Reason</span>
           <Input
             value={reason}
             onChange={(e) => setReason(e.target.value)}

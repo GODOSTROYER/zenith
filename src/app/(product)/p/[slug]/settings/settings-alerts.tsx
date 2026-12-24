@@ -127,7 +127,7 @@ export function AlertChannelsSection({
 
       <Card
         title={`${channels.length} delivery channel${channels.length === 1 ? "" : "s"}`}
-        subtitle="Workspace-wide. A rule with no channels of its own delivers to every enabled one here; alerts are recorded and shown in Observe either way."
+        subtitle="Workspace-wide. A rule with no channels of its own delivers to every enabled one here; alerts are recorded and shown under Overview → Alerts either way."
         padded={false}
         actions={
           <Button
@@ -151,7 +151,7 @@ export function AlertChannelsSection({
             <EmptyState
               icon={<Radio className="h-5 w-5" />}
               title="No delivery channels"
-              body="Alerts are recorded and shown under Observe → Alerts, and nowhere else: if nobody opens Zenith, nobody is told. A channel sends each alert — and each one that closes — to a webhook, a Slack channel or an email address. There is no paging and no on-call rotation."
+              body="Alerts are recorded and shown under Overview → Alerts, and nowhere else: if nobody opens Zenith, nobody is told. A channel sends each alert — and each one that closes — to a webhook, a Slack channel or an email address. There is no paging and no on-call rotation."
               action={
                 <Button
                   size="sm"

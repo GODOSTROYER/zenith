@@ -17,6 +17,9 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Callout } from "@/components/ui/callout";
+import { StatTile, StatTileGroup } from "@/components/ui/stat-tile";
+import { PageLayout } from "@/components/flow/page-layout";
+import { PageHeader } from "@/components/screens/page-header";
 import { useSelectedEnv } from "@/components/screens/project-data";
 import { useShell } from "@/components/shell/shell-context";
 import { downloadFile } from "@/components/screens/download-file";
@@ -29,7 +32,6 @@ import { FiltersBar } from "./security-filters-bar";
 import { HistorySection } from "./history-section";
 import { PendingSection } from "./pending-section";
 import { useFixPlans } from "./use-fix-plans";
-import { PageHeading } from "@/components/screens/page-heading";
 import { FindingDetail } from "./finding-detail";
 import {
   excludedNote,
@@ -42,6 +44,9 @@ import {
   type Filters,
   type SortKey,
 } from "./rows";
+
+/** Tiles sit on the page column's edge, with a gutter only after a divider (as on Overview). */
+const TILE = "!pl-0 !pr-4 max-sm:[&:nth-child(even)]:!pl-4 sm:[&:not(:first-child)]:!pl-6";
 
 export default function SecurityPage() {
   const { data, env, projectId, slug, refresh } = useSelectedEnv();
@@ -96,9 +101,17 @@ export default function SecurityPage() {
 
   if (!data)
     return (
-      <div className="space-y-3 p-6">
-        <Skeleton height={20} width="30%" />
-        <Skeleton height={220} />
+      <div className="h-full overflow-y-auto">
+        <PageLayout width="view">
+          <div className="space-y-4" aria-busy="true" aria-label="Loading security findings">
+            <Skeleton height={36} width="10rem" />
+            <Skeleton height={18} width="22rem" />
+            <div className="space-y-4 pt-6">
+              <Skeleton height={98} />
+              <Skeleton height={220} />
+            </div>
+          </div>
+        </PageLayout>
       </div>
     );
 
@@ -120,23 +133,34 @@ export default function SecurityPage() {
     <FindingEnvChip finding={f} envById={envById} selectedEnvId={env?.id} />
   );
 
+  const highCount = open.filter((finding) => finding.severity === "high").length;
+
   return (
-    <div className="product-page mx-auto h-full w-full max-w-[1320px] space-y-6 overflow-y-auto">
-      <PageHeading title="Security" description="Review the system’s exposure. Preview a fix, record a decision, and follow the change into its environment." />
-      <dl className="grid grid-cols-2 divide-x divide-line border-y border-line sm:grid-cols-4">
-        {[
-          { label: "Open findings", value: open.length, detail: "Across this project", tone: "text-ink" },
-          { label: "High severity", value: open.filter((finding) => finding.severity === "high").length, detail: "Prioritize for review", tone: "text-err" },
-          { label: "Awaiting deployment", value: pending.length, detail: "Working copy changed", tone: "text-warn" },
-          { label: "Recorded decisions", value: history.length, detail: "Resolved or dismissed", tone: "text-ink" },
-        ].map((item) => (
-          <div key={item.label} className="px-4 py-4 first:pl-0 sm:py-5">
-            <dt className="text-[12px] font-medium text-ink-mute">{item.label}</dt>
-            <dd className={`mt-2 font-mono text-[28px] leading-none tnum ${item.tone}`}>{item.value}</dd>
-            <p className="mt-2 text-[12px] text-ink-faint">{item.detail}</p>
-          </div>
-        ))}
-      </dl>
+    <div className="h-full overflow-y-auto">
+    <PageLayout width="view" className="space-y-8">
+      <PageHeader
+        title="Security"
+        meta={[
+          "Working-copy assessment",
+          `${open.length} open finding${open.length === 1 ? "" : "s"}`,
+        ]}
+      />
+      <StatTileGroup label="Security summary" columns={4} className="border-y border-line">
+        <StatTile className={TILE} label="Open findings" value={open.length} meta="Across this project" />
+        <StatTile
+          className={TILE}
+          label="High severity"
+          value={<span className={highCount > 0 ? "text-err" : undefined}>{highCount}</span>}
+          meta="Prioritize for review"
+        />
+        <StatTile
+          className={TILE}
+          label="Awaiting deployment"
+          value={<span className={pending.length > 0 ? "text-warn" : undefined}>{pending.length}</span>}
+          meta="Working copy changed"
+        />
+        <StatTile className={TILE} label="Recorded decisions" value={history.length} meta="Resolved or dismissed" />
+      </StatTileGroup>
       {!canEdit && (
         <Callout tone="info" icon={<LockKeyhole className="h-4 w-4" />}>
           You have read-only access. Inspect findings and export this report; ask a workspace editor or admin to apply fixes or record dismissals.
@@ -146,7 +170,7 @@ export default function SecurityPage() {
         <div className="rounded-card border border-ok/30 bg-ok-dim">
           <EmptyState
             icon={<ShieldCheck className="h-5 w-5 text-ok" />}
-            title="No open findings."
+            title="No open findings"
             body={
               pending.length > 0
                 ? `The scanner has nothing outstanding in the working copy, but ${pending.length} fix${pending.length === 1 ? " is" : "es are"} still waiting on a deploy — see below.`
@@ -251,7 +275,6 @@ export default function SecurityPage() {
         finding={selected}
         row={selected ? planOf.get(selected.id) : undefined}
         environment={selected?.environmentId ? envById.get(selected.environmentId) : undefined}
-        slug={slug}
         onClose={() => setSelectedId(null)}
       />
 
@@ -310,6 +333,7 @@ export default function SecurityPage() {
           refresh();
         }}
       />
+    </PageLayout>
     </div>
   );
 }

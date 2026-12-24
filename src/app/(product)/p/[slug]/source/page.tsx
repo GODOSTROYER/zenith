@@ -1,6 +1,7 @@
 "use client";
 /**
- * Source — the system as code.
+ * Manifest source — the system as code (the "Manifest" entry in the project
+ * More menu, and the "Edit" target of the Application manifest screen).
  *
  * The manifest is the one model: what you read here is exactly what the map
  * draws and what a deploy snapshots. Save validates, previews the resulting
@@ -11,9 +12,12 @@ import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { Chip } from "@/components/ui/chip";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Tabs } from "@/components/ui/tabs";
-import { PageHeading } from "@/components/screens/page-heading";
+import { PageLayout } from "@/components/flow/page-layout";
+import { PageHeader } from "@/components/screens/page-header";
 import { useSelectedEnv } from "@/components/screens/project-data";
+import { useProjectHref } from "@/components/shell/use-project-href";
 import { DeployedTab } from "./deployed-tab";
 import { WorkingTab } from "./working-tab";
 
@@ -22,7 +26,8 @@ const ExportPanel = dynamic(() => import("@/components/screens/export-panel").th
 });
 
 export default function SourcePage() {
-  const { data, env, projectId, slug, refresh } = useSelectedEnv();
+  const { data, env, projectId, refresh } = useSelectedEnv();
+  const href = useProjectHref();
   const [tab, setTab] = useState("working");
   const [dirty, setDirty] = useState(false);
 
@@ -34,9 +39,16 @@ export default function SourcePage() {
 
   if (!data || !working)
     return (
-      <div className="space-y-3 p-6">
-        <Skeleton height={20} width="30%" />
-        <Skeleton height={280} />
+      <div className="h-full overflow-y-auto">
+        <PageLayout width="view">
+          <div className="space-y-4" aria-busy="true" aria-label="Loading the manifest">
+            <Skeleton height={36} width="12rem" />
+            <Skeleton height={18} width="20rem" />
+            <div className="pt-6">
+              <Skeleton height={320} />
+            </div>
+          </div>
+        </PageLayout>
       </div>
     );
 
@@ -49,9 +61,25 @@ export default function SourcePage() {
       ? "Deployed"
       : "Deployed (none)";
 
+  const deployedNote = deployedMeta
+    ? `r${deployedMeta.number} live in ${env?.name ?? "this environment"}`
+    : env?.deployedRevisionId
+      ? `Deployed in ${env.name}`
+      : `${env?.name ?? "This environment"} not deployed yet`;
+
   return (
-    <div className="product-page h-full w-full overflow-y-auto">
-      <PageHeading title="Infrastructure" description="Your infrastructure manifest. Edit the working definition, inspect a deployed snapshot, or export it." actions={<Chip tone={dirty ? "warn" : "neutral"}>{dirty ? "Unsaved changes" : "Working copy saved"}</Chip>} />
+    <div className="h-full overflow-y-auto">
+    <PageLayout width="view">
+      <PageHeader
+        back={{ href: href("plan/manifest"), label: "Application manifest" }}
+        title="Manifest"
+        status={
+          <StatusBadge variant={dirty ? "pill" : "soft"} tone={dirty ? "warn" : "idle"}>
+            {dirty ? "Unsaved changes" : "Working copy saved"}
+          </StatusBadge>
+        }
+        meta={["zenith.manifest.json", deployedNote]}
+      />
       <Tabs
         value={tab}
         onChange={setTab}
@@ -59,7 +87,7 @@ export default function SourcePage() {
           {
             value: "working",
             label: "Working copy",
-            badge: dirty ? <Chip tone="warn">unsaved</Chip> : undefined,
+            badge: dirty ? <Chip tone="warn">Unsaved</Chip> : undefined,
           },
           { value: "deployed", label: deployedLabel },
           { value: "export", label: "Export" },
@@ -79,7 +107,6 @@ export default function SourcePage() {
             manifest={working}
             manifestHash={data.manifestHash}
             projectId={projectId}
-            slug={slug}
             onDirtyChange={setDirty}
             refresh={refresh}
           />
@@ -102,6 +129,7 @@ export default function SourcePage() {
           />
         )}
       </div>
+    </PageLayout>
     </div>
   );
 }

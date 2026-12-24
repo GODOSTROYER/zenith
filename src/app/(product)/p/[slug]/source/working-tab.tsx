@@ -23,12 +23,13 @@ import { Kbd } from "@/components/ui/kbd";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useExternalValue } from "@/components/ui/use-external-value";
 import { useAsync } from "@/components/screens/use-async";
+import { useProjectHref } from "@/components/shell/use-project-href";
 import { EditorBoundary } from "@/components/screens/editor-boundary";
 import { ActionConfirm, ChangeRow, ErrorNote } from "@/components/screens/shared";
 import { describeJsonError, type JsonErrorSite } from "./json-error";
 
 const SAVE_NOTE =
-  "Review validates your source and estimates its changes before saving the working copy. Deploy separately from the System map.";
+  "Review validates your source and estimates its changes before saving the working copy. Deploy separately from the canvas.";
 
 /** Idle time before the editor checks the document on its own. */
 const VALIDATE_DEBOUNCE_MS = 400;
@@ -60,7 +61,6 @@ export function WorkingTab({
   manifest,
   manifestHash,
   projectId,
-  slug,
   onDirtyChange,
   refresh,
 }: {
@@ -70,7 +70,6 @@ export function WorkingTab({
   /** concurrency token for `json` — travels with it, never apart from it */
   manifestHash: string;
   projectId: string;
-  slug: string;
   onDirtyChange: (dirty: boolean) => void;
   refresh: () => void;
 }) {
@@ -375,7 +374,7 @@ export function WorkingTab({
               </div>
             )}
 
-            {parse.kind === "ok" && <IssueList issues={parse.issues} slug={slug} />}
+            {parse.kind === "ok" && <IssueList issues={parse.issues} />}
 
             {changeset && (
               <Card
@@ -552,7 +551,8 @@ function GoToLine({
   );
 }
 
-function IssueList({ issues, slug }: { issues: ValidationIssue[]; slug: string }) {
+function IssueList({ issues }: { issues: ValidationIssue[] }) {
+  const href = useProjectHref();
   if (issues.length === 0)
     return (
       <Callout tone="ok">Valid manifest — schema and structure both check out.</Callout>
@@ -573,16 +573,16 @@ function IssueList({ issues, slug }: { issues: ValidationIssue[]; slug: string }
               {i.fix && <p className="mt-0.5 text-[12.5px] text-ink-mute">{i.fix}</p>}
               {i.nodeId && (
                 <Link
-                  href={`/p/${slug}?select=${encodeURIComponent(i.nodeId)}`}
-                  className="mt-0.5 inline-block font-mono text-[11.5px] text-signal hover:underline"
-                  title="Open this node on the System map"
+                  href={href("", { select: i.nodeId })}
+                  className="mt-0.5 inline-block font-mono text-[11.5px] text-signal-text hover:underline"
+                  title="Open this node on the canvas"
                 >
-                  {i.nodeId} — show on map
+                  {i.nodeId} — show on canvas
                 </Link>
               )}
             </div>
             <Chip tone={i.level === "error" ? "err" : "warn"} className="ml-auto shrink-0">
-              {i.level}
+              {i.level === "error" ? "Error" : "Warning"}
             </Chip>
           </li>
         ))}

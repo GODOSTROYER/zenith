@@ -1,90 +1,48 @@
+/* Project settings: the page owns its scroll region; the section list sits
+   beside the content on desktop and becomes a sticky scroller on phones. */
 .page {
   height: 100%;
   width: 100%;
   min-width: 0;
   overflow-y: auto;
-  scrollbar-gutter: stable;
-}
-
-.inner {
-  width: 100%;
-  max-width: 1320px;
-  margin-inline: auto;
 }
 
 .layout {
   display: grid;
-  grid-template-columns: 176px minmax(0, 1fr);
+  grid-template-columns: 200px minmax(0, 1fr);
   align-items: start;
-  gap: 36px;
+  gap: 48px;
 }
 
 .navigation {
   position: sticky;
   top: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  border-left: 1px solid var(--line);
-}
-
-.navigation a {
-  padding: 9px 14px;
-  border-left: 2px solid transparent;
-  margin-left: -1px;
-  font-size: 13px;
-  color: var(--ink-mute);
-  transition: color var(--dur-fast) var(--ease-swift), background var(--dur-fast) var(--ease-swift);
-  white-space: nowrap;
-}
-
-.navigation a:hover { background: var(--bg2); color: var(--ink); }
-.navigation a[aria-current="location"] {
-  border-color: var(--signal);
-  color: var(--signal);
-  background: var(--bg2);
-  font-weight: 650;
 }
 
 .content { min-width: 0; }
 .content > section {
-  padding-block: 28px;
+  padding-block: 32px;
   border-top: 1px solid var(--line);
   scroll-margin-top: 24px;
 }
 .content > section:first-child { padding-top: 0; border-top: 0; }
-.content > section:last-child { padding-bottom: 48px; }
-.sectionHead { margin-bottom: 18px; }
-.scope {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  padding-block: 12px;
-  margin-bottom: 28px;
-  border-block: 1px solid var(--line);
-  color: var(--ink-mute);
-  font-size: 12px;
-}
-.scope strong { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
-.scope span { min-width: 0; }
-.scope span + span { border-left: 1px solid var(--line); padding-left: 16px; }
+.content > section:last-child { padding-bottom: 0; }
+.sectionHead { margin-bottom: 20px; }
+.anchor { scroll-margin-top: 24px; }
 
-@media (max-width: 1050px) {
-  .layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+@media (max-width: 1023px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .navigation {
     z-index: 10;
     top: 0;
-    flex-direction: row;
-    overflow-x: auto;
-    border-left: 0;
+    margin-inline: -20px;
+    padding-inline: 20px;
     border-bottom: 1px solid var(--line);
     background: var(--bg0);
-    padding-block: 8px;
   }
-  .navigation a { border-left: 0; border-bottom: 2px solid transparent; margin: 0; padding: 10px 12px; }
-  .content > section { scroll-margin-top: 76px; }
+  .content > section, .anchor { scroll-margin-top: 72px; }
 }
 
-@media (pointer: coarse) { .navigation a { min-height: 44px; } }
-@media (prefers-reduced-motion: reduce) { .navigation a { transition: none; } }
+@media (min-width: 640px) and (max-width: 1023px) {
+  .navigation { margin-inline: -32px; padding-inline: 32px; }
+}

@@ -68,7 +68,7 @@ export function gate(
   if (role === undefined) return "Still loading your role in this workspace.";
   if (role === null) return "Sign in to change anything in this workspace.";
   if (roleReaches(role, needed)) return undefined;
-  return `This needs the ${needed} role and you are ${role} in this workspace. A workspace admin can raise your role under Members on this page.`;
+  return `This needs the ${needed} role and you are ${role} in this workspace. A workspace admin can raise your role in Settings → Team & access.`;
 }
 
 /** `gate`, bound to the action registry the layout handed the shell. */

@@ -1,44 +1,47 @@
 "use client";
 /**
- * Settings — who is in the workspace and what they may do, the environments
- * and the policy that guards them, cloud connections and the exact access each
- * one holds, the export bundle, and the two destructive things in the product.
+ * Project settings — the environments and the policy that guards them, cloud
+ * connections and the exact access each one holds, secrets, alert delivery,
+ * the export bundle, and deleting the project.
+ *
+ * Workspace-level sections (the workspace name, members, hosting and billing)
+ * live in workspace Settings now; this page keeps a row for each that links to
+ * its home, so old `#workspace`, `#members` and `#billing` links still land.
+ * Sections that also have a canvas panel keep their controls here and link to
+ * that panel.
  *
  * Two rules shape this screen. Every control is role-gated where it is
  * rendered, so nothing here fails only after a plan dialog has been walked
  * through; and every mutation is plan-first, so what a button will do is
  * readable before it does it.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { FileCode2, Trash2 } from "lucide-react";
-import type { Workspace } from "@/lib/domain/types";
+import { ArrowRight, FileCode2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Field } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { ListRow } from "@/components/ui/list-row";
+import { SectionHeader } from "@/components/ui/section-header";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PageLayout } from "@/components/flow/page-layout";
+import { PageHeader } from "@/components/screens/page-header";
 import { useSelectedEnv } from "@/components/screens/project-data";
 import { ActionConfirm, ErrorNote } from "@/components/screens/shared";
 import { useShell } from "@/components/shell/shell-context";
+import { useProjectHref } from "@/components/shell/use-project-href";
 import { useGate } from "./access";
 import { AlertChannelsSection } from "./settings-alerts";
 import { ConnectionsSection } from "./connections";
 import { EnvironmentsSection } from "./environments";
-import { BillingSection } from "./billing";
-import { MembersSection } from "./members";
 import { SecretsSection } from "./secrets";
 import { providersOf } from "./shared";
-import { PageHeading } from "@/components/screens/page-heading";
 import { SettingsNavigation } from "./settings-navigation";
 import styles from "./settings.module.css";
 
 const SECTIONS = [
   { id: "workspace", label: "Workspace" },
-  { id: "members", label: "Members" },
-  { id: "billing", label: "Hosting and billing" },
   { id: "environments", label: "Environments" },
   { id: "connections", label: "Connections" },
   { id: "secrets", label: "Secrets" },
@@ -46,18 +49,38 @@ const SECTIONS = [
   { id: "export", label: "Export" },
   { id: "danger", label: "Danger zone" },
 ];
+
+/** Workspace-level settings that used to be repeated here, and where each one lives now. */
+const MOVED = [
+  { id: "workspace-name", title: "Workspace name", where: "General", href: "/workspace/general" },
+  { id: "members", title: "Members and roles", where: "Team & access", href: "/workspace/team" },
+  { id: "billing", title: "Hosting and billing", where: "Usage → Billing", href: "/usage/billing" },
+] as const;
+
 const ExportPanel = dynamic(() => import("@/components/screens/export-panel").then((m) => m.ExportPanel), {
   loading: () => <Skeleton height={120} />,
 });
 
-type Pending = { kind: "renameWorkspace"; from: string; name: string } | { kind: "deleteProject" };
+/** A small accent link with an arrow: "Cloud accounts →". */
+function SectionLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <Link
+      href={href}
+      className="inline-flex min-h-8 shrink-0 items-center gap-1.5 text-[13px] font-semibold text-signal-text underline-offset-4 hover:underline"
+    >
+      {children}
+      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+    </Link>
+  );
+}
 
 export default function SettingsPage() {
-  const { data, env, projectId, slug, refresh } = useSelectedEnv();
+  const { data, env, projectId, refresh } = useSelectedEnv();
   const { boot, error: bootError, refresh: refreshShell } = useShell();
   const gate = useGate();
   const router = useRouter();
-  const [pending, setPending] = useState<Pending | null>(null);
+  const href = useProjectHref();
+  const [deleting, setDeleting] = useState(false);
   const [showBundle, setShowBundle] = useState(false);
   const scrollRoot = useRef<HTMLDivElement>(null);
 
@@ -66,9 +89,9 @@ export default function SettingsPage() {
   const providers = useMemo(() => providersOf(boot), [boot]);
   const providerById = useMemo(() => new Map(providers.map((p) => [p.id, p])), [providers]);
 
-  // Activity and the role-denied copy link straight to /settings#members. The
-  // section does not exist yet at first paint, so the browser's own hash jump
-  // lands nowhere — do it again once the payload is in.
+  // Older links land on /settings#members or #environments. The section does
+  // not exist yet at first paint, so the browser's own hash jump lands
+  // nowhere — do it again once the payload is in.
   const ready = !!data && !!boot;
   useEffect(() => {
     if (!ready) return;
@@ -78,28 +101,37 @@ export default function SettingsPage() {
 
   if (!data)
     return (
-      <div className="space-y-3 p-6">
-        <Skeleton height={20} width="30%" />
-        <Skeleton height={220} />
+      <div className="h-full overflow-y-auto">
+        <PageLayout width="view">
+          <div className="space-y-4" aria-busy="true" aria-label="Loading project settings">
+            <Skeleton height={36} width="14rem" />
+            <Skeleton height={18} width="20rem" />
+            <div className="pt-6">
+              <Skeleton height={220} />
+            </div>
+          </div>
+        </PageLayout>
       </div>
     );
 
   const done = () => {
-    setPending(null);
     refresh();
     refreshShell();
   };
   const deleteGate = gate(role, "project.delete");
 
   return (
-    <div ref={scrollRoot} className={`product-page ${styles.page}`}>
-      <div className={styles.inner}>
-      <PageHeading title="Settings" description="Workspace access, environment safeguards, and the connections behind your system." />
-      <div className={styles.scope}>
-        <span>Workspace <strong>{boot?.workspace.name ?? "Loading…"}</strong></span>
-        <span>Project <strong>{data.project.name}</strong></span>
-        <span>Your access <strong>{role ?? "Loading…"}</strong></span>
-      </div>
+    <div ref={scrollRoot} className={styles.page}>
+      <PageLayout width="view">
+      <PageHeader
+        title="Project settings"
+        meta={[
+          <>Project <span className="font-medium text-ink">{data.project.name}</span></>,
+          <>Workspace <span className="font-medium text-ink">{boot?.workspace.name ?? "Loading…"}</span></>,
+          <>Your access <span className="font-medium text-ink">{role ?? "Loading…"}</span></>,
+        ]}
+        actions={<SectionLink href="/workspace">Workspace settings</SectionLink>}
+      />
       <div className={styles.layout}>
       <SettingsNavigation sections={SECTIONS} scrollRoot={scrollRoot} />
 
@@ -108,38 +140,36 @@ export default function SettingsPage() {
         <section id="workspace" tabIndex={-1} className="space-y-4">
           <SectionHead
             title="Workspace"
-            body="The shared identity for your projects, connections, and members."
+            body="The workspace name, its members and its hosting plan are shared by every project, so they are managed in workspace settings."
           />
           {bootError ? <ErrorNote error={bootError} /> : null}
-          {!boot ? (
-            <Skeleton height={120} />
-          ) : (
-            <WorkspaceCard
-              workspace={boot.workspace}
-              disabledReason={gate(role, "workspace.rename")}
-              onRename={(name) =>
-                setPending({ kind: "renameWorkspace", from: boot.workspace.name, name })
-              }
-            />
-          )}
-        </section>
-
-        {boot ? <section id="billing" tabIndex={-1} className="space-y-4"><SectionHead title="Hosting and billing" body="The assignment that governs managed capacity and new work." /><BillingSection key={boot.workspace.id} workspaceId={boot.workspace.id} /></section> : null}
-
-        {/* --------------------------------- members ------------------------ */}
-        <section id="members" tabIndex={-1} className="space-y-4">
-          <SectionHead
-            title="Members"
-            body="Manage membership and permissions across this workspace. Every member can preview a plan; their role determines what they can apply."
-          />
-          <MembersSection boot={boot} refresh={refreshShell} />
+          <Card padded={false}>
+            <ul className="divide-y divide-line">
+              {MOVED.map((row) => (
+                <li key={row.id} id={row.id} className={styles.anchor}>
+                  <ListRow
+                    title={row.title}
+                    subtitle={`Managed in workspace settings → ${row.where}`}
+                    trailing={
+                      row.id === "workspace-name" && boot ? (
+                        <span className="text-[13px] text-ink-mute">{boot.workspace.name}</span>
+                      ) : undefined
+                    }
+                    href={row.href}
+                    className="px-4 sm:px-5"
+                  />
+                </li>
+              ))}
+            </ul>
+          </Card>
         </section>
 
         {/* ------------------------------ environments ---------------------- */}
         <section id="environments" tabIndex={-1} className="space-y-4">
           <SectionHead
             title="Environments"
-            body="Review each environment’s deployed revision, connection, budget, and approval policy."
+            body="Review each environment’s deployed revision, connection, budget, and approval policy. New environments can also be created from the environment menu in the top bar."
+            action={<SectionLink href={href("", { panel: "environment-create" })}>New environment on the canvas</SectionLink>}
           />
           <EnvironmentsSection
             environments={data.environments}
@@ -158,7 +188,8 @@ export default function SettingsPage() {
         <section id="connections" tabIndex={-1} className="space-y-4">
           <SectionHead
             title="Connections"
-            body="Provider connections shared by this workspace, with their last check and declared access."
+            body="Provider connections shared by this workspace, with their last check and declared access. Health and setup for this project’s accounts are under Cloud accounts."
+            action={<SectionLink href={href("cloud-accounts")}>Cloud accounts</SectionLink>}
           />
           <ConnectionsSection
             connections={connections}
@@ -176,7 +207,8 @@ export default function SettingsPage() {
         <section id="secrets" tabIndex={-1} className="space-y-4">
           <SectionHead
             title="Secrets"
-            body="Inspect encrypted secret references and versions. Values stay on the server; only references appear in manifests, reviews, and exports."
+            body="Inspect encrypted secret references and versions. Values stay on the server; only references appear in manifests, reviews, and exports. To add or remove a secret on one service, open the service on the canvas and use its Variables tab."
+            action={<SectionLink href={href("")}>Open the canvas</SectionLink>}
           />
           {!boot ? (
             <Skeleton height={180} />
@@ -185,7 +217,6 @@ export default function SettingsPage() {
               workspaceId={boot.workspace.id}
               workspaceName={boot.workspace.name}
               projectId={projectId}
-              slug={slug}
               manifest={data.project.workingManifest}
               role={role}
             />
@@ -196,7 +227,8 @@ export default function SettingsPage() {
         <section id="alerts" tabIndex={-1} className="space-y-4">
           <SectionHead
             title="Alerts"
-            body="Choose where workspace alerts are delivered. Configure the rules in Observe; without a delivery channel, alerts remain available in the application."
+            body="Choose where workspace alerts are delivered. Without a delivery channel, alerts remain available in the application."
+            action={<SectionLink href={href("overview/alerts")}>Alerts and health</SectionLink>}
           />
           <AlertChannelsSection projectId={projectId} role={role} />
         </section>
@@ -206,23 +238,16 @@ export default function SettingsPage() {
           <SectionHead
             title="Export"
             body="Everything Zenith generated for this environment, in files you can run yourself."
+            action={<SectionLink href={href("source")}>Open manifest</SectionLink>}
           />
           <Card>
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <p className="max-w-[62ch] text-[13px] text-ink-mute">
-                The bundle for{" "}
-                <span className="text-ink">{env?.name ?? "the selected environment"}</span> is
-                generated on request: every file, plus a README naming the provider that produced
-                them and whether they came from a deployed revision or the working copy. The Infrastructure
-                screen carries the same panel under its Export tab.
-              </p>
-              <Link
-                href={`/p/${slug}/source`}
-                className="text-[12.5px] text-signal underline-offset-2 hover:underline"
-              >
-                Open Infrastructure
-              </Link>
-            </div>
+            <p className="max-w-[70ch] text-[13px] leading-relaxed text-ink-mute">
+              The bundle for{" "}
+              <span className="text-ink">{env?.name ?? "the selected environment"}</span> is
+              generated on request: every file, plus a README naming the provider that produced
+              them and whether they came from a deployed revision or the working copy. The Manifest
+              page carries the same panel under its Export tab.
+            </p>
             {showBundle ? (
               <div className="mt-5">
                 <ExportPanel
@@ -253,8 +278,8 @@ export default function SettingsPage() {
           <Card className="border-err/25">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="min-w-0">
-                <h3 className="text-[14px] text-ink">Delete this project</h3>
-                <p className="mt-1 max-w-[62ch] text-[12.5px] text-ink-mute">
+                <h3 className="text-[14px] font-medium text-ink">Delete this project</h3>
+                <p className="mt-1 max-w-[62ch] text-[13px] text-ink-mute">
                   Removes {data.project.name}, its environments, revisions, deployment records and
                   findings from Zenith. Nothing in your cloud or in the sandbox is torn down: if an
                   environment is running something, it keeps running and Zenith loses the way back
@@ -266,37 +291,25 @@ export default function SettingsPage() {
                 icon={<Trash2 className="h-3.5 w-3.5" />}
                 disabled={!!deleteGate}
                 disabledReason={deleteGate}
-                onClick={() => setPending({ kind: "deleteProject" })}
+                onClick={() => setDeleting(true)}
               >
                 Delete project
               </Button>
             </div>
           </Card>
-          <p className="text-[12px] text-ink-faint">
+          <p className="text-[12.5px] text-ink-faint">
             Deleting a single environment lives on its card under Environments.
           </p>
         </section>
       </div>
       </div>
-      </div>
+      </PageLayout>
 
       {/* ------------------------------ confirmations ---------------------- */}
-      {pending?.kind === "renameWorkspace" && (
+      {deleting && (
         <ActionConfirm
           open
-          onClose={() => setPending(null)}
-          actionId="workspace.rename"
-          input={{ name: pending.name }}
-          title={`Rename “${pending.from}” to “${pending.name}”`}
-          confirmLabel="Rename workspace"
-          onDone={done}
-        />
-      )}
-
-      {pending?.kind === "deleteProject" && (
-        <ActionConfirm
-          open
-          onClose={() => setPending(null)}
+          onClose={() => setDeleting(false)}
           actionId="project.delete"
           input={{ projectId }}
           scope={{ projectId }}
@@ -305,7 +318,7 @@ export default function SettingsPage() {
           danger
           typeToConfirm={data.project.name}
           onDone={() => {
-            setPending(null);
+            setDeleting(false);
             refreshShell();
             router.push("/overview");
           }}
@@ -315,69 +328,14 @@ export default function SettingsPage() {
   );
 }
 
-function SectionHead({ title, body }: { title: string; body: string }) {
+function SectionHead({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
   return (
-    <div className={styles.sectionHead}>
-      <h2 className="app-section-title">{title}</h2>
-      <p className="mt-1 max-w-[70ch] text-[13px] text-ink-mute">{body}</p>
-    </div>
-  );
-}
-
-/* -------------------------------- workspace ------------------------------- */
-
-function WorkspaceCard({
-  workspace,
-  disabledReason,
-  onRename,
-}: {
-  workspace: Workspace;
-  /** why renaming is not this member's to do, when that is the case */
-  disabledReason: string | undefined;
-  onRename: (name: string) => void;
-}) {
-  const [name, setName] = useState(workspace.name);
-  const trimmed = name.trim();
-  const tooShort = trimmed.length < 2;
-  const unchanged = trimmed === workspace.name;
-
-  return (
-    <Card
-      title={workspace.name}
-      subtitle={
-        <>
-          <span className="break-all font-mono">{workspace.slug}</span> · workspace links keep this slug when the name changes
-        </>
-      }
-    >
-      <Field
-        label="Workspace name"
-        help="Shown in navigation and workspace switching. Existing links and audit history are preserved."
-        error={!tooShort || name === "" ? undefined : "Use at least 2 characters."}
-      >
-        <div className="flex flex-wrap gap-3">
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={60}
-            className="min-w-[180px] flex-1"
-            disabled={!!disabledReason}
-          />
-          <Button
-            variant="quiet"
-            disabled={tooShort || unchanged || !!disabledReason}
-            disabledReason={
-              disabledReason ??
-              (tooShort
-                ? "A workspace name needs at least 2 characters."
-                : "This is already the workspace name.")
-            }
-            onClick={() => onRename(trimmed)}
-          >
-            Preview and rename
-          </Button>
-        </div>
-      </Field>
-    </Card>
+    <SectionHeader
+      as="h2"
+      title={title}
+      action={action}
+      description={<span className="block max-w-[70ch] text-[13.5px] leading-relaxed">{body}</span>}
+      className={styles.sectionHead}
+    />
   );
 }

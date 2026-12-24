@@ -8,8 +8,9 @@ import { cx } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { CostDelta } from "@/components/ui/cost-delta";
-import { RiskBadge } from "@/components/ui/risk-badge";
 import { TimeAgo } from "@/components/ui/time-ago";
+import { useProjectHref } from "@/components/shell/use-project-href";
+import { SeverityChip } from "./severity-chip";
 import { isEnvironmentPolicy, viewerReason, type FixRow } from "./rows";
 
 export interface FindingRowProps {
@@ -40,6 +41,7 @@ export function FindingRow({
   onInspect,
 }: FindingRowProps) {
   const blocked = row?.plan?.blocked;
+  const href = useProjectHref();
   return (
     <li
       className={cx(
@@ -47,7 +49,7 @@ export function FindingRow({
         here && "bg-bg1/60"
       )}
     >
-      <RiskBadge level={f.severity} className="mt-0.5" />
+      <SeverityChip severity={f.severity} className="mt-0.5" />
       <div className="min-w-0 flex-1">
         <h3 className="text-[14px] font-semibold text-ink">
           <button type="button" onClick={onInspect} className="text-left [overflow-wrap:anywhere] underline-offset-4 hover:underline" aria-label={`Inspect finding: ${f.title}`}>{f.title}</button>
@@ -85,18 +87,18 @@ export function FindingRow({
           {envChip}
           {f.targetId && slug && (
             <Link
-              href={`/p/${slug}?select=${encodeURIComponent(f.targetId)}${f.environmentId ? `&env=${encodeURIComponent(f.environmentId)}` : ""}`}
-              className="font-mono text-signal hover:underline"
+              href={href("", { select: f.targetId, env: f.environmentId })}
+              className="font-medium text-signal-text hover:underline"
             >
-              Show on map
+              Show on canvas
             </Link>
           )}
           {isEnvironmentPolicy(f) && slug && (
             <Link
-              href={`/p/${slug}/settings#environments`}
-              className="text-signal hover:underline"
+              href={`${href("settings")}#environments`}
+              className="font-medium text-signal-text hover:underline"
             >
-              Settings → Environments
+              Project settings → Environments
             </Link>
           )}
         </p>

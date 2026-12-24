@@ -1,14 +1,25 @@
 "use client";
-
+/**
+ * The in-page section list for project settings. Styled like the workspace
+ * Settings sub-navigation (`components/shell/settings-nav.tsx`): a column of
+ * rounded items on desktop, one horizontal scroller on phones. The items are
+ * anchors on this page, so the current one is `aria-current="location"`.
+ */
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { cx } from "@/lib/format";
 import styles from "./settings.module.css";
+
+const ITEM =
+  "flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-ctl px-2.5 text-[14px] outline-none " +
+  "transition-colors duration-[var(--dur-fast)] [transition-timing-function:var(--ease-swift)] " +
+  "focus-visible:ring-2 focus-visible:ring-focus [@media(pointer:coarse)]:min-h-11";
 
 export function SettingsNavigation({ sections, scrollRoot }: {
   sections: { id: string; label: string }[];
   scrollRoot: RefObject<HTMLDivElement | null>;
 }) {
   const [active, setActive] = useState<string | undefined>(sections[0]?.id);
-  const nav = useRef<HTMLElement>(null);
+  const list = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
     const root = scrollRoot.current;
@@ -37,8 +48,9 @@ export function SettingsNavigation({ sections, scrollRoot }: {
     };
   }, [scrollRoot, sections]);
 
+  // On phones the list scrolls sideways: keep the current item in view.
   useEffect(() => {
-    const root = nav.current;
+    const root = list.current;
     const link = root?.querySelector<HTMLElement>('[aria-current="location"]');
     if (!root || !link || root.scrollWidth <= root.clientWidth) return;
     if (link.offsetLeft < root.scrollLeft) root.scrollLeft = link.offsetLeft;
@@ -48,13 +60,30 @@ export function SettingsNavigation({ sections, scrollRoot }: {
   }, [active]);
 
   return (
-    <nav ref={nav} className={styles.navigation} aria-label="Settings sections">
-      {sections.map((section) => (
-        <a key={section.id} href={`#${section.id}`} aria-current={active === section.id ? "location" : undefined}
-          onClick={() => setActive(section.id)}>
-          {section.label}
-        </a>
-      ))}
+    <nav className={styles.navigation} aria-label="Settings sections">
+      <ul
+        ref={list}
+        className="flex gap-1 overflow-x-auto py-2 [scrollbar-width:none] lg:flex-col lg:gap-0.5 lg:overflow-visible lg:py-0"
+      >
+        {sections.map((section) => {
+          const current = active === section.id;
+          return (
+            <li key={section.id} className="shrink-0">
+              <a
+                href={`#${section.id}`}
+                aria-current={current ? "location" : undefined}
+                onClick={() => setActive(section.id)}
+                className={cx(
+                  ITEM,
+                  current ? "bg-signal-dim font-medium text-signal-text" : "text-ink-mute hover:bg-inset hover:text-ink"
+                )}
+              >
+                {section.label}
+              </a>
+            </li>
+          );
+        })}
+      </ul>
     </nav>
   );
 }

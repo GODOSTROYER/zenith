@@ -3,17 +3,18 @@ import type { Environment, SecurityFinding } from "@/lib/domain/types";
 import { ConnectedDetail } from "@/components/screens/connected-detail";
 import { Callout } from "@/components/ui/callout";
 import { CostDelta } from "@/components/ui/cost-delta";
-import { RiskBadge } from "@/components/ui/risk-badge";
 import { TimeAgo } from "@/components/ui/time-ago";
+import { useProjectHref } from "@/components/shell/use-project-href";
+import { SeverityChip, sentence } from "./severity-chip";
 import { STATUS_LABEL, type FixRow } from "./rows";
 
-export function FindingDetail({ finding, row, environment, slug, onClose }: {
+export function FindingDetail({ finding, row, environment, onClose }: {
   finding: SecurityFinding | undefined;
   row: FixRow | undefined;
   environment: Environment | undefined;
-  slug: string;
   onClose: () => void;
 }) {
+  const href = useProjectHref();
   return (
     <ConnectedDetail
       open={!!finding}
@@ -23,15 +24,15 @@ export function FindingDetail({ finding, row, environment, slug, onClose }: {
       environment={environment?.name}
       context="Security finding · working configuration"
       footer={finding?.targetId ? (
-        <Link className="text-[13px] font-medium text-signal hover:underline" href={`/p/${slug}?select=${encodeURIComponent(finding.targetId)}${finding.environmentId ? `&env=${encodeURIComponent(finding.environmentId)}` : ""}`}>
-          Inspect resource on System Map →
+        <Link className="text-[13px] font-medium text-signal-text hover:underline" href={href("", { select: finding.targetId, env: finding.environmentId })}>
+          Inspect on canvas →
         </Link>
       ) : undefined}
     >
       {finding && <div className="space-y-6">
         <div className="flex flex-wrap items-center gap-3">
-          <RiskBadge level={finding.severity} />
-          <span className="text-[13px] capitalize text-ink-mute">{STATUS_LABEL[finding.status]}</span>
+          <SeverityChip severity={finding.severity} />
+          <span className="text-[13px] text-ink-mute">{sentence(STATUS_LABEL[finding.status])}</span>
           {environment?.class === "production" && <span className="text-[12px] font-semibold text-prod">Production environment</span>}
         </div>
         <section className="space-y-2">
@@ -41,9 +42,9 @@ export function FindingDetail({ finding, row, environment, slug, onClose }: {
         <section className="space-y-3 border-t border-line pt-5">
           <h3 className="app-section-title">Remediation</h3>
           <p className="text-[13px] leading-relaxed text-ink-mute">{finding.fix?.label ?? "This finding needs a manual configuration change. Review the affected resource, then record your decision with a reason."}</p>
-          {row?.plan && <dl className="grid grid-cols-2 gap-4 bg-bg1 p-4 text-[12px]">
+          {row?.plan && <dl className="grid grid-cols-2 gap-4 rounded-card bg-inset p-4 text-[12px]">
             <div><dt className="text-ink-mute">Monthly estimate change</dt><dd className="mt-2"><CostDelta usd={row.plan.costDeltaUsd} suffix="/mo est." /></dd></div>
-            <div><dt className="text-ink-mute">Change risk</dt><dd className="mt-2 capitalize text-ink">{row.plan.risk}</dd></div>
+            <div><dt className="text-ink-mute">Change risk</dt><dd className="mt-2 text-ink">{sentence(row.plan.risk)}</dd></div>
           </dl>}
           {row?.plan?.blocked && <Callout tone="warn" compact>{row.plan.blocked}</Callout>}
           {row?.error && <Callout tone="err" compact>{row.error} Close this detail and choose Review fix to retry the preview.</Callout>}

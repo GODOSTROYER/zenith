@@ -10,12 +10,12 @@ import { diffManifests } from "@/lib/domain/graph";
 import type { AnyManifest, Revision } from "@/lib/domain/types";
 import { fmtUsd } from "@/lib/format";
 import { Card } from "@/components/ui/card";
-import { Chip } from "@/components/ui/chip";
 import { CodeBlock } from "@/components/ui/code-block";
 import { CostDelta } from "@/components/ui/cost-delta";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusBadge } from "@/components/ui/status-badge";
 import type { RevisionMeta } from "@/components/screens/project-data";
 import { ChangeRow, ErrorNote } from "@/components/screens/shared";
 
@@ -67,9 +67,9 @@ export function DeployedTab({
             label: `r${r.number}${r.id === deployedRevisionId ? " · live here" : ""} — ${r.message}`,
           }))}
         />
-        <Chip tone={isLive ? "signal" : "neutral"}>
-          {isLive ? `live in ${where}` : "not running here"}
-        </Chip>
+        <StatusBadge variant={isLive ? "pill" : "soft"} tone={isLive ? "ok" : "idle"}>
+          {isLive ? `Live in ${where}` : "Not running here"}
+        </StatusBadge>
         {revision && (
           <span className="text-[12.5px] text-ink-mute">
             {revision.message}
@@ -106,7 +106,8 @@ export function DeployedTab({
             actions={
               drift.items.length > 0 ? <CostDelta usd={drift.totalCostDeltaUsd} /> : undefined
             }
-            padded={drift.items.length === 0}
+            padded={false}
+            className={drift.items.length === 0 ? "[&>header]:border-b-0" : undefined}
           >
             {drift.items.length === 0 ? null : (
               <ul className="-mx-1">

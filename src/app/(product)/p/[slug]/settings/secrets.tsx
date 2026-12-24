@@ -27,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TimeAgo } from "@/components/ui/time-ago";
 import { ActionConfirm, ErrorNote } from "@/components/screens/shared";
+import { useProjectHref } from "@/components/shell/use-project-href";
 import { useGate } from "./access";
 
 const REDEPLOY_NOTE =
@@ -45,19 +46,18 @@ export function SecretsSection({
   workspaceId,
   workspaceName,
   projectId,
-  slug,
   manifest,
   role,
 }: {
   workspaceId: string;
   workspaceName: string;
   projectId: string | undefined;
-  slug: string;
   /** the working copy — which service a reference is wired to is read from it */
   manifest: AnyManifest;
   role: Role | null | undefined;
 }) {
   const gate = useGate();
+  const href = useProjectHref();
   const { store, error, refresh } = useSecrets(workspaceId);
   /** which row's rotate form is open, and the value typed into it */
   const [openRef, setOpenRef] = useState<string | null>(null);
@@ -166,9 +166,9 @@ export function SecretsSection({
                           service's own panel, not a row in a list. */}
                       {wired ? (
                         <Link
-                          href={`/p/${slug}?select=${wired.id}`}
+                          href={href("", { panel: "service", service: wired.id, tab: "variables" })}
                           title={`Removing a secret takes ${wired.key} off ${wired.name} as well as the stored value, so it is done on the service.`}
-                          className="text-[12.5px] text-signal underline-offset-2 hover:underline"
+                          className="text-[12.5px] font-medium text-signal-text underline-offset-2 hover:underline"
                         >
                           Remove on {wired.name} →
                         </Link>
@@ -177,7 +177,7 @@ export function SecretsSection({
                           className="text-[12.5px] text-ink-faint"
                           title="Remove takes a service and a key, because it removes the reference from the manifest as well as the value. Nothing in this project's working copy points at this reference."
                         >
-                          nothing to remove it from
+                          Nothing to remove it from
                         </span>
                       )}
                     </div>

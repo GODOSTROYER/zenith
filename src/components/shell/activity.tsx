@@ -19,7 +19,7 @@ import { TimeAgo } from "@/components/ui/time-ago";
 import { type ToastRecord } from "@/components/ui/toast";
 import { useShell } from "./shell-context";
 import { activityTarget, normalizeActivity, UNAVAILABLE_NOTE } from "./activity-target";
-import { projectSlugOf } from "./destinations";
+import { projectAuditHref, projectSlugOf } from "./destinations";
 
 export const ACTIVITY_KEEP = 20;
 
@@ -161,7 +161,7 @@ function ActivityFooter({ onNavigate }: { onNavigate?: () => void }) {
   if (here)
     return (
       <Link
-        href={`/p/${encodeURIComponent(here.slug)}/activity`}
+        href={projectAuditHref(here.slug)}
         onClick={onNavigate}
         className="text-[13px] font-medium text-signal-text hover:underline"
       >

@@ -2,7 +2,8 @@
 /**
  * Canvas / Overview / Deploys / Logs / Metrics (05, 07–10), from
  * `PROJECT_VIEWS`, plus a trailing ⋯ More menu from `PROJECT_MORE` (D11).
- * Links keep the selected environment. The selected tab is tinted; on a More
+ * Links keep the selected environment (except Activity, which opens the
+ * workspace audit log filtered to the project). The selected tab is tinted; on a More
  * destination no tab is selected and the More button shows as active.
  */
 import { useCallback, useState } from "react";
@@ -11,7 +12,8 @@ import { usePathname } from "next/navigation";
 import { MoreHorizontal } from "lucide-react";
 import { MenuItem, Popover } from "@/components/ui/popover";
 import { cx } from "@/lib/format";
-import { activeEntry, PROJECT_MORE, PROJECT_VIEWS } from "./destinations";
+import { activeEntry, PROJECT_MORE, PROJECT_VIEWS, projectSlugOf } from "./destinations";
+import { useProjectDataOptional } from "./project-context";
 import { useProjectHref } from "./use-project-href";
 import { TOOLBAR_GROUP } from "./chrome-styles";
 
@@ -23,6 +25,7 @@ const TAB =
 export function ViewTabs({ className }: { className?: string }) {
   const pathname = usePathname();
   const href = useProjectHref();
+  const slug = useProjectDataOptional()?.project.slug ?? projectSlugOf(pathname) ?? "";
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const current = activeEntry(pathname, PROJECT_VIEWS);
@@ -79,7 +82,7 @@ export function ViewTabs({ className }: { className?: string }) {
         {PROJECT_MORE.map((entry) => (
           <MenuItem
             key={entry.id}
-            href={href(entry.seg)}
+            href={entry.outside ? entry.outside(slug) : href(entry.seg)}
             onClick={close}
             hint={entry === more ? "Current" : undefined}
             className={entry === more ? "bg-signal-dim" : undefined}

@@ -2,6 +2,7 @@
 import { ProviderChecks } from "./provider-checks";
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { projectAuditHref } from "@/components/shell/destinations";
 import { Play, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -254,7 +255,7 @@ export function RunPanel({
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Link href={`/p/${slug}`} className={OUTCOME_LINK}>Open the System Map</Link>
             <Link href={`/p/${slug}/deploys`} className={OUTCOME_LINK}>Deploys</Link>
-            <Link href={`/p/${slug}/activity`} className="ui-button inline-flex min-h-9 items-center justify-center rounded-ctl px-3.5 text-[13px] font-medium text-ink-mute transition-colors duration-[var(--dur-fast)] hover:bg-inset hover:text-ink">Audit trail</Link>
+            <Link href={projectAuditHref(slug)} className="ui-button inline-flex min-h-9 items-center justify-center rounded-ctl px-3.5 text-[13px] font-medium text-ink-mute transition-colors duration-[var(--dur-fast)] hover:bg-inset hover:text-ink">Audit trail</Link>
             {run.status === "failed" && (
               <Button variant="ghost" onClick={() => onSuggest("Investigate the failed deployment")}>
                 Plan an investigation

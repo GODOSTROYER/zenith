@@ -76,7 +76,8 @@ describe("project view tabs", () => {
     expect(items.map((a) => a.getAttribute("href"))).toEqual([
       "/p/atlas/source?env=staging",
       "/p/atlas/security?env=staging",
-      "/p/atlas/activity?env=staging",
+      // Activity is the workspace audit log filtered to the project (no env).
+      "/workspace/audit?project=atlas",
       "/p/atlas/settings?env=staging",
     ]);
     const marked = items.filter((a) => a.textContent?.includes("Current"));

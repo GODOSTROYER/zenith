@@ -10,8 +10,6 @@ import DeploysLoading from "@/app/(product)/p/[slug]/deploys/loading";
 import RevisionsLoading from "@/app/(product)/p/[slug]/revisions/loading";
 import ObserveLoading from "@/app/(product)/p/[slug]/observe/loading";
 import SecurityLoading from "@/app/(product)/p/[slug]/security/loading";
-import ActivityLoading from "@/app/(product)/p/[slug]/activity/loading";
-import NavigatorLoading from "@/app/(product)/p/[slug]/navigator/loading";
 import SettingsLoading from "@/app/(product)/p/[slug]/settings/loading";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -41,8 +39,6 @@ it.each([
   ["revisions", "list", RevisionsLoading],
   ["observability", "overview", ObserveLoading],
   ["security findings", "list", SecurityLoading],
-  ["activity", "list", ActivityLoading],
-  ["Navigator", "conversation", NavigatorLoading],
   ["settings", "settings", SettingsLoading],
 ] as const)("loads %s in its content region with one accessible announcement", (label, variant, Fallback) => {
   act(() => root.render(<Fallback />));

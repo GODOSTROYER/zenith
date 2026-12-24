@@ -11,6 +11,7 @@ import { Select } from "@/components/ui/select";
 import { Tabs } from "@/components/ui/tabs";
 import { SectionTitle } from "@/components/screens/shared";
 import { useProjectData } from "@/components/shell/project-context";
+import { buildProjectHref } from "@/components/shell/use-project-href";
 import { PlanFirst } from "./plan-first";
 import { BindingList } from "./binding-list";
 import { EnvPanel } from "./env-panel";
@@ -32,13 +33,13 @@ import type { Service, ServiceSize } from "@/lib/domain/types";
 
 /** Where this node is written about elsewhere. Never a dead end on the map. */
 function NodeLinks({ nodeId, name }: { nodeId: string; name: string }) {
-  const { project, findings } = useProjectData();
+  const { project, findings, selectedEnvId } = useProjectData();
   const open = findings.filter((f) => f.targetId === nodeId && f.status === "open").length;
   const rows: { href: string; label: string; note: string }[] = [
     {
-      href: `/p/${project.slug}/observe?service=${encodeURIComponent(nodeId)}`,
-      label: "Logs and health",
-      note: `Observe for this environment — pick ${name} in the service list.`,
+      href: buildProjectHref(project.slug, "logs", { env: selectedEnvId, service: nodeId }),
+      label: "Logs",
+      note: `Logs for ${name} in this environment.`,
     },
     {
       href: `/p/${project.slug}/deploys`,

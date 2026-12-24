@@ -142,7 +142,6 @@ const PROJECT_SCREENS: Record<string, ExplainScreen> = {
   settings: { id: "project-settings", label: "Project settings" },
   source: { id: "manifest", label: "Manifest" },
   security: { id: "security", label: "Security" },
-  activity: { id: "activity", label: "Activity" },
 };
 
 /** Canvas panels (`/p/<slug>?panel=<name>`), PLAN §3. */

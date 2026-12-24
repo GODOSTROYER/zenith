@@ -28,6 +28,7 @@ import {
   PROJECT_LEGACY,
   PROJECT_MORE,
   PROJECT_VIEWS,
+  projectEntryHref,
   projectPath,
   projectSlugOf,
   SETTINGS_PAGES,
@@ -41,7 +42,11 @@ export type { ActionEntry };
 type Role = ActionEntry["requiredRole"];
 
 
-type ActionDestination = { seg: string; detail?: string } | { href: string; label: string };
+/** `query` is appended to the project path, e.g. `panel=gimbal` for a canvas panel. */
+type ActionDestination = { seg: string; detail?: string; query?: string } | { href: string; label: string };
+
+/** Gimbal is the canvas's `gimbal` panel (the old Navigator page redirects there). */
+const GIMBAL: ActionDestination = { seg: "", query: "panel=gimbal", detail: "Gimbal" };
 
 /** The project destination that owns each action category — where its row navigates. */
 const CATEGORY_SEG: Record<string, string> = {
@@ -52,7 +57,6 @@ const CATEGORY_SEG: Record<string, string> = {
   environment: "settings",
   connection: "settings",
   operations: "",
-  navigator: "navigator",
 };
 
 const PROJECT_SCREENS = [...PROJECT_VIEWS, ...PROJECT_MORE, ...PROJECT_LEGACY];
@@ -91,7 +95,7 @@ function actionDestination(action: ActionEntry, hasProject: boolean): ActionDest
   }
   if (action.id.startsWith("env.")) return { seg: "settings#environments", detail: "Environments" };
   if (action.id === "system.rotateSecret") return { seg: "settings#secrets", detail: "Secrets" };
-  if (action.id === "ops.investigate") return { seg: "navigator" };
+  if (action.id === "ops.investigate" || action.category === "navigator") return GIMBAL;
   return { seg: CATEGORY_SEG[action.category] ?? "" };
 }
 
@@ -137,8 +141,8 @@ export function paletteRows(
       rows.push({
         key: `screen:${p.slug}:${t.seg}`,
         title: `${p.name} — ${t.label}`,
-        where: projectPath(p.slug, t.seg),
-        href: projectPath(p.slug, t.seg),
+        where: projectEntryHref(t, p.slug),
+        href: projectEntryHref(t, p.slug),
         group: "Screens",
         search: `${p.name} ${p.slug} ${t.label}`.toLowerCase(),
       });
@@ -159,7 +163,11 @@ export function paletteRows(
       key: `action:${a.id}`,
       title: a.title,
       where: !standalone && project ? `${project.name} — ${label}` : label,
-      href: standalone ? destination.href : project ? projectPath(project.slug, destination.seg) : undefined,
+      href: standalone
+        ? destination.href
+        : project
+          ? `${projectPath(project.slug, destination.seg)}${destination.query ? `?${destination.query}` : ""}`
+          : undefined,
       group: "Actions",
       risk: a.risk,
       blocked,

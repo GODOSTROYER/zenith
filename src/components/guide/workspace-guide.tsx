@@ -8,8 +8,16 @@ import { GimbalCharacter } from "@/components/navigator/gimbal-character";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { ErrorNote } from "@/components/screens/shared";
+import { projectAuditHref } from "@/components/shell/destinations";
 import { guideProgress } from "./progress";
 
+/**
+ * Each row opens the selected project. A path is relative to `/p/<slug>`;
+ * `PANEL` opens the canvas's Gimbal panel and `AUDIT` the workspace audit log
+ * filtered to the project (the old Navigator and Activity pages redirect there).
+ */
+const PANEL = "?panel=gimbal";
+const AUDIT = "audit";
 const destinations = [
   ["System", "", "Arrange services, resources and their connections. Review your editable system before planning."],
   ["Infrastructure", "/source", "Inspect and edit the manifest. Saving a manifest does not deploy it."],
@@ -17,9 +25,9 @@ const destinations = [
   ["Deploys", "/deploys", "Preview changes, inspect runs and review Terraform exports. AWS is plan/export only."],
   ["Observe", "/observe", "Read the observations available for this environment. Sandbox observations are simulated."],
   ["Security", "/security", "Review findings and proposed fixes in the context of your environment."],
-  ["Navigator", "/navigator", "Work with Gimbal on a plan. Review scope and required approvals before execution."],
+  ["Gimbal", PANEL, "Work with Gimbal on a plan. Review scope and required approvals before execution."],
   ["Settings", "/settings", "Manage environments, check connections and inspect workspace access."],
-  ["Activity", "/activity", "Trace recorded actions and the people or agents that requested them."],
+  ["Activity", AUDIT, "Trace recorded actions and the people or agents that requested them."],
   ["Revisions", "/revisions", "Compare saved system versions and inspect what changed."],
 ] as const;
 
@@ -29,6 +37,12 @@ export function GuideContent({ boot, initialProjectId }: { boot: Bootstrap; init
   const project = state.project;
   const base = project ? `/p/${encodeURIComponent(project.slug)}` : undefined;
   const projectHref = (path = "") => `${base}${path}${state.environment ? `?env=${encodeURIComponent(state.environment.id)}` : ""}`;
+  const destinationHref = (path: string) =>
+    path === AUDIT && project
+      ? projectAuditHref(project.slug)
+      : path === PANEL
+        ? `${base}?${state.environment ? `env=${encodeURIComponent(state.environment.id)}&` : ""}panel=gimbal`
+        : projectHref(path);
   const labels = ["Workspace selected", "Connection selected", "Services or resources added"];
   return (
     <div className="space-y-7">
@@ -53,7 +67,7 @@ export function GuideContent({ boot, initialProjectId }: { boot: Bootstrap; init
       </div>
       <div><h3 className="text-lg font-medium text-ink">Find your way around</h3><p className="mt-2 text-sm text-ink-mute">{base ? "Each link opens the selected project. Your existing system stays as it is until you make an explicit change." : "Create or select a project to open these screens. You can read what each one does now."}</p></div>
       <div className="divide-y divide-line border-y border-line"><div className="grid gap-2 py-4 sm:grid-cols-[140px_1fr] sm:gap-6"><Link href="/overview" className="font-medium text-ink hover:text-signal">Overview</Link><p className="text-sm leading-relaxed text-ink-mute">See your workspace’s projects and environments, then choose a system to inspect or start a new project.</p></div>{destinations.map(([title, path, description]) => <div key={title} className="grid gap-2 py-4 sm:grid-cols-[140px_1fr] sm:gap-6">
-        {base ? <Link className="flex items-center justify-between font-medium text-ink hover:text-signal" href={projectHref(path)}>{title}<ArrowUpRight className="h-4 w-4" /></Link> : <h4 className="font-medium text-ink">{title}</h4>}
+        {base ? <Link className="flex items-center justify-between font-medium text-ink hover:text-signal" href={destinationHref(path)}>{title}<ArrowUpRight className="h-4 w-4" /></Link> : <h4 className="font-medium text-ink">{title}</h4>}
         <p className="text-sm leading-relaxed text-ink-mute">{description}</p>
       </div>)}</div>
       <div className="flex flex-wrap gap-5 text-sm"><Link href="/onboarding?step=1" className="text-signal hover:underline">Revisit the starter</Link><Link href="/overview" className="text-ink-mute hover:underline">Go to overview</Link></div>

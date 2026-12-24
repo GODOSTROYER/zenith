@@ -21,23 +21,23 @@ describe("activityTarget", () => {
   it("routes each row to its own project, not to the first or the current one", () => {
     expect(activityTarget({ projectId: "p2" }, PROJECTS)).toEqual({
       kind: "link",
-      href: "/p/borealis/activity",
+      href: "/workspace/audit?project=borealis",
       projectName: "Borealis",
     });
     expect(activityTarget({ projectId: "p1" }, PROJECTS)).toEqual({
       kind: "link",
-      href: "/p/atlas/activity",
+      href: "/workspace/audit?project=atlas",
       projectName: "Atlas",
     });
   });
 
   it("resolves a slug-only record, and url-encodes what it puts in the path", () => {
     expect(activityTarget({ projectSlug: "borealis" }, PROJECTS)).toMatchObject({
-      href: "/p/borealis/activity",
+      href: "/workspace/audit?project=borealis",
     });
     expect(
       activityTarget({ projectSlug: "a b" }, [{ id: "p3", name: "Odd", slug: "a b" }])
-    ).toMatchObject({ href: "/p/a%20b/activity" });
+    ).toMatchObject({ href: "/workspace/audit?project=a%20b" });
   });
 
   it("calls a deleted or unauthorized project unavailable instead of falling back", () => {

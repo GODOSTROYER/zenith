@@ -6,6 +6,8 @@ import {
   PROJECT_LEGACY,
   PROJECT_MORE,
   PROJECT_VIEWS,
+  projectAuditHref,
+  projectEntryHref,
   projectPath,
   projectSlugOf,
   SETTINGS_NAV,
@@ -95,13 +97,14 @@ describe("activeEntry", () => {
     expect(activeEntry("/platform/operations/op_1", SETTINGS_PAGES)?.id).toBe("operations");
   });
 
-  // BUG (destinations.ts:131): Operations lists "/platform" as a section, so it
-  // is active on every /platform/** route and, coming first, wins over the real
-  // page. Flip to `it` once Operations matches "/platform" exactly.
-  it.fails("selects the Platform page itself, not Operations, on a Platform sub-page", () => {
+  // Operations lists "/platform", so it also matches every /platform/** page;
+  // the most specific entry has to win.
+  it("selects the Platform page itself, not Operations, on a Platform sub-page", () => {
     expect(activeEntry("/platform/environments", SETTINGS_PAGES)?.id).toBe("environments");
     expect(activeEntry("/platform/runners", SETTINGS_PAGES)?.id).toBe("runners");
     expect(activeEntry("/platform/coding-agent", SETTINGS_PAGES)?.id).toBe("repository-analysis");
+    expect(activeEntry("/platform", SETTINGS_PAGES)?.id).toBe("operations");
+    expect(activeEntry("/platform/operations/op-1", SETTINGS_PAGES)?.id).toBe("operations");
   });
 });
 
@@ -151,11 +154,22 @@ describe("the tables", () => {
       ["Project settings", "settings"],
     ]);
     const more = PROJECT_MORE.map((e) => e.seg);
-    for (const legacy of ["repository", "revisions", "navigator", "observe"]) {
+    for (const legacy of ["repository", "revisions", "observe"]) {
       expect(more).not.toContain(legacy);
       expect(PROJECT_VIEWS.map((e) => e.seg)).not.toContain(legacy);
       expect(PROJECT_LEGACY.map((e) => e.seg)).toContain(legacy);
     }
+    // Navigator redirects to the Gimbal panel, so no table lists it any more.
+    for (const list of [PROJECT_VIEWS, PROJECT_MORE, PROJECT_LEGACY]) expect(list.map((e) => e.seg)).not.toContain("navigator");
+  });
+
+  it("sends Activity to the workspace audit log filtered to the project, without an environment", () => {
+    const activity = byId(PROJECT_MORE, "activity");
+    expect(projectEntryHref(activity, "atlas", "staging")).toBe("/workspace/audit?project=atlas");
+    expect(projectEntryHref(activity, "a b")).toBe("/workspace/audit?project=a%20b");
+    expect(projectAuditHref("atlas")).toBe("/workspace/audit?project=atlas");
+    expect(projectEntryHref(byId(PROJECT_MORE, "security"), "atlas", "staging")).toBe("/p/atlas/security?env=staging");
+    expect(projectEntryHref(byId(PROJECT_MORE, "security"), "atlas")).toBe("/p/atlas/security");
   });
 
   it("covers the Settings groups and the avatar links", () => {

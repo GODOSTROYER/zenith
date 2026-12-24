@@ -77,6 +77,12 @@ export interface ProjectDestination extends DestinationBase {
   /** path under `/p/<slug>`; "" is the canvas */
   seg: string;
   href?: undefined;
+  /**
+   * Set when the destination lives outside `/p/<slug>`: its absolute link for
+   * one project. Links built from it carry no environment. Use
+   * `projectEntryHref()` rather than reading `seg` directly.
+   */
+  outside?: (slug: string) => string;
 }
 
 export type Destination = WorkspaceDestination | ProjectDestination;
@@ -178,20 +184,25 @@ export const PROJECT_VIEWS: readonly ProjectDestination[] = [
 export const PROJECT_MORE: readonly ProjectDestination[] = [
   { id: "manifest", label: "Manifest", seg: "source", icon: FileCode2, match: "section", description: "The project's infrastructure source" },
   { id: "security", label: "Security", seg: "security", icon: ShieldCheck, match: "section", description: "Findings and how to resolve them" },
-  { id: "activity", label: "Activity", seg: "activity", icon: Activity, match: "section", description: "Who changed what in this project" },
+  // The project's trail is the workspace audit log filtered to it; the old
+  // `/p/<slug>/activity` route redirects there.
+  { id: "activity", label: "Activity", seg: "activity", outside: projectAuditHref, icon: Activity, match: "section", description: "Who changed what in this project" },
   { id: "project-settings", label: "Project settings", seg: "settings", icon: Settings, match: "section", description: "Environments, secrets, connections" },
 ];
 
 /**
- * Project screens the design replaces but that keep working until Wave 2
- * (D16). They have no tab and no More entry; the command palette and their own
- * URLs still reach them.
+ * Project screens the design replaces but that still own controls no new
+ * screen has (D16), so they are not redirected yet: detaching a repository and
+ * staging a commit (Repository); comparing any two revisions, loading one into
+ * the working copy and promoting any revision (Revisions); deleting an alert
+ * rule and per-channel delivery results (Observe). They have no tab and no More
+ * entry; the command palette and their own URLs still reach them. Navigator is
+ * gone: `/p/<slug>/navigator` redirects to the Gimbal panel.
  */
 export const PROJECT_LEGACY: readonly ProjectDestination[] = [
   { id: "repository", label: "Repository", seg: "repository", icon: Code2, match: "section" },
   { id: "revisions", label: "Revisions", seg: "revisions", icon: GitBranch, match: "section" },
   { id: "observe", label: "Observe", seg: "observe", icon: Radar, match: "section" },
-  { id: "navigator", label: "Navigator", seg: "navigator", icon: Sparkles, match: "section" },
 ];
 
 /** Workspace screens only the palette lists (they are reached from page content). */
@@ -205,6 +216,22 @@ export const WORKSPACE_EXTRA: readonly WorkspaceDestination[] = [
 export function projectPath(slug: string, seg = ""): string {
   const base = `/p/${encodeURIComponent(slug)}`;
   return seg ? `${base}/${seg.replace(/^\/+/, "")}` : base;
+}
+
+/** One project's activity: the workspace audit log, filtered to it (44). */
+export function projectAuditHref(slug: string): string {
+  return `/workspace/audit?project=${encodeURIComponent(slug)}`;
+}
+
+/**
+ * The link for a project destination: `/p/<slug>/<seg>`, or its own absolute
+ * link when it lives outside the project (`outside`). `env` is added only to
+ * links inside the project.
+ */
+export function projectEntryHref(entry: ProjectDestination, slug: string, env?: string): string {
+  if (entry.outside) return entry.outside(slug);
+  const path = projectPath(slug, entry.seg);
+  return env ? `${path}?env=${encodeURIComponent(env)}` : path;
 }
 
 /** The project slug of a pathname, or undefined outside `/p/<slug>`. */
@@ -260,7 +287,20 @@ export function isActive(pathname: string | null | undefined, entry: Destination
   });
 }
 
-/** The first entry of `list` that is active, if any. */
+/** The most specific entry of `list` that is active, if any. */
 export function activeEntry<T extends Destination>(pathname: string | null | undefined, list: readonly T[]): T | undefined {
-  return list.find((entry) => isActive(pathname, entry));
+  // Several entries can match one path (Operations lists "/platform" while
+  // Environments owns "/platform/environments"); the most specific own path
+  // wins, and list order breaks ties.
+  let best: T | undefined;
+  let bestLength = -1;
+  for (const entry of list) {
+    if (!isActive(pathname, entry)) continue;
+    const length = (entry.href ?? entry.seg ?? "").length;
+    if (length > bestLength) {
+      best = entry;
+      bestLength = length;
+    }
+  }
+  return best;
 }

@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { GimbalMark } from "@/components/marks/gimbal-mark";
 import { NavigatorScreen, type PlannerModeProp } from "@/components/navigator/navigator-screen";
 import { useProjectData } from "@/components/shell/project-context";
@@ -11,7 +10,7 @@ import { useGuide } from "@/components/guide/guide-context";
 import type { PanelProps } from "@/components/panels/registry";
 
 export default function GimbalPanel({params,close}:PanelProps){
- const { project, selectedEnv }=useProjectData(), guide=useGuide(),router=useRouter();
+ const { project, selectedEnv }=useProjectData(), guide=useGuide();
  const [config,setConfig]=useState<{mode:PlannerModeProp;model?:string}|null>(null),[failed,setFailed]=useState(false),[attempt,setAttempt]=useState(0);
  useEffect(()=>{let active=true;setFailed(false);readPlannerDisplay().then(v=>{if(active)setConfig(v);}).catch(()=>{if(active)setFailed(true);});return()=>{active=false;};},[attempt]);
  const ctx=params.context || "";
@@ -24,7 +23,7 @@ export default function GimbalPanel({params,close}:PanelProps){
  <p className="rounded-ctl border border-line p-2 text-xs text-ink-mute">{project.name}{selectedEnv ? " · "+selectedEnv.name : " · project scope"}.
   Environment actions use this target; draft changes apply to the project. Nothing executes when you ask.</p>
  {config?<NavigatorScreen key={ask+"|"+JSON.stringify(scope)} slug={project.slug} compact initialGoal={ask} askScope={scope} plannerMode={config.mode} plannerModel={config.model}/>:failed?
-   <div role="alert" className="space-y-3 text-sm"><p>The planner settings could not be loaded. No request was sent.</p><Button variant="quiet" onClick={()=>setAttempt(n=>n+1)}>Try again</Button> <Button variant="link" onClick={()=>router.push("/p/"+encodeURIComponent(project.slug)+"/navigator")}>Open full planner</Button></div>:
+   <div role="alert" className="space-y-3 text-sm"><p>The planner settings could not be loaded. No request was sent.</p><Button variant="quiet" onClick={()=>setAttempt(n=>n+1)}>Try again</Button></div>:
    <p role="status" className="text-sm text-ink-mute">Loading the planner…</p>}
  </PanelBody><PanelFooter secondary={<Button variant="quiet" onClick={close}>Close</Button>} primary={guide && <Button variant="link" onClick={()=>{close();guide.startExplain();}}>Explain this screen</Button>}/></>;
 }

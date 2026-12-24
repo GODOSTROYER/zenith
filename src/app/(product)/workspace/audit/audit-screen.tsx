@@ -27,7 +27,9 @@ export function AuditScreen() {
   const params=useSearchParams(), router=useRouter();
   const filters=parseAuditFilters(params ?? new URLSearchParams());
   const navigate=(f:AuditFilters)=>router.push(auditListHref(f),{scroll:false});
-  return <PageLayout width="document"><PageHeader back={{href:"/workspace",label:"Settings"}} title="Audit log" meta={[lookup.workspaceName,"Workspace activity","UTC"]}/>
+  // `?project=` (also where a project's old Activity page redirects) names the project being read.
+  const scoped=filters.project?lookup.projects.find(p=>p.slug===filters.project||p.id===filters.project):undefined;
+  return <PageLayout width="document"><PageHeader back={{href:"/workspace",label:"Settings"}} title="Audit log" meta={[lookup.workspaceName,scoped?`${scoped.name} activity`:"Workspace activity","UTC"]}/>
     <AuditFiltersBar key={auditListHref(filters)} filters={filters} lookup={lookup} apply={navigate}/>
     {error&&!boot ? <><ErrorNote error={error}/><Button onClick={refresh}>Try again</Button></> : boot ?
       <AuditPages key={boot.workspace.id+auditListHref(filters)} workspace={boot.workspace.id} filters={filters} lookup={lookup}/>

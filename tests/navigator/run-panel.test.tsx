@@ -27,7 +27,7 @@ describe("Navigator active plan", () => {
     render("complete", undefined, "done");
     expect(host.querySelector('a[href="/p/test"]')?.textContent).toBe("Open the System Map");
     expect(host.querySelector('a[href="/p/test/deploys"]')?.textContent).toBe("Deploys");
-    expect(host.querySelector('a[href="/p/test/activity"]')?.textContent).toBe("Audit trail");
+    expect(host.querySelector('a[href="/workspace/audit?project=test"]')?.textContent).toBe("Audit trail");
     expect(host.querySelector("a button")).toBeNull();
   });
   it("uses recorded deployment context in the connected inspector", () => {

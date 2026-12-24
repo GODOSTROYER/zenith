@@ -124,7 +124,8 @@ describe("paletteRows", () => {
   it("separates security and investigation from graph operations despite their shared category", () => {
     const rows = paletteRows([action("security.resolveFinding"), action("security.dismissFinding"), action("security.reopenFinding"), action("ops.investigate"), action("ops.restartService")], projects, "admin");
     for (const id of ["resolveFinding", "dismissFinding", "reopenFinding"]) expect(find(rows, `action:security.${id}`)?.href).toBe("/p/atlas/security");
-    expect(find(rows, "action:ops.investigate")?.href).toBe("/p/atlas/navigator");
+    expect(find(rows, "action:ops.investigate")?.href).toBe("/p/atlas?panel=gimbal");
+    expect(find(rows, "action:ops.investigate")?.where).toBe("Atlas — Canvas — Gimbal");
     expect(find(rows, "action:ops.restartService")?.href).toBe("/p/atlas");
   });
 

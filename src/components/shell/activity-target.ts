@@ -11,6 +11,7 @@
  * loading of old records can be tested as the pure functions they are.
  */
 import type { ToastKind, ToastRecord } from "@/components/ui/toast";
+import { projectAuditHref } from "./destinations";
 
 /** A project the caller is authorized for — the bootstrap's own rows. */
 export interface AuthorizedProject {
@@ -59,7 +60,7 @@ export function activityTarget(
   if (!match) return { kind: "unavailable" };
   return {
     kind: "link",
-    href: `/p/${encodeURIComponent(match.slug)}/activity`,
+    href: projectAuditHref(match.slug),
     projectName: match.name,
   };
 }

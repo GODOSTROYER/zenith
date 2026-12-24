@@ -10,7 +10,7 @@ import { useShell } from "@/components/shell/shell-context";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { useJson } from "@/lib/client/api";
-import { parseAuditFilters,auditListHref,auditEventApiUrl } from "@/lib/client/team-access-audit";
+import { parseAuditFilters,auditListHref,auditEventApiUrl,EMPTY_AUDIT_FILTERS } from "@/lib/client/team-access-audit";
 import { auditDeploymentId,auditFullTime,auditShortId } from "@/lib/view/team-access-audit";
 import { LinkButton } from "../approvals/parts";
 import type { AuditResponse } from "./audit-screen";
@@ -20,8 +20,9 @@ export function AuditDetail({eventId}:{eventId:string}) {
   const back=auditListHref(parseAuditFilters(sp??new URLSearchParams()));
   const read=useJson<AuditResponse>(boot?auditEventApiUrl(eventId,sp?.get("at")??undefined)+"&workspaceId="+encodeURIComponent(boot.workspace.id):null);
   const event=read.data?.events.find(e=>e.id===eventId && e.workspaceId===boot?.workspace.id); const d=event?lookup.describe(event):undefined, place=event?lookup.place(event):undefined;
-  const deployment=event&&auditDeploymentId(event);const project=place?.projectSlug&&"/p/"+encodeURIComponent(place.projectSlug);
-  const related=project?(deployment?project+"/deploys/"+encodeURIComponent(deployment):project+"/activity"):undefined;
+  const deployment=event&&auditDeploymentId(event);const slug=place?.projectSlug;
+  // A deploy event opens its deployment; anything else, this log filtered to the event's project.
+  const related=slug?(deployment?"/p/"+encodeURIComponent(slug)+"/deploys/"+encodeURIComponent(deployment):auditListHref({...EMPTY_AUDIT_FILTERS,project:slug})):undefined;
   return <PageLayout width="narrow">
     <PageHeader back={{href:back,label:"Audit log"}} title={d?.title??"Event details"} meta={event?auditFullTime(event.ts):undefined}
       secondaryActions={event&&<span className="font-mono text-xs text-ink-mute">{auditShortId(event)}</span>}/>

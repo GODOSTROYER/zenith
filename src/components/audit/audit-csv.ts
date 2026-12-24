@@ -1,7 +1,8 @@
 /**
- * CSV of the audit rows a screen has loaded — lifted from the project Activity
- * export (`p/[slug]/activity/rows.ts`) and widened with the workspace columns
- * (project, environment) and the design's words beside the raw ones.
+ * CSV of the audit rows a screen has loaded — lifted from the old project
+ * Activity export (that page now redirects to `/workspace/audit?project=`) and
+ * widened with the workspace columns (project, environment) and the design's
+ * words beside the raw ones.
  */
 import type { AuditEvent } from "@/lib/domain/types";
 import { csv } from "@/components/screens/download-file";

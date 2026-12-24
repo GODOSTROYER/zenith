@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { buildProjectHref } from "@/components/shell/use-project-href";
 import { AlertTriangle, OctagonPause, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -349,7 +350,7 @@ export function DeploymentView({
               Review changes and deploy again
             </Button>
           )}
-          <Link href={`/p/${project.slug}/observe`} className="ui-button inline-flex h-8 items-center justify-center rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] font-medium text-ink transition-colors duration-[var(--dur-fast)] hover:border-line-strong hover:bg-inset">
+          <Link href={buildProjectHref(project.slug, "logs", { env: deployment.environmentId })} className="ui-button inline-flex h-8 items-center justify-center rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] font-medium text-ink transition-colors duration-[var(--dur-fast)] hover:border-line-strong hover:bg-inset">
             View logs
           </Link>
         </div>

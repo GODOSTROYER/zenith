@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { buildProjectHref } from "@/components/shell/use-project-href";
 import { ArrowUpRight, Gauge, Globe, Receipt, ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -252,7 +253,7 @@ export function SuccessPanel({
           >
             Add a custom domain
           </Button>
-          <Link href={`/p/${project.slug}/observe`} className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] font-medium text-ink transition-colors duration-[var(--dur-fast)] hover:border-line-strong hover:bg-inset">
+          <Link href={buildProjectHref(project.slug, "logs", { env: deployment.environmentId })} className="ui-button inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-line bg-bg2 px-2.5 text-[12.5px] font-medium text-ink transition-colors duration-[var(--dur-fast)] hover:border-line-strong hover:bg-inset">
             <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
             Watch the logs
           </Link>

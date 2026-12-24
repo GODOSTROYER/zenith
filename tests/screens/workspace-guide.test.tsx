@@ -26,9 +26,13 @@ describe("anytime workspace guide", () => {
   it("explains all ten areas and scopes project links to the displayed environment", () => {
     const boot = starterBoot(); boot.projects = [starterProject()]; boot.environments = [starterEnvironment()];
     render(<GuideContent boot={boot} />);
-    for (const name of ["Overview", "System", "Infrastructure", "Repository", "Deploys", "Observe", "Security", "Navigator", "Settings", "Activity", "Revisions"])
+    for (const name of ["Overview", "System", "Infrastructure", "Repository", "Deploys", "Observe", "Security", "Gimbal", "Settings", "Activity", "Revisions"])
       expect([...host.querySelectorAll("a")].some((a) => a.textContent === name)).toBe(true);
     expect(host.querySelector('a[href="/p/project/source?env=e1"]')).not.toBeNull();
+    // The old Navigator and Activity pages redirect; the guide links where they went.
+    const link = (name: string) => [...host.querySelectorAll("a")].find((a) => a.textContent === name)?.getAttribute("href");
+    expect(link("Gimbal")).toBe("/p/project?env=e1&panel=gimbal");
+    expect(link("Activity")).toBe("/workspace/audit?project=project");
     expect(host.textContent).toContain("Simulation");
   });
   it("directs a healthy AWS preview profile to infrastructure without claiming deployment", () => {

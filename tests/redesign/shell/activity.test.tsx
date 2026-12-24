@@ -138,7 +138,7 @@ describe("unread activity on the avatar", () => {
     await act(async () => recentItem().click());
     const panel = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(rows(panel)[0].textContent).toContain("Borealis deployed");
-    expect(rows(panel)[0].querySelector("a")!.getAttribute("href")).toBe("/p/borealis/activity");
+    expect(rows(panel)[0].querySelector("a")!.getAttribute("href")).toBe("/workspace/audit?project=borealis");
     // The live toast is also kept for the next page load.
     expect(JSON.parse(sessionStorage.getItem(STORE_KEY)!)[0].id).toBe("live");
   });
@@ -152,14 +152,14 @@ describe("the activity drawer's rows", () => {
     ]);
     const panel = await openPanel();
     const hrefs = rows(panel).map((li) => li.querySelector("a")?.getAttribute("href"));
-    expect(hrefs).toEqual(["/p/atlas/activity", "/p/borealis/activity"]);
+    expect(hrefs).toEqual(["/workspace/audit?project=atlas", "/workspace/audit?project=borealis"]);
   });
 
   it("does not route a row to the project in the current route", async () => {
     // The route is /p/atlas/…; this notification belongs to Borealis.
     seed([{ id: "b", title: "Borealis deployed", ts: "t", kind: "ok", projectId: "p2" }]);
     const panel = await openPanel();
-    expect(rows(panel)[0].querySelector("a")!.getAttribute("href")).toBe("/p/borealis/activity");
+    expect(rows(panel)[0].querySelector("a")!.getAttribute("href")).toBe("/workspace/audit?project=borealis");
   });
 
   it("says so, in plain text, when the row's project is gone or not yours", async () => {
@@ -174,7 +174,7 @@ describe("the activity drawer's rows", () => {
   it("never falls back to the first project for an unresolvable row", async () => {
     seed([{ id: "c", title: "Ghost", ts: "t", kind: "ok", projectSlug: "retired" }]);
     const panel = await openPanel();
-    expect(panel.querySelectorAll('li a[href*="/activity"]')).toHaveLength(0);
+    expect(panel.querySelectorAll('li a[href*="/workspace/audit"]')).toHaveLength(0);
   });
 
   it("loads records saved before notifications carried a project, as plain rows", async () => {
@@ -206,6 +206,6 @@ describe("the activity drawer's rows", () => {
     const panel = await openPanel();
     const footer = panel.querySelector("footer")!;
     expect(footer.textContent).toContain("Atlas");
-    expect(footer.querySelector("a")!.getAttribute("href")).toBe("/p/atlas/activity");
+    expect(footer.querySelector("a")!.getAttribute("href")).toBe("/workspace/audit?project=atlas");
   });
 });

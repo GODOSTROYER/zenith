@@ -79,7 +79,7 @@ describe("authoritative Zenith draft and browser-only YAML export", () => {
     expect(host.textContent).toContain("Nothing is linked to or written to Git");
     expect(host.textContent).not.toContain("inline-credential-canary");
     expect(host.textContent).not.toContain("zenith.yaml");
-    expect(host.querySelector('a[href="/p/atlas/source"]')?.textContent).toContain("Edit in Source");
+    expect(host.querySelector('a[href="/p/atlas/source"]')?.textContent).toContain("Edit manifest");
     const yaml = await download();
     expect(filename).toBe("zenith-draft.yaml");
     expect(yaml).not.toContain("inline-credential-canary");

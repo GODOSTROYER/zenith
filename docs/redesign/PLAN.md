@@ -379,3 +379,15 @@ From `map/guided-sim-legacy.md` (Part 2 has the full table with one line per rou
 
 "Reskin" means: correct under the new top bar and Settings/Project chrome, new tokens and kit, page header in the
 new style, no layout redesign. S11 owns all of it and skips the routes marked Replaced.
+
+
+**Status of the redirects (24 Dec 2026).** Redirected: `/guide` → `/overview?tour=workspace`, `/p/[slug]/navigator` →
+`?panel=gimbal` (carries `ask`/`goal` and context), `/p/[slug]/activity` → `/workspace/audit?project=<slug>`. Kept working,
+because the new screens do not yet offer everything the old page does (D16):
+
+| Route | What only it can do today | Where it should move before the redirect |
+| --- | --- | --- |
+| `/p/[slug]/observe` | delete an alert rule; alert history with per-channel delivery results | `/p/[slug]/overview/alerts` |
+| `/p/[slug]/revisions` | compare any two revisions; view a revision's manifest; load one into the working copy; promote any revision to any environment | Deploys / restore / `environment-compare` |
+| `/p/[slug]/repository` | detach the project's repository; "Stage this commit" | `/p/[slug]/setup/github` or the inspector's Configuration tab |
+| `/onboarding` | create a first workspace (the only path when a user has none); blueprint gallery; compose import | `/projects/new` and a first-workspace step |

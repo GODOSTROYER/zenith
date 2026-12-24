@@ -259,12 +259,6 @@ input, textarea { caret-color: var(--signal); }
 
 /* Product rhythm: comfortable controls, compact data, one consistent gutter. */
 .product-page { position: relative; padding: 24px 20px 40px; min-width: 0; }
-.product-chrome { display: flex; min-height: 60px; flex-shrink: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 24px; border-bottom: 1px solid var(--line); background: var(--bg1); }
-.product-chrome-identity { display: flex; min-width: 0; align-items: center; gap: 20px; }
-.product-chrome-tools { display: flex; flex-shrink: 0; align-items: center; gap: 6px; }
-.product-chrome-tools > button { min-height: 36px; }
-.project-navigation a[aria-current="page"] { background: var(--signal-dim); color: var(--signal-text); }
-.project-navigation a[data-section="navigator"][aria-current="page"] { background: var(--nav-dim); color: var(--nav-accent); }
 /* Text controls focus the way the design draws them: an orange edge and a soft halo.
    The resting edge (control-line) is under 3:1 as drawn, so focus doubles the edge to 2px
    (border + 1px inner ring) in the focus colour, which holds 3:1 on every surface. */
@@ -279,15 +273,11 @@ input, textarea { caret-color: var(--signal); }
 .settings-navigation a[aria-current="location"] { background: var(--signal-dim); color: var(--signal-text); }
 @media (min-width: 640px) { .product-page { padding: 28px 28px 40px; } }
 @media (max-width: 639px) {
-  .product-chrome { padding: 10px 16px; gap: 10px; }
-  .product-chrome-identity { flex: 1 1 100%; justify-content: space-between; gap: 12px; }
-  .product-chrome-tools { width: 100%; justify-content: flex-end; }
-  .product-chrome-tools > :first-child { margin-right: auto; }
   .ui-input input, .ui-select, .ui-textarea { font-size: 16px; }
 }
 @media (pointer: coarse) {
   .ui-button, .ui-input, .ui-select, .ui-segments > button,
-  .product-chrome button, .project-navigation a, .settings-navigation a,
+  .settings-navigation a,
   [role="tab"], [role="menuitem"], [role="menuitemradio"], th button { min-height: 44px; }
   .ui-button:has(> span:empty) { min-width: 44px; }
 }

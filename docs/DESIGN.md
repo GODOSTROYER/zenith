@@ -22,7 +22,7 @@ every demonstration. It returns to night for the cloud roadmap and the close.
 Gimbal lives in the bottom-right corner as a persistent guide. This replaces the
 Atlas narrative and the infrastructure object.
 
-**Product feel:** the Revision Object workbench. Warm porcelain and ink form a calm operational surface, with fine rules, precise alignment, vermilion proposed-change emphasis and a compact persistent navigation rail. See `zenith-app-design-contract.md` for the shared foundation, route ownership and signature interactions.
+**Product feel:** a calm operational surface on white and near-black, one orange accent for actions, selection and proposed changes, and status colours kept separate from the brand. A top bar carries the workspace (Projects / Usage / Settings) and, inside a project, the environment pill, the project toolbar (hosting, Canvas / Overview / Deploys / Logs / Metrics, estimated cost, Add service) and a More menu for everything else. Service work happens in right-hand panels over the canvas. The redesign contract, routes and decisions are in `docs/redesign/PLAN.md`; `zenith-app-design-contract.md` describes the previous workbench and is kept for history.
 
 ## Where things live
 

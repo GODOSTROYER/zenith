@@ -295,7 +295,7 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
       ]} />
     </Field>
     {nextCursor && <Button size="sm" variant="ghost" busy={busy === "connections"} disabled={disabled || !!busy} onClick={() => void loadMoreConnections()}>Load more authorized repositories</Button>}
-    {!bindings.length && busy !== "connections" && <p className="text-[13px] text-ink-mute">No private repositories connected. <Link href="/platform/source" className="text-signal hover:underline">Connect GitHub access</Link> to choose which repositories Zenith may read.</p>}
+    {!bindings.length && busy !== "connections" && <p className="text-[13px] text-ink-mute">No private repositories connected. <Link href="/platform/source" className="text-signal-text hover:underline">Connect GitHub access</Link> to choose which repositories Zenith may read.</p>}
     {isPublic && <Field label="Public repository (owner/name)" help="Choose public access explicitly. A revoked private connection never falls back to public access.">
       <Input value={publicRepository} maxLength={140} autoComplete="off" disabled={disabled || !!busy} onChange={event => { invalidate(); setPublicRepository(event.target.value); }} />
     </Field>}

@@ -153,7 +153,7 @@ export function ManifestScreen() {
           secondaryAction={
             <div className="flex flex-wrap items-center justify-center gap-4">
               <Link href={href("source")} className="text-[14px] font-semibold text-signal-text hover:underline">
-                Open Source
+                Open manifest
               </Link>
               <button type="button" onClick={() => setQuery({ view: "yaml" })} className="text-[14px] font-semibold text-signal-text hover:underline">
                 View draft YAML
@@ -234,7 +234,7 @@ export function ManifestScreen() {
             </Button>
             <Link href={href("source")} className={cx(QUIET_LINK, "h-8 px-2.5 text-[13px]")}>
               <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
-              {canEdit ? "Edit in Source" : "Open Source"}
+              {canEdit ? "Edit manifest" : "Open manifest"}
             </Link>
           </div>
         </div>

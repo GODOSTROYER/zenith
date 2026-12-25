@@ -38,10 +38,11 @@ const fixtureSchema = z.object({
   })).max(1000).default([]).refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length),
 });
 type Fixture = z.infer<typeof fixtureSchema>;
-type Source =
+export type DashboardSource =
   | { source: null; state: UnavailableObservation }
   | { source: "local_fixture"; state: "forbidden" | "failed"; fixture?: undefined }
-  | { source: "local_fixture"; state: "recorded"; fixture: Fixture };
+  | { source: "local_fixture"; state: "recorded"; fixture: Fixture }
+  | { source: "aws"; state: "recorded"; fixture: Pick<Fixture, "metrics" | "logs">; states: ReadonlyMap<string, UnavailableObservation> };
 
 const MAX_CAPTURE_BYTES = 2 * 1024 * 1024;
 const CAPTURE = "dashboard-observability.json";
@@ -61,7 +62,7 @@ export function localDashboardReplayEnabled(): boolean {
 }
 
 /** Bounded to a regular file in the local data directory; never serve native errors or provider payloads. */
-export async function readDashboardFixture(scope: ObservationScope, sandbox: boolean): Promise<Source> {
+export async function readDashboardFixture(scope: ObservationScope, sandbox: boolean): Promise<DashboardSource> {
   if (!sandbox || !localDashboardReplayEnabled()) return { source: null, state: "unconfigured" };
   try {
     const file = await open(path.join(env().ZENITH_DATA, CAPTURE), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -88,7 +89,7 @@ export async function readDashboardFixture(scope: ObservationScope, sandbox: boo
   }
 }
 
-export function classifyCapture(value: unknown, scope: ObservationScope): Source {
+export function classifyCapture(value: unknown, scope: ObservationScope): DashboardSource {
   const parsed = fixtureSchema.safeParse(value);
   if (!parsed.success) return { source: "local_fixture", state: "failed" };
   const fixture = parsed.data;
@@ -103,7 +104,7 @@ function mostUsefulState(states: readonly ObservationState[]): ObservationState 
   return "missing";
 }
 
-export function dashboardMetrics(scope: ObservationScope, serviceIds: readonly string[], serviceId: string | null, range: DashboardRange, source: Source, now: number): DashboardMetricsResponse {
+export function dashboardMetrics(scope: ObservationScope, serviceIds: readonly string[], serviceId: string | null, range: DashboardRange, source: DashboardSource, now: number): DashboardMetricsResponse {
   const groups = new Map<string, Fixture["metrics"]>();
   if (source.state === "recorded") {
     const allowed = new Set(serviceIds);
@@ -131,7 +132,7 @@ export function dashboardMetrics(scope: ObservationScope, serviceIds: readonly s
       }
       const sorted = [...unique.entries()].sort((a, b) => a[0] - b[0]);
       const latest = sorted.at(-1);
-      if (!latest) return [metric, { state: "missing" }];
+      if (!latest) return [metric, { state: source.source === "aws" ? source.states.get(JSON.stringify([id, metric])) ?? "missing" : "missing" }];
       const at = new Date(latest[0]).toISOString();
       if (now - latest[0] > FRESHNESS_BUDGET_MS.metric) return [metric, { state: "stale", at }];
       const points = sorted.filter(([t]) => t >= now - DASHBOARD_RANGES_MS[range]).map(([t, v]) => ({ t: new Date(t).toISOString(), v }));
@@ -152,7 +153,7 @@ export function dashboardMetrics(scope: ObservationScope, serviceIds: readonly s
 }
 
 type LogFilters = { service: string | null; level: "all" | "warn"; since: string | null; cursor: string | null; entry: string | null };
-export function dashboardLogs(scope: ObservationScope, serviceIds: readonly string[], filters: LogFilters, query: string, source: Source, now: number): DashboardLogsResponse {
+export function dashboardLogs(scope: ObservationScope, serviceIds: readonly string[], filters: LogFilters, query: string, source: DashboardSource, now: number): DashboardLogsResponse {
   const meta = { query, environmentId: scope.environmentId, revisionId: scope.revisionId, source: source.source };
   const blank = (state: UnavailableObservation): DashboardLogsResponse => ({ ...meta, state, lines: [], nextCursor: null, entry: null });
   if (source.state !== "recorded") return blank(source.state);

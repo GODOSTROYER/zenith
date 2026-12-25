@@ -9,7 +9,7 @@
 import { z } from "zod";
 import { defineAction, type ActionResult } from "@/lib/actions/core";
 import { db, q } from "@/lib/db/store";
-import { environmentHealth } from "@/lib/logsim";
+import { environmentHealth, simulatesEnvironment } from "@/lib/logsim";
 import { requireEnvironment, requireProject } from "./_shared";
 
 const Investigate = z.object({
@@ -62,7 +62,9 @@ function report(projectId: string, environmentId?: string): ActionResult {
     unhealthy.length
       ? `${unhealthy.length} service(s) in ${env?.name} report simulated health that is not fully healthy right now.`
       : env?.deployedRevisionId
-        ? `${env.name} is still serving the revision that was live before this attempt, and its simulated health reads healthy.`
+        ? simulatesEnvironment(env.id)
+          ? `${env.name} is still serving the revision that was live before this attempt, and its simulated health reads healthy.`
+          : `${env.name} still records the revision that was live before this attempt. Its current health was not checked here.`
         : `${env?.name ?? "That environment"} has nothing running.`,
     failed.previousRevisionId
       ? "There is an earlier revision to roll back to if you need the environment consistent."
@@ -100,7 +102,7 @@ defineAction<Investigate>({
       summary: `Read the most recent failed deployment in ${env?.name ?? project.name}.`,
       details: [
         "Reads the failed deployment, the step that failed and the provider error it recorded.",
-        "Reports the environment's health, which is simulated in Zenith.",
+        "Reports the environment's health on the Sandbox, where it is simulated. Other providers are reported as not checked.",
         "Changes nothing: no revision, no deployment, no manifest edit.",
       ],
       costDeltaUsd: 0,

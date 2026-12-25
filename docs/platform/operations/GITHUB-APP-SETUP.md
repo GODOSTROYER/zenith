@@ -148,8 +148,8 @@ changes only the containers you name). This snippet is not part of the checked-i
 
 ### Self-hosted installation tool
 
-The generated installation (`deploy/self-hosted/compose.yml`, `scripts/deploy/installation.mjs`) does not accept the
-GitHub App fields yet. Installations made with it report the App as not configured.
+On a host prepared by the installer, set `githubApp` in the private input instead; it places these files for you
+([INSTALLATION.md](../INSTALLATION.md)).
 
 ## 4. Set the environment
 

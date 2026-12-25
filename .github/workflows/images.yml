@@ -1,0 +1,197 @@
+name: Images
+
+# Builds the API, worker and migration images for amd64 and arm64 and, only when the owner has enabled it, publishes them to
+# GitHub's registry and prints the digests in the installer's input format (docs/platform/operations/TEMPORAL-SERVER.md).
+#
+# Runs only by hand. Building needs no write permission and pushes nothing. The publish job is skipped unless the repository
+# variable ZENITH_IMAGES_PUBLISH is exactly "enabled"; create the environment `images` with a required reviewer first.
+# The packages must be private: before any image is pushed, a placeholder is, and an anonymous reader must be refused it.
+#
+# Every run records a CycloneDX SBOM and SLSA provenance with the same tools as release.yml. They are asserted by this
+# workflow and UNSIGNED; only release.yml signs. Pin the digests in images.json, never a tag.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # Native runners for both architectures, never emulation.
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.23.3'
+
+      - name: Lockfile pins only registry tarballs with integrity hashes
+        run: node scripts/ci/lockfile-integrity.mjs
+
+      - name: Known dependency findings block the images
+        run: node scripts/ci/security-audit.mjs
+
+      - name: Build the images as OCI archives
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/images"
+          docker buildx create --name zenith-images --driver docker-container --use
+          build() {
+            local name="$1" file="$2"; shift 2
+            docker buildx build --file "$file" --platform "linux/${ARCH}" --provenance=false "$@" \
+              --label "org.opencontainers.image.source=https://github.com/${REPOSITORY}" \
+              --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+              --output "type=oci,dest=$RUNNER_TEMP/images/${name}.oci.tar" .
+          }
+          build zenith-api Dockerfile
+          build zenith-worker docker/worker.Dockerfile --target production
+          build zenith-migration deploy/self-hosted/migrations.Dockerfile
+
+      - name: SBOM and provenance
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+          REPOSITORY: ${{ github.repository }}
+          WORKFLOW_REF: ${{ github.ref }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          images=()
+          for name in zenith-api zenith-worker zenith-migration; do
+            digest="$(node scripts/supply-chain/release.mjs oci-digest --archive "$RUNNER_TEMP/images/${name}.oci.tar")"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf '%s\n' "$digest" > "$RUNNER_TEMP/images/${name}.digest"
+            images+=(--image "${name}=${digest}")
+            echo "${name} linux/${ARCH}: \`${digest}\`" >> "$GITHUB_STEP_SUMMARY"
+          done
+          version="$(node -p "require('./package.json').version")"
+          node scripts/supply-chain/sbom.mjs --lock package-lock.json --package package.json \
+            --dockerfile Dockerfile --dockerfile docker/worker.Dockerfile --dockerfile deploy/self-hosted/migrations.Dockerfile \
+            "${images[@]}" --version "$version" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/images/sbom.cdx.json"
+          node scripts/ci/vulnerability-triage.mjs --sbom "$RUNNER_TEMP/images/sbom.cdx.json"
+          node scripts/supply-chain/release.mjs provenance --dir "$RUNNER_TEMP/images" --out "$RUNNER_TEMP/images/provenance.intoto.json" \
+            --repository "$REPOSITORY" --commit "$GITHUB_SHA" --ref "$WORKFLOW_REF" --workflow .github/workflows/images.yml \
+            --run-url "$RUN_URL" --lock package-lock.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images-UNSIGNED-${{ matrix.arch }}
+          path: ${{ runner.temp }}/images
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    if: ${{ vars.ZENITH_IMAGES_PUBLISH == 'enabled' }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: images
+    permissions:
+      actions: read
+      packages: write
+
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.23.3'
+
+      - name: Fetch the archives this run built and recheck their provenance
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir images && cd images
+          gh run download "$GITHUB_RUN_ID" --pattern 'images-UNSIGNED-*'
+          for arch in amd64 arm64; do
+            (cd "images-UNSIGNED-${arch}" && node -e "
+              const { createHash } = require('node:crypto'), fs = require('node:fs');
+              const { subject } = JSON.parse(fs.readFileSync('provenance.intoto.json', 'utf8'));
+              for (const name of ['zenith-api', 'zenith-worker', 'zenith-migration'].flatMap(n => [n + '.oci.tar', n + '.digest'])) {
+                const digest = createHash('sha256'); const fd = fs.openSync(name), block = Buffer.alloc(1 << 20);
+                for (let n; (n = fs.readSync(fd, block)) > 0;) digest.update(block.subarray(0, n));
+                if (subject.find(one => one.name === name)?.digest.sha256 !== digest.digest('hex')) throw new Error(name + ' differs from its provenance');
+              }")
+          done
+
+      - name: Sign in to the registry
+        shell: bash
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+          REGISTRY_USER: ${{ github.actor }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin
+
+      - name: The packages are private
+        shell: bash
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          prefix="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          mkdir placeholder
+          printf 'FROM scratch\nLABEL org.opencontainers.image.source=https://github.com/%s\n' "$REPOSITORY" > placeholder/Dockerfile
+          for name in zenith-api zenith-worker zenith-migration; do
+            docker buildx build --provenance=false --push --tag "${prefix}/${name}:visibility-check" placeholder
+            node -e "
+              const [owner, name] = process.argv.slice(1);
+              (async () => {
+                const url = 'https://ghcr.io/token?service=ghcr.io&scope=repository:' + owner + '/' + name + ':pull';
+                const { token } = await (await fetch(url)).json().catch(() => ({}));
+                const answer = await fetch('https://ghcr.io/v2/' + owner + '/' + name + '/manifests/visibility-check',
+                  { headers: { accept: 'application/vnd.oci.image.manifest.v1+json', ...(token ? { authorization: 'Bearer ' + token } : {}) } });
+                if (![401, 403, 404].includes(answer.status)) throw new Error(name + ' is readable without signing in (HTTP ' + answer.status + '). Make the package private, then run again.');
+              })().catch(error => { console.error(error.message); process.exit(1); });
+            " "${GITHUB_REPOSITORY_OWNER,,}" "$name"
+          done
+
+      - name: Publish and print the installer input
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s inherit_errexit # a failed check inside $(publish) must stop the job
+          prefix="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          publish() { # one architecture at a time, keeping the exact bytes that were built, then one index over both
+            local image="${prefix}/$1" sources=() arch digest index
+            for arch in amd64 arm64; do
+              digest="$(cat "images/images-UNSIGNED-${arch}/$1.digest")"
+              skopeo copy --quiet --preserve-digests "oci-archive:images/images-UNSIGNED-${arch}/$1.oci.tar" "docker://${image}:sha-${GITHUB_SHA:0:12}-${arch}" >&2
+              test "$(skopeo inspect --format '{{.Digest}}' "docker://${image}:sha-${GITHUB_SHA:0:12}-${arch}")" = "$digest"
+              sources+=("${image}@${digest}")
+            done
+            docker buildx imagetools create --tag "${image}:sha-${GITHUB_SHA:0:12}" "${sources[@]}" >&2
+            index="$(docker buildx imagetools inspect --format '{{json .Manifest}}' "${image}:sha-${GITHUB_SHA:0:12}")"
+            jq -er --arg image "$image" --arg a "${sources[0]#*@}" --arg b "${sources[1]#*@}" \
+              'if ([.manifests[].digest] | sort) == ([$a, $b] | sort) and (.digest | test("^sha256:[0-9a-f]{64}$")) then $image + "@" + .digest else error("unexpected index") end' <<< "$index"
+          }
+          api="$(publish zenith-api)"; worker="$(publish zenith-worker)"; migration="$(publish zenith-migration)"
+          jq -n --arg api "$api" --arg worker "$worker" --arg migration "$migration" '{images: {api: $api, worker: $worker, migration: $migration}}' | tee images.json
+          { echo 'Installer input:'; echo '```json'; cat images.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-images
+          path: images.json
+          if-no-files-found: error
+          retention-days: 90

@@ -50,7 +50,7 @@ import { isApprovedSourceSnapshotStore } from "@/lib/controlplane/db/repos/appro
 import { assertBuildIsolation, BuildIsolationError, contextDirOf, type BuildAttestation, type BuildProviderKey } from "./build-isolation";
 import { BuildProvenanceError, provenanceEvidenceDigest, signBuildProvenance, verifyBuildProvenance } from "./build-provenance";
 import { syncEnvironmentSecrets } from "./secrets";
-import { abortCanary, asStepFailure, beginRuns, finishRun, isRollbackOperation, rolloutRun, type ImageRef } from "./release-safety";
+import { abortCanary, asStepFailure, beginRuns, decideRollbacks, finishRun, isRollbackOperation, rolloutRun, type ImageRef } from "./release-safety";
 import type { ReleaseRun } from "@/lib/release-safety";
 
 type ReleaseActivities = Pick<ExecutionActivities, "buildArtifacts" | "deployWorkloads" | "runMigrations">;
@@ -130,7 +130,9 @@ export function createReleaseActivities(rt: Runtime): ReleaseActivities {
 
       await rt.d.leases.assertFence(lease.scope, lease.fenceToken);
       const rolled = await withKeepAlive(rt, { lease, detail: "deploy workloads", operation: { workspaceId: ec.workspaceId, operationId: ec.op.id } }, async (signal) => {
-        await syncEnvironmentSecrets(rt, ec, graph, connection, lease, signal);
+        // A rollback restores the secret versions its release ran with, so today's values are not written over them.
+        const restores = await decideRollbacks(rt, ec, graph, signal);
+        if (restores.size === 0) await syncEnvironmentSecrets(rt, ec, graph, connection, lease, signal);
         if (!targets.length) return { done: 0, pinned: 0 };
         return withProviderSession(rt, ec, { purpose: "deploy", fence: lease, connection, durationSec: LONG_SESSION_SEC }, async (session) => {
           let done = 0;
@@ -147,9 +149,9 @@ export function createReleaseActivities(rt: Runtime): ReleaseActivities {
               if (supplied?.digest) images.set(node.address, supplied);
               else if (pinnedRef && artifact?.type === "image") images.set(node.address, { imageUri: artifact.ref, digest: pinnedRef[1] });
             }
-            const runs = await beginRuns(rt, ec, { targets, images, release, ctxFor, workloads: workloads!, admissions });
+            const runs = await beginRuns(rt, ec, { targets, images, release, ctxFor, workloads: workloads!, restores, admissions });
             for (const node of targets) {
-              await rolloutRun(rt, ec, { run: runs.get(node.address)!, node, image: images.get(node.address)!, ctx: ctxFor(node), workloads: workloads!, signal, steadyTimeoutMs: rt.limits.steadyTimeoutMs });
+              await rolloutRun(rt, ec, { run: runs.get(node.address)!, node, image: images.get(node.address)!, restore: restores.get(node.address), ctx: ctxFor(node), workloads: workloads!, signal, steadyTimeoutMs: rt.limits.steadyTimeoutMs });
               pinned++;
               done++;
             }
@@ -296,7 +298,7 @@ async function finishReleases(rt: Runtime, ec: ExecContext, lease: LeaseRef, run
     for (const run of [...runs].sort((a, b) => (a.serviceAddress < b.serviceAddress ? -1 : 1))) {
       const node = nodeAt(graph, run.serviceAddress);
       if (!node) throw new StepFailedError(`Release ${run.id} names ${safeText(run.serviceAddress, 80)}, which is not in this graph.`);
-      out.push(await finishRun(rt, ec, { run, node, ctx: driverContext(rt, ec, session, signal, { node, fence: lease }), workloads, steadyTimeoutMs: rt.limits.steadyTimeoutMs }));
+      out.push(await finishRun(rt, ec, { run, node, graph, ctx: driverContext(rt, ec, session, signal, { node, fence: lease }), workloads, steadyTimeoutMs: rt.limits.steadyTimeoutMs }));
     }
     return out;
   });

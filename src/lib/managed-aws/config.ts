@@ -3,11 +3,14 @@
  *
  * Two variables. `ZENITH_MANAGED_AWS_ENABLED` must be exactly `on`. `ZENITH_MANAGED_AWS_TARGET` is the JSON printed by the
  * `zenith_managed_target` output of `deploy/managed-aws`, copied whole. Nothing in it is secret. The mode is ready only
- * when both are valid; every other state is reported with the reason and refuses all work.
+ * when both are valid and the installation's AWS target policy (`ZENITH_BETA_AWS_*`) names the same accounts, region and
+ * target. That policy is also what stops a customer connection from pointing at the workload account, so without it this
+ * mode refuses. Every state but ready is reported with the reason and refuses all work.
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { AWS_CONNECTION_REGIONS } from "@/lib/aws-bootstrap-input";
+import { awsBetaTargetPolicy } from "@/lib/beta/aws-policy";
 import { ManagedAwsError } from "./errors";
 
 export const MANAGED_AWS_FLAG = "ZENITH_MANAGED_AWS_ENABLED";
@@ -106,6 +109,12 @@ export function readManagedAwsConfig(env: Env = process.env): ManagedAwsConfigSt
   }
   const problems = crossChecks(parsed.data).map(p => `${MANAGED_AWS_TARGET}: ${p}`);
   if (problems.length) return { state: "incomplete", problems };
+  const policy = awsBetaTargetPolicy(env), t = parsed.data;
+  const disagree = Object.entries({
+    ZENITH_BETA_AWS_REGION: policy.region === t.region, ZENITH_BETA_AWS_CONTROL_ACCOUNT_ID: policy.controlPlaneAccountId === t.controlPlaneAccountId,
+    ZENITH_BETA_AWS_MANAGED_ACCOUNT_ID: policy.managedWorkloadAccountId === t.workloadAccountId, ZENITH_BETA_AWS_MANAGED_TARGET_ID: policy.managedTargetId === t.managedTargetId,
+  }).filter(([, same]) => !same).map(([name]) => `${name} is missing or differs from ${MANAGED_AWS_TARGET}`);
+  if (disagree.length) return { state: "incomplete", problems: disagree };
   return { state: "ready", target: Object.freeze(parsed.data), digest: placementDigest(parsed.data) };
 }
 

@@ -7,7 +7,8 @@
  * that is broken (STS rejects it after the token exchange was already made) or
  * pointlessly permissive (an `Allow *` on `*` narrows nothing and hides the
  * fact that no narrowing was intended). We reject both up front, before any
- * STS call, with a message naming the problem.
+ * STS call, with a message naming the problem. `Allow *` on `*` is accepted
+ * only next to a `Deny`, which is then what narrows the session.
  *
  * Limits (AWS): the plaintext of the policy (plus any managed-policy ARNs)
  * must not exceed 2,048 characters, and only characters U+0020–U+00FF plus
@@ -43,6 +44,10 @@ export function validateSessionPolicy(policy: unknown): string {
   if (statements.length > MAX_STATEMENTS) {
     throw new SessionPolicyError(`A session policy may contain at most ${MAX_STATEMENTS} statements.`);
   }
+  const narrowedByDeny = statements.some((s) => {
+    const deny = s as Record<string, unknown> | null;
+    return deny?.Effect === "Deny" && toArray(deny.Action).length > 0 && toArray(deny.Resource).length > 0;
+  });
   for (const [i, raw] of statements.entries()) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       throw new SessionPolicyError(`Statement ${i} must be an object.`);
@@ -62,7 +67,7 @@ export function validateSessionPolicy(policy: unknown): string {
       }
       if (actions.length === 0) throw new SessionPolicyError(`Statement ${i}: an Allow statement needs an Action.`);
       if (resources.length === 0) throw new SessionPolicyError(`Statement ${i}: an Allow statement needs a Resource.`);
-      if (actions.some(isWildcardAction) && resources.some((r) => r === "*")) {
+      if (!narrowedByDeny && actions.some(isWildcardAction) && resources.some((r) => r === "*")) {
         throw new SessionPolicyError(
           `Statement ${i}: "Action": "*" with "Resource": "*" grants everything and narrows nothing; scope it or omit the session policy.`
         );

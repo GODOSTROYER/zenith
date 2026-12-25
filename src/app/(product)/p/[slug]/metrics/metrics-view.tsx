@@ -18,7 +18,7 @@ import { PageLayout } from "@/components/flow/page-layout";
 import { PageHeader } from "@/components/screens/page-header";
 import { ErrorNote } from "@/components/screens/action-confirm";
 import { useDashboardMetric } from "@/lib/client/dashboard-observability";
-import { observationNote } from "@/lib/view/dashboard-observability";
+import { readingNote } from "@/lib/view/dashboard-observability";
 import { useProjectHref } from "@/components/shell/use-project-href";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -90,7 +90,7 @@ export function MetricsView() {
   const points = useMemo(() => reading?.state === "fresh"
     ? reading.points.map((p) => ({ x: Date.parse(p.t), y: p.v }))
     : undefined, [reading]);
-  const sourceNote = observationNote(reading?.state ?? read.state);
+  const sourceNote = readingNote(reading, read);
   const tiles = read.loading ? undefined : METRICS_METRICS.map((metric) => {
     const value = read.values[metric];
     return { metric, label: METRIC_LABEL[metric], value: value === undefined ? "—" : formatMetric(metric, value) };

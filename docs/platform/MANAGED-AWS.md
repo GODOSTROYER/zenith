@@ -4,7 +4,7 @@ A workspace with no AWS account deploys into an AWS account that Zenith operates
 Scope and gates: [OPTION-B-SELF-SERVICE-BETA.md](operations/OPTION-B-SELF-SERVICE-BETA.md). This page authorizes no AWS access.
 
 **Status:** off. The product shows "Coming soon" until `ZENITH_MANAGED_AWS_ENABLED=on` **and** the target configuration is
-complete. Nothing here has run against AWS. Proof so far is a modelled account, policy evaluation and local containers.
+complete and agrees with the installation's AWS target policy (`ZENITH_BETA_AWS_*`). Nothing here has run against AWS. Proof so far is a modelled account, policy evaluation and local containers.
 
 **Code:** `src/lib/managed-aws/` (target, sessions, resources, ingress, builder, teardown), `deploy/managed-aws/` (account
 baseline, policies, builder and proxy images), `tests/managed-aws/`. The worker does not yet send any operation there.

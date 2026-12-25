@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { managedAwsAvailability, readManagedAwsConfig, requireManagedAwsConfig } from "@/lib/managed-aws/config";
 import { managedKey, managedNames } from "@/lib/managed-aws/names";
 import { matchManagedTarget, reviewedTargetOf } from "@/lib/managed-aws/target";
-import { A, B, bindingFor, CONTROL, env, operatorPolicies, ready, TARGET, WORKLOAD } from "./_support/config";
+import { A, B, bindingFor, CONTROL, env, operatorPolicies, POLICY, ready, TARGET, WORKLOAD } from "./_support/config";
 
 describe("operator configuration", () => {
   it("stays off, and shown as coming soon, without the flag", () => {
@@ -40,6 +40,12 @@ describe("operator configuration", () => {
     ["apps under the control plane's domain", { appDomain: "apps.example.com" }],
     ["unsupported region", { region: "mars-1" }],
   ])("refuses %s", (_name, over) => { expect(readManagedAwsConfig(env(over)).state).toBe("incomplete"); });
+  it("refuses when the installation's AWS target policy is missing or names something else", () => {
+    for (const name of Object.keys(POLICY)) for (const value of [undefined, "", "333333333333"]) {
+      const c = readManagedAwsConfig({ ...env(), [name]: value });
+      expect(c, name).toMatchObject({ state: "incomplete", problems: [expect.stringContaining(name)] });
+    }
+  });
   it("takes exactly the fields the infrastructure prints", () => {
     const out = readFileSync(path.resolve(__dirname, "../../deploy/managed-aws/outputs.tf"), "utf8");
     const body = /output "zenith_managed_target"[\s\S]*?null : \{([\s\S]*?)\n {2}\}/.exec(out)![1];

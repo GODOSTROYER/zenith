@@ -8,6 +8,7 @@
  * workflow is started through the durable start intent. A start that cannot be
  * confirmed is reported as such and never repeated blindly.
  */
+import { CloudDispatchHeldError, cloudStartBlock } from "@/lib/beta/profile";
 import { BrokerError, isBrokerError, notFound } from "@/lib/capabilities/errors";
 import type { Broker } from "@/lib/capabilities/platform";
 import * as plans from "@/lib/controlplane/db/repos/mixed-parent-plans";
@@ -57,6 +58,8 @@ export async function startMixedParent(
   if (!["approved", "queued", "running"].includes(op.status)) {
     throw new BrokerError("invalid_state", `This operation is ${op.status}; only an approved operation can be started.`, "Plan again if the change is still wanted.", { status: op.status });
   }
+  const held = op.status === "running" ? undefined : cloudStartBlock({ kind: "mixedParent" });
+  if (held) throw new BrokerError("invalid_state", held.message, "The plan stays approved; nothing was claimed or started.", { status: op.status, reason: "cloud_dispatch_held" });
   try {
     await verifyParent(deps, { workspaceId: input.workspaceId, operationId: op.id, planId: stored.plan.parentPlanId, requireRunning: false });
   } catch (error) {
@@ -78,7 +81,10 @@ export async function startMixedParent(
   try {
     const started = await starter.start({ workspaceId: op.workspaceId, operationId: op.id, environmentId: op.environmentId, parentPlanId: stored.plan.parentPlanId });
     return { operationId: op.id, parentPlanId: stored.plan.parentPlanId, status: "running", startedNow, workflow: { id: started.workflowId, runId: started.runId } };
-  } catch {
+  } catch (error) {
+    if (error instanceof CloudDispatchHeldError) {
+      throw new BrokerError("invalid_state", error.message, "The operation is claimed but no workflow was started. Inspect the operation.", { operationStatus: startedNow ? "running" : op.status, reason: error.code });
+    }
     throw new BrokerError("invalid_state", "The operation is claimed but its workflow start could not be confirmed.", "Inspect the operation. A start is never repeated blindly, and a replacement proposal would not be a retry.", { operationStatus: startedNow ? "running" : op.status });
   }
 }

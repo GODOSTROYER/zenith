@@ -27,7 +27,8 @@ tofu fmt -check && tofu init -backend=false && tofu validate
 1. Delegate the app domain to a Route 53 zone in the workload account.
 2. Apply with `builder_image` and `proxy_image` empty. The output stays null, so the product stays on "Coming soon".
 3. Build and push both images to `platform_repositories`, then apply again with their digests.
-4. Set `ZENITH_MANAGED_AWS_TARGET` to `tofu output -json zenith_managed_target`. Set `ZENITH_MANAGED_AWS_ENABLED=on` only for the approved test.
+4. Set `ZENITH_MANAGED_AWS_TARGET` to `tofu output -json zenith_managed_target`. Set `ZENITH_BETA_AWS_MANAGED_ACCOUNT_ID`
+   and `ZENITH_BETA_AWS_MANAGED_TARGET_ID` to the same account and target. Set `ZENITH_MANAGED_AWS_ENABLED=on` only for the approved test.
 5. The control-plane worker's role also needs `sts:AssumeRole` and `sts:TagSession` on the operator role, granted in its own account.
 
 `managed_target_id`, the account, region, network and load balancer are part of every environment's binding. Changing one refuses

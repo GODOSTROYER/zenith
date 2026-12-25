@@ -17,7 +17,8 @@ export const TARGET = {
   buildBucket: `zenith-managed-builds-${WORKLOAD}-${REGION}`, builderImage: `${WORKLOAD}.dkr.ecr.${REGION}.amazonaws.com/zenith-managed-platform/builder@sha256:${"b".repeat(64)}`,
   buildProxyUrl: "http://build-proxy.zenith-managed.internal:3128", buildEgressDigest: "e".repeat(64),
 };
-export const env = (over: Record<string, unknown> = {}, flag = "on") => ({ ZENITH_MANAGED_AWS_ENABLED: flag, ZENITH_MANAGED_AWS_TARGET: JSON.stringify({ ...TARGET, ...over }) });
+export const POLICY = { ZENITH_BETA_AWS_REGION: REGION, ZENITH_BETA_AWS_CONTROL_ACCOUNT_ID: CONTROL, ZENITH_BETA_AWS_MANAGED_ACCOUNT_ID: WORKLOAD, ZENITH_BETA_AWS_MANAGED_TARGET_ID: TARGET.managedTargetId };
+export const env = (over: Record<string, unknown> = {}, flag = "on") => ({ ...POLICY, ZENITH_MANAGED_AWS_ENABLED: flag, ZENITH_MANAGED_AWS_TARGET: JSON.stringify({ ...TARGET, ...over }) });
 export type Ready = Extract<ManagedAwsConfigState, { state: "ready" }>;
 export function ready(over: Record<string, unknown> = {}): Ready {
   const c = readManagedAwsConfig(env(over));

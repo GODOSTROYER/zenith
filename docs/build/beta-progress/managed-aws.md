@@ -5,7 +5,7 @@ Zenith Managed AWS: a workspace without an AWS account deploys into one Zenith o
 
 ## Done
 
-- Operator configuration, target, durable binding and host claims (`src/lib/managed-aws/{config,target,bindings,port}.ts`, platform migration 69).
+- Operator configuration, target, durable binding and host claims (`src/lib/managed-aws/{config,target,bindings,port}.ts`, platform migration 71).
 - Operator sessions: one per step, session policy plus session tag, binding checked again before each (`session.ts`, `policies.ts`).
 - `resolveConnection` in `src/lib/execution/context.ts`: a managed environment uses its reviewed binding or refuses; a bound environment that names any other connection refuses too.
 - Resources, host rules, deployment sequence, teardown with readback (`environment.ts`, `ingress.ts`, `deploy.ts`, `teardown.ts`).
@@ -37,10 +37,15 @@ network rules, endpoint policies and the resolver firewall hold from inside a ta
 4. **isolation, `src/lib/execution/build-isolation.ts`:** add a provider key for `MANAGED_AWS_BUILD_PROFILE` (`src/lib/managed-aws/build/launch.ts`); admission rejects its attestation until then.
 5. **logs:** read managed environments with `op.step("logs.read", …)` and `target.names.appLogGroup`.
 6. **UI (`create-form.tsx`, `step-provider.tsx`, `connection-admin.tsx`, `cloud-accounts-screen.tsx`):** keep "Coming soon" unless a server component passes `managedAwsAvailability() === "available"`. No surface was changed here, so all still show "Coming soon".
-7. **Orchestrator, migration number:** 69 collides with aws-connect's 69; the registry needs contiguous numbers. Renumber one, then run `npx tsx scripts/platform/emit-sql.ts`. Supabase `0038` is unused. Then add the final row and a note to the migration table in `docs/platform/operations/DEPLOYING.md`; `tests/docs/operator-docs.test.ts` fails until it is there. The migration is a plain expand: two new tables, no change to an existing one.
-8. **Orchestrator:** run `node scripts/ops/env-inventory.mjs --write`; `tests/ops/env-inventory.test.ts` fails until the six new names are listed.
+7. **Orchestrator:** `ZENITH_BETA_AWS_MANAGED_ACCOUNT_ID` and `_TARGET_ID` stay optional, both or neither. Managed AWS refuses to be ready unless all four `ZENITH_BETA_AWS_*` values are set and equal the managed target, because that policy also keeps customer connections out of the workload account. Supabase `0038` is unused.
+8. **Orchestrator:** after the last merge, run `node scripts/ops/env-inventory.mjs --write`; `tests/ops/env-inventory.test.ts` fails until the six new names are listed.
 9. **Orchestrator, worker schedule:** call `sweepBuildTasks` for environments with a build in the last hour.
 
 ## Open questions for the owner
 
 The eight decisions at the end of the design. None blocks merging while the mode is off.
+
+## Found after merging the integration branch
+
+`tests/security/sensitive-inventory.test.ts` reports three stale columns of aws-connect's tables in `src/lib/sensitivedata/inventory.ts`:
+`aws_connection_checks.policy_version`, `aws_environment_bindings.account_id` and `.authority_digest`. Their owner should remove those column entries.

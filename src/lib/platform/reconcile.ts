@@ -1,4 +1,5 @@
 /** Reconciliation ports: reads obtain broker authorization; repairs remain proposals. */
+import { CloudDispatchHeldError, cloudStartBlock } from "@/lib/beta/profile";
 import type { Sql } from "@/lib/controlplane/types";
 import { platformBroker, type Broker } from "@/lib/capabilities/platform";
 import { CredentialDeniedError, type CredentialBroker } from "@/lib/credentials/types";
@@ -166,6 +167,9 @@ export function composeReconcilePorts(db: Sql, credentials: CredentialBroker, ge
       // A previous claim may already have reached Temporal. Never restart it on
       // a controller retry, even when its workflow acknowledgement was lost.
       if (op.status !== "approved" && op.status !== "queued") throw new Error("Repair operation is not available for a new dispatch; inspect its existing execution.");
+      // Held before the claim, so the repair keeps its approval and nothing is marked uncertain.
+      const held = cloudStartBlock({ kind: "dayTwo", capability: op.capability });
+      if (held) throw new CloudDispatchHeldError(held);
       await assertCurrent();
       await workerStoreScope(() => broker.beginExecution({ workspaceId: req.workspaceId, operationId: req.operationId, holder: executionHolder(req.operationId), leaseMs: CLAIM_LEASE_MS, audience: "worker" }));
       try {

@@ -1,0 +1,53 @@
+# enable-template
+# Temporal Server v1.32.0 on PostgreSQL for Zenith only. Runbook: docs/platform/operations/TEMPORAL-SERVER.md
+# One node: no high availability. Every frontend and internode connection needs a certificate from this server's private CA.
+log: {stdout: true, level: warn}
+persistence:
+  # Fixed for the life of the database: it can never be changed after the first start.
+  numHistoryShards: 4
+  defaultStore: default
+  visibilityStore: visibility
+  datastores:
+    default:
+      sql: &sql
+        pluginName: postgres12
+        databaseName: temporal
+        connectAddr: postgres:5432
+        connectProtocol: tcp
+        user: temporal
+        password: {{ env "SQL_PASSWORD" | quote }}
+        maxConns: 20
+        maxIdleConns: 20
+        maxConnLifetime: 1h
+    visibility:
+      sql:
+        <<: *sql
+        databaseName: temporal_visibility
+        maxConns: 10
+        maxIdleConns: 10
+global:
+  membership: {maxJoinDuration: 30s, broadcastAddress: 127.0.0.1}
+  tls:
+    # Certificates and trusted CAs are read again every minute, so rotation needs no server restart.
+    refreshInterval: 1m
+    expirationChecks: {warningWindow: 720h, errorWindow: 168h, checkInterval: 6h}
+    internode: &tls
+      server: {certFile: /run/zenith-temporal/server.crt, keyFile: /run/zenith-temporal/server.key, requireClientAuth: true, clientCaFiles: [/run/zenith-temporal/ca.crt]}
+      client: {serverName: temporal, rootCaFiles: [/run/zenith-temporal/ca.crt]}
+    frontend: *tls
+services:
+  frontend: {rpc: {grpcPort: 7233, membershipPort: 6933, bindOnIP: 0.0.0.0, httpPort: 0}}
+  history: {rpc: {grpcPort: 7234, membershipPort: 6934, bindOnIP: 127.0.0.1}}
+  matching: {rpc: {grpcPort: 7235, membershipPort: 6935, bindOnIP: 127.0.0.1}}
+  worker: {rpc: {grpcPort: 7239, membershipPort: 6939, bindOnIP: 127.0.0.1}}
+publicClient: {hostPort: localhost:7233}
+clusterMetadata:
+  enableGlobalNamespace: false
+  failoverVersionIncrement: 10
+  masterClusterName: active
+  currentClusterName: active
+  clusterInformation:
+    active: {enabled: true, initialFailoverVersion: 1, rpcName: frontend, rpcAddress: "localhost:7233"}
+dcRedirectionPolicy: {policy: noop}
+archival: {history: {state: disabled, enableRead: false}, visibility: {state: disabled, enableRead: false}}
+namespaceDefaults: {archival: {history: {state: disabled}, visibility: {state: disabled}}}

@@ -9,8 +9,8 @@
  * NUMBERING: versions must be contiguous, so this takes the next free number; an integrator may renumber it. The SQL text
  * is version-independent, so renumbering does not change the checksum.
  */
-export const migration0069ManagedAws = {
-  version: 69,
+export const migration0071ManagedAws = {
+  version: 71,
   name: "managed_aws",
   sql: `
 create table if not exists platform.managed_aws_bindings (

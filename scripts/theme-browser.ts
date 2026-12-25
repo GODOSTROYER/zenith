@@ -278,12 +278,12 @@ async function interactions(page: Page, theme: Theme, label: string, mobile: boo
   await check(`${label}/themed-select`, page, async () => {
     // The old Environment select became a top-bar pill (covered by environment-pill
     // below). The Observe "Log level" filter renders only once the simulated stream has
-    // produced more than one level, so it is absent on some runs; the Activity filters
-    // always render with fixed options and use the same themed Select.
-    await rendered(page, "/p/atlas/activity?env=env-staging");
-    const select = page.getByRole("combobox", { name: "Filter by result", exact: true });
+    // produced more than one level, so it is absent on some runs; the Security sort
+    // always renders with fixed options and uses the same themed Select.
+    await rendered(page, "/p/atlas/security?env=env-staging");
+    const select = page.getByRole("combobox", { name: "Sort findings", exact: true });
     await select.click();
-    const list = page.getByRole("listbox", { name: "Filter by result", exact: true });
+    const list = page.getByRole("listbox", { name: "Sort findings", exact: true });
     await list.waitFor(); await withinViewport(list);
     assert(await list.evaluate((el) => el.parentElement === document.body), "Select options must escape clipping containers");
     assert.equal(await select.evaluate((el) => el.tagName), "BUTTON", "The visible trigger must not open a system select");
@@ -309,17 +309,17 @@ async function interactions(page: Page, theme: Theme, label: string, mobile: boo
     });
     assert(contrast.length > 0 && contrast.every((ratio) => ratio >= 4.5), `Dropdown text contrast: ${contrast.join(", ")}`);
     if (mobile) assert(await list.getByRole("option").evaluateAll((items) => items.every((el) => el.getBoundingClientRect().height >= 44)), "Select options need 44px touch targets");
-    await list.getByRole("option", { name: "Failed", exact: true }).click();
+    await list.getByRole("option", { name: "Newest first", exact: true }).click();
     await list.waitFor({ state: "hidden" });
-    assert.match(await select.innerText(), /Failed/);
+    assert.match(await select.innerText(), /Newest first/);
     await select.press("ArrowDown");
     await select.press("Home");
     await select.press("Enter");
-    assert.match(await select.innerText(), /Any result/);
+    assert.match(await select.innerText(), /Highest severity first/);
     await select.click();
     await select.press("End");
     await select.press("Escape");
-    assert.match(await select.innerText(), /Any result/, "Escape must cancel the highlighted change");
+    assert.match(await select.innerText(), /Highest severity first/, "Escape must cancel the highlighted change");
     assert(await select.evaluate((el) => document.activeElement === el), "Focus must remain on the dropdown trigger");
     await select.click(); // retain the actual menu in the evidence screenshot
     await themeApplied(page, theme);

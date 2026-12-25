@@ -49,7 +49,8 @@ deliveries; public certificates; arm64; a host reboot; draining a worker that ha
 
 - `docs/platform/operations/GITHUB-APP-SETUP.md`, section 3, add: "On a host prepared by the installer, set `githubApp` in the
   private input instead; it places these files for you ([INSTALLATION.md](../INSTALLATION.md))."
-- `docs/ops/ENV-INVENTORY.md`: regenerate after merging.
+- `docs/ops/ENV-INVENTORY.md`: run `node scripts/ops/env-inventory.mjs --write` after merging. Until then
+  `tests/ops/env-inventory.test.ts` fails on this branch, because the installer names variables the file does not list yet.
 - Run the default-stack acceptance lane once after merging. It calls `probeReadiness`, which now also checks `/api/readyz`, the
   login redirect and the callback. This stream did not run that lane.
 - Temporal stream: a self-hosted server should publish a stable Docker network name for `temporalNetwork`, a server certificate

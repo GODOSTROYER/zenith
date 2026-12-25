@@ -156,8 +156,8 @@ const phases = {
   },
   async data() {
     const { serviceKey } = secrets();
-    const response = run('docker', ['run', '--rm', '--network', 'zproof-supabase', '-e', `KEY=${serviceKey}`, '--entrypoint', 'node', 'zproof/migration:1', '-e',
-      "fetch('http://zproof-postgrest:3000/workspaces',{method:'POST',headers:{authorization:'Bearer '+process.env.KEY,'content-type':'application/json'},body:JSON.stringify({id:'proof-workspace',workspace_id:'proof-workspace',slug:'proof-workspace',name:'Proof',data:{proof:'written-before-upgrade'}})}).then(r=>console.log(r.status))"]).out;
+    const response = run('docker', ['run', '--rm', '-i', '--network', 'zproof-supabase', '--entrypoint', 'node', 'zproof/migration:1', '-'], { input:
+      `fetch('http://zproof-postgrest:3000/workspaces',{method:'POST',headers:{authorization:'Bearer ${serviceKey}','content-type':'application/json'},body:JSON.stringify({id:'proof-workspace',workspace_id:'proof-workspace',slug:'proof-workspace',name:'Proof',data:{proof:'written-before-upgrade'}})}).then(r=>console.log(r.status))` }).out;
     check('product row written through PostgREST as the service role', response === '201');
     psql(`insert into platform.api_keys (id, workspace_id, owner_id, name, scopes, secret_hash) values ('zk_ABCDEFGHIJKLMNOP','proof-workspace','proof-owner','written-before-upgrade',array['read'],'${'a'.repeat(64)}')`);
     compose('exec', '-T', 'api', 'sh', '-c', 'echo api-volume > /data/proof'); compose('exec', '-T', 'execution-worker', 'sh', '-c', 'echo worker-volume > /var/lib/zenith/proof');
@@ -175,7 +175,7 @@ const phases = {
       const app = createGithubApp(config, { fetchImpl: async (url, init) => { bearer = init.headers.Authorization ?? ''; return Response.json({ message: 'mock' }, { status: 404 }); } });
       await app.installUrl('state').catch(() => undefined);
       const [head, claims, signature] = bearer.replace('Bearer ', '').split('.');
-      out.appKeySignsJwt = Boolean(signature) && verify('RSA-SHA256', Buffer.from(head + '.' + claims), createPublicKey(process.env.APP_PUBLIC), Buffer.from(signature, 'base64url'));
+      out.appKeySignsJwt = Boolean(signature) && verify('RSA-SHA256', Buffer.from(head + '.' + claims), createPublicKey(${JSON.stringify(createPublicKey(fs.readFileSync(at('app.pem'))).export({ type: 'spki', format: 'pem' }))}), Buffer.from(signature, 'base64url'));
       out.clientSecret = await withGithubClientCredentials(config, async a => Boolean(a)).catch(e => e.message);
       const file = process.env.ZENITH_GITHUB_APP_WEBHOOK_SECRET_FILE;
       if (file) { const body = '{}', signature = 'sha256=' + createHmac('sha256', readFileSync(file, 'utf8').replace(/\\r?\\n$/, '')).update(body).digest('hex');
@@ -187,7 +187,7 @@ const phases = {
       const id = compose('ps', '-q', service).out, [state] = JSON.parse(docker('inspect', id));
       const binds = state.Mounts.filter((/** @type {{Destination:string}} */ m) => m.Destination.startsWith('/run/zenith')).flatMap((/** @type {{Source:string, Destination:string}} */ m) => ['-v', `${m.Source}:${m.Destination}:ro`]);
       const env = state.Config.Env.filter((/** @type {string} */ e) => e.startsWith('ZENITH_GITHUB_')).flatMap((/** @type {string} */ e) => ['-e', e]);
-      const r = run('docker', ['run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp', '--cap-drop', 'ALL', '--user', state.Config.User, ...binds, ...env, '-e', `APP_PUBLIC=${createPublicKey(fs.readFileSync(at('app.pem'))).export({ type: 'spki', format: 'pem' })}`, '-v', `${at('custody.mts')}:/app/custody.mts:ro`, '--entrypoint', 'node', 'zproof/migration:1', '--import', 'tsx', '/app/custody.mts'], { allow: true });
+      const r = run('docker', ['run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp', '--cap-drop', 'ALL', '--user', state.Config.User, ...binds, ...env, '-v', `${at('custody.mts')}:/app/custody.mts:ro`, '--entrypoint', 'node', 'zproof/migration:1', '--import', 'tsx', '/app/custody.mts'], { allow: true });
       return { mounts: state.Mounts.map((/** @type {{Destination:string}} */ m) => m.Destination).filter((/** @type {string} */ d) => d.startsWith('/run/')), result: r.status === 0 ? JSON.parse(r.out.split('\n').at(-1) ?? '') : r.err.slice(-600) };
     };
     const api = inside('api'), worker = inside('execution-worker'); show('api', api); show('worker', worker);

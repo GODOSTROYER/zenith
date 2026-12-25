@@ -95,7 +95,7 @@ platform operation, after ten minutes. A click runs the same consumer for its ow
 
 Both scripts create and delete only their own temporary cluster and never accept a database URL.
 
-## AWS release gate
+## AWS release gate (unchanged)
 
 None of this is a cloud proof. Before dispatch is turned on for a customer: apply the migrations to staging, run the schedule
 there, and exercise one deployment end to end with explicit approval, provider scope and a spend cap. Health and link fields in

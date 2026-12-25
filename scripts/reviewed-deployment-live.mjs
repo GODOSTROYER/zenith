@@ -50,14 +50,14 @@ const proxy = createServer((req, res) => {
 });
 
 const environment = {
-  PATH: process.env.PATH, HOME: root, NODE_ENV: "test", ZENITH_REHEARSAL: "1", ZENITH_DATA: path.join(root, "unused"),
+  PATH: process.env.PATH, HOME: root, NODE_ENV: "test", ZENITH_DATA: path.join(root, "unused"),
   ZENITH_STORE: "postgres", ZENITH_BETA_PROFILE: "aws-private", NEXT_PUBLIC_SUPABASE_URL: `http://${host}:${proxyPort}`, SUPABASE_SERVICE_ROLE_KEY: serviceKey,
   ZENITH_PLATFORM_DB: "postgres", ZENITH_PLATFORM_DB_URL: url, ZENITH_TEMPORAL_ADDRESS: `${host}:${temporalPort}`, ZENITH_TEMPORAL_NAMESPACE: "default",
 };
 /** Run one product process. Resolves to its result, or to "killed". */
 const step = (args, { dispatch = "on", kill, loseAck } = {}) => new Promise((resolve, reject) => {
-  const child = spawn(process.execPath, ["--import", "tsx", "scripts/reviewed-deployment-live-step.ts", ...args], { cwd: repository, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...environment, ZENITH_CLOUD_DISPATCH: dispatch, ...(kill ? { ZENITH_REHEARSAL_KILL: kill } : {}), ...(loseAck ? { ZENITH_REHEARSAL_LOSE_ACK: "1" } : {}) } });
+  const child = spawn(process.execPath, ["--import", "tsx", "scripts/reviewed-deployment-live-step.ts", ...args, ...(kill ? [`--kill=${kill}`] : []), ...(loseAck ? ["--lose-ack"] : [])], { cwd: repository, stdio: ["ignore", "pipe", "pipe"],
+    env: { ...environment, ZENITH_CLOUD_DISPATCH: dispatch } });
   let out = "", err = "";
   child.stdout.on("data", (chunk) => { out += chunk; });
   child.stderr.on("data", (chunk) => { err += chunk; });

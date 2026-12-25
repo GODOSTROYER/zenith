@@ -3,19 +3,21 @@
  * code (action, dispatcher, durable relay, operator release) against that
  * rehearsal's disposable stores and prints one JSON line.
  *
- * ZENITH_REHEARSAL_KILL names the place where this process sends itself SIGKILL:
+ * `--kill=<place>` names the place where this process sends itself SIGKILL:
  *   before:<rpc>[:<step>]  after:<rpc>[:<step>]   around one product-store call
  *   temporal-accepted                             Temporal took the start; nobody was told
  *   start-acknowledged                            the start is recorded; the reservation is not
- * ZENITH_REHEARSAL_LOSE_ACK=1 drops Temporal's answer and every later read by this process.
+ * `--lose-ack` drops Temporal's answer and every later read by this process.
  */
 import assert from "node:assert/strict";
 
-const [command, ...args] = process.argv.slice(2);
-assert(process.env.ZENITH_REHEARSAL === "1" && /^http:\/\/127\.0\.0\.1:/.test(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "") && /@127\.0\.0\.1:/.test(process.env.ZENITH_PLATFORM_DB_URL ?? "")
+const given = process.argv.slice(2);
+const [command, ...args] = given.filter((arg) => !arg.startsWith("--"));
+const loseAck = given.includes("--lose-ack");
+assert(/^http:\/\/127\.0\.0\.1:/.test(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "") && /@127\.0\.0\.1:/.test(process.env.ZENITH_PLATFORM_DB_URL ?? "")
   && /^127\.0\.0\.1:/.test(process.env.ZENITH_TEMPORAL_ADDRESS ?? ""), "Only scripts/reviewed-deployment-live.mjs starts this, against its own loopback stores.");
 
-const killAt = process.env.ZENITH_REHEARSAL_KILL;
+const killAt = given.find((arg) => arg.startsWith("--kill="))?.slice("--kill=".length);
 const die = async (): Promise<never> => { process.kill(process.pid, "SIGKILL"); return new Promise<never>(() => undefined); };
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
@@ -45,7 +47,7 @@ async function main(): Promise<unknown> {
       return result;
     } },
   });
-  if (killAt === "temporal-accepted" || process.env.ZENITH_REHEARSAL_LOSE_ACK === "1") {
+  if (killAt === "temporal-accepted" || loseAck) {
     const service = (await workflowClient()).workflowService;
     const send = service.startWorkflowExecution.bind(service);
     const lost = () => Promise.reject(Object.assign(new Error("connection reset"), { code: 14 }));

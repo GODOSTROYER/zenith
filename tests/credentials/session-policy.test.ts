@@ -212,7 +212,8 @@ describe("apply and deploy sessions stay inside their environment", () => {
   it.each(guarded)("%s keeps every action a deploy uses, on its own and on untagged resources", (cap) => {
     const policy = sessionPolicyFor(cap, ctx);
     expect(needed.length).toBeGreaterThan(200);
-    for (const keys of [{}, { [RESOURCE]: ctx.environmentId! }, { [REQUEST]: ctx.environmentId! }, { [RESOURCE]: ctx.environmentId!, [REQUEST]: ctx.environmentId! }]) {
+    const own: Record<string, string>[] = [{}, { [RESOURCE]: ctx.environmentId! }, { [REQUEST]: ctx.environmentId! }, { [RESOURCE]: ctx.environmentId!, [REQUEST]: ctx.environmentId! }];
+    for (const keys of own) {
       expect(needed.filter((action) => !allows(policy, action, keys))).toEqual([]);
     }
   });

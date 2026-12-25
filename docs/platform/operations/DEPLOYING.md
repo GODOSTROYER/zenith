@@ -1036,8 +1036,8 @@ What happens when a worker dies mid-operation is in
 5. Build and run the worker; confirm `execution worker ready` and pollers in
    Temporal.
 6. Connect a customer AWS account in `/platform/connections/aws`:
-   [AWS-SETUP.md](AWS-SETUP.md). The browser checks both role identities, not deploy
-   permissions or worker health.
+   [AWS-SETUP.md](AWS-SETUP.md). The browser checks both roles, that they refuse
+   other connections, and the deploy role's permissions; not worker health.
 7. Configure authenticated reconcile ticks (section 2.9), then review placement
    and any operation in the browser before dispatch. Missing matching plan
    artifacts keep plan-bound UI approval disabled.

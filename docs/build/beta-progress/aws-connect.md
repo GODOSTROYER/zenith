@@ -49,7 +49,7 @@ Also: rotating an external ID keeps offering the same new ID until it verifies, 
 - **owner of the landing page** (`src/app/page.tsx:88`, `src/app/_landing/cloud-orbit.tsx:68`): "Planned · later" and "Coming
   later" should read "Coming soon". Onboarding and the cloud accounts screen already use that label.
 - **owner of CI** (`.github/workflows/ci.yml`, `tofu` job): run `tests/credentials/bootstrap-templates.test.ts` with
-  `ZENITH_TEST_TOFU=1`. Its `tofu validate` and `tofu test` of `deploy/aws/tofu-module` are skipped everywhere today.
+  `ZENITH_TEST_TOFU=1` and the pinned `tofu` on `PATH`. Its `tofu validate` and `tofu test` of `deploy/aws/tofu-module` are skipped everywhere today.
 - **orchestrator**: add `ZENITH_BETA_AWS_REGION`, `ZENITH_BETA_AWS_CONTROL_ACCOUNT_ID`, `ZENITH_BETA_AWS_MANAGED_ACCOUNT_ID` and
   `ZENITH_BETA_AWS_MANAGED_TARGET_ID` with `node scripts/ops/env-inventory.mjs --write`. `tests/ops/env-inventory.test.ts`
   fails until then.
@@ -73,6 +73,8 @@ Also: rotating an external ID keeps offering the same new ID until it verifies, 
   action stays allowed on this environment's and untagged resources; changes to another environment's are denied.
 - Mocked IAM serving the policies rendered from the real template (`tests/credentials/aws/deploy-permissions.test.ts`):
   missing and excessive actions, missing boundaries, unreadable or malformed policies.
+- `tests/platform/deploy-e2e.test.ts` runs the composed deploy over the real broker with a stored trust proof (its Temporal
+  part is skipped locally).
 - Templates: `tests/credentials/bootstrap-templates.test.ts` (sizes, statement inventory, OpenTofu copies up to date).
   `cfn-lint` and `tofu validate` were **not** run in this session.
 

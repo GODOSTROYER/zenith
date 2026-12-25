@@ -119,7 +119,7 @@ it("manual setup: saves the submitted suffix and requires saving changed suffixe
   expect(button(el, "Verify connection").disabled).toBe(false);
 });
 
-it("manual verification requires both role identities without asserting deploy readiness", async () => {
+it("manual verification reports what was checked and never claims worker health", async () => {
   mutation.mockResolvedValueOnce({ result: { ok: true, data: { connectionId: "conn-test", subject: "zenith:ws:ws-test:conn:conn-test", issuerHost: "example.com/api/oidc" } } });
   const el = manual(mount(<AwsConnectionFlow workspaceId="ws-test" viewerRole="admin" />));
   typeInto(field(el, "AWS account ID"), "123456789012");

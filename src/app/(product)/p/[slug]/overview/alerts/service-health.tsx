@@ -1,5 +1,5 @@
 "use client";
-/** Simulated status and independent, scoped CPU and memory reads. */
+/** Status (generated only on the Sandbox) and independent, scoped CPU and memory reads. */
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { ServiceMark, type ServiceMarkKind } from "@/components/marks";
@@ -11,7 +11,7 @@ import { formatMetric, healthySummary } from "@/lib/view/project-views-model";
 import { cpuBarWidth, cpuHot } from "@/lib/view/project-views-alerts";
 import { cx } from "@/lib/format";
 import { useDashboardMetrics } from "@/lib/client/dashboard-observability";
-import { observationNote, observationValue } from "@/lib/view/dashboard-observability";
+import { observationValue, readingNote } from "@/lib/view/dashboard-observability";
 
 export interface HealthRow {
   id: string;
@@ -116,12 +116,12 @@ export function ServiceHealth({ rows, envId, revisionId, loading, simulated, emp
                         <span className="font-medium tabular-nums text-ink">{formatMetric("cpu", cpu)}</span>
                       </span>
                     ) : (
-                      <span title={observationNote(signals?.cpu?.state ?? usage.state)}>—</span>
+                      <span title={readingNote(signals?.cpu, usage)}>—</span>
                     )}
                   </td>
                   <td className="hidden py-3.5 pr-3 tabular-nums text-ink-mute sm:table-cell">
                     {memory !== undefined ? formatMetric("memory", memory)
-                      : <span title={observationNote(signals?.memory?.state ?? usage.state)}>—</span>}
+                      : <span title={readingNote(signals?.memory, usage)}>—</span>}
                   </td>
                   <td className="py-3.5 text-right align-middle">
                     <Link href={row.href} tabIndex={-1} aria-hidden="true" className="inline-flex align-middle text-ink-mute">

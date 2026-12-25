@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlatformDbHandle } from "@/lib/controlplane/db";
 import type { AwsConnectionConfig } from "@/lib/credentials/types";
+import { deployPermissionsPassed } from "../credentials/helpers";
 import { tempDataDir } from "../_support/data-dir";
 tempDataDir("zenith-bridge-connections-", { fast: true });
 const { ctx, seed } = await import("./support");
@@ -26,7 +27,7 @@ beforeEach(() => {
   verify.mockResolvedValue({ ok: true, detail: "Assumed the observe role in account 123456789012." });
   vi.stubEnv("ZENITH_OIDC_ISSUER", "https://bridge.example.com/api/oidc");
   resetTemplateCheckCache();
-  setBridgeDepsForTests({ connectionSql: async () => sql, credentialBroker: async (resolve) => ({ verifyConnection: async (id, opts) => { expect((await resolve(id))?.workspaceId).toBe(opts.workspaceId); return verify(opts.role); } }) });
+  setBridgeDepsForTests({ connectionSql: async () => sql, credentialBroker: async (resolve) => ({ verifyConnection: async (id, opts) => { expect((await resolve(id))?.workspaceId).toBe(opts.workspaceId); const r = await verify(opts.role); return opts.role === "deploy" && r.ok ? { permissions: deployPermissionsPassed, ...r } : r; } }) });
 });
 afterEach(() => { setBridgeDepsForTests(null); vi.unstubAllEnvs(); });
 

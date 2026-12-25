@@ -6,13 +6,13 @@
  * saves the connection with a generated name suffix and derived role ARNs, and
  * returns a CloudFormation quick-create link with every template parameter
  * filled in. In AWS the user ticks the IAM acknowledgement and clicks Create
- * stack; this page checks the observe and deploy role identities.
+ * stack; this page then runs the connection check (connection.verifyAws).
  * The trust model (AssumeRole + ExternalId, or OIDC) and Zenith's principal ARN
  * come from the server, never from the user.
  *
  * The manual path (OpenTofu, existing stacks, a chosen suffix) remains below.
- * Creation never implies verification; verifying role identities does not prove
- * deploy permissions or worker health.
+ * Creation never implies verification. The check covers role identity, refusal of
+ * other connections and the deploy role's permissions, never worker health.
  */
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -53,7 +53,9 @@ const sameConfig = (a: AwsConnectionInput, b: AwsConnectionInput) => a.accountId
 export const CHECK_INTERVAL_MS = 20_000;
 export const CHECK_ATTEMPTS = 45;
 const MFA_RETURN = "/account/mfa/challenge?next=%2Fplatform%2Fconnections%2Faws";
-const ROLE_IDENTITIES_VERIFIED = "Zenith verified the observe and deploy role identities. This check does not test deploy permissions or worker health.";
+const CONNECTION_VERIFIED = "The observe and deploy roles work for this connection and refuse others, and the deploy role has the permissions a deploy needs. Worker health is not tested.";
+/** Role access works but the deploy check did not pass: waiting longer changes nothing, the customer has something to fix. */
+const cannotDeploy = (result: ActionResult) => !result.ok && (result.data as { status?: unknown } | undefined)?.status === "degraded";
 
 const needsMfa = (failure: unknown) => failure instanceof ApiError && failure.status === 403 && typeof failure.fix === "string" && failure.fix.includes("/account/mfa");
 
@@ -76,7 +78,7 @@ export function AwsConnectionFlow({ workspaceId, viewerRole, launch = { oneClick
   </div>;
 }
 
-type Check = { state: "idle" | "waiting" | "ok" | "fail" | "stopped"; detail?: string; attempts: number };
+type Check = { state: "idle" | "waiting" | "ok" | "blocked" | "fail" | "stopped"; detail?: string; attempts: number };
 
 function QuickConnect({ workspaceId, viewerRole, launch }: { workspaceId: string; viewerRole: RoleName; launch: AwsLaunchSettings }) {
   const [accountId, setAccountId] = useState("");
@@ -125,6 +127,7 @@ function QuickConnect({ workspaceId, viewerRole, launch }: { workspaceId: string
         setCheck({ state: "ok", attempts, detail: response.result.summary });
         return;
       }
+      if (cannotDeploy(response.result)) { setCheck({ state: "blocked", attempts, detail: response.result.error ?? response.result.summary }); return; }
       if (attempts >= CHECK_ATTEMPTS) { setCheck({ state: "fail", attempts, detail: "Zenith still cannot reach the roles. Check that the stack finished with CREATE_COMPLETE in the same account and region, then check again." }); return; }
       setCheck({ state: "waiting", attempts });
       timer.current = setTimeout(() => void verifyOnce(attempts + 1), CHECK_INTERVAL_MS);
@@ -184,7 +187,8 @@ function QuickConnect({ workspaceId, viewerRole, launch }: { workspaceId: string
           </p>}
           <div aria-live="polite" className="space-y-2">
             {check.state === "waiting" && <p className="text-[13px] text-ink-mute">Waiting for the stack. Zenith checks every {CHECK_INTERVAL_MS / 1000} seconds{check.attempts > 0 ? ` (check ${check.attempts} of ${CHECK_ATTEMPTS})` : ""}.</p>}
-            {check.state === "ok" && <Callout tone="ok" title="AWS connected">{ROLE_IDENTITIES_VERIFIED}</Callout>}
+            {check.state === "ok" && <Callout tone="ok" title="AWS connected">{CONNECTION_VERIFIED}</Callout>}
+            {check.state === "blocked" && <Callout tone="warn" title="This connection cannot deploy yet">{check.detail}</Callout>}
             {(check.state === "fail" || check.state === "stopped") && <Callout tone="err" title="Not connected yet">{check.detail}{check.detail?.includes("Two-factor") && <> <a className="underline" href={MFA_RETURN}>Confirm with two-factor</a></>}</Callout>}
             {check.state !== "ok" && <Button onClick={checkNow} disabled={viewerRole === "viewer" || viewerRole === "none"} disabledReason="An editor or admin must check the connection.">Check now</Button>}
           </div>
@@ -272,7 +276,7 @@ function ConnectionSetup({ workspaceId, viewerRole, mode, principalArn }: { work
       if (!saved || !sameConfig(saved.config, config) || verifyBlocked) return { ok: false, detail: verifyBlocked ?? "Save this configuration before verifying." };
       try {
         const response = await browserMutation<{ result: ActionResult }>(workspaceId, "/platform/connections/aws/action", { actionId: "connection.verifyAws", input: { connectionId: saved.id } });
-        return { ok: response.result.ok, detail: response.result.ok ? ROLE_IDENTITIES_VERIFIED : "AWS role identity verification failed." };
+        return { ok: response.result.ok, detail: response.result.ok ? CONNECTION_VERIFIED : [response.result.summary, response.result.error].filter(Boolean).join(" ") };
       } catch (failure) { throw new Error(mutationError(failure)); }
     }} />
   </div>;

@@ -62,7 +62,7 @@ describe("secret.write broker purpose", () => {
     sts.on(AssumeRoleCommand).resolves({ Credentials: { ...FAKE_CREDS, Expiration: new Date(Date.now() + 3600000) } });
     const c = connection({ workspaceId: "ws1" }, { mode: "aws_assume_role", externalId: "external-id-123", secretWriterRoleArn: writer });
     const events: unknown[] = [];
-    const broker = new AwsCredentialBroker({ resolveConnection: async () => c, deriveSessionPolicy: false, emit: (e) => { events.push(e); } });
+    const broker = new AwsCredentialBroker({ resolveConnection: async () => c, trustProven: async () => true, deriveSessionPolicy: false, emit: (e) => { events.push(e); } });
     await broker.withSession({ connectionId: c.id, grant: claims(), purpose: "secret.write", secretResources: [arn] }, async () => undefined);
     const request = sts.commandCalls(AssumeRoleCommand)[0].args[0].input;
     expect(request.RoleArn).toBe(writer);
@@ -77,7 +77,7 @@ describe("secret.write broker purpose", () => {
     if (kind === "wildcard") g.constraints = { secretResources: ["*"] };
     if (kind === "other-env") g.env = "env2";
     if (kind === "missing-targets") g.constraints = {};
-    const broker = new AwsCredentialBroker({ resolveConnection: async () => c });
+    const broker = new AwsCredentialBroker({ resolveConnection: async () => c, trustProven: async () => true });
     await expect(broker.withSession({ connectionId: c.id, grant: g, purpose: kind === "wrong-purpose" ? "deploy" : "secret.write", ...(kind === "caller-policy" ? { sessionPolicy: { Version: "2012-10-17", Statement: [] } } : {}) }, async () => undefined)).rejects.toMatchObject({ code: "credential_denied" });
     expect(sts.commandCalls(AssumeRoleCommand)).toHaveLength(0);
   });
@@ -89,7 +89,7 @@ describe("secret.write broker purpose", () => {
     const g = claims();
     sts.on(AssumeRoleCommand).resolves({ Credentials: { ...FAKE_CREDS, Expiration: new Date((g.exp + 1000) * 1000) } });
     const c = connection({ workspaceId: "ws1" }, { mode: "aws_assume_role", externalId: "external-id-123", secretWriterRoleArn: writer });
-    const broker = new AwsCredentialBroker({ resolveConnection: async () => c });
+    const broker = new AwsCredentialBroker({ resolveConnection: async () => c, trustProven: async () => true });
     await broker.withSession({ connectionId: c.id, grant: g, purpose: "secret.write" }, async (session) => {
       expect(session.expiresAt).toBe(new Date(g.exp * 1000).toISOString());
     });

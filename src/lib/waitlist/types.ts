@@ -80,7 +80,31 @@ export interface WaitlistSettings {
   updatedBy: string | null;
 }
 
+export type WaitlistAccessAction = "admit" | "revoke";
+
+export interface WaitlistAccessChange {
+  action: WaitlistAccessAction;
+  email: string;
+  /** False when the address was already in the requested state. */
+  changed: boolean;
+  /** True when this request ID had already been applied; nothing changed this time. */
+  replayed: boolean;
+  createdAt: string;
+}
+
+export interface WaitlistAccessEvent {
+  requestId: string;
+  action: WaitlistAccessAction;
+  email: string;
+  actorId: string;
+  changed: boolean;
+  createdAt: string;
+}
+
 export interface WaitlistRepository {
+  /** Admits or revokes one exact email, recording the operator. A request ID applies once. */
+  setAccess(action: WaitlistAccessAction, email: string, actorId: string, requestId: string): Promise<WaitlistAccessChange>;
+  accessEvents(options: { limit: number }): Promise<WaitlistAccessEvent[]>;
   /** Duplicate addresses preserve the original answers, queue position and grant. */
   join(input: WaitlistSubmission): Promise<void>;
   list(options: { status?: WaitlistStatus; after?: number; limit: number; q?: string }): Promise<WaitlistPage>;

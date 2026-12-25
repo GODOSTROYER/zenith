@@ -63,6 +63,7 @@ locals {
     state_bucket             = local.state_bucket_name
     state_bucket_arn         = local.state_bucket_arn
     boundary_arn             = local.boundary_arn
+    name_suffix              = var.name_suffix
     environment_tag_value    = var.environment_tag_value
     kms_key_arn              = var.state_bucket_kms_key_arn
     route53_hosted_zone_arns = local.dns_zones_inline

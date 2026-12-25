@@ -5913,8 +5913,8 @@ export const AGENT_JOURNAL_POSTGRES_REQUIREMENTS = [
   }
 ];
 
-/** Reviewed successors of the frozen replay corpus, one per fixture recorded after the freeze. Each carries a patch
- * marker the versioning audit requires a committed history for; like the frozen cases they are literal identities
+/** Reviewed successors of the frozen replay corpus, one per fixture recorded after the freeze: a patch
+ * marker or a new workflow type the versioning audit requires a committed history for. Like the frozen cases they are literal identities
  * that survive missing or deleted sources and fixtures.
  */
 export const WORKFLOW_HISTORY_REPLAY_SUCCESSOR_REQUIREMENTS = [
@@ -5922,6 +5922,11 @@ export const WORKFLOW_HISTORY_REPLAY_SUCCESSOR_REQUIREMENTS = [
     "file": "tests/workflows/history-replay.test.ts",
     "suite": "committed workflow histories replay against the current bundle",
     "test": "destroy-mixed-release-wait.json replays deterministically"
+  },
+  {
+    "file": "tests/workflows/history-replay.test.ts",
+    "suite": "committed workflow histories replay against the current bundle",
+    "test": "smoke.json replays deterministically"
   }
 ];
 

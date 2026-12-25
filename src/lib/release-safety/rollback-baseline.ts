@@ -9,6 +9,7 @@ import type { EvidenceRecord, OperationRecord } from "@/lib/controlplane/types";
 import type { Deployment, Environment, Revision } from "@/lib/domain/types";
 import { readExecutableSemantics, SEMANTICS_FORMAT } from "@/lib/execution/semantics/digest";
 import type { ApprovedSemanticsRecord } from "@/lib/execution/semantics/store";
+import { recordedProofOf } from "./rollback-decision";
 import { HEX64, IMAGE_DIGEST, type ReleaseRun } from "./types";
 
 type Scope = Pick<Environment, "id" | "projectId" | "deployedRevisionId" | "activeDeploymentId">;
@@ -17,13 +18,23 @@ export type RollbackHold =
   | "previous_run_ambiguous" | "history_unavailable" | "unsupported_manifest"
   | "operation_unverified" | "configuration_unverified" | "image_unverified";
 
+/** Which part of the release evidence is absent, when `reason` alone does not say. */
+export type RollbackGap = "runtime_configuration" | "secret_versions" | "hostname_proof";
+
 export type RollbackBaseline =
-  | { state: "held"; reason: RollbackHold }
+  | { state: "held"; reason: RollbackHold; missing?: RollbackGap }
   | {
       state: "recorded";
       revisionNumber: number;
       imageDigest: string;
       appliedPlanConfigurationDigest: string;
+      /** digest of the task definition that ran, without its image and secret version selectors */
+      runtimeConfigurationDigest: string;
+      /** how many secret references are recorded with an exact version; the references themselves are not returned */
+      pinnedSecretVersions: number;
+      /** hostnames proven to serve this image when that release was verified. Says nothing about now. */
+      provenHosts: string[];
+      provenAt: string;
       /** Hash of the exact recorded tuple. Not a grant and not a statement about current AWS state. */
       baselineDigest: string;
     };
@@ -84,7 +95,7 @@ function guidedWorkload(revision: Revision): string | undefined {
   return `container_service/${service.name}`;
 }
 
-const held = (reason: RollbackHold): RollbackBaseline => ({ state: "held", reason });
+const held = (reason: RollbackHold, missing?: RollbackGap): RollbackBaseline => ({ state: "held", reason, ...(missing ? { missing } : {}) });
 const componentDigest = (component: "revision" | "configuration" | "savedPlan", value: unknown) =>
   digest({ format: SEMANTICS_FORMAT, component, value });
 const isSha256 = (v: unknown): v is string => typeof v === "string" && HEX64.test(v);
@@ -97,6 +108,8 @@ export function verifyRollbackBaseline(input: {
   reviewed: ApprovedSemanticsRecord | null;
   applyEvidence: readonly EvidenceRecord[];
   releases: readonly ReleaseRun[];
+  /** `http_probe` evidence of the same operation */
+  probeEvidence: readonly EvidenceRecord[];
 }): RollbackBaseline {
   const { workspaceId, previous, revision, operation: op, reviewed } = input;
   const { projectId, environmentId, revisionId, operationId } = previous;
@@ -152,17 +165,32 @@ export function verifyRollbackBaseline(input: {
     || (revision.manifest.services[0]?.source.type === "git" && run.provenance.level !== "attested"))
     return held("image_unverified");
 
+  // What ran, exactly: without it a rollback could only guess the configuration and which secret versions it read.
+  const effective = run.readback.effective;
+  if (!effective || effective.imageDigest !== run.imageDigest || effective.serviceAddress !== address || !isSha256(effective.configurationDigest)) return held("configuration_unverified", "runtime_configuration");
+  if (effective.secrets.some(s => !s.versionId || !s.secretArn)) return held("configuration_unverified", "secret_versions");
+
+  // The hostname served this image, shown after the readback by the same operation. A generic response is not that.
+  const readAt = timestamp(run.readback.at);
+  const proof = input.probeEvidence.find(e => e.workspaceId === workspaceId && e.operationId === op.id && e.kind === "http_probe" && e.simulated === false
+    && inRange(e.createdAt, readAt, end) && recordedProofOf(e.summary, run) === "proven");
+  if (!proof) return held("image_unverified", "hostname_proof");
+
   const config = applied[0].summary.configDigest as string;
   return {
     state: "recorded",
     revisionNumber: revision.number,
     imageDigest: run.imageDigest,
     appliedPlanConfigurationDigest: config,
+    runtimeConfigurationDigest: effective.configurationDigest,
+    pinnedSecretVersions: effective.secrets.length,
+    provenHosts: [...(effective.hosts ?? [])],
+    provenAt: new Date(proof.createdAt).toISOString(),
     baselineDigest: digest({
-      format: "zenith.rollback-baseline.v1", workspaceId, projectId, environmentId, operationId: op.id,
+      format: "zenith.rollback-baseline.v2", workspaceId, projectId, environmentId, operationId: op.id,
       previousDeploymentId: previous.id, revisionId, manifestDigest, plan, semanticsDigest: semantics.digest,
       applyEvidenceId: applied[0].id, releaseRunId: run.id, imageUri: run.imageUri, imageDigest: run.imageDigest,
-      serviceAddress: address, configurationDigest: config,
+      serviceAddress: address, configurationDigest: config, effective, probeEvidenceId: proof.id,
     }),
   };
 }

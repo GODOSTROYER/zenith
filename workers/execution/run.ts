@@ -94,7 +94,7 @@ export function createExecutionWorker(input: CreateWorkerInput): Promise<Worker>
 export async function awaitReconcilePollers(worker: Pick<Worker, "getState">, client: Client, config: Pick<ExecutionWorkerConfig, "identity" | "taskQueue" | "temporal">, startedAt: number): Promise<void> {
   if (config.taskQueue !== TASK_QUEUE) throw new Error("This worker cannot service the fixed reconciliation task queue.");
   if (!Number.isSafeInteger(startedAt) || startedAt < 0 || startedAt > Date.now()) throw new Error("The reconciliation polling start is invalid.");
-  const deadline = Date.now() + 10_000;
+  const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
     if (worker.getState() !== "RUNNING") throw new Error("The execution worker is not polling.");
     let observed = true;

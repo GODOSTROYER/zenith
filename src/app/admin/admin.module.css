@@ -51,6 +51,8 @@
 .batchActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .batchForm { display: flex; align-items: center; gap: 6px; }
 .batchForm > div { width: 70px; }
+.inviteForm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.inviteForm > div { width: min(320px, 100%); }
 .tableWrap { overflow-x: auto; border: 1px solid var(--line); background: var(--bg1); }
 .table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
 .table th { padding: 13px 15px; color: var(--ink-faint); background: var(--bg2); font-size: 11px; font-weight: 500; white-space: nowrap; }

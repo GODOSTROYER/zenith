@@ -9,7 +9,7 @@ import { CredentialDeniedError, type AwsSession, type CredentialEventDraft, type
 import { assertNoCredentialLeak } from "@/lib/credentials/redact";
 import { LocalJwkSigner } from "@/lib/credentials/signing";
 import { RunnerTransportUnavailableError, SessionExpiredError } from "@/lib/credentials/errors";
-import { ACCOUNT, FAKE_CREDS, FAKE_SECRETS, ISSUER, awsConfig, connection, grant, makeKeys, nowSec, type Keys } from "./helpers";
+import { ACCOUNT, FAKE_CREDS, FAKE_SECRETS, ISSUER, awsConfig, connection, grant, makeKeys, nowSec, trustedSts, type Keys } from "./helpers";
 
 const stsMock = mockClient(STSClient);
 let keys: Keys;
@@ -50,6 +50,7 @@ function harness(
     resolveConnection: async (id) => map.get(id) ?? null,
     emit: (e) => void events.push(e),
     oidc: { signer, issuer: ISSUER },
+    trustProven: async () => true,
     ...extra,
   });
   return { broker, events, conns: map };
@@ -125,10 +126,13 @@ describe("oidc_web_identity", () => {
     expect(input.Policy).toContain("zenith-env-prod1");
   });
 
-  it("passes no Policy when the role policy is the control (infrastructure.apply)", async () => {
+  it("keeps an apply session inside its environment, and refuses one without an environment", async () => {
     const h = harness();
-    await h.broker.withSession(req({ purpose: "deploy", grant: grant({ cap: "infrastructure.apply" }) }), noop);
-    expect(stsMock.commandCalls(AssumeRoleWithWebIdentityCommand)[0].args[0].input).not.toHaveProperty("Policy");
+    await h.broker.withSession(req({ purpose: "deploy", grant: grant({ cap: "infrastructure.apply", env: "env1" }) }), noop);
+    const policy = stsMock.commandCalls(AssumeRoleWithWebIdentityCommand)[0].args[0].input.Policy;
+    expect(policy).toBe(JSON.stringify(sessionPolicyFor("infrastructure.apply", { accountId: ACCOUNT, region: "ap-south-1", environmentId: "env1" })));
+    expect(JSON.parse(policy!).Statement.filter((s: { Effect: string }) => s.Effect === "Deny")).toHaveLength(2);
+    await expect(h.broker.withSession(req({ purpose: "deploy", grant: grant({ cap: "infrastructure.apply", env: undefined }) }), noop)).rejects.toMatchObject({ reason: "session_policy_unavailable" });
   });
 
   it("lets a caller-supplied session policy replace the derived one (after validation)", async () => {
@@ -587,10 +591,11 @@ describe("credentials never leak", () => {
 });
 
 describe("verifyConnection", () => {
+  beforeEach(() => trustedSts(stsMock, stsOk));
   it("assumes the observe role, calls GetCallerIdentity and returns the account id", async () => {
     const h = harness([connection({ status: "pending_verification" })]);
     const out = await h.broker.verifyConnection("conn_1");
-    expect(out).toEqual({ ok: true, detail: `Assumed the observe role in account ${ACCOUNT}.`, accountId: ACCOUNT });
+    expect(out).toEqual({ ok: true, detail: `Assumed the observe role in account ${ACCOUNT}; it refused other connections.`, accountId: ACCOUNT, trust: "exclusive" });
     expect(stsMock.commandCalls(AssumeRoleWithWebIdentityCommand)[0].args[0].input.RoleArn).toBe(`arn:aws:iam::${ACCOUNT}:role/ZenithObserveRole`);
     expect(stsMock.commandCalls(AssumeRoleWithWebIdentityCommand)[0].args[0].input).not.toHaveProperty("Policy");
     expect(stsMock.commandCalls(GetCallerIdentityCommand)).toHaveLength(1);
@@ -601,7 +606,7 @@ describe("verifyConnection", () => {
   it("works for a failed connection (re-verification) and for assume-role mode", async () => {
     const h = harness([connection({ status: "failed" }, { mode: "aws_assume_role", externalId: "zx-1234567890" })]);
     expect((await h.broker.verifyConnection("conn_1")).ok).toBe(true);
-    expect(stsMock.commandCalls(AssumeRoleCommand)).toHaveLength(1);
+    expect(stsMock.commandCalls(AssumeRoleCommand).filter((c) => c.args[0].input.ExternalId === "zx-1234567890")).toHaveLength(1);
   });
 
   it("fails when the caller identity is in a different account than configured", async () => {
@@ -634,13 +639,6 @@ describe("verifyConnection", () => {
     const out = await harness([connection({}, { mode: "runner" })]).broker.verifyConnection("conn_1");
     expect(out.ok).toBe(false);
     expect(out.detail).toMatch(/runner/i);
-  });
-
-  it("does not emit the identity-call client after the verification finished", async () => {
-    const h = harness();
-    await h.broker.verifyConnection("conn_1");
-    // nothing to assert on the client itself (it is internal); the STS mock proves exactly one exchange happened
-    expect(stsMock.commandCalls(AssumeRoleWithWebIdentityCommand)).toHaveLength(1);
   });
 });
 

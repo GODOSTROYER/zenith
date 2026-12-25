@@ -5,6 +5,7 @@ import type { AwsSession } from "@/lib/credentials/types";
 import type { Sql } from "@/lib/controlplane/types";
 import { BuildLaunchError } from "@/lib/controlplane/db/repos/build-launches";
 import type { DriverContext } from "@/lib/drivers/types";
+import type { ResourceNode } from "@/lib/resources/types";
 import type { ArtifactSpec } from "@/lib/resources/specs";
 import { digest } from "@/lib/controlplane/digest";
 import { StepFailedError, type BuildPort, type MigrationsPort, type WorkloadsPort } from "@/lib/execution";
@@ -21,12 +22,18 @@ import type { ManagedSubstratePort } from "@/lib/providers/zenith/managed-port";
 import { createZenithBuildPort, createKubernetesBuildPort } from "@/lib/providers/kubernetes/build";
 import { createZenithWorkloadsPort, createZenithMigrationsPort } from "./release-zenith";
 import { createKubernetesWorkloadsPort, createKubernetesMigrationsPort } from "./release-k8s";
+import { restorePortOf, servingProofOf, type ReleaseRestorePort, type ServingProofPort, type ServingReadback } from "@/lib/release-safety/serving";
+import { readRestoreFacts, restoreEcsRelease } from "@/lib/release-safety/aws/restore";
+import { proveAwsHost, type HostProofOptions } from "@/lib/release-safety/aws/host-proof";
+import { readEcsServing } from "@/lib/release-safety/aws/ecs-serving";
+import { readEffectiveRelease } from "@/lib/release-safety/aws/effective-release";
+import type { EvidenceTiming } from "@/lib/release-safety/aws/support";
 
 /** Dispatch on the environment's driver context, then each adapter verifies its broker session. */
-export function createReleasePorts(options: { db?: Sql; azure?: AzureBuildOptions; managed?: ManagedSubstratePort } = {}): { build: BuildPort; workloads: WorkloadsPort; migrations: MigrationsPort } {
+export function createReleasePorts(options: { db?: Sql; azure?: AzureBuildOptions; managed?: ManagedSubstratePort; aws?: AwsWorkloadsOptions } = {}): { build: BuildPort; workloads: WorkloadsPort & ServingProofPort & { restore: ReleaseRestorePort }; migrations: MigrationsPort } {
   const azure = { ...options.azure, launches: options.azure?.launches ?? (options.db ? createAzureReleaseLaunchJournal(options.db) : undefined) };
-  const ports = {
-    aws: { build: createAwsBuildPort(options.db), workloads: createAwsWorkloadsPort(), migrations: createAwsMigrationsPort() },
+  const ports: Record<string, { build: BuildPort; workloads: WorkloadsPort; migrations: MigrationsPort }> = {
+    aws: { build: createAwsBuildPort(options.db), workloads: createAwsWorkloadsPort(options.aws), migrations: createAwsMigrationsPort() },
     gcp: { build: createGcpBuildPort(), workloads: createGcpWorkloadsPort(), migrations: createGcpMigrationsPort() },
     azure: { build: createAzureBuildPort(azure), workloads: createAzureWorkloadsPort(), migrations: createAzureMigrationsPort(azure.launches) },
     kubernetes: { build: createKubernetesBuildPort(), workloads: createKubernetesWorkloadsPort(), migrations: createKubernetesMigrationsPort() },
@@ -38,7 +45,7 @@ export function createReleasePorts(options: { db?: Sql; azure?: AzureBuildOption
     if (ctx.provider === "zenith" && !("zenith" in ports)) throw new StepFailedError("Zenith-managed release requires the managed substrate; set the ZENITH_MANAGED_* configuration.");
     if (ctx.provider !== "aws" && ctx.provider !== "gcp" && ctx.provider !== "azure" && ctx.provider !== "kubernetes" && ctx.provider !== "oci" && ctx.provider !== "zenith") throw new StepFailedError("Release ports are unavailable for this provider.");
     if ((ctx.session as { provider?: string } | undefined)?.provider !== ctx.provider) throw new StepFailedError("Release provider does not match the broker session.");
-    return (ports as Record<string, typeof ports.aws>)[ctx.provider];
+    return ports[ctx.provider];
   };
   return {
     build: { startBuild: async (ctx, input) => ctx.provider === "aws" ? select(ctx).build.startBuild(ctx, input) : startBuildOnce(options.db, ctx, input, select(ctx).build), waitForBuild: async (ctx, handle, opts) => select(ctx).build.waitForBuild(ctx, handle, opts) },
@@ -49,6 +56,27 @@ export function createReleasePorts(options: { db?: Sql; azure?: AzureBuildOption
       readServing: async (ctx, node) => {
         const read = select(ctx).workloads.readServing;
         return read ? read(ctx, node) : { supported: false, detail: "This provider's release adapter cannot read the serving digest." };
+      },
+      proveServing: async (ctx, input) => {
+        const prover = servingProofOf(select(ctx).workloads);
+        if (prover) return prover.proveServing(ctx, input);
+        return {
+          host: input.host, path: input.path, urlPath: input.urlPath, verdict: "unproven", attempts: 0, checkedAt: ctx.now().toISOString(),
+          links: [{ step: "load_balancer", verdict: "unproven", code: "not_supported", detail: "This provider's release adapter cannot tie a hostname to the image it serves." }],
+        };
+      },
+      restore: {
+        supported: (ctx) => restorePortOf(select(ctx).workloads)?.supported(ctx) ?? false,
+        readFacts: async (ctx, node, input) => {
+          const port = restorePortOf(select(ctx).workloads);
+          if (!port) throw new StepFailedError("This provider's release adapter cannot restore a recorded release.");
+          return port.readFacts(ctx, node, input);
+        },
+        restore: async (ctx, node, target) => {
+          const port = restorePortOf(select(ctx).workloads);
+          if (!port) throw new StepFailedError("This provider's release adapter cannot restore a recorded release.");
+          return port.restore(ctx, node, target);
+        },
       },
       progressive: {
         support: async (ctx, node) => {
@@ -107,7 +135,16 @@ export function createAwsBuildPort(db?: Sql): BuildPort {
   };
 }
 
-export function createAwsWorkloadsPort(): WorkloadsPort {
+export interface AwsWorkloadsOptions {
+  /** pacing of the evidence reads; tests replace the pauses */
+  timing?: EvidenceTiming;
+  /** the independent HTTPS request; tests use a local server and certificate authority */
+  https?: HostProofOptions;
+}
+
+export type AwsWorkloadsPort = Omit<WorkloadsPort, "readServing"> & { readServing(ctx: DriverContext, service: ResourceNode): Promise<ServingReadback> } & ServingProofPort & { restore: ReleaseRestorePort };
+
+export function createAwsWorkloadsPort(options: AwsWorkloadsOptions = {}): AwsWorkloadsPort {
   return {
     async deployImage(ctx, service, image) {
       const artifact = service.spec.artifact as ArtifactSpec | undefined;
@@ -124,6 +161,22 @@ export function createAwsWorkloadsPort(): WorkloadsPort {
     async waitSteady(ctx, service, opts) {
       const result = await waitForServiceSteady(awsContext(ctx), service, opts);
       return { steady: result.state === "steady", detail: result.state };
+    },
+    /** What the service's running tasks report. A digest is returned only for one complete, settled reading. */
+    async readServing(ctx, service): Promise<ServingReadback> {
+      if (service.kind !== "container_service") return { supported: false, detail: "Only ECS services report what they are serving." };
+      const aws = awsContext(ctx);
+      const serving = await readEcsServing(aws, service, options.timing);
+      if (serving.state === "unknown") return { supported: true, steady: false, detail: `${serving.code}: ${serving.detail}` };
+      const effective = await readEffectiveRelease(aws, service.address, serving, options.timing);
+      const tasks = `${serving.tasks.length} running task${serving.tasks.length === 1 ? "" : "s"}`;
+      return { supported: true, steady: true, digest: serving.digest, effective, detail: `${tasks} of one completed deployment report this digest${serving.rolledBack ? "; ECS rolled a failed deployment back to it" : ""}` };
+    },
+    proveServing: async (ctx, input) => proveAwsHost(awsContext(ctx), input, options.https, options.timing),
+    restore: {
+      supported: () => true,
+      readFacts: async (ctx, service, input) => readRestoreFacts(awsContext(ctx), service, input, options.timing),
+      restore: async (ctx, service, target) => restoreEcsRelease(awsContext(ctx), service, target, options.timing),
     },
   };
 }

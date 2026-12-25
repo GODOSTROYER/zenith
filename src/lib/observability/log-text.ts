@@ -22,7 +22,6 @@ const MAX_INPUT_CHARS = 262_144;
 const BOUNDARY_CHARS = 4096;
 
 /* CSI (colours, cursor), OSC (titles, OSC 8 hyperlinks), DCS/PM/APC strings, then any other two-byte escape. */
-// eslint-disable-next-line no-control-regex
 const TERMINAL = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b[\]PX^_][^\u0007\u001b]{0,4096}(?:\u0007|\u001b\\)?|\u009b[0-?]*[ -/]*[@-~]|\u001b[ -~]?/g;
 /** Controls except tab and newline, bidirectional overrides, zero-width characters and line separators. */
 const HIDDEN = /[\p{Cc}\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/gu;

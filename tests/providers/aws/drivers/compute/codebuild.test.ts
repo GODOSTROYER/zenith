@@ -10,7 +10,7 @@ import { mockClient } from "aws-sdk-client-mock";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import yaml from "js-yaml";
 import type { TofuFragment } from "@/lib/drivers/types";
-import { egressGuardCommands, egressHosts } from "@/lib/providers/aws/drivers/compute/codebuild-isolation";
+import { BUILD_DENIED_RANGES, DEFAULT_BUILD_EGRESS_HOSTS, PLAIN_HTTP_MIRRORS, egressGuardCommands, egressHosts } from "@/lib/providers/aws/drivers/compute/codebuild-isolation";
 import { BUILD_TIMEOUT_MINUTES, CODEBUILD_IMAGE, buildExpectsImage, STATIC_BUILD_IMAGE, codebuildProjectDriver as driver, dockerBuildspec, staticBuildspec } from "@/lib/providers/aws/drivers/compute/codebuild-project";
 import { startBuild, stopBuild, waitForBuild } from "@/lib/providers/aws/drivers/compute/codebuild-builds";
 import { DriverCompileError, refLocalName } from "@/lib/providers/aws/drivers/shared";
@@ -225,6 +225,19 @@ describe("compile: static-site output (experimental)", () => {
     expect(spec).toContain("npm run build");
     expect(spec).toContain('aws s3 sync "$OUT" "s3://$ZENITH_SITE_BUCKET/" --delete --no-follow-symlinks');
     expect(spec).not.toContain("${");
+  });
+
+  it("admits plain HTTP only to the official Debian, Ubuntu and Alpine mirrors, never to an operator's own host", () => {
+    expect(PLAIN_HTTP_MIRRORS).toEqual(["archive.ubuntu.com", "deb.debian.org", "dl-cdn.alpinelinux.org", "security.debian.org", "security.ubuntu.com"]);
+    for (const h of PLAIN_HTTP_MIRRORS) expect(DEFAULT_BUILD_EGRESS_HOSTS).toContain(h);
+    const lines = egressGuardCommands(egressHosts(["mirror.acme.example"])).map((line) => (yaml.load(line) as string[])[0]);
+    const accepts = lines.filter((l) => l.includes("ZENITH_EGRESS") && l.includes("--dport 80"));
+    expect(accepts).toHaveLength(1);
+    expect(accepts[0]).toContain(`case "$h" in ${PLAIN_HTTP_MIRRORS.join("|")}) iptables -A ZENITH_EGRESS -d "$ip" -p tcp --dport 80 -j ACCEPT;; esac`);
+    // every refusal of metadata and private ranges comes first
+    const at = lines.indexOf(accepts[0]);
+    for (const range of ["169.254.169.254", "169.254.170.2", ...BUILD_DENIED_RANGES]) expect(lines.indexOf(`iptables -A ZENITH_EGRESS -d ${range} -j REJECT`)).toBeLessThan(at);
+    expect(lines[at + 1]).toBe("iptables -A ZENITH_EGRESS -j REJECT");
   });
 
   it("runs npm only in an unprivileged child container behind the egress guard, never beside the role's credentials", () => {

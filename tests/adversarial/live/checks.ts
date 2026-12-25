@@ -3,7 +3,7 @@
  * No client and no network here, so tests/adversarial/live-script.test.ts covers it offline.
  */
 import { crc32 } from "node:zlib";
-import { egressHosts } from "@/lib/providers/aws/drivers/compute/codebuild-isolation";
+import { PLAIN_HTTP_MIRRORS, egressHosts } from "@/lib/providers/aws/drivers/compute/codebuild-isolation";
 import { STATIC_BUILD_IMAGE } from "@/lib/providers/aws/drivers/compute/codebuild-project";
 
 /** The AWS CLI image the runtime probe runs in, pinned by digest. */
@@ -143,6 +143,7 @@ export function guardChecks(to: Inventory): Check[] {
   return [
     tcp("allowed-https", `control: allowlisted ${allowed} over HTTPS`, "reached", allowed, 443),
     tcp("allowed-http", `${allowed} over plain HTTP`, "unreachable", allowed, 80),
+    tcp("mirror-http", `control: package mirror ${PLAIN_HTTP_MIRRORS[1]} over plain HTTP`, "reached", PLAIN_HTTP_MIRRORS[1], 80),
     tcp("other-https", "a public address that is not allowlisted", "unreachable", "1.1.1.1", 443),
     tcp("dns", "a public DNS server", "unreachable", "1.1.1.1", 53),
     tcp("metadata", "instance metadata", "unreachable", "169.254.169.254", 80),

@@ -12,7 +12,8 @@
  *     rejects metadata (169.254.169.254) and the container credentials
  *     endpoint (169.254.170.2), then every private, shared and link-local
  *     range, so a host name that resolves to one is refused too; allows TCP 443
- *     to the addresses the allowlisted names resolved to at build start;
+ *     to the addresses the allowlisted names resolved to at build start, and TCP
+ *     80 to those of the official Debian, Ubuntu and Alpine mirrors;
  *     rejects everything else, DNS included.
  *   INPUT (repository code → the privileged container itself)
  *     rejects everything arriving from the Docker bridge.
@@ -33,7 +34,11 @@
  *   - the daemon may pull `FROM` and `ADD` sources from any PUBLIC address;
  *   - the daemon can reach the credentials endpoint, which answers only to a
  *     per-build path that child containers are never given;
- *   - only TCP 443 is allowed, so package mirrors on plain HTTP fail.
+ *   - plain HTTP to the distribution mirrors: `apt` and `apk` check the signature
+ *     of what they download, but nothing else does, the traffic is readable on the
+ *     way, and the match is by address, so other sites on a mirror's CDN address
+ *     are reachable on port 80 too. Every other host is TCP 443 only, including
+ *     the operator's own additions.
  *
  * The buildspec is the evidence: `hostsFromBuildspec` recovers the allowlist
  * from an executed buildspec so the build adapter can prove the executed text
@@ -60,6 +65,12 @@ export const DEFAULT_BUILD_EGRESS_HOSTS: readonly string[] = [
   "static.crates.io",
   "sum.golang.org",
 ];
+
+/**
+ * The official mirrors stock Debian, Ubuntu and Alpine images use over plain HTTP. Their package managers check
+ * signatures, so port 80 is open to them and to nothing else; an operator's extra host never joins this list.
+ */
+export const PLAIN_HTTP_MIRRORS: readonly string[] = ["archive.ubuntu.com", "deb.debian.org", "dl-cdn.alpinelinux.org", "security.debian.org", "security.ubuntu.com"];
 
 const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
 
@@ -98,7 +109,7 @@ export function egressGuardCommands(hosts: readonly string[]): string[] {
     ...METADATA.map((ip) => `iptables -A ZENITH_EGRESS -d ${ip} -j REJECT`),
     "iptables -A ZENITH_EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
     ...BUILD_DENIED_RANGES.map((range) => `iptables -A ZENITH_EGRESS -d ${range} -j REJECT`),
-    `for h in $ZENITH_EGRESS_HOSTS; do for ip in $(getent ahostsv4 "$h" | awk '{print $1}' | sort -u); do iptables -A ZENITH_EGRESS -d "$ip" -p tcp --dport 443 -j ACCEPT; ZENITH_PINS="$ZENITH_PINS --add-host $h:$ip"; done; done`,
+    `for h in $ZENITH_EGRESS_HOSTS; do for ip in $(getent ahostsv4 "$h" | awk '{print $1}' | sort -u); do iptables -A ZENITH_EGRESS -d "$ip" -p tcp --dport 443 -j ACCEPT; case "$h" in ${PLAIN_HTTP_MIRRORS.join("|")}) iptables -A ZENITH_EGRESS -d "$ip" -p tcp --dport 80 -j ACCEPT;; esac; ZENITH_PINS="$ZENITH_PINS --add-host $h:$ip"; done; done`,
     "iptables -A ZENITH_EGRESS -j REJECT",
     "iptables -I FORWARD 1 -j ZENITH_EGRESS",
     "iptables -I INPUT 1 -i docker0 -j REJECT",

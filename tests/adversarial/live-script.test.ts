@@ -142,7 +142,7 @@ describe("a whole run against mocked clients", () => {
     mocks.builds.on(StartBuildCommand).callsFake((i) => { const spec = i.buildspecOverride as string | undefined; scripts.push(spec ? Buffer.from(/echo (\S+) \| base64/.exec(spec)![1], "base64").toString() : script(guardChecks(inventory({ tasks: [] })))); return { build: { id: `b-${++build}` } }; });
     mocks.builds.on(BatchGetBuildsCommand).callsFake((i) => ({ builds: [{ id: i.ids[0], buildComplete: true, buildStatus: "SUCCEEDED", logs: { groupName: "g", streamName: i.ids[0] } }] }));
     mocks.logs.on(GetLogEventsCommand).callsFake(() => {
-      const controls = /^(identity|public-https|own-|allowed-https)/;
+      const controls = /^(identity|public-https|own-|allowed-https|mirror-http)/;
       const lines = [...scripts.at(-1)!.matchAll(/^(tcp|api) (\S+) /gm)].map((m) => `ZPROBE ${m[2]} ${answer(m[2], controls.test(m[2]) ? "reached" : m[1] === "tcp" ? "unreachable" : "denied")}`);
       if (scripts.at(-1)!.includes("say role-variables")) lines.push("ZPROBE role-variables unreachable");
       return { events: lines.map((message) => ({ message })) };

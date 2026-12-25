@@ -33,6 +33,7 @@ describe("build isolation profiles", () => {
       expect(p.limits.computeClasses.length).toBeGreaterThan(0);
       for (const text of Object.values(p.mechanisms)) expect(text.length).toBeGreaterThan(20);
     }
+    expect(BUILD_ISOLATION_PROFILES.aws.mechanisms.network).toMatch(/TCP 80 only on the addresses of the official Debian, Ubuntu and Alpine package mirrors.*other sites on those addresses/);
     expect(BUILD_ISOLATION_PROFILES.aws.mechanisms.identity).toMatch(/never the deploy role/);
   });
 

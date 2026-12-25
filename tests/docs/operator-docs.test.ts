@@ -67,6 +67,8 @@ const SOURCE_SNAPSHOTS: Record<string, { branch: string; commit: string }> = {
   "LOCAL-DEPLOYMENT-REHEARSAL.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
   "OPTION-B-SELF-SERVICE-BETA.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
   "REVIEW-BRANCH-HANDOFF.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
+  "BETA-GUARDRAILS.md": { branch: "claude/beta-guardrails", commit: "3e550cf911ba53757fbf543d862521f552d29c69" },
+  "SUPABASE-BETA.md": { branch: "claude/beta-admission", commit: "4e2ba23" },
   "COMPUTE-CATALOG.md": { branch: "prepan", commit: "8d35cff37e30322795d2897f219184e434996b1c" },
   "TEMPORAL-SERVER.md": { branch: "claude/beta-temporal", commit: "a497f91" },
 };
@@ -477,6 +479,8 @@ const NOT_ENVIRONMENT: Record<string, string> = {
   ZENITH_BUILD_COMPUTE_CLASS: "constant build provenance compute class, not process configuration",
   ZENITH_PERMISSIONS: "constant provider adapter permission list, not process configuration",
   ZENITH_EGRESS_HOSTS: "generated isolated CodeBuild shell variable, not control-plane process configuration",
+  ZENITH_PINS: "generated isolated CodeBuild shell variable, not control-plane process configuration",
+  ZENITH_HOST: "iptables chain name in the generated CodeBuild guard, not an environment variable",
   ZENITH_EGRESS: "iptables chain name inside the isolated CodeBuild build",
   ZENITH_BUILD_TYPE: "constant provenance URI in execution/build-provenance.ts",
   ZENITH_CHAOS: "a manifest env key for sandbox failure injection, not read from the process environment",

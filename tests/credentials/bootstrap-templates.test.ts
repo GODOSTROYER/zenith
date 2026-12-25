@@ -163,7 +163,14 @@ it("adds the exact bootstrap version read statement and preserves the reviewed r
     Sid: "ReadBootstrapBoundaryVersions", Effect: "Allow", Action: ["iam:GetPolicy", "iam:GetPolicyVersion"],
     Resource: ["AppBoundary", "BuildBoundary", "MachineBoundary", "SchedulerBoundary", "EksClusterBoundary", "EksNodeBoundary", "WorkloadBoundary"].map((Ref) => ({ Ref })),
   }]);
-  properties.PolicyDocument = { ...document, Statement: document.Statement.filter((statement: unknown) => !additions.includes(statement)) };
+  // Lets Zenith read its own bootstrap roles and their policies before a deploy; exact names, reads only.
+  const own = document.Statement.filter((statement: unknown) => statement !== null && typeof statement === "object" && "Sid" in statement && String(statement.Sid).startsWith("ReadOwnBootstrap"));
+  const sub = (tail: string) => ({ "Fn::Sub": `arn:\${AWS::Partition}:iam::\${AWS::AccountId}:${tail}\${NameSuffix}` });
+  expect(own).toEqual([
+    { Sid: "ReadOwnBootstrapRoles", Effect: "Allow", Action: ["iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies"], Resource: ["role/ZenithObserveRole", "role/ZenithDeployRole", "role/ZenithSecretWriterRole"].map(sub) },
+    { Sid: "ReadOwnBootstrapPolicies", Effect: "Allow", Action: ["iam:GetPolicy", "iam:GetPolicyVersion"], Resource: ["policy/ZenithObservePolicy", "policy/ZenithDeploy*"].map(sub) },
+  ]);
+  properties.PolicyDocument = { ...document, Statement: document.Statement.filter((statement: unknown) => !additions.includes(statement) && !own.includes(statement)) };
   // Reviewed 9b568108 resource inventory with the exact read-only statement removed.
   // Incoming bootstrap changes include suffix-scoped image pointers and bounded flow-log/IAM policies, and EC2 child
   // creation authorized against tagged parents plus tagged security-group rules, then flow-log tag-on-create, the
@@ -666,6 +673,7 @@ describe("OpenTofu module", () => {
       state_bucket_arn: `arn:aws:s3:::zenith-state-${ACCOUNT}-ap-south-1`,
       boundary_arn: ev.resourceRef("WorkloadBoundary"),
       environment_tag_value: "*",
+      name_suffix: "",
       dns_suffix: "amazonaws.com",
       ...Object.fromEntries(Object.entries(AWS_ROLE_BOUNDARIES).map(([family, spec]) => [`${family}_boundary_arn`, ev.resourceRef(spec.logicalId)])),
     };

@@ -14,7 +14,7 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import type { TofuFragment } from "@/lib/drivers/types";
-import { SECURITY_GROUP_KINDS } from "@/lib/providers/aws/drivers/shared";
+import { PUBLIC_HTTPS_RANGES, SECURITY_GROUP_KINDS } from "@/lib/providers/aws/drivers/shared";
 import type { ResourceGraph } from "@/lib/resources/types";
 import { resolveTofuBinary } from "@/lib/tofu/binary";
 import { TofuRunner } from "@/lib/tofu/runner";
@@ -148,8 +148,8 @@ describe("fixture graph: security groups", () => {
     const egress = Object.entries(resources.aws_vpc_security_group_egress_rule ?? {}).map(([, b]) => b as Body);
     const of = (sgLocal: string) => egress.filter((b) => b.security_group_id === `\${local.ref_${sgLocal}__security_group_id}` || b.security_group_id === `\${aws_security_group.${sgLocal}_sg.id}`);
     const summary = (xs: Body[]) => xs.map((b) => `${b.from_port}:${b.cidr_ipv4 ?? "sg"}`).sort();
-    expect(summary(of("container_service_web"))).toEqual(["443:0.0.0.0/0", "5432:sg"]);
-    expect(summary(of("container_service_api"))).toEqual(["443:0.0.0.0/0", "5432:sg"]);
+    expect(summary(of("container_service_web"))).toEqual([...PUBLIC_HTTPS_RANGES.map((c) => `443:${c}`), "5432:sg"].sort());
+    expect(summary(of("container_service_api"))).toEqual([...PUBLIC_HTTPS_RANGES.map((c) => `443:${c}`), "5432:sg"].sort());
     expect(summary(of("load_balancer_public"))).toEqual(["3000:sg", "8080:sg"]);
     expect(of("postgres_db")).toEqual([]);
     // no rule anywhere allows all protocols or all ports

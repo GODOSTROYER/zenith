@@ -687,7 +687,7 @@ current aggregate emitter output, including additive cleanup writer barrier migr
 function, then verifies every row, the count and highest version. A new migration
 requires a regenerated inventory; changing a literal count alone does not pass.
 
-Registered migrations: **68**; highest version: **68**.
+Registered migrations: **71**; highest version: **71**.
 
 <!-- platform-migrations:start -->
 | Version | Name | SQL SHA-256 |
@@ -760,6 +760,9 @@ Registered migrations: **68**; highest version: **68**.
 | 66 | `coding_agent_jsonb_shapes` | `d2b942472bd3727aa9c0220e8fe29c6b56aab22ff6e4c65dbb151ba220ff244e` |
 | 67 | `github_repository_name_history` | `780ab138a5fb8aa53885e785d391ecbe39b9ce4b3667a6756cc7f2a8507267eb` |
 | 68 | `api_keys` | `4c78ea2e0cba320b0432aeac4dc5c52b2189ab5898ed4b961161b4c5dcc53faf` |
+| 69 | `aws_connection_checks` | `47846426fb5f4a2260459f3abf84e839f85d0d1682ddd2fade42bb5b83201d4a` |
+| 70 | `aws_environment_bindings` | `e2789be434fd7a28c6f1dbf0a1736eadeb7264cd5bfda3086cd7e8aabcbbf742` |
+| 71 | `github_import_records` | `98dbdd46579563c6870fb4b4414a77a0aa173ec3fd499c907ab7e7f5ca8cba83` |
 <!-- platform-migrations:end -->
 
 For the actual target, `npm run migrate:platform -- --status` calls the canonical
@@ -1034,8 +1037,8 @@ What happens when a worker dies mid-operation is in
 5. Build and run the worker; confirm `execution worker ready` and pollers in
    Temporal.
 6. Connect a customer AWS account in `/platform/connections/aws`:
-   [AWS-SETUP.md](AWS-SETUP.md). The browser checks both role identities, not deploy
-   permissions or worker health.
+   [AWS-SETUP.md](AWS-SETUP.md). The browser checks both roles, that they refuse
+   other connections, and the deploy role's permissions; not worker health.
 7. Configure authenticated reconcile ticks (section 2.9), then review placement
    and any operation in the browser before dispatch. Missing matching plan
    artifacts keep plan-bound UI approval disabled.

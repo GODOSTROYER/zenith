@@ -147,7 +147,7 @@ export async function authenticateGithubWebhook(req: Request, env: Readonly<Reco
   const deliveryId = req.headers.get("x-github-delivery")?.toLowerCase();
   const event = req.headers.get("x-github-event"); const signature = req.headers.get("x-hub-signature-256");
   if (req.method !== "POST" || new URL(req.url).search || !deliveryId || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(deliveryId)
-    || !event || !["installation", "installation_repositories", "ping"].includes(event)
+    || !event || !["installation", "installation_repositories", "github_app_authorization", "ping"].includes(event)
     || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers.get("content-type") ?? "")
     || ![null, "identity"].includes(req.headers.get("content-encoding"))) return invalid();
   if (!signature || !/^sha256=[a-f0-9]{64}$/.test(signature)) throw new WebhookFailure(403);
@@ -158,6 +158,12 @@ export async function authenticateGithubWebhook(req: Request, env: Readonly<Reco
     if (!timingSafeEqual(expected, Buffer.from(signature.slice(7), "hex"))) throw new WebhookFailure(403);
     const data = payload(body);
     if (event === "ping") return;
+    // A person withdrew their own OAuth authorization of the App. Zenith keeps no user token (each is used once and
+    // revoked), and repository access belongs to the installation, so a genuine delivery changes nothing here.
+    if (event === "github_app_authorization") {
+      id(object(data.sender).id);
+      return data.action === "revoked" ? undefined : invalid();
+    }
     const installation = object(data.installation); const installationId = id(installation.id);
     if (String(id(installation.app_id)) !== appId) throw new WebhookFailure(403);
     id(object(data.sender).id);

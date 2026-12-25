@@ -23,6 +23,7 @@ interface FakeState {
   /** make only the tenant quota read, or only the active-operation count, fail */
   failQuotas?: boolean;
   failActive?: boolean;
+  capability?: string;
 }
 
 function fakeStore(state: FakeState): () => Promise<Sql> {
@@ -38,6 +39,7 @@ function fakeStore(state: FakeState): () => Promise<Sql> {
         const row = state.quotas[String(params[0])];
         return (row ? [row] : []) as T[];
       }
+      if (text.startsWith("select capability from platform.operations")) return (state.capability ? [{ capability: state.capability }] : []) as T[];
       if (text.includes("from platform.operations")) return [{ n: state.active[String(params[0])] ?? 0 }] as T[];
       return [];
     },
@@ -244,11 +246,34 @@ describe("assertDispatchAdmitted", () => {
   });
 
   it("pauses new dispatch in dispatch_paused and read_only maintenance, before anything is claimed", async () => {
-    for (const mode of ["dispatch_paused", "read_only"]) {
-      install({ ZENITH_OPS_MAINTENANCE_CACHE_MS: "0" }, { quotas: {}, active: {}, maintenance: { mode, reason: "upgrade", version: 1 } });
-      await expect(assertDispatchAdmitted({ workspaceId: "ws_a", kind: "destroy", operationId: "op_1" })).rejects.toMatchObject({ code: "maintenance_dispatch_paused", status: 503, layer: "maintenance", tenant: "ws_a" });
+    for (const mode of ["dispatch_paused", "read_only"]) for (const kind of ["deploy", "dayTwo", "remediation", "runner_job", "export"] as const) {
+      install({ ZENITH_OPS_MAINTENANCE_CACHE_MS: "0" }, { quotas: {}, active: {}, capability: "deployment.deploy", maintenance: { mode, reason: "upgrade", version: 1 } });
+      await expect(assertDispatchAdmitted({ workspaceId: "ws_a", kind, operationId: "op_1" })).rejects.toMatchObject({ code: "maintenance_dispatch_paused", status: 503, layer: "maintenance", tenant: "ws_a" });
     }
     expect(metricsRegistry().renderPrometheus()).toContain('outcome="maintenance_dispatch_paused"');
+  });
+
+  it("starts teardown and rollback while dispatch is paused, but not in read-only maintenance", async () => {
+    const state = (mode: string, capability?: string): FakeState => ({ quotas: {}, active: {}, capability, maintenance: { mode, reason: "upgrade", version: 1 } });
+    const env = { ZENITH_OPS_MAINTENANCE_CACHE_MS: "0" };
+    const paused = { code: "maintenance_dispatch_paused" };
+    install(env, state("dispatch_paused"));
+    await expect(assertDispatchAdmitted({ workspaceId: "ws_a", kind: "destroy", operationId: "op_1" })).resolves.toBeUndefined();
+    install(env, state("dispatch_paused", "deployment.rollback"));
+    await expect(assertDispatchAdmitted({ workspaceId: "ws_a", kind: "deploy", operationId: "op_1" })).resolves.toBeUndefined();
+    await expect(assertDispatchAdmitted({ workspaceId: "ws_a", kind: "deploy" })).rejects.toMatchObject(paused);
+    install(env, state("read_only", "deployment.rollback"));
+    await expect(assertDispatchAdmitted({ workspaceId: "ws_a", kind: "deploy", operationId: "op_1" })).rejects.toMatchObject(paused);
+    await expect(assertDispatchAdmitted({ workspaceId: "ws_a", kind: "destroy", operationId: "op_1" })).rejects.toMatchObject(paused);
+  });
+
+  it("keeps a paused start paused when its operation cannot be read, and still applies quotas to an exempt one", async () => {
+    const env = { ZENITH_OPS_MAINTENANCE_CACHE_MS: "0", ZENITH_OPS_MAX_ACTIVE_OPERATIONS: "3" };
+    const maintenance = { mode: "dispatch_paused", reason: "upgrade", version: 1 };
+    install(env, { quotas: {}, active: {}, failActive: true, capability: "deployment.rollback", maintenance });
+    await expect(assertDispatchAdmitted({ workspaceId: "ws_a", kind: "deploy", operationId: "op_1" })).rejects.toMatchObject({ code: "maintenance_dispatch_paused" });
+    install(env, { quotas: {}, active: { ws_a: 3 }, capability: "deployment.rollback", maintenance });
+    await expect(assertDispatchAdmitted({ workspaceId: "ws_a", kind: "deploy", operationId: "op_1" })).rejects.toMatchObject({ code: "concurrency_exceeded" });
   });
 
   it("enforces the workspace's active-operation quota with 429, excluding the operation being retried", async () => {

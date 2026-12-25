@@ -205,4 +205,20 @@ describe('readiness', () => {
   it('reads an unreachable database as unknown, never as current', () => {
     expect(() => migrationPreflight(readPrepared(dir), dir, [], () => ({ status: 1, stdout: '' }))).toThrow('installation:platform-database-unavailable');
   });
+  it.runIf(process.getuid?.() === 0)('moves from an API key to per-service client certificates, keeps them, and rolls back', async () => {
+    await startInstallation(dir, deps());
+    const key = readPrepared(dir).environment.ZENITH_TEMPORAL_API_KEY, openssl = (...args: string[]) => expect(spawnSync('openssl', args, { cwd: temp, stdio: 'ignore' }).status).toBe(0);
+    openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=unit', '-keyout', 'c.key', '-out', 'c.crt');
+    const base = path.join(temp, 'clients');
+    for (const [service, uid] of [['api', 1001], ['worker', 10001]] as const) for (const [name, source] of [['ca.crt', 'c.crt'], ['client.crt', 'c.crt'], ['client.key', 'c.key']]) {
+      const at = path.join(base, service); fs.mkdirSync(at, { recursive: true, mode: 0o700 }); fs.copyFileSync(path.join(temp, source), path.join(at, name)); fs.chmodSync(path.join(at, name), 0o400); fs.chownSync(path.join(at, name), uid, uid); fs.chownSync(at, uid, uid);
+    }
+    await expect(upgrade(dir, change({ temporalClientDirectory: base }), deps())).rejects.toThrow('installation:temporal-authentication');
+    await upgrade(dir, change({ temporalClientDirectory: base, environment: { ZENITH_TEMPORAL_API_KEY: null } }), deps());
+    expect(readPrepared(dir)).toMatchObject({ temporalClientDirectory: base, environment: { ZENITH_TEMPORAL_TLS_CA_FILE: '/run/zenith-temporal/ca.crt' } });
+    await upgrade(dir, change(), deps()); expect(readPrepared(dir).temporalClientDirectory).toBe(base);
+    await upgrade(dir, change({ temporalClientDirectory: null, environment: { ZENITH_TEMPORAL_API_KEY: key } }), deps());
+    expect(readPrepared(dir).temporalClientDirectory).toBeUndefined(); expect(readPrepared(dir).environment.ZENITH_TEMPORAL_TLS_CA_FILE).toBeUndefined();
+    await rollback(dir, deps()); expect(readPrepared(dir).temporalClientDirectory).toBe(base);
+  });
 });

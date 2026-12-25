@@ -33,10 +33,12 @@ and limits in [DEPLOYING.md](DEPLOYING.md#status-what-actually-runs-on-this-bran
 | [OPTION-B-SELF-SERVICE-BETA.md](OPTION-B-SELF-SERVICE-BETA.md) | Beta engineering and operations | Invite-only GitHub-to-HTTPS roadmap, AWS canary gates, isolation, spending and rollback |
 | [AWS-HOSTING-PREFLIGHT.md](AWS-HOSTING-PREFLIGHT.md) | Beta operators preparing AWS | Offline hosting preflight: target naming, pin and cost checks, release inputs, and the hold on live AWS |
 | [BETA-CANARY.md](BETA-CANARY.md) | Beta engineering and operations | First disposable guided-AWS canary plan and its offline evidence checker |
+| [BETA-GUARDRAILS.md](BETA-GUARDRAILS.md) | Beta operations | Environment expiry, size limits, AWS inventory, spend alerts and the operator drill |
 | [BETA-RELEASE-RECEIPT.md](BETA-RELEASE-RECEIPT.md) | Beta engineering and operations | Offline consistency check of one separately authorized release drill: built, migrated, served and rolled back |
 | [GUIDED-ROLLBACK-BASELINE.md](GUIDED-ROLLBACK-BASELINE.md) | Whoever reads release history | Read-only previous release evidence matched across the product and platform ledgers |
 | [LOCAL-DEPLOYMENT-REHEARSAL.md](LOCAL-DEPLOYMENT-REHEARSAL.md) | Reviewers of the local deployment queue | Local rehearsal of the deployment queue from the review checkout |
 | [REVIEW-BRANCH-HANDOFF.md](REVIEW-BRANCH-HANDOFF.md) | Whoever picks up the review branch | Private beta handoff: scope, status and what is not ready for customer deployments |
+| [SUPABASE-BETA.md](SUPABASE-BETA.md) | Operator setting up the beta's Supabase project | Migration order, hook, callbacks, operator account, invitations and verification |
 | [DEPLOYING.md](DEPLOYING.md) | Whoever runs the install | Topology, every environment variable per component, the platform database and its migrations, signing keys, Temporal (local, Cloud, self-hosted), the execution worker, what must never run on Vercel, first-install order |
 | [RECOVERY.md](RECOVERY.md) | Whoever is on call | What state lives where and how to back it up, disaster recovery order, what happens to an operation when something crashes (`uncertain`, the reconciler, the reaper), leases and fence tokens, key rotation, migrating the schema forward, and what was rehearsed |
 | [AWS-SETUP.md](AWS-SETUP.md) | The owner of a customer AWS account | What connecting an account creates, what Zenith can and cannot do in it, how narrow a session is, and how to revoke. Commands live in [`deploy/aws/README.md`](../../../deploy/aws/README.md) |

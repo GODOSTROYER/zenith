@@ -25,7 +25,7 @@ export interface GithubAppConfig {
  * `code`, so every existing caller that switches on `code` keeps its behaviour; the
  * readable text travels in `detail`, which the HTTP layer already prefers.
  */
-export type GithubFailureReason = "not_found" | "no_access" | "rate_limited" | "too_large";
+export type GithubFailureReason = "not_found" | "no_access" | "rate_limited" | "too_large" | "empty";
 export interface GithubFailure {
   reason: GithubFailureReason;
   /** Seconds until GitHub accepts requests again, when GitHub said so. */
@@ -57,6 +57,8 @@ export function githubFailure(reason: GithubFailureReason, context: { repository
       : `GitHub could not find ${repo} or the ref '${ref}'.`;
   } else if (reason === "no_access") {
     text = "This repository is private. Install the Zenith GitHub App on it to connect.";
+  } else if (reason === "empty") {
+    text = `GitHub reports no commits in ${repo}. Push a commit that includes a Dockerfile, then check again.`;
   } else if (reason === "rate_limited") {
     const wait = context.retryAfterSeconds;
     text = wait !== undefined && Number.isFinite(wait) ? `GitHub rate limit reached; try again in ${Math.max(1, Math.ceil(wait))} seconds.` : "GitHub rate limit reached; try again in a few minutes.";
@@ -71,7 +73,7 @@ export function githubFailure(reason: GithubFailureReason, context: { repository
 }
 /** Browser-safe check that a server message is one of the readable provider failures above. */
 export function isGithubFailureMessage(message: string): boolean {
-  return /^(GitHub could not find |This repository is private\. Install the Zenith GitHub App|GitHub rate limit reached; try again in |The repository archive (is larger than|expands past) Zenith's )/.test(message);
+  return /^(GitHub could not find |GitHub reports no commits in |This repository is private\. Install the Zenith GitHub App|GitHub rate limit reached; try again in |The repository archive (is larger than|expands past) Zenith's )/.test(message);
 }
 export function repository(owner: string, repo: string): GithubRepository {
   if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(owner) || !/^[A-Za-z0-9._-]{1,100}$/.test(repo) || [".", ".."].includes(repo)) throw new GithubSourceError("invalid");

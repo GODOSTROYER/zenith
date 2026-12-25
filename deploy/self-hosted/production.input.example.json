@@ -7,7 +7,8 @@
     "migration": "<immutable migration repository@sha256:digest>"
   },
   "databaseCaFile": "</absolute/private/path/prod-ca-2021.crt downloaded from the Supabase project database settings>",
-  "temporalNetwork": "<existing Docker network of a self-hosted Temporal; remove this field otherwise>",
+  "temporalNetwork": "<zenith-temporal-clients for deploy/temporal on this host; remove this field otherwise>",
+  "temporalClientDirectory": "</etc/zenith/temporal/clients for deploy/temporal; then remove the three TLS_*_FILE fields>",
   "githubApp": {
     "appId": "<numeric GitHub App ID; remove githubApp to run without the App>",
     "clientId": "<GitHub App client ID>",
@@ -31,10 +32,10 @@
     "ZENITH_CLOUD_DISPATCH": "off",
     "ZENITH_AGENT_CONTROL": "0",
     "ZENITH_WORKER_RECONCILE_SCHEDULE_MODE": "provision",
-    "ZENITH_TEMPORAL_ADDRESS": "<Temporal frontend host:7233>",
+    "ZENITH_TEMPORAL_ADDRESS": "<Temporal frontend host:7233; temporal:7233 for deploy/temporal>",
     "ZENITH_TEMPORAL_NAMESPACE": "<existing dedicated namespace>",
     "ZENITH_TEMPORAL_TLS": "true",
-    "ZENITH_TEMPORAL_TLS_CA_FILE": "</absolute/private/path/ca.crt; for an API key, remove the four TLS_ fields and set ZENITH_TEMPORAL_API_KEY>",
+    "ZENITH_TEMPORAL_TLS_CA_FILE": "</absolute/private/path/ca.crt; for an API key, remove temporalClientDirectory and the four TLS_ fields and set ZENITH_TEMPORAL_API_KEY>",
     "ZENITH_TEMPORAL_TLS_CERT_FILE": "</absolute/private/path/client.crt>",
     "ZENITH_TEMPORAL_TLS_KEY_FILE": "</absolute/private/path/client.key>",
     "ZENITH_TEMPORAL_TLS_SERVER_NAME": "<DNS name in the Temporal server certificate>"

@@ -11,7 +11,7 @@
  *
  * Substitution tokens in the generated files are OpenTofu template variables:
  * ${partition} ${account_id} ${region} ${state_bucket} ${state_bucket_arn}
- * ${boundary_arn} ${environment_tag_value} ${kms_key_arn}, and
+ * ${boundary_arn} ${name_suffix} ${environment_tag_value} ${kms_key_arn}, and
  * ${jsonencode(route53_hosted_zone_arns)} for the hosted-zone list.
  */
 import fs from "node:fs";
@@ -131,6 +131,7 @@ function tokenEvaluator(optionalOn: boolean) {
   const evaluator = makeEvaluator(template, {
     pseudo: { partition: "${partition}", accountId: "${account_id}", region: "${region}", urlSuffix: "${dns_suffix}" },
     tokenParams: {
+      NameSuffix: "${name_suffix}",
       EnvironmentTagValue: "${environment_tag_value}",
       StateBucketKmsKeyArn: "${kms_key_arn}",
       Route53HostedZoneArns: ZONES_MARKER,
@@ -160,7 +161,7 @@ export function generate(): Record<string, string> {
     const family = (Object.keys(AWS_ROLE_BOUNDARIES) as AwsRoleFamily[]).find((key) => AWS_ROLE_BOUNDARIES[key].logicalId === logicalId);
     if (family) {
       const expected = roleFamilyPatterns(family).map((pattern) => `arn:\${partition}:iam::\${account_id}:role/${pattern}`);
-      if (props.ManagedPolicyName !== `${AWS_ROLE_BOUNDARIES[family].policyName}`) throw new Error(`Boundary policy naming drift: ${family}`);
+      if (props.ManagedPolicyName !== `${AWS_ROLE_BOUNDARIES[family].policyName}\${name_suffix}`) throw new Error(`Boundary policy naming drift: ${family}`);
       for (const statement of statementsOf(props.PolicyDocument)) {
         if (statement.Effect !== "Allow") continue;
         if (JSON.stringify(statement.Condition?.ArnLike?.["aws:PrincipalArn"]) !== JSON.stringify(expected)) throw new Error(`Boundary principal naming drift: ${family}`);

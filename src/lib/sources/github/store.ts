@@ -176,6 +176,28 @@ export function createGithubSourceStore(db: Sql, backendKind = (db as Partial<Pl
         if (rows.length !== 1) throw new GithubSourceError("refused");
       });
     },
+    /**
+     * GitHub sent the person back because an organization owner has to approve the App first. Uses up their own live
+     * install attempt and remembers only that the workspace is waiting; it grants nothing.
+     */
+    async awaitApproval(input: InstallCaller): Promise<void> {
+      mutationBackend();
+      const caller = keys(input);
+      await db.tx(async tx => {
+        const rows = await tx.query(`delete from platform.github_install_intents where workspace_id = $1 and state_digest = $2 and actor_id = $3 and browser_digest = $4
+          and phase = 'install' and expires_at > clock_timestamp() returning state_digest`, caller);
+        if (rows.length !== 1) throw new GithubSourceError("refused");
+        await tx.query(`insert into platform.github_install_requests (workspace_id, actor_id) values ($1, $2)
+          on conflict (workspace_id) do update set actor_id = excluded.actor_id, requested_at = clock_timestamp()`, [input.workspaceId, input.actorId]);
+      });
+    },
+    async pendingApproval(workspaceId: string): Promise<{ requestedAt: string } | undefined> {
+      const [row] = await db.query<{ requested_at: Date | string }>("select requested_at from platform.github_install_requests where workspace_id = $1", [identifier(workspaceId)]);
+      return row ? { requestedAt: new Date(row.requested_at).toISOString() } : undefined;
+    },
+    async clearApproval(workspaceId: string): Promise<void> {
+      await db.query("delete from platform.github_install_requests where workspace_id = $1", [identifier(workspaceId)]);
+    },
     async consume(input: InstallCaller): Promise<GithubRepository & { installationId: number; expectedVersion: number; appId: string; installationGeneration: string; expectedRepositoryId?: number; expectedName: GithubNameSnapshot; discovery?: true; returnTo?: string }> {
       mutationBackend();
       // Consume BEFORE external HTTP: duplicate callbacks cannot redeem or bind twice.
@@ -197,6 +219,8 @@ export function createGithubSourceStore(db: Sql, backendKind = (db as Partial<Pl
       const session = randomBytes(32).toString("base64url");
       await db.tx(async tx => {
         await assertGithubWebhookFence(tx, { appId: input.appId, installationId: input.installationId, generation: input.installationGeneration });
+        // The installation answered, so nobody is waiting for its approval any more.
+        await tx.query("delete from platform.github_install_requests where workspace_id=$1", [input.workspaceId]);
         await tx.query("delete from platform.github_discovery_sessions where workspace_id=$1 and (expires_at<=clock_timestamp() or actor_id=$2)", [input.workspaceId,input.actorId]);
         await tx.query(`insert into platform.github_discovery_sessions(workspace_id,session_digest,actor_id,app_id,installation_id,installation_generation,repositories,truncated,expires_at)
           values($1,$2,$3,$4,$5,$6::bigint,$7::text::jsonb,$8,clock_timestamp()+interval '10 minutes')`,

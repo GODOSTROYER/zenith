@@ -31,6 +31,8 @@ const { PlatformBrokerStore } = await import("@/lib/capabilities/platform-store"
 const { productRoleResolver, productScopeResolver } = await import("@/lib/capabilities/product-adapters");
 const { CredentialGrantSigner } = await import("@/lib/capabilities/credential-signer");
 const { loadPolicyEngine } = await import("@/lib/policy");
+const { recordAwsCheck } = await import("@/lib/connections/aws-checks");
+const { AWS_TRUST_CHECK_VERSION } = await import("@/lib/credentials/aws/trust-refusal");
 const { generateSigningJwk, serializePrivateJwk, resetSignerCache } = await import("@/lib/credentials/signing");
 const { composeExecutionActivities } = await import("@/lib/platform/execution");
 const { createExecutionBroker } = await import("@/lib/platform/broker");
@@ -133,6 +135,8 @@ beforeEach(async () => {
   await repos.connections.create(db, { id: PLATFORM_CONNECTION, workspaceId: WS, legacyConnectionId: PRODUCT_CONNECTION, createdBy: "local", config: { ...connectionConfig, mode: "aws_assume_role", externalId: "zenith-contract-external-id" } });
   await repos.connections.recordVerification(db, { workspaceId: WS, id: PLATFORM_CONNECTION, ok: true, detail: "Contract fixture; no cloud identity was checked." });
   const nativeConnection = (await repos.connections.get(db, WS, PLATFORM_CONNECTION))!;
+  // Deploy sessions need the stored proof that the roles refuse other connections; a real verification records it.
+  await recordAwsCheck(db, { workspaceId: WS, connectionId: PLATFORM_CONNECTION, config: nativeConnection.config, kind: "trust", outcome: "passed", checkVersion: AWS_TRUST_CHECK_VERSION });
   expect(nativeConnection.legacyConnectionId).toBe(PRODUCT_CONNECTION);
   q.connection(PRODUCT_CONNECTION)!.platformConnectionId = nativeConnection.id; save();
   await seedOwningProductProjection();

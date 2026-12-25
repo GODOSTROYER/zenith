@@ -5651,6 +5651,29 @@ insert into platform.schema_migrations (version, name, checksum)
 values (68, 'api_keys', '4c78ea2e0cba320b0432aeac4dc5c52b2189ab5898ed4b961161b4c5dcc53faf')
 on conflict (version) do nothing;
 
+-- ============================ migration 69: aws_connection_checks ============================
+
+create table if not exists platform.aws_connection_checks (
+  workspace_id text not null,
+  connection_id text not null,
+  config_digest text not null check (config_digest ~ '^[0-9a-f]{64}$'),
+  kind text not null check (kind in ('trust','deploy_permissions')),
+  outcome text not null check (outcome in ('passed','failed','inconclusive')),
+  check_version integer not null check (check_version > 0),
+  policy_version text check (policy_version is null or length(policy_version) between 1 and 200),
+  detail jsonb not null default '{}'::jsonb check (jsonb_typeof(detail) = 'object'),
+  checked_at timestamptz not null default clock_timestamp(),
+  expires_at timestamptz,
+  primary key (workspace_id, connection_id, config_digest, kind),
+  foreign key (workspace_id, connection_id) references platform.provider_connections (workspace_id, id),
+  check (expires_at is null or expires_at > checked_at)
+);
+alter table platform.aws_connection_checks enable row level security;
+
+insert into platform.schema_migrations (version, name, checksum)
+values (69, 'aws_connection_checks', '47846426fb5f4a2260459f3abf84e839f85d0d1682ddd2fade42bb5b83201d4a')
+on conflict (version) do nothing;
+
 -- ============================ hardening (Supabase roles) ============================
 
 do $$

@@ -4,6 +4,8 @@
  * the "AWS credentials" STS returns are fake values that merely LOOK like real
  * ones so the leak scanners have something realistic to find.
  */
+import { AssumeRoleCommand, AssumeRoleWithWebIdentityCommand, type AssumeRoleCommandInput, type AssumeRoleWithWebIdentityCommandInput } from "@aws-sdk/client-sts";
+import { decodeJwt } from "jose";
 import { generateSigningJwk, type GeneratedSigningKey } from "@/lib/credentials/signing";
 import type { CapabilityGrantClaims } from "@/lib/controlplane/types";
 import type { AwsConnectionConfig, ProviderConnection } from "@/lib/credentials/types";
@@ -70,4 +72,33 @@ export function connection(over: Partial<ProviderConnection> = {}, config: Parti
     createdAt: "2026-09-30T00:00:00.000Z",
     ...over,
   };
+}
+
+export const stsError = (name: string, message = "synthetic STS answer"): Error => Object.assign(new Error(message), { name });
+
+/** What one request presents to a role's trust policy. */
+export interface TrustRequest {
+  roleArn: string;
+  externalId?: string;
+  subject?: string;
+  tagged: boolean;
+}
+
+/** The trust policy the bootstrap template writes for `connection()`. */
+export const templateTrust = (r: TrustRequest): boolean =>
+  r.subject !== undefined ? r.subject === "zenith:ws:ws_1:conn:conn_1" : r.externalId === "zx-1234567890";
+
+/** Mocked STS that evaluates a trust policy: allowed requests get `ok`, the rest get AccessDenied or the error `trust` returns. */
+export function trustedSts(sts: { on: unknown }, ok: object, trust: (r: TrustRequest) => boolean | Error = templateTrust): void {
+  const answer = (request: TrustRequest) => {
+    const allowed = trust(request);
+    if (allowed === true) return ok;
+    throw allowed || stsError("AccessDenied");
+  };
+  const stub = sts as { on(command: unknown): { callsFake(fn: (input: never) => unknown): unknown } };
+  stub.on(AssumeRoleCommand).callsFake((i: AssumeRoleCommandInput) => answer({ roleArn: i.RoleArn!, externalId: i.ExternalId, tagged: !!i.Tags?.length }));
+  stub.on(AssumeRoleWithWebIdentityCommand).callsFake((i: AssumeRoleWithWebIdentityCommandInput) => {
+    const claims = decodeJwt(i.WebIdentityToken!);
+    return answer({ roleArn: i.RoleArn!, subject: claims.sub, tagged: "https://aws.amazon.com/tags" in claims });
+  });
 }

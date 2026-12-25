@@ -1,4 +1,4 @@
-export { AwsCredentialBroker, DEFAULT_SESSION_SEC, MAX_SESSION_SEC, MIN_SESSION_SEC, type AwsBrokerOptions } from "./broker";
+export { AwsCredentialBroker, DEFAULT_SESSION_SEC, MAX_SESSION_SEC, MIN_SESSION_SEC, type AwsBrokerOptions, type AwsVerification } from "./broker";
 export { createDirectAwsSession, createRunnerAwsSession, guardClient, type SessionHandle, type TemporaryCredentials } from "./session";
 export { sessionPolicyFor, sessionPolicyNeedsEnvironment, logGroupPrefixes, type SessionPolicyContext, type SessionPolicyDocument } from "./session-policy";
 export { SESSION_POLICY_MAX_CHARS, SessionPolicyError, validateSessionPolicy } from "./policy";
@@ -9,3 +9,4 @@ export * from "./limits";
 export * from "./policy-budget";
 export { actionMatches, allowedActionsOf, diffAgainstCompilerActions, type LeastPrivilegeReport } from "./least-privilege";
 export { roleSessionName, sanitizeTagKey, sanitizeTagValue, sessionTagList, sessionTagRecord } from "./tags";
+export { AWS_TRUST_CHECK_VERSION } from "./trust-refusal";

@@ -235,6 +235,33 @@ both must return the configured account. A new connection is not usable until
 verified. Passing this identity check does not verify deploy permissions,
 runner availability, or worker health.
 
+### Your roles must refuse everyone else
+
+Verification then proves the opposite: each role must **refuse** a request that
+carries another connection's identity. The secret writer role is tested too.
+
+| Trust | What Zenith sends | Required answer |
+| --- | --- | --- |
+| AssumeRole with external ID | a random external ID, and no external ID | access denied |
+| OIDC | a valid Zenith token for a connection that does not exist | access denied |
+
+Each request is sent with and without session tags. It carries a session policy that
+denies everything, and any session it returns is discarded unread, so the test can
+change nothing in your account. Refused requests may appear in CloudTrail with a
+session name starting `zenith-verify-`.
+
+- **A role accepts one of them:** verification fails, the connection is not healthy and
+  cannot deploy. Fix the trust policy the message names: `StringEquals` on
+  `sts:ExternalId` (parameter `ExternalId`), or on `<issuer host>:sub` (parameter
+  `ZenithOidcSubject`), with the exact value and no wildcard. Verify again.
+- **Zenith gets any other error** (throttling, network, expired token): the answer is
+  unknown, so the connection is not healthy. Verify again in a few minutes.
+
+The result is stored for the exact role ARNs, account, region and external ID that were
+tested. **A connection verified before this test existed keeps its read access but must
+be verified again before its next deploy, teardown or secret write.** The same applies
+after any change to the connection; a rotation tests the new values before it switches.
+
 If assuming the role is denied, work through
 [Troubleshooting `AccessDenied` on assume](../../../deploy/aws/README.md#troubleshooting-accessdenied-on-assume)
 in the deploy README: the OIDC provider for exactly that issuer URL, the exact

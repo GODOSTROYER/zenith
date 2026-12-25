@@ -416,7 +416,9 @@ describe("rotate without downtime", () => {
     expect(foreign.ok).toBe(false); expect(foreign.error).toContain("account 123456789012");
     const r = await exec("connection.rotate", { connectionId: id, patch: { deployRoleArn: "arn:aws:iam::123456789012:role/ZenithDeployV2" } });
     expect(r.ok, r.error).toBe(true);
-    expect(awsSeen).toEqual([expect.objectContaining({ deployRoleArn: "arn:aws:iam::123456789012:role/ZenithDeployV2", accountId: AWS.accountId })]);
+    // Observe and deploy role, both on the candidate config.
+    const candidate = expect.objectContaining({ deployRoleArn: "arn:aws:iam::123456789012:role/ZenithDeployV2", accountId: AWS.accountId });
+    expect(awsSeen).toEqual([candidate, candidate]);
     expect((await repos.connections.get(sql, ws, id))!.config).toMatchObject({ deployRoleArn: AWS.deployRoleArn });
   });
 

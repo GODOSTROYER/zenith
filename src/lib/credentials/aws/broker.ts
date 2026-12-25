@@ -13,6 +13,10 @@
  *   4. the connection's configuration is acceptable for the mode (role ARN in
  *      the connection's account, ExternalId present for assume-role, no
  *      endpoint override — a token must never be sent to a caller-chosen host)
+ *      A deploy or secret.write session also needs stored proof, for this exact
+ *      configuration, that the roles refuse other connections (`trustProven`).
+ *      Without proof, including connections verified before the check existed,
+ *      the connection has to be verified again first.
  *   5. the session policy (caller's or capability-derived) is valid
  *   6. exchange: `oidc_web_identity` → mint a ≤2-minute RS256 token and call
  *      AssumeRoleWithWebIdentity; `aws_assume_role` → AssumeRole with the
@@ -46,9 +50,9 @@ import {
   type RunnerAwsTransport,
   type RunnerAwsTransportFactory,
 } from "@/lib/credentials/types";
-import type { EnvLike } from "../config";
+import { loadCredentialsConfig, type EnvLike } from "../config";
 import { CredentialConfigError, OidcError, RunnerTransportUnavailableError, SigningError } from "../errors";
-import { AWS_STS_AUDIENCE, mintWorkloadToken } from "../oidc/issuer";
+import { AWS_STS_AUDIENCE, mintWorkloadToken, workloadSubject } from "../oidc/issuer";
 import { redactCredentials } from "../redact";
 import type { JwtSigner } from "../signing/types";
 import { isAccountId, isExternalId, isRegion, parseRoleArn } from "./arn";
@@ -57,6 +61,7 @@ import { createDirectAwsSession, createRunnerAwsSession, type SessionHandle, typ
 import { sessionPolicyFor } from "./session-policy";
 import { secretWritePolicy } from "./secret-policy";
 import { roleSessionName, sessionTagList, sessionTagRecord } from "./tags";
+import { proveTrustRefusal, trustFixMessage, type TrustRefusal } from "./trust-refusal";
 
 export const DEFAULT_SESSION_SEC = 900;
 /** STS floor for DurationSeconds. */
@@ -75,10 +80,23 @@ export interface AwsBrokerOptions {
   /** STS client factory (tests / custom credential chains); default `new STSClient({ region })` */
   stsClient?: (opts: { region: string }) => STSClient;
   now?: () => Date;
+  /**
+   * Is there current proof that this exact connection config refuses other connections? Asked before every deploy and
+   * secret.write session. Not provided means no proof, so those sessions are refused.
+   */
+  trustProven?: (connection: ProviderConnection) => Promise<boolean>;
   /** derive a per-capability inline session policy when the request has none (default true) */
   deriveSessionPolicy?: boolean;
   /** put zenith:* session tags in the web-identity token (default true; trust policies must allow sts:TagSession) */
   oidcSessionTags?: boolean;
+}
+
+export interface AwsVerification {
+  ok: boolean;
+  detail: string;
+  accountId?: string;
+  /** whether the role refused other connections; absent when the check did not get that far */
+  trust?: "exclusive" | "not_exclusive" | "inconclusive";
 }
 
 /** Internal signal: converted to CredentialDeniedError + event by `deny()`. */
@@ -159,7 +177,7 @@ export class AwsCredentialBroker implements CredentialBroker {
   async verifyConnection(
     connectionId: string,
     opts?: { workspaceId?: string; role?: "observe" | "deploy" }
-  ): Promise<{ ok: boolean; detail: string; accountId?: string }> {
+  ): Promise<AwsVerification> {
     const role = opts?.role ?? "observe";
     const operationId = `verify-${cryptoRandomId()}`;
     let connection: ProviderConnection | null;
@@ -192,9 +210,11 @@ export class AwsCredentialBroker implements CredentialBroker {
           accountId,
         };
       }
-      return { ok: true, detail: `Assumed the ${role} role in account ${accountId}.`, accountId };
+      const refusal = await this.#checkRefusal(plan, base);
+      return refusal ? { ok: false, accountId, ...refusal } : { ok: true, detail: `Assumed the ${role} role in account ${accountId}; it refused other connections.`, accountId, trust: "exclusive" };
     } catch (e) {
       if (e instanceof CredentialDeniedError) return { ok: false, detail: e.message };
+      if (e instanceof Denial) return { ok: false, detail: (await this.#denied(e, base)).message };
       if (e instanceof RunnerTransportUnavailableError) {
         return { ok: false, detail: "Runner-mode connections are verified through the runner; its transport is not available here." };
       }
@@ -202,6 +222,43 @@ export class AwsCredentialBroker implements CredentialBroker {
     } finally {
       handle?.revoke();
     }
+  }
+
+  /**
+   * The role must refuse a request that carries another connection's identity. The deploy check also covers the separate
+   * secret writer role: its own access is not exercised here, but a decoy it accepts is a failure like any other.
+   * Returns undefined when every decoy was refused.
+   */
+  async #checkRefusal(plan: Plan, event: { workspaceId: string; operationId: string; connectionId: string; purpose: CredentialPurpose; capability: string }): Promise<Pick<AwsVerification, "detail" | "trust"> | undefined> {
+    const { config } = plan;
+    const roles: { name: string; arn: string }[] = [{ name: plan.purpose, arn: plan.roleArn }];
+    if (plan.purpose === "deploy" && config.secretWriterRoleArn) roles.push({ name: "secret writer", arn: this.#checkConfig(config, "secret.write") });
+    for (const role of roles) {
+      const sts = this.#sts(config.region);
+      let result: TrustRefusal;
+      try {
+        result = await proveTrustRefusal({
+          sts, config, roleArn: role.arn, sessionName: roleSessionName(plan.operationId), durationSec: plan.durationSec, tags: sessionTagList(plan),
+          mintToken: (connectionId, tagged) => this.#mintToken(plan, this.#now(), connectionId, tagged),
+        });
+      } finally {
+        sts.destroy();
+      }
+      if (result.outcome === "refused") continue;
+      const accepted = result.outcome === "accepted";
+      await this.#denied(new Denial(accepted ? "trust_not_exclusive" : "trust_inconclusive", "", { decoy: result.decoy }), { ...event, mode: config.mode, roleArn: role.arn });
+      if (result.outcome === "accepted") {
+        return { trust: "not_exclusive", detail: trustFixMessage(role.name, result.decoy, config.mode === "oidc_web_identity" ? this.#oidcTrust(plan) : undefined) };
+      }
+      return { trust: "inconclusive", detail: `Could not confirm that the ${role.name} role refuses other connections (${errorName(result.cause)}). Nothing was changed; verify again in a few minutes.` };
+    }
+    return undefined;
+  }
+
+  #oidcTrust(plan: Plan): { issuerHost?: string; subject: string } {
+    let issuer = this.#o.oidc?.issuer;
+    try { issuer ??= loadCredentialsConfig(this.#o.oidc?.env).oidcIssuer; } catch { /* the genuine token was minted, so this is only wording */ }
+    return { issuerHost: issuer?.replace(/^https?:\/\//, ""), subject: workloadSubject(plan.connection.workspaceId, plan.connection.id) };
   }
 
   /* -------------------------------- planning ------------------------------- */
@@ -247,6 +304,10 @@ export class AwsCredentialBroker implements CredentialBroker {
       throw new Denial("not_supported", "secret.write needs a distinct direct-session writer role; runner value bodies are not sealed.");
     }
     const roleArn = this.#checkConfig(config, req.purpose);
+
+    if (req.purpose !== "observe" && config.mode !== "runner" && !(await this.#o.trustProven?.(connection))) {
+      throw new Denial("trust_unproven", "Zenith has not confirmed that this connection's roles refuse other connections. Verify the connection again, then retry.");
+    }
 
     const requested = req.durationSec ?? config.sessionDurationSec ?? DEFAULT_SESSION_SEC;
     if (typeof requested !== "number" || !Number.isFinite(requested) || requested < 1) {
@@ -393,6 +454,25 @@ export class AwsCredentialBroker implements CredentialBroker {
     return handle;
   }
 
+  #sts(region: string): STSClient {
+    return (this.#o.stsClient ?? ((o) => new STSClient({ region: o.region, maxAttempts: 3 })))({ region });
+  }
+
+  #mintToken(plan: Plan, now: Date, connectionId = plan.connection.id, tagged = this.#o.oidcSessionTags !== false): Promise<string> {
+    return mintWorkloadToken(
+      {
+        workspaceId: plan.connection.workspaceId,
+        connectionId,
+        audience: AWS_STS_AUDIENCE,
+        operationId: plan.operationId,
+        capability: plan.capability,
+        ttlSec: WEB_IDENTITY_TOKEN_TTL_SEC,
+        sessionTags: tagged ? sessionTagRecord(plan) : undefined,
+      },
+      { ...this.#o.oidc, now }
+    );
+  }
+
   async #exchange(plan: Plan, grant: CapabilityGrantClaims | undefined): Promise<SessionHandle> {
     const { config } = plan;
     const now = this.#now();
@@ -422,18 +502,7 @@ export class AwsCredentialBroker implements CredentialBroker {
     let token: string | undefined;
     if (config.mode === "oidc_web_identity") {
       try {
-        token = await mintWorkloadToken(
-          {
-            workspaceId: plan.connection.workspaceId,
-            connectionId: plan.connection.id,
-            audience: AWS_STS_AUDIENCE,
-            operationId: plan.operationId,
-            capability: plan.capability,
-            ttlSec: WEB_IDENTITY_TOKEN_TTL_SEC,
-            sessionTags: this.#o.oidcSessionTags === false ? undefined : sessionTagRecord(plan),
-          },
-          { ...this.#o.oidc, now }
-        );
+        token = await this.#mintToken(plan, now);
       } catch (e) {
         if (e instanceof OidcError || e instanceof CredentialConfigError || e instanceof SigningError) {
           throw new Denial("issuer_unavailable", `The OIDC issuer could not mint a token: ${e.message}`);
@@ -442,7 +511,7 @@ export class AwsCredentialBroker implements CredentialBroker {
       }
     }
 
-    const sts = (this.#o.stsClient ?? ((o) => new STSClient({ region: o.region, maxAttempts: 3 })))({ region: config.region });
+    const sts = this.#sts(config.region);
     const sessionName = roleSessionName(plan.operationId);
     let out;
     try {

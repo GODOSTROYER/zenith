@@ -108,8 +108,10 @@ the CloudFormation parameters (`snake_case`).
 
 After the stack completes, select **Verify connection** (or **Check now** in the
 quick setup). Zenith assumes the observe and deploy roles in turn and checks that
-`sts:GetCallerIdentity` returns your account ID for both. A new connection is not
-usable until verified. This check does not verify deploy permissions or worker
+`sts:GetCallerIdentity` returns your account ID for both. It then checks that the
+roles refuse other connections
+([details](../../docs/platform/operations/AWS-SETUP.md#your-roles-must-refuse-everyone-else)).
+A new connection is not usable until verified. This check does not verify deploy permissions or worker
 health, and it does not deploy an app.
 
 ## Conventions Zenith relies on

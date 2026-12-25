@@ -284,6 +284,7 @@ const phases = {
     if (fs.existsSync(dir)) {
       docker('network', 'ls', '-q', '--filter', `label=io.zenith.installation=${readPrepared(dir).installationId}`).split('\n').filter(Boolean).forEach(network => ['zproof-db', 'zproof-pooler', 'zproof-edge'].forEach(name => run('docker', ['network', 'disconnect', network, name], { allow: true })));
       compose('--profile', 'maintenance', 'down', '--volumes', '--timeout', '20');
+      docker('volume', 'ls', '-q', '--filter', `label=io.zenith.installation=${readPrepared(dir).installationId}`).split('\n').filter(Boolean).forEach(volume => docker('volume', 'rm', volume));
     }
     for (const name of ['registry', 'db', 'pooler', 'postgrest', 'edge', 'temporal', 'caddy']) run('docker', ['rm', '-f', '-v', `zproof-${name}`], { allow: true });
     for (const network of ['zproof-supabase', 'zproof-temporal']) run('docker', ['network', 'rm', network], { allow: true });

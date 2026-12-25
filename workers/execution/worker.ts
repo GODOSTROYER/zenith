@@ -28,6 +28,7 @@ import type { PlatformDbHandle } from "@/lib/controlplane/db";
 import { composeReconcileSweepRuntime } from "@/lib/platform/execution";
 import { createCriticalMaintenanceActivities } from "@/lib/workflows/critical-activities";
 import { createMixedActivities } from "@/lib/workflows/mixed-activities";
+import { createSmokeActivities } from "@/lib/workflows/smoke-activities";
 import { createProductionCodingAgentActivities } from "@/lib/coding-agent/activities";
 import { startAnalysisMaintenance } from "@/lib/coding-agent/lifecycle";
 import { anthropicKeyPresent } from "@/lib/coding-agent/anthropic";
@@ -109,7 +110,7 @@ async function main(): Promise<void> {
     failureCategory = "plan-directory";
     await mkdir(planDir, { recursive: true, mode: 0o700 });
     failureCategory = "activity-composition";
-    const activities: RegisteredWorkerActivities = { ...createActivities({ db, workerIdentity: config.identity, planDir, sourceBundles: { azureStorage: createAzureSourceStorageResolver(db) }, ports: { heartbeat: (detail) => Context.current().heartbeat(detail), activitySignal: () => Context.current().cancellationSignal } }), ...sweep.activities, ...createCriticalMaintenanceActivities(db), ...createProductionCodingAgentActivities(db), ...createMixedActivities({ db }) };
+    const activities: RegisteredWorkerActivities = { ...createActivities({ db, workerIdentity: config.identity, planDir, sourceBundles: { azureStorage: createAzureSourceStorageResolver(db) }, ports: { heartbeat: (detail) => Context.current().heartbeat(detail), activitySignal: () => Context.current().cancellationSignal } }), ...sweep.activities, ...createCriticalMaintenanceActivities(db), ...createProductionCodingAgentActivities(db), ...createMixedActivities({ db }), ...createSmokeActivities(config.identity) };
     failureCategory = "temporal-runtime";
     Runtime.install({ logger: new DefaultLogger(config.logLevel) });
 

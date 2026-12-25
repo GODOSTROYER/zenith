@@ -62,7 +62,9 @@ describe.each([...REAL, null])("provider %s", (provider) => {
   it("streams a reason and no generated line", async () => {
     const text = await readStream(await call(logsGet, "/api/logs/env1/svc-api", { envId: "env1", serviceId: "svc-api" }));
     expect(text).toContain("event: unavailable");
-    expect(text).toContain("event: done");
+    // AWS has a real source, so a reason that can pass is retried on the open stream; the rest end it.
+    if (provider === "aws") expect(text).toContain('"retryable":true');
+    else expect(text).toContain("event: done");
     expect(text).not.toContain("event: log");
   });
 

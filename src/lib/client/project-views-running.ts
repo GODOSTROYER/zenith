@@ -29,6 +29,8 @@ export interface HealthPayload extends HealthPayloadLike {
   generatedBy: string | null;
   /** why no health answered, when none did; `services` is then empty */
   unavailable?: SignalUnavailable | null;
+  /** deployed services whose health could not be read, each with its reason */
+  unknown?: Record<string, SignalUnavailable>;
 }
 
 export interface RunningSystem {
@@ -81,14 +83,12 @@ export function useRunningSystem(): RunningSystem {
   const nodes = useMemo(() => runningNodes(running?.manifest), [running]);
   const statuses = useMemo(() => {
     const out: Record<string, ServiceStatusView> = {};
-    for (const n of nodes)
-      out[n.id] = serviceStatus({
-        node: n,
-        nodeType: n.nodeType,
-        environment: env,
-        deployedManifest: running?.manifest,
-        health,
-      });
+    for (const n of nodes) {
+      const status = serviceStatus({ node: n, nodeType: n.nodeType, environment: env, deployedManifest: running?.manifest, health });
+      const unread = n.nodeType === "service" ? health?.unknown?.[n.id] ?? health?.unavailable : undefined;
+      // "Deployed" is all that is known; the reason says why there is no health behind it.
+      out[n.id] = status.healthChecked === false && unread ? { ...status, reason: unread.message } : status;
+    }
     return out;
   }, [nodes, env, running, health]);
   const nodeRefs = useMemo(() => nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind })), [nodes]);

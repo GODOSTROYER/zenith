@@ -18,7 +18,7 @@ import { TimeSeriesChart } from "@/components/ui/time-series-chart";
 import { SimulatedChip } from "@/components/screens/badges";
 import { formatMetric, utcClock } from "@/lib/view/project-views-model";
 import { useDashboardMetric } from "@/lib/client/dashboard-observability";
-import { observationNote } from "@/lib/view/dashboard-observability";
+import { readingNote, sourceSuffix } from "@/lib/view/dashboard-observability";
 import {
   chartPoints,
   type IncidentView,
@@ -201,16 +201,16 @@ function ServiceLatency({
     <div className="mt-5 rounded-card border border-line px-4 pb-2 pt-4" data-region="incident-telemetry">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-[13.5px] font-medium text-ink">{service.subject} response time</h3>
-        <p className="text-[13px] text-ink-mute">{observationNote(reading?.state ?? read.state)}</p>
+        <p className="text-[13px] text-ink-mute">{readingNote(reading, read)}</p>
       </div>
       {reading?.state === "fresh" && (
         <p className="mt-1 text-[13.5px] leading-6 text-ink-mute">
           Latest p95: {formatMetric("latency_p95", reading.value)}.
-          {reading.baseline !== undefined && <> Prior seven-day sample median: {formatMetric("latency_p95", reading.baseline)}.</>}
+          {reading.baseline !== undefined && <> {read.data?.source === "aws" ? "Median of these samples before it" : "Prior seven-day sample median"}: {formatMetric("latency_p95", reading.baseline)}.</>}
         </p>
       )}
       {points.length > 0 && <TimeSeriesChart className="mt-2" data={points}
-        label={service.subject + " response time, 95th percentile, last 15 minutes (local fixture)"}
+        label={service.subject + " response time, 95th percentile, last 15 minutes" + sourceSuffix(read.data?.source)}
         height={150} showYAxis={false} xTickCount={3}
         formatX={(x) => utcClock(new Date(x).toISOString())} formatY={(y) => formatMetric("latency_p95", y)} />}
     </div>

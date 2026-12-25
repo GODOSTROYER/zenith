@@ -33,7 +33,8 @@ export interface ServiceHealth {
   status: "ok" | "degraded";
   replicasReady: number;
   replicasDesired: number;
-  latencyMs: number;
+  /** absent when nothing measured it */
+  latencyMs?: number;
   reason: string;
   /** transitions in the last hour, oldest first (absent on older servers) */
   history?: HealthEvent[];
@@ -44,6 +45,8 @@ export interface HealthResponse {
   simulated: boolean;
   /** set when nothing real or simulated answered; `services` is then empty */
   unavailable?: SignalUnavailable | null;
+  /** deployed services whose health could not be read, each with its reason */
+  unknown?: Record<string, SignalUnavailable>;
   services: Record<string, ServiceHealth>;
 }
 
@@ -106,6 +109,7 @@ export function HealthStrip({
   if (health.error) return <Card title="Service health" actions={<Chip tone="warn">{health.data ? "Last reading unavailable" : "Unavailable"}</Chip>}><ErrorNote error={health.error} />{health.error.status !== 501 && <Button size="sm" variant="quiet" className="mt-3" onClick={health.refresh}>Retry health check</Button>}</Card>;
 
   const entries = Object.entries(health.data?.services ?? {});
+  const unread = Object.entries(health.data?.unknown ?? {});
   /** Names come from the revision that is running — the working copy may have renamed it. */
   const runningService = (id: string) => running?.manifest.services.find((s) => s.id === id);
 
@@ -127,7 +131,7 @@ export function HealthStrip({
           title={health.data.unavailable.message}
           body={health.data.unavailable.fix}
         />
-      ) : entries.length === 0 ? (
+      ) : entries.length + unread.length === 0 ? (
         <p className="text-[13px] text-ink-mute">
           The live revision has no managed services to report on.
         </p>
@@ -156,7 +160,7 @@ export function HealthStrip({
                 </div>
                 <dl className="tnum grid grid-cols-2 content-start gap-x-5 gap-y-1 text-[12px]">
                   <div><dt className="text-ink-mute">Ready replicas</dt><dd className="mt-1 font-mono text-[16px] text-ink">{h.replicasReady}<span className="text-ink-faint">/{h.replicasDesired}</span></dd></div>
-                  <div><dt className="text-ink-mute">Latency</dt><dd className="mt-1 font-mono text-[16px] text-ink">{h.latencyMs}<span className="text-[12px] text-ink-faint"> ms</span></dd></div>
+                  {h.latencyMs !== undefined && <div><dt className="text-ink-mute">Latency</dt><dd className="mt-1 font-mono text-[16px] text-ink">{h.latencyMs}<span className="text-[12px] text-ink-faint"> ms</span></dd></div>}
                 </dl>
                   <span className="flex items-start lg:justify-end">
                     <Button
@@ -188,6 +192,15 @@ export function HealthStrip({
               </div>
             );
           })}
+          {unread.map(([serviceId, reason]) => (
+            <div key={serviceId} className="py-4 last:pb-0">
+              <span className="flex min-w-0 items-start gap-2">
+                <StatusDot status="idle" label="Unknown" />
+                <span className="break-all font-mono text-[13px] text-ink">{runningService(serviceId)?.name ?? serviceId}</span>
+              </span>
+              <p className="mt-1 text-[12px] text-ink-mute">Unknown · {reason.message} {reason.fix}</p>
+            </div>
+          ))}
         </div>
       )}
 
@@ -199,7 +212,9 @@ export function HealthStrip({
           input={{ serviceId: op.service.id }}
           scope={{ projectId, environmentId }}
           title={`Restart ${op.service.name} in ${environmentName}`}
-          description="A sandbox restart is recorded — it shows up in Activity and in this environment's history — but the generated logs and health here are computed from the deployed revision, so they will read exactly the same afterwards."
+          description={health.data?.simulated
+            ? "A Sandbox restart is recorded in Activity and in this environment's history. The generated logs and health here come from the deployed revision, so they read the same afterwards."
+            : "The restart is recorded in Activity and in this environment's history. Health here follows once your provider reports it."}
           confirmLabel="Restart"
           onDone={() => {
             setOp(null);

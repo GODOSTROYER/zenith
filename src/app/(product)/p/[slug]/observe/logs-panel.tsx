@@ -109,6 +109,7 @@ export function LogsPanel({
         setStreamError([e.message, e.fix].filter(Boolean).join(" "));
         return;
       }
+      setUnavailable(undefined);
       const l = raw as WireLine;
       // The generator says which handle a line came out of; keep that, so stderr
       // stays visibly stderr and the viewer's stream filter has something to do.
@@ -293,7 +294,7 @@ function LogFeed({
   onLines: (lines: LogLine[], simulated?: boolean) => void;
   onConnection: (url: string, connected: boolean) => void;
   onError: (message: string) => void;
-  onUnavailable: (reason: SignalUnavailable) => void;
+  onUnavailable: (reason: SignalUnavailable | undefined) => void;
 }) {
   const onEvent = useCallback(
     (type: string, raw: unknown) => {
@@ -304,6 +305,7 @@ function LogFeed({
       }
       if (type === "unavailable") onUnavailable(raw as SignalUnavailable);
       if (type !== "log") return;
+      onUnavailable(undefined);
       const l = raw as WireLine;
       onLines(
         [

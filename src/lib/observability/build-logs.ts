@@ -22,9 +22,10 @@ import type { Principal } from "@/lib/controlplane/types";
 import type { BuildLogPosition, Deployment, Environment } from "@/lib/domain/types";
 import { appendBuildLogRows, BuildLogMovedError, readBuildLogPosition, type BuildLogRow } from "@/lib/server/deployment-log-journal";
 import type { ProviderOutput } from "@/lib/view/deployment-log-journal";
-import { signalUnavailable, type SignalCode } from "@/lib/view/project-views-signals";
+import { signalUnavailable, type SignalCode, type SignalUnavailable } from "@/lib/view/project-views-signals";
 import { BuildLogText, type BuildEvent } from "./build-log-text";
-import { codeOf, liveDeps, observeSession, Refusal, type LiveDeps } from "./live";
+import { codeOf, decideRead, liveDeps, observeSession, Refusal, type LiveDeps } from "./live";
+import { raceAbort } from "./abort";
 import { abortable } from "./sources/util";
 
 const PROVIDER = "AWS";
@@ -186,6 +187,32 @@ export async function collectBuildLogs(deps: LiveDeps, req: BuildLogRequest): Pr
   if (outcomes.every((o) => o === "waiting")) return { state: "collecting", reason: signalUnavailable("build", "no_data_yet", PROVIDER) };
   return { state: "collecting" };
 }
+/* ------------------------------------- access ------------------------------------- */
+
+export type BuildLogAccess = { allowed: true } | { allowed: false; reason: SignalUnavailable };
+const DECISION_MS = 5000;
+
+/**
+ * May this principal read copied build output? The same `logs.read` decision as for live logs, asked again for every
+ * read: that the output was copied once, by whoever, gives nobody else access. No decision means no.
+ */
+export async function buildLogAccess(req: Pick<BuildLogRequest, "workspaceId" | "principal" | "environment">): Promise<BuildLogAccess> {
+  try {
+    await raceAbort(liveDeps().then((deps) => decideRead(deps, req, "logs.read")), AbortSignal.timeout(DECISION_MS));
+    return { allowed: true };
+  } catch (error) {
+    const code = error instanceof Refusal ? error.signal : "failed";
+    return { allowed: false, reason: code !== "failed" ? signalUnavailable("build", code, PROVIDER)
+      : { code, message: "Build output is not available: Zenith could not check whether you may read it.", fix: "Try again. This does not change your deployment.", retryable: true } };
+  }
+}
+
+/** The decision for a connection that stays open, asked again every few seconds. */
+export function buildLogGate(req: BuildLogRequest): () => Promise<BuildLogAccess> {
+  let held: { until: number; value: Promise<BuildLogAccess> } | undefined;
+  return () => (held && held.until > Date.now() ? held : (held = { until: Date.now() + AGAIN_MS, value: buildLogAccess(req) })).value;
+}
+
 /* ------------------------------------- callers ------------------------------------- */
 
 const AGAIN_MS = 4000;

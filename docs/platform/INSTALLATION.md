@@ -1,11 +1,10 @@
-# Supported installation preparation
+# Install Zenith on one Linux host
 
-The supported topology uses real Supabase product storage and browser authentication,
-its **platform schema in the same Supabase database**, authenticated durable Temporal, the
-Zenith API and execution workers, and customer-owned agents. Preparation is available;
-a complete live production installation has not been demonstrated. Configuration
-validation does not establish authenticated sign-in, TLS connectivity, concurrent
-operation, recovery, or successful execution.
+This runbook installs, checks, upgrades and rolls back a production control plane on one Linux host with Docker, next to
+the sites an existing Caddy already serves. Cloud deployments stay off until you turn them on.
+
+Every command was run locally with the real images ([what was proven](#what-was-proven-and-what-was-not)). No live
+Supabase project, GitHub App, public DNS name or cloud account was used, and every report says `productionReady: false`.
 
 ```mermaid
 flowchart LR
@@ -23,30 +22,35 @@ flowchart LR
   worker --> agents[Customer-owned runner / zenithd agents]
 ```
 
-The committed `deploy/self-hosted/compose.yml` runs the API and execution worker.
-Its `maintenance` profile runs the existing platform migrator explicitly. Managed
-Supabase, Temporal Cloud or an
-operator-managed highly available authenticated Temporal cluster, and HTTPS ingress
-are external prerequisites. There is no shared JSON product store or shared PGlite
-database between API and workers. API and worker scratch/cache mounts are separate;
-product, hosted/agent and platform records share one database authority.
+The host runs two containers, the API and one execution worker. Supabase, Temporal and Caddy are outside this
+installation. The API listens only on loopback; the worker publishes nothing.
 
-For a disposable engine fixture, add `compose.disposable.yml`. It supplies only
-Temporal CLI 1.9.1's development server with a project-owned volume. All database
-schemas and real Auth/PostgREST use one isolated Supabase project. The default
-local harness starts this project through the Supabase CLI, adds private-CA HTTPS
-and pooler TLS, and builds native images into an owned localhost registry. Its
-lean profile runs one API and one worker; the default runs two of each. See
-[PKG-04's exact commands](../build/production/verify/PKG-04.md). Temporal's
-SQLite development server does not establish production HA or recovery. The root
-`docker-compose.yml` remains a separate LocalStack development fixture.
+## 1. Before you start
 
-## Prerequisites
+| You need | Detail |
+|---|---|
+| A Linux host | amd64 or arm64, 4 CPUs, 8 GB memory, 20 GB free for images. More when Temporal runs on it too |
+| Docker | Engine 24+, Compose 2.30+, rootful, enabled at boot |
+| Node.js | 22.22.2 or later 22.x, to run the installer |
+| `root` | Run every command below as root. The installer keeps its files private to the user that runs it |
+| A DNS name | It resolves to this host before step 7, so Caddy can get a certificate |
+| Supabase | One project with its Auth site URL set to your origin and `<origin>/auth/callback` allowed as a redirect |
+| Temporal | An existing namespace, reached over TLS with either an API key or a client certificate |
+| Three images | API, worker and migration, from one reviewed commit, by digest |
 
-- Docker Compose 2.30+ (raw private `env_file` support), an available loopback API
-  port, and immutable API, worker and migration image references. Registry digests
-  must be recorded after a clean locked build; a digest in configuration is not
-  evidence that the image was built or has compatible public auth values.
+```sh
+export ZENITH_DIR=/opt/zenith/installation     # must not exist yet; outside the source checkout
+cd /opt/zenith/source                          # a clean checkout of the reviewed commit
+npm ci --ignore-scripts
+node scripts/deploy/installation.mjs host-check --api-port 36400
+```
+
+`host-check` changes nothing. It reports architecture, CPU, memory, disk, Docker, Compose, start on boot, clock
+synchronisation, every listening port, and the Caddy it finds. `suitable` means every check passed, `attention` that
+something is tight or could not be read, `unsuitable` that something must be fixed. Read `checks.<name>.needs`.
+
+### Prepare Supabase
+
 - A real Supabase project with operator-reviewed committed `supabase/migrations`
   applied in order, existing roles and Auth signup hooks intact, and correct Auth
   redirect/site URLs. Do not use the CI disposable role bootstrap on this project.
@@ -69,12 +73,251 @@ SQLite development server does not establish production HA or recovery. The root
   cannot select another project, database or role. Disposable preparation derives
   `supabase-db:5432/postgres` as `postgres` from the CLI credentials; only this
   private network's direct connection is non-TLS. Runtime still requires pooler TLS.
-- Production Temporal requires an existing explicit namespace, address and TLS
-  API key. This preparation package implements the API-key form. A self-managed
-  cluster requiring mTLS needs an operator-reviewed certificate mount extension;
-  it must not disable authentication or TLS. Use the server's supported durable
-  persistence/visibility databases, replicas across failure domains, backups and
-  namespace retention. CLI `start-dev` proves none of those properties.
+
+Apply every file in `supabase/migrations` in order, as the project's operator. Then download the database certificate
+from **Project Settings → Database → SSL Configuration** and save it as a private file. Supabase signs its database
+certificates with its own root, and both database URLs must use `sslmode=verify-full`, so set `databaseCaFile` to it.
+
+### Prepare Temporal
+
+- The namespace must exist. The installer never creates one.
+- **API key**: set `ZENITH_TEMPORAL_API_KEY` and `ZENITH_TEMPORAL_TLS=true`.
+- **Client certificate**: set `ZENITH_TEMPORAL_TLS_CA_FILE`, `ZENITH_TEMPORAL_TLS_CERT_FILE` and
+  `ZENITH_TEMPORAL_TLS_KEY_FILE`, and `ZENITH_TEMPORAL_TLS_SERVER_NAME` when the address differs from the certificate.
+- Exactly one of the two is accepted. TLS is always on.
+- When Temporal runs in Docker on this host, set `temporalNetwork` to its existing network name.
+- The installer registers the `ZenithScheduleOwner` search attribute if it is absent. On Temporal Cloud, create it
+  yourself first (type Keyword); a namespace API key usually cannot.
+
+## 2. Build and publish the images
+
+The four `NEXT_PUBLIC_*` values are compiled into the API image. They must equal the private input exactly. `start` and
+`upgrade` refuse an API image built for another origin, project or key. Never pass a secret as a build argument.
+
+```sh
+R=registry.example.com/zenith; T=$(git rev-parse --short HEAD)
+docker build -t $R/api:$T \
+  --build-arg NEXT_PUBLIC_SITE_URL=https://zenith.example.com \
+  --build-arg NEXT_PUBLIC_SUPABASE_URL=https://<ref>.supabase.co \
+  --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<publishable key> \
+  --build-arg NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS=google,github .
+docker build -t $R/worker:$T -f docker/worker.Dockerfile --target production .
+docker build -t $R/migration:$T -f deploy/self-hosted/migrations.Dockerfile .
+for i in api worker migration; do docker push $R/$i:$T; docker buildx imagetools inspect $R/$i:$T --format '{{.Manifest.Digest}}'; done
+```
+
+Write each reference as `$R/<name>@sha256:<digest>`. A digest identifies an image; it does not prove what it was built from.
+
+## 3. Write the private input
+
+```sh
+install -d -m 0700 /opt/zenith/private
+install -m 0600 deploy/self-hosted/production.input.example.json /opt/zenith/private/input.json
+```
+
+Replace every placeholder, and delete the optional fields you do not use. Every file the input names must be outside the
+checkout, owned by root, mode `0600`, and not a symlink.
+
+| Field | Meaning |
+|---|---|
+| `githubApp` | All five values or none. The API gets the App key, client secret and webhook secret; the worker gets only the App ID and key. See [GitHub App setup](operations/GITHUB-APP-SETUP.md) |
+| `ZENITH_CLOUD_DISPATCH` | `off` by default: nobody can start a cloud write. Only `on` allows it, and only when you decide to |
+| `ZENITH_AGENT_CONTROL` | `0` by default: agent and MCP access is off. `1` turns it on |
+| `ZENITH_WORKER_RECONCILE_SCHEDULE_MODE` | `provision` by default: the worker creates its durable schedules. `observe` only checks them, and the worker stays not ready until something else creates them |
+| `ZENITH_WAITLIST_ADMIN_IDS` | Supabase user UUIDs of the operators, lowercase, comma-separated |
+
+The installer reads these files once and keeps its own copies. You can remove the originals after step 4.
+
+## 4. Prepare
+
+```sh
+node scripts/deploy/installation.mjs prepare "$ZENITH_DIR" /opt/zenith/private/input.json
+node scripts/deploy/installation.mjs preflight "$ZENITH_DIR"       # the plan again; no secrets in it
+node scripts/deploy/installation.mjs stage-linux-binds "$ZENITH_DIR"
+node scripts/deploy/installation.mjs compose-check "$ZENITH_DIR"
+```
+
+`prepare` generates the encryption and signing keys and starts nothing. `stage-linux-binds` gives the API (uid 1001) and the
+worker (uid 10001) their own `0400` copies of the credential files; `start` and `upgrade` repeat it.
+
+**Back up `$ZENITH_DIR` now, encrypted and off this host.** Without its keys, stored secrets cannot be decrypted. The
+directory contains secrets: never print or upload it, and never run plain `docker compose config`.
+
+## 5. Start
+
+```sh
+node scripts/deploy/installation.mjs start "$ZENITH_DIR"
+```
+
+It checks the images, confirms the Temporal namespace and attribute, applies pending platform migrations, then starts the
+worker, then the API, waiting for each to be healthy. The first start took about two minutes in the local proof. It is safe to repeat.
+
+`result: "started"` means the API and worker are ready, the schema is current, and each container runs the configured
+digest. `images.<service>.running` comes from the container itself, not from the configuration.
+
+## 6. Add the site to your existing Caddy
+
+```sh
+node scripts/deploy/installation.mjs caddy snippet "$ZENITH_DIR"   # shows the site; changes nothing
+node scripts/deploy/installation.mjs caddy apply "$ZENITH_DIR"     # --config <path> if not /etc/caddy/Caddyfile
+```
+
+`apply` writes only its own marked block. In order, it: validates your current file; confirms Caddy is running exactly that
+file, so nobody's unfinished edit goes live; validates the complete new file; confirms every other route is unchanged;
+backs the old file up to `$ZENITH_DIR/proxy`; writes; and reloads. If Caddy refuses the reload, the old file goes back.
+
+| Situation | Command |
+|---|---|
+| Undo, when nobody edited the file since | `caddy restore "$ZENITH_DIR"` returns the exact earlier file |
+| Undo, after other edits | `caddy remove "$ZENITH_DIR"` deletes only the Zenith block |
+| Caddy in a container on the host network | add `--container <name> --config <the file's host path>` |
+| Caddy in a container on another network | also add `--upstream <address:port>` that reaches the API from there |
+| Reload by hand | `caddy validate --config <path> && caddy reload --config <path>` |
+
+Use the same `--config`, `--container` and `--container-config` options for `restore` and `remove`. A container on a Docker
+network can use `--upstream <project name>-api-1:3400` after `docker network connect <project name>_installation <caddy container>`;
+the project name is in `plan.json`. Repeat that connection whenever the Caddy container is recreated.
+
+Any Caddy reload can reset a rare open connection on any site; browsers retry it.
+
+## 7. Check
+
+```sh
+node scripts/deploy/installation.mjs readiness "$ZENITH_DIR"; echo "exit $?"
+```
+
+Exit 0 and `ready: true` mean all of these passed:
+
+- on the host: `api-readyz`, `worker-readyz`, `platform-schema`, `running-images`;
+- through the public origin: `origin-readyz`, `api-configured`, `browser-login-http`, `login-redirect` and `auth-callback`
+  (both must stay on the configured origin), and the MCP boundary, or `not-enabled` when agent access is off.
+
+Then do what no command can: sign in with a real operator account, open **Platform → Repositories**, and confirm that the
+GitHub App's **Advanced → Recent deliveries** page shows a successful ping. Reboot the host once and run `readiness` again.
+
+## 8. Upgrade
+
+1. Take a database backup in Supabase and copy its name or time.
+2. Check out the new commit and run `npm ci --ignore-scripts`.
+3. Read new files in `supabase/migrations`. Confirm they only add, then apply them.
+4. Build and publish the new images (step 2).
+5. Write `/opt/zenith/private/upgrade.json`, mode `0600`:
+
+```json
+{
+  "images": { "api": "...@sha256:...", "worker": "...@sha256:...", "migration": "...@sha256:..." },
+  "databaseBackupReference": "supabase daily backup 2026-01-31T02:00Z",
+  "supabaseMigrationsApplied": "<newest file name in supabase/migrations; needed only when it changed>"
+}
+```
+
+```sh
+node scripts/deploy/installation.mjs upgrade "$ZENITH_DIR" /opt/zenith/private/upgrade.json
+```
+
+The keys, volumes, project name and data stay the same. The installer builds and checks the complete new release first and
+saves the current one. It then migrates, replaces the worker and the API, and checks both. Running work can take up to 11
+minutes to finish before the worker is replaced. The API is briefly unavailable while its container is replaced.
+
+| Result | Meaning |
+|---|---|
+| `upgraded` | The new digests run and every check passed |
+| a refusal such as `installation:image-unavailable` | Nothing changed |
+| `installation:upgrade-failed-returned` | The new release failed and the previous one runs again. `failure` and `stage` say why |
+| `installation:upgrade-return-failed` | The return also failed. Fix the cause, then run `rollback` |
+| `installation:operation-interrupted` | An earlier run was killed. Run `rollback` to restore what was running |
+
+The same file can change settings: `environment` (a value of `null` removes one), `githubApp`, `temporalNetwork` and
+`databaseCaFile`. It cannot change the Supabase project or the Temporal namespace; that is a new installation.
+
+The backup reference is recorded, not checked. The installer never reverts the database.
+
+### When a migration cannot be undone
+
+`installation:irreversible-migration` lists the versions. After them the previous release cannot run, so there is no
+automatic return and no rollback, only a restore from your backup. To accept, stop any joined workers and add
+`"acceptIrreversibleMigrations": [<exactly those versions>]`. `installation:platform-migration-preflight` means the migrator
+itself refused, for example because the release does not register the migration as reviewed. Do not work around it.
+
+## 9. Roll back
+
+```sh
+node scripts/deploy/installation.mjs rollback "$ZENITH_DIR"
+```
+
+This runs the previous release's images and settings on the current database and the current keys. Data written since the
+upgrade stays. One previous release is kept, so a second `rollback` returns to the newer one.
+
+## 10. Operate
+
+- **Rotate keys**: `rotate "$ZENITH_DIR"`, then `start "$ZENITH_DIR"`, then `readiness`. Old keys stay for reading existing
+  data. Back the directory up again.
+- **Extra worker on this host**: `prepare --join "$ZENITH_DIR/keyring.json" <new directory>`, then
+  `stage-linux-binds <new directory>`, then Compose `up` as below for that directory. After an upgrade, rollback or key
+  rotation, remove it and join again.
+- **Stop, logs, start**: use the exact project through this helper.
+
+```sh
+zenith_compose() { node -e 'const r=require("node:child_process").spawnSync("docker",[...JSON.parse(process.argv[1]),...process.argv.slice(2)],{stdio:"inherit"});process.exit(r.status??1)' "$(node scripts/deploy/installation.mjs compose-args "$1")" "${@:2}"; }
+zenith_compose "$ZENITH_DIR" ps
+zenith_compose "$ZENITH_DIR" logs --tail 100 api execution-worker
+zenith_compose "$ZENITH_DIR" stop
+zenith_compose <joined worker directory> up --detach --wait
+```
+
+Never add `--volumes` to `down` on a production installation, and never run a global Docker prune on this host.
+`$ZENITH_DIR/receipts` holds one record per start, upgrade and rollback, without secrets.
+
+## What was proven, and what was not
+
+`scripts/deploy/proof/installation-proof.mjs` repeats the local proof. It uses the real API, worker and migration images,
+PostgreSQL 16 behind a TLS transaction pooler, PostgREST, Temporal Server with mutual TLS, and Caddy. It covers sections 4 to
+10, an upgrade whose API never becomes healthy, a killed upgrade, and a refused irreversible migration. It also runs the
+product's own GitHub credential readers on the mounted files as uid 1001 and uid 10001.
+
+A real host differs in these ways:
+
+| Local proof | Real host |
+|---|---|
+| Private CA and private DNS names for Supabase | Supabase's own root for the database, public certificates elsewhere |
+| No Supabase Auth, so nobody signed in | Sign-in, invitations and OAuth redirects need a person to test them |
+| pgbouncer | Supabase's pooler |
+| One Temporal node on SQLite | Temporal Cloud, or your cluster with its own backups |
+| Mock GitHub; a locally signed webhook | A registered App and GitHub's own deliveries |
+| Caddy's internal certificates | Public certificates: DNS and ports 80 and 443 must work |
+| Later releases were the same application with new digests and test migrations | Real code changes between releases |
+| The API and worker had no running jobs | Replacing the worker waits for running work |
+| amd64, no reboot, clock sync not readable | Check arm64 images, a reboot and `time-sync` yourself |
+
+# Reference
+
+## Compose and topology
+
+`deploy/self-hosted/compose.yml` runs the API and execution worker; its `maintenance` profile holds the platform migrator and
+the Temporal provisioner. API and worker scratch volumes are separate; product, hosted, agent and platform records share
+one Supabase database. All services, networks and volumes carry the installation's label and project prefix. The limits are
+2 CPUs / 2 GiB for the API and 2 CPUs / 3 GiB for the worker, plus 1 CPU / 1 GiB while the migrator runs; they are not
+measured sizing. The helper removes shell overrides of its Compose settings. It refuses a directory whose generated files
+were edited; change settings through `upgrade`.
+
+Joined workers have their own scratch volume and the same keys. Do not use Compose `--scale` or an unrelated keyring.
+Container environments are visible to Docker administrators, so protect host access.
+
+The supported configuration format is schemaVersion 2. Version 1 directories refuse with
+`schema-v1-reprepare-required-no-data-copy`; this helper does not copy or migrate their data.
+
+## Disposable engine fixture
+
+For a disposable engine fixture, add `compose.disposable.yml`. It supplies only
+Temporal CLI 1.9.1's development server with a project-owned volume. All database
+schemas and real Auth/PostgREST use one isolated Supabase project. The default
+local harness starts this project through the Supabase CLI, adds private-CA HTTPS
+and pooler TLS, and builds native images into an owned localhost registry. Its
+lean profile runs one API and one worker; the default runs two of each. See
+[PKG-04's exact commands](../build/production/verify/PKG-04.md). Temporal's
+SQLite development server does not establish production HA or recovery. The root
+`docker-compose.yml` remains a separate LocalStack development fixture.
+
 - Disposable Temporal is one Temporal Server 1.32.0 on SQLite
   (`deploy/self-hosted/temporal-disposable.yaml`) that accepts only mutual TLS.
   Preparation issues a private CA, a `temporal` server leaf and one client leaf into
@@ -83,135 +326,12 @@ SQLite development server does not establish production HA or recovery. The root
   files, read-only; a joined worker receives copies of those three. The files are
   0600 for the preparing user: Docker Desktop shares them with container users, a
   native Linux engine needs them owned by the container uids.
-- The HTTPS ingress must preserve the configured `Host` and enforce TLS. Agent
-  origin checks do not trust forwarded-host headers. The API publishes only on
-  loopback; no PostgreSQL or Temporal ports are published.
 
-## Build and prepare, without startup
+For `mode: "disposable"`, use the exact loopback origin `http://127.0.0.1:36400`, `https://supabase.localhost:54321`, the
+local verified-TLS transaction pooler, and image digests. Omit platform URLs and Temporal fields. `start`, `upgrade`,
+`rollback` and `caddy` accept only production installations. On native Linux, run `stage-linux-binds` before Compose.
 
-Build only after an approved build resource slot. Use a clean committed checkout,
-the lockfile, and the exact image recipes; do not copy a warm `.next` or `node_modules`.
-The API's `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, optional
-`NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS`, and `NEXT_PUBLIC_SITE_URL` must be supplied as
-**Docker build arguments** matching the private input. Next.js embeds them in the
-browser bundle; runtime variables alone do not configure authentication. Never pass
-the service-role key as a build argument. The worker recipe is
-`docker/worker.Dockerfile`; the migration recipe is
-`deploy/self-hosted/migrations.Dockerfile`, with repository root as build context.
-Record each resulting image digest and architecture. The Node API/migration base
-is pinned to 22.23.3 Alpine; the worker uses its existing pinned Debian Node image.
-
-Copy `deploy/self-hosted/production.input.example.json` to a private **outside-repository**
-file, make it mode 0600, and replace every placeholder with actual inputs. For
-`mode: "disposable"`, use the exact loopback origin `http://127.0.0.1:36400`,
-`https://supabase.localhost:54321`, the local verified-TLS transaction pooler,
-and image digests. Omit platform URLs and Temporal input fields; preparation
-binds platform to the product URL and derives the local direct migrator and Temporal.
-The supported private configuration format is schemaVersion 2. Version 1 directories
-refuse with `schema-v1-reprepare-required-no-data-copy`. Clean up their owned
-resources and prepare a fresh directory; this helper does not copy or migrate data.
-
-```sh
-node scripts/deploy/installation.mjs prepare "$HOME/.zenith/installations/review" "$HOME/.zenith/install-input.json"
-node scripts/deploy/installation.mjs preflight "$HOME/.zenith/installations/review"
-node scripts/deploy/installation.mjs compose-check "$HOME/.zenith/installations/review"
-```
-
-For an invite-only AWS private-beta control plane, put the existing settings
-in the private production input's environment: ZENITH_BETA_PROFILE=aws-private,
-ZENITH_HOSTED_MODE=1, and ZENITH_WAITLIST_ADMIN_IDS with one or more comma-separated
-canonical lowercase Supabase user UUIDs for the selected auth project. The installer
-writes the profile and hosted mode to both API and worker, and pins admission on
-the API (ZENITH_WAITLIST_GATE_ENABLED=1). The operator list goes only to the API
-service environment. Do not publish private inputs or generated env files. This
-does not enable public waitlist intake or lift the AWS deployment hold.
-
-On native Linux in `mode: "disposable"`, run one more step before `compose-check`
-and before starting Compose:
-
-```sh
-node scripts/deploy/installation.mjs stage-linux-binds "$HOME/.zenith/installations/review"
-```
-
-Linux bind mounts keep the host owner and mode, so Temporal (uid 1000), the API
-(1001) and the worker (10001) cannot read the operator's 0600 Temporal TLS files.
-This step writes a 0400 copy of each file owned by the uid that mounts it, under
-`staged/` in the private directory, and an override that the helper's Compose
-argv then includes. A short-lived root container with no network and only the
-CHOWN, DAC_OVERRIDE and FOWNER capabilities makes the copies; the originals keep
-mode 0600. It does nothing for production mode or on Docker Desktop, which maps
-bind-mount ownership. Re-run it after regenerating Temporal TLS.
-
-The target directory must not already exist; choose an ASCII path without spaces
-or shell metacharacters. Preparation creates mode 0700
-directories and mode 0600 files, a random project/ownership ID, a 32-byte secret,
-Ed25519 control and RSA OIDC private signing keys. Credentials are runtime inputs,
-never committed fixtures. Back up these keys securely: losing them prevents
-decryption and invalidates grants. Rotation and restore require a reviewed runbook.
-Container runtime environment is visible to Docker administrators; protect host
-access and use an appropriate secrets manager for a production operator workflow.
-
-`installation.json` and the raw `.env` files contain secrets; never print/upload them
-or run plain `docker compose config`. The helper runs `config --quiet` and suppresses
-expanded provider diagnostics. It verifies actual env files match the validated
-configuration. Ambient shell variables do not select a store or replace credentials.
-The helper also removes shell overrides of its six validated Compose interpolation
-settings. Before invoking Compose directly, unset `ZENITH_INSTALLATION_ID`,
-`ZENITH_PRIVATE_DIR`, `ZENITH_API_PORT`, `ZENITH_API_IMAGE`, `ZENITH_WORKER_IMAGE` and
-`ZENITH_MIGRATION_IMAGE` in the invoking shell. The safe `plan.json` describes images, project ID, limits, ports, volumes and pending
-acceptance. Source binding hashes tracked and untracked nonignored source contents;
-it identifies the preparation checkout, not the provenance of an arbitrary image.
-
-## Review the footprint before startup
-
-Production API + worker have a combined ceiling of 4 CPUs / 5 GiB; the disposable
-Temporal fixture adds 1 CPU / 1 GiB. The migration profile adds 1 CPU /
-1 GiB while invoked. These are preparation limits, not measured sizing. API port
-binding is `127.0.0.1:<apiPort>`, with no engine ingress. Worker readiness is loopback
-port 9464 inside its container. All services, networks and named volumes carry the
-generated installation ownership label and project prefix; there are no fixed
-container names or external/shared volumes. Workers use `/var/lib/zenith` and `/tmp`
-as writable paths; the API uses durable `/data` plus bounded UID/GID 1001 tmpfs
-mounts for `.next/cache` and `/tmp`. The primary preparation supports one worker. Attach extra workers with
-`prepare --join <parent/keyring.json> <new-private-directory>`; the canonical
-keyring and effective env must match exactly. Each joined worker has its own
-scratch volume and identical custody/signing keys. Do not use Compose `--scale`
-with a shared scratch volume, or a fresh unrelated keyring. The default harness
-prepares its second worker through this join. Concurrent execution acceptance remains pending.
-
-The installation preparer does not start services or delete resources. The explicitly
-gated default-stack harness starts and cleans its owned disposable installation. Starting the Zenith API still
-requires the explicit narrow user approval after review of `plan.json`, private
-preflight, image compatibility, ports and resource limits. Existing authorization
-for isolated workers/PostgreSQL/Temporal does not authorize the API or LocalStack.
-After approval, the operator uses `composeArgs()`'s project, private env-file and
-compose-file arguments, starts only the required engines, runs
-`--profile maintenance run --rm platform-migrate`, checks the actual migration
-ledger, and then starts API + worker. Production migrations must precede these
-processes; neither process creates platform tables. Repeated migration invocation
-uses the shipped migrator's checksum and transaction locking checks.
-
-Stop/cleanup must use that exact generated project and inspect its ownership
-labels first. Never run global prune, delete a supplied Supabase project, or remove
-unrelated volumes. Production database/Temporal backups are outside Compose cleanup.
-Destroying disposable project volumes deliberately destroys its engine fixture data.
-
-## Readiness and customer agent acceptance
-
-After approved startup, `node scripts/deploy/installation.mjs readiness <private-dir>`
-performs bounded read-only HTTP checks through the configured origin: `/api/me`
-must report configured auth; `/login` must serve HTML; MCP v3 must reject an absent
-bearer with its discovery challenge. If trusted `ZENITH_AGENT_OAUTH_ISSUER` and
-`ZENITH_AGENT_OAUTH_JWKS` are explicitly supplied, metadata must name that issuer
-and the v3 resource. Without them metadata is recorded as `not-configured`; the
-package does not advertise OAuth interoperability. Supabase browser Auth alone
-does not establish an OAuth server issuing the MCP resource audience. Real browser
-consent can create a scoped linked credential in the durable agent authority.
-
-HTTP readiness is not interactive browser sign-in, authenticated MCP discovery,
-database health, worker polling or execution proof. Collect those independently,
-using a real user/tenant, grant/revocation and customer-owned target. Do not inject
-test ports, accept demo authentication, or treat skipped external acceptance as pass.
+## Customer agents
 
 Install customer agents in the customer's trust boundary using the committed
 [`zenithd` recipe](../../deploy/zenithd/INSTALL.md) or
@@ -230,7 +350,6 @@ authorization/revocation, concurrent API/workers, a real customer agent executio
 and backup/restore and interrupted-execution recovery. `plan.json` and readiness
 receipts keep `productionReady: false` until that independently observed program
 has been completed; they never mark unobserved acceptance passed.
-
 
 ## Original-plan custody
 Preparation generates an independent `ZENITH_PLAN_ARTIFACT_KEY` in private

@@ -15,6 +15,7 @@ import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusDot } from "@/components/ui/status-dot";
+import type { SignalUnavailable } from "@/lib/view/project-views-signals";
 import { Chip } from "@/components/ui/chip";
 import { ActionConfirm, ErrorNote, SimulatedChip } from "@/components/screens/shared";
 
@@ -41,6 +42,8 @@ export interface ServiceHealth {
 export interface HealthResponse {
   environmentId: string;
   simulated: boolean;
+  /** set when nothing real or simulated answered; `services` is then empty */
+  unavailable?: SignalUnavailable | null;
   services: Record<string, ServiceHealth>;
 }
 
@@ -110,7 +113,7 @@ export function HealthStrip({
     <Card
       title="Service health"
       subtitle={`${environmentName}${running ? ` · deployed r${running.number}` : ""} · refreshes automatically while visible`}
-      actions={health.data?.simulated ? <SimulatedChip /> : undefined}
+      actions={health.data?.simulated ? <SimulatedChip /> : health.data?.unavailable ? <Chip tone="warn">Not available</Chip> : undefined}
     >
       {!health.data ? (
         <div className="grid gap-3 sm:grid-cols-3">
@@ -118,6 +121,12 @@ export function HealthStrip({
           <Skeleton height={92} />
           <Skeleton height={92} />
         </div>
+      ) : health.data.unavailable ? (
+        <EmptyState
+          icon={<Activity className="h-5 w-5" />}
+          title={health.data.unavailable.message}
+          body={health.data.unavailable.fix}
+        />
       ) : entries.length === 0 ? (
         <p className="text-[13px] text-ink-mute">
           The live revision has no managed services to report on.

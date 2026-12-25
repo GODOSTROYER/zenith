@@ -13,6 +13,7 @@
  */
 import type {
   AlertChannel,
+  CloudConnection,
   Deployment,
   Environment,
   Manifest,
@@ -49,6 +50,10 @@ export const manifest = (chaos?: string, withService = true): Manifest => ({
   bindings: [],
 });
 
+/** Generated health and logs exist only behind a recorded Sandbox connection. */
+export const sandboxConnection = (id = "c1", workspaceId = "ws1") =>
+  ({ id, workspaceId, provider: "sandbox", label: "Sandbox", status: "connected", createdAt: ago(500) }) as unknown as CloudConnection;
+
 /**
  * A workspace with one project, one environment and one deployed revision.
  * Pass the result straight to `resetDb`.
@@ -62,6 +67,7 @@ export function seedData(chaos?: string) {
     workspaces: [
       { id: "ws1", name: "Atlas", slug: "atlas", createdAt: ago(500) } as unknown as Workspace,
     ],
+    connections: [sandboxConnection()],
     projects: [
       {
         id: "p1",

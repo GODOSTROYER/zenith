@@ -2,7 +2,7 @@
 /**
  * S5 project views — the running system of the selected environment, read
  * once per screen: the deployed revision (what is actually running, not the
- * working copy), simulated health, a status per node (PLAN D6 via
+ * working copy), health (simulated only on the Sandbox), a status per node (PLAN D6 via
  * `serviceStatus`), the provider, and the service the summary tiles talk about.
  *
  * Every S5 screen (07, 09, 10, 27) reads the project through this hook so they
@@ -17,6 +17,7 @@ import { useProjectData } from "@/components/shell/project-context";
 import { isSimulatedProvider } from "@/components/cost/cost-provenance";
 import { serviceStatus, type HealthPayloadLike, type ServiceStatusView } from "@/lib/view/service-status";
 import { primaryServiceId, runningNodes, type RunningNode } from "@/lib/view/project-views-model";
+import type { SignalUnavailable } from "@/lib/view/project-views-signals";
 import type { NodeRef } from "@/lib/stubs/shared";
 
 /** Health polls at this base rate; `useJson` slows down while nothing changes. */
@@ -25,7 +26,9 @@ export const RUNNING_HEALTH_MS = 5000;
 export interface HealthPayload extends HealthPayloadLike {
   environmentId: string;
   provider: { id: string; displayName: string };
-  generatedBy: string;
+  generatedBy: string | null;
+  /** why no health answered, when none did; `services` is then empty */
+  unavailable?: SignalUnavailable | null;
 }
 
 export interface RunningSystem {

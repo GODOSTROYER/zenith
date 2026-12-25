@@ -1,8 +1,12 @@
 import { z } from "zod";
-import { q, revisionManifestAsync } from "@/lib/db/store";
-import { ApiError, requireWorkspace, route, scopedEnvironment } from "@/lib/server/context";
+import { db, q, revisionManifestAsync } from "@/lib/db/store";
+import { ApiError, requireWorkspace, resolveActor, route, scopedEnvironment } from "@/lib/server/context";
 import { dashboardLogs, dashboardMetrics, readDashboardFixture } from "@/lib/observability/dashboard-local";
+import { awsDashboardLogs, awsDashboardMetrics, unavailableLogs, unavailableMetrics } from "@/lib/observability/dashboard-aws";
+import { parsePosition } from "@/lib/observability/aws-log-pages";
+import { liveRequest, providerName } from "@/lib/observability/live-scope";
 import type { DashboardLogsResponse, DashboardMetricsResponse } from "@/lib/view/dashboard-observability";
+import { signalUnavailable } from "@/lib/view/project-views-signals";
 import { runningNodes } from "@/lib/view/project-views-model";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +21,10 @@ const querySchema = z.discriminatedUnion("kind", [
     cursor: key.optional(), entry: key.optional() }).strict(),
 ]);
 
-/** Viewer read of the deployed scope only. No fallback provider; GET cannot save rules. */
+/**
+ * Viewer read of the deployed scope only. An AWS environment is read from CloudWatch, a Sandbox one from its local
+ * fixture, anything else says why it has nothing. No provider ever stands in for another; GET cannot save rules.
+ */
 export const GET = route<{ id: string }>({ workspaceRole: "viewer" }, async (req, { id }) => {
   const workspace = requireWorkspace();
   const environment = scopedEnvironment(id);
@@ -39,14 +46,27 @@ export const GET = route<{ id: string }>({ workspaceRole: "viewer" }, async (req
   if (query.service && !services.includes(query.service)) throw new ApiError("Service is not in the deployed revision.", 404);
   const scope = { workspaceId: workspace.id, projectId: environment.projectId, environmentId: environment.id, revisionId: revision.id };
   const allowed = query.service ? [query.service] : services;
-  const connection = q.connection(environment.connectionId);
-  const source = await readDashboardFixture(scope, environment.class === "sandbox" &&
-    connection?.workspaceId === workspace.id && connection.provider === "sandbox");
   const now = Date.now();
+  const connection = q.connection(environment.connectionId);
+  const own = connection?.workspaceId === workspace.id ? connection : undefined;
+  const filters = query.kind === "logs" ? { service: query.service ?? null, since: query.since ?? null, level: query.level,
+    cursor: query.cursor ?? null, entry: query.entry ?? null } : undefined;
+  if (own?.provider === "aws") {
+    if ([query.kind === "logs" ? query.cursor : undefined, query.kind === "logs" ? query.entry : undefined].some((at) => at && !parsePosition(at)))
+      throw new ApiError("Invalid telemetry filter.", 400);
+    const live = liveRequest({ workspaceId: workspace.id, actor: await resolveActor(req), environment, revisionId: revision.id, manifest });
+    return filters
+      ? awsDashboardLogs(live, scope, db().deployments, allowed, filters, params.toString(), now)
+      : awsDashboardMetrics(live, scope, services, query.service ?? null, query.kind === "metrics" ? query.range : "1h", now);
+  }
+  if (own?.provider !== "sandbox") {
+    const reason = (kind: "logs" | "metrics") => signalUnavailable(kind, own ? "provider_unsupported" : "connection_missing",
+      own ? providerName(own.provider) : undefined);
+    return query.kind === "metrics" ? unavailableMetrics(scope, allowed, query.service ?? null, query.range, reason("metrics"), now)
+      : unavailableLogs(scope, params.toString(), reason("logs"));
+  }
+  const source = await readDashboardFixture(scope, environment.class === "sandbox");
   return query.kind === "metrics"
     ? dashboardMetrics(scope, allowed, query.service ?? null, query.range, source, now)
-    : dashboardLogs(scope, allowed, {
-        service: query.service ?? null, since: query.since ?? null, level: query.level,
-        cursor: query.cursor ?? null, entry: query.entry ?? null,
-      }, params.toString(), source, now);
+    : dashboardLogs(scope, allowed, filters!, params.toString(), source, now);
 });

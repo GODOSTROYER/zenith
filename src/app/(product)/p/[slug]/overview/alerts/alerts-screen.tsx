@@ -98,6 +98,8 @@ export function AlertsScreen() {
         incidentHref={alertId ? href("", { panel: "incident", alert: alertId }) : undefined}
         deploysHref={href("deploys")}
         ruleCount={feed.rules.length}
+        uncheckedRules={sys.provider.sandbox ? 0 : feed.rules.filter((r) => r.kind === "health_degraded" || r.kind === "replicas_below").length}
+        feedFailed={!feed.data && Boolean(feed.error)}
         ruleShortfall={ruleShortfall}
         ackShortfall={ackShortfall}
         onAddRule={() => setDialog({ kind: "create" })}
@@ -116,7 +118,7 @@ export function AlertsScreen() {
           envId={envId}
           revisionId={sys.running?.id}
           loading={sys.runningLoading}
-          simulated={sys.health?.simulated ?? true}
+          simulated={sys.health?.simulated ?? sys.provider.sandbox}
           empty={
             <>
               Nothing is deployed to {envName} yet, so there are no services to check.{" "}
@@ -126,6 +128,9 @@ export function AlertsScreen() {
             </>
           }
         />
+      )}
+      {sys.health?.unavailable && !sys.runningError && (
+        <p className="mt-4 text-[13.5px] leading-6 text-ink-mute">{sys.health.unavailable.message} {sys.health.unavailable.fix}</p>
       )}
       {sys.healthError && !sys.runningError && (
         <ErrorNote className="mt-4" error={sys.healthError} />

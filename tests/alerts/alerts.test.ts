@@ -88,6 +88,7 @@ function seed(opts: { chaos?: string; budget?: number } = {}) {
   } as unknown as Environment;
 
   resetDb({
+    connections: [fixtures.sandboxConnection()],
     projects: [project],
     environments: [environment],
     revisions: [revision(m)],

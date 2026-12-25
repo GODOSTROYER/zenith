@@ -27,7 +27,7 @@ function input(mode: Input['mode'] = 'production'): Input {
       ...(mode === 'production' ? {
         ZENITH_PLATFORM_MIGRATION_URL: `postgresql://postgres:${runtimeSecret()}@db.abcdefghijklmnopqrst.supabase.co:5432/postgres?sslmode=verify-full`,
         ZENITH_TEMPORAL_ADDRESS: 'temporal.unit.invalid:7233', ZENITH_TEMPORAL_NAMESPACE: 'zenith-unit',
-        ZENITH_TEMPORAL_TLS: 'true', ZENITH_TEMPORAL_API_KEY: runtimeSecret(),
+        ZENITH_TEMPORAL_TLS: 'true', ZENITH_TEMPORAL_API_KEY: runtimeSecret(), ZENITH_AGENT_CONTROL: '1',
       } : {}),
     },
   };
@@ -154,7 +154,8 @@ describe.skipIf(process.env.ZENITH_ACCEPTANCE_INSTALLATION_PRIVATE !== '1')('POS
         'ZENITH_TEMPORAL_TLS_KEY_FILE=/run/zenith-temporal/client.key', 'ZENITH_TEMPORAL_TLS_SERVER_NAME=temporal']) expect(worker).toContain(line);
       expect(worker).toContain('ZENITH_WORKER_RECONCILE_SCHEDULE_MODE=provision');
       expect(fs.readFileSync(path.join(privateDir, 'worker.env'), 'utf8')).not.toContain('ZENITH_TEMPORAL_TLS_CERT_FILE=');
-      expect(fs.readFileSync(path.join(privateDir, 'worker.env'), 'utf8')).not.toContain('ZENITH_WORKER_RECONCILE_SCHEDULE_MODE=');
+      expect(fs.readFileSync(path.join(privateDir, 'worker.env'), 'utf8')).toContain('ZENITH_WORKER_RECONCILE_SCHEDULE_MODE=provision');
+      expect(fs.readFileSync(path.join(privateDir, 'api.env'), 'utf8')).not.toContain('ZENITH_WORKER_RECONCILE_SCHEDULE_MODE=');
       expect(fs.existsSync(path.join(privateDir, 'temporal-tls'))).toBe(false);
       const directory = path.join(temp, 'joined-disposable-worker');
       const peer = prepareJoin(path.join(fixtureDir, 'keyring.json'), directory);
@@ -281,7 +282,9 @@ describe.skipIf(process.env.ZENITH_ACCEPTANCE_INSTALLATION_PRIVATE !== '1')('POS
   describe('isolated default composition', () => {
     it('separates scratch volumes, uses live worker readiness and an explicit migrator', () => {
       const config = load(fs.readFileSync(path.join(repository, 'deploy/self-hosted/compose.yml'), 'utf8')) as Composition;
-      expect(Object.keys(config.services)).toEqual(['api', 'execution-worker', 'platform-migrate']);
+      expect(Object.keys(config.services)).toEqual(['api', 'execution-worker', 'platform-migrate', 'temporal-provision']);
+      expect(config.services['temporal-provision'].profiles).toEqual(['maintenance']);
+      expect(config.services['temporal-provision'].image).toMatch(/@sha256:[a-f0-9]{64}$/);
       expect(config.services.api.volumes).toContain('api-data:/data');
       expect(config.services.api.tmpfs).toContain('/app/.next/cache:rw,noexec,nosuid,size=512m,uid=1001,gid=1001,mode=1770');
       expect(config.volumes['api-cache']).toBeUndefined();
@@ -325,6 +328,8 @@ describe.skipIf(process.env.ZENITH_ACCEPTANCE_INSTALLATION_PRIVATE !== '1')('POS
     const healthy: typeof fetch = async request => {
       const endpoint = new URL(String(request)).pathname;
       if (endpoint === '/api/me') return Response.json({ configured: true });
+      if (endpoint === '/api/readyz') return Response.json({ status: 'ready' });
+      if (endpoint === '/overview' || endpoint === '/auth/callback') return new Response(null, { status: 307, headers: { location: 'https://zenith.unit.invalid/login' } });
       if (endpoint === '/login') return new Response('<html></html>', {headers:{'content-type':'text/html'}});
       return new Response(null, { status: 401, headers: { 'www-authenticate': 'Bearer resource_metadata="https://zenith.unit.invalid/.well-known/oauth-protected-resource/api/agent/v3/mcp"' } });
     };

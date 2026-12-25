@@ -459,9 +459,34 @@ export type DeploymentEvent = {
 } & (
   | { type: "status"; status: DeploymentStatus }
   | { type: "step"; stepId: string; status: StepStatus; error?: string }
-  | { type: "log"; stepId: string; line: string; stream: "info" | "provider" }
+  | { type: "log"; stepId: string; line: string; stream: "info" | "provider"; src?: BuildLogPosition }
   | { type: "output"; output: Output }
 );
+
+/**
+ * How far one build's provider log has been copied into the journal, written with each copied line. The newest row
+ * of a build is therefore the whole truth about its progress, and a collector that restarts carries on from it.
+ */
+export interface BuildLogPosition {
+  /** the provider's build id */
+  build: string;
+  /** resource address of the service it builds */
+  service: string;
+  /** millisecond of the provider event the next unread character is in */
+  at: number;
+  /** characters already used among the events of that millisecond */
+  skip: number;
+  /** lines a private-key block still masks */
+  mask: number;
+  /** the rest of an overlong line is being skipped */
+  drop?: boolean;
+  /** lines copied so far, and their bytes, in this phase */
+  rows: number;
+  bytes: number;
+  phase: "head" | "tail" | "done";
+  /** some output was left out */
+  cut?: boolean;
+}
 
 export interface Actor {
   type: "user" | "navigator" | "system";

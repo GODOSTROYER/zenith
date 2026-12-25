@@ -12,6 +12,7 @@
  *   ->  provider call (only ever made by a child workflow).
  * Nothing in this module compensates, rolls back or destroys.
  */
+import { cloudStartBlock } from "@/lib/beta/profile";
 import type { Sql } from "@/lib/controlplane/types";
 import * as plans from "@/lib/controlplane/db/repos/mixed-parent-plans";
 import type { SemanticsStore } from "@/lib/execution/semantics/store";
@@ -247,7 +248,12 @@ export async function advanceChild(deps: MixedDeps, launcher: ChildLauncher, inp
   const connections = await deps.world.connections(input.workspaceId, [child.authority.connectionId]);
   reverifyAuthority({ workspaceId: input.workspaceId, parentEnvironmentId: stored.plan.parentEnvironmentId, child, connection: connections.get(child.authority.connectionId) ?? null });
   if (!facts.projectId) throw new MixedPlanError("child_mismatch", "The child operation has no project.");
-  if (facts.status !== "running") await launcher.claim(input.workspaceId, childOperationId);
+  if (facts.status !== "running") {
+    // Before the claim, so the child keeps its approval. A child already claimed goes on to its durable start, which reads back an earlier attempt or refuses.
+    const held = cloudStartBlock({ kind: "deploy" });
+    if (held) throw new MixedPlanError("cloud_dispatch_held", held.message);
+    await launcher.claim(input.workspaceId, childOperationId);
+  }
   const startInput = await deps.world.childStartInput(input.workspaceId, { id: childOperationId, environmentId: child.childEnvironmentId, projectId: facts.projectId, input: facts.input });
   await launcher.start(startInput);
   if (row.state === "adopted") await plans.markChildStarted(deps.sql, { workspaceId: input.workspaceId, planId: input.planId, partitionId: input.partitionId, operationId: childOperationId });

@@ -10,6 +10,7 @@ import { createPlanArtifactRuntime } from "./plan-artifacts";
 import { withWorkerCustody } from "./plan-custody";
 import { hkdfSync } from "node:crypto";
 import type { Sql } from "@/lib/controlplane/types";
+import { withCloudDispatchHold } from "@/lib/workflows/mixed-activities";
 import { createExecutionActivities, createPlatformPorts, createPortabilityPort, createProductPort, createSafeProber, defaultCostPort, type ExecutionDeps } from "@/lib/execution";
 import { createObservabilityFabric, describeSession, sourcesForEnvironment } from "@/lib/observability";
 import { createHeldReconcileActivity } from "@/lib/execution/verify";
@@ -152,7 +153,7 @@ export function composeExecutionActivities(opts: ComposeExecutionOptions): Worke
     sourceBundle: sourceRuntime.sourceBundle, sourceSnapshots: sourceRuntime.sourceSnapshots,
     fingerprintKey, workerId: opts.workerIdentity, planDir: opts.planDir,
   };
-  const activities = createExecutionActivities(deps);
+  const activities = withCloudDispatchHold(createExecutionActivities(deps));
   const readinessRuntime = createRuntime(deps);
   const reconcilePorts = composeReconcilePorts(opts.db, credentials, undefined, managed);
   return withFailureMapping({

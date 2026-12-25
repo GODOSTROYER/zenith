@@ -107,7 +107,7 @@ try {
     if not exists (select from pg_roles where rolname='service_role') then create role service_role nologin; end if;
   end $$;`);
   await admin.unsafe(`create database ${database}`);
-  for (const f of ["0001_system_of_record.sql","0027_product_flush_atomic.sql","0032_reviewed_deployment_outbox.sql"]) {
+  for (const f of ["0001_system_of_record.sql","0027_product_flush_atomic.sql","0032_reviewed_deployment_outbox.sql","0034_reviewed_deployment_lifecycle.sql"]) {
     await db.unsafe(await readFile(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8"));
   }
   const version = (await db`show server_version`)[0].server_version;

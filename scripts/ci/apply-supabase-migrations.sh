@@ -115,6 +115,7 @@ MIGRATIONS=(
   "0031_revoked_sessions.sql"
   "0032_reviewed_deployment_outbox.sql"
   "0033_waitlist_open_access.sql"
+  "0034_reviewed_deployment_lifecycle.sql"
 )
 
 if [ -z "${SUPABASE_DB_URL:-}" ]; then

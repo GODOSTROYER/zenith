@@ -75,6 +75,8 @@ beforeAll(async () => {
   await pg.exec(sql("0027_product_flush_atomic.sql"));
   await pg.exec(sql("0032_reviewed_deployment_outbox.sql"));
   await pg.exec(sql("0032_reviewed_deployment_outbox.sql"));
+  await pg.exec(sql("0034_reviewed_deployment_lifecycle.sql"));
+  await pg.exec(sql("0034_reviewed_deployment_lifecycle.sql"));
 });
 afterAll(async () => { resetPgClient(); await pg.close(); });
 

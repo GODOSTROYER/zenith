@@ -199,7 +199,7 @@ function removeTree(target, image, { run }) {
     '--entrypoint', '/bin/rm', image, '-rf', `/out/${path.basename(target)}`]);
   if (fs.existsSync(target)) refuse('candidate-cleanup');
 }
-const OPERATIONAL = new Set([JOURNAL, PREVIOUS, SNAPSHOT, CANDIDATE, 'staged', 'receipts']);
+const OPERATIONAL = new Set([JOURNAL, PREVIOUS, SNAPSHOT, CANDIDATE, 'staged', 'receipts', 'proxy']);
 /** Exact copy of one release's private files. fs.cpSync would widen directory modes. @param {string} from @param {string} to @param {boolean} [top] */
 function copyRelease(from, to, top = true) {
   fs.mkdirSync(to, { mode: 0o700, recursive: true });

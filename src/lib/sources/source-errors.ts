@@ -12,6 +12,7 @@
  *   rate_limited  rate_limited, github_rate_limited                     429
  *   private_repo  repo_private, private_repository                      -
  *   too_large     repo_too_large, too_large                             413
+ *   empty         repo_empty                                            -
  *   refused       refused, policy_denied                                403
  *   unavailable   github_unavailable, policy_unavailable, unavailable   502, 503, 504, network failure
  *   invalid       invalid_request, invalid                              400
@@ -25,7 +26,7 @@
 
 export type SourceErrorKind =
   | "not_found" | "mfa_required" | "rate_limited" | "private_repo" | "refused"
-  | "too_large" | "unavailable" | "invalid" | "sign_in" | "unknown";
+  | "too_large" | "empty" | "unavailable" | "invalid" | "sign_in" | "unknown";
 
 export interface SourceErrorView { kind: SourceErrorKind; title: string; message: string }
 
@@ -37,6 +38,7 @@ const CODES: Record<string, SourceErrorKind> = {
   rate_limited: "rate_limited", github_rate_limited: "rate_limited",
   repo_private: "private_repo", private_repository: "private_repo",
   repo_too_large: "too_large", too_large: "too_large",
+  repo_empty: "empty",
   refused: "refused", policy_denied: "refused",
   github_unavailable: "unavailable", policy_unavailable: "unavailable", unavailable: "unavailable",
   invalid_request: "invalid", invalid: "invalid",
@@ -81,6 +83,7 @@ const VIEWS: Record<SourceErrorContext, Record<SourceErrorKind, Omit<SourceError
     rate_limited: { title: "GitHub rate limit reached", message: "Too many GitHub requests were made recently. Wait a few minutes and retry, or bind the repository so Zenith uses the GitHub App's own limit." },
     private_repo: { title: "Repository is private", message: "Public inspection cannot read a private repository. Bind it with Install and bind repository, then inspect it." },
     too_large: { title: "Repository too large to inspect", message: "This repository (or the chosen commit) is over Zenith's inspection size limit. Inspect one app directory with the application root, or a smaller ref." },
+    empty: { title: "Repository is empty", message: "GitHub reports no commits here. Push a commit that includes a Dockerfile, then check again." },
     refused: { title: "Access refused", message: "This repository cannot be read from this workspace. Check that it is the bound repository and that the GitHub App still has access, or ask a workspace admin." },
     unavailable: { title: "GitHub or Zenith is unreachable", message: "The source could not be read because GitHub or a Zenith service did not respond. Nothing was changed. Retry in a minute." },
     invalid: { title: "Check the repository details", message: "Enter the repository as owner/name, a branch, tag or commit as the ref, and a relative subdirectory without .. or a leading slash." },
@@ -93,6 +96,7 @@ const VIEWS: Record<SourceErrorContext, Record<SourceErrorKind, Omit<SourceError
     rate_limited: { title: "GitHub rate limit reached", message: "Too many GitHub requests were made recently. Wait a few minutes, then retry." },
     private_repo: { title: "Repository is private", message: "Install the Zenith GitHub App on the account that owns it, then bind it again." },
     too_large: { title: "Repository too large", message: "This repository is over Zenith's size limit for source access. Connect a smaller repository, or ask an operator about the limit." },
+    empty: { title: "Repository is empty", message: "Push a first commit to the repository, then connect it again." },
     refused: { title: "Access refused", message: "Changing the GitHub source needs the admin role, a current browser session and GitHub access to the repository. Reload, then retry or ask a workspace admin." },
     unavailable: { title: "GitHub or Zenith is unreachable", message: "The binding could not be changed because GitHub or a Zenith service did not respond. Reload to check the current state, then retry." },
     invalid: { title: "Check the repository", message: "Enter the repository as owner/name, for example acme/shop." },
@@ -105,6 +109,7 @@ const VIEWS: Record<SourceErrorContext, Record<SourceErrorKind, Omit<SourceError
     rate_limited: { title: "Too many requests", message: "Zenith is limiting requests right now. Wait a minute, then apply the plan again." },
     private_repo: { title: "Repository is private", message: "Bind the repository first, inspect it again, then apply the new plan." },
     too_large: { title: "Plan too large", message: "The proposed plan was refused as too large. Inspect a single app directory, then apply its plan." },
+    empty: { title: "Repository is empty", message: "Push a first commit to the repository, then inspect it again." },
     refused: { title: "Not allowed", message: "Applying a plan needs the editor role in this workspace. Ask a workspace admin for access." },
     unavailable: { title: "Zenith is unreachable", message: "The plan could not be applied because a Zenith service did not respond. Open the project to check whether it changed before retrying." },
     invalid: { title: "Plan no longer valid", message: "The proposed plan was refused as input. Inspect the repository again, then apply the new plan." },

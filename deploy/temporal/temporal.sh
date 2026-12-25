@@ -10,6 +10,7 @@
 # Settings (environment): ZENITH_TEMPORAL_PRIVATE_DIR (absolute, required), ZENITH_TEMPORAL_PROJECT (zenith-temporal),
 #   ZENITH_TEMPORAL_NAMESPACE (zenith-beta), ZENITH_TEMPORAL_RETENTION (168h, at most 720h).
 set -euo pipefail
+shopt -s inherit_errexit
 umask 077
 fail() { echo "temporal: $*" >&2; exit 1; }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -44,6 +45,7 @@ case "${1:-}" in
   status) dc ps --all; "$here/certs.sh" status ;;
   down) dc down --timeout 60 ;;
   backup)
+    server_image="$(image)"; [[ "$server_image" = *@sha256:* ]] || fail "the server image is not pinned"
     parent="${2:?usage: temporal.sh backup <dir>}"; name="temporal-$(date -u +%Y%m%dT%H%M%SZ)"; work="$parent/.$name"
     mkdir -p "$parent"; mkdir "$work"
     # Both databases must describe the same moment, so nothing may write while they are read. Workflows resume by themselves.
@@ -53,15 +55,16 @@ case "${1:-}" in
       dc exec -T postgres pg_dump -U temporal --format=custom --no-owner "$db" > "$work/$db.dump"
       dc exec -T postgres pg_restore --list < "$work/$db.dump" | grep -q 'TABLE DATA' || fail "the $db dump is not readable"
     done
-    printf 'server=%s\nnamespace=%s\ncreated=%s\n' "$(image)" "$ZENITH_TEMPORAL_NAMESPACE" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$work/backup.env"
+    printf 'server=%s\nnamespace=%s\ncreated=%s\n' "$server_image" "$ZENITH_TEMPORAL_NAMESPACE" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$work/backup.env"
     (cd "$work" && sha256sum temporal.dump temporal_visibility.dump backup.env > SHA256SUMS)
     mv "$work" "$parent/$name"
     trap - EXIT; start
     echo "$parent/$name" ;;
   restore)
+    server_image="$(image)"; [[ "$server_image" = *@sha256:* ]] || fail "the server image is not pinned"
     from="${2:?usage: temporal.sh restore <backup>}"
     (cd "$from" && [ "$(wc -l < SHA256SUMS)" = 3 ] && sha256sum --check --strict --quiet SHA256SUMS) || fail "the backup is incomplete or damaged"
-    grep -Fxq "server=$(image)" "$from/backup.env" || fail "the backup was made by another server version; restore with that version, then upgrade"
+    grep -Fxq "server=$server_image" "$from/backup.env" || fail "the backup was made by another server version; restore with that version, then upgrade"
     grep -Fxq "namespace=$ZENITH_TEMPORAL_NAMESPACE" "$from/backup.env" || fail "the backup holds another namespace"
     [ -z "$(dc ps --quiet temporal)" ] || fail "stop the server first (temporal.sh down)"
     dc up --detach --wait --wait-timeout 180 postgres

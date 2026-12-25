@@ -11,7 +11,7 @@
  * parent digest when it was, never a start on a guess), and the signal reads (drift reports newer than the child operation,
  * release-run migration classes, tenant scoping) that the ordering rules act on at child start.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { digest } from "@/lib/controlplane/digest";
 import { PLATFORM_MIGRATIONS, repos } from "@/lib/controlplane/db";
 import * as outputRecords from "@/lib/controlplane/db/repos/mixed-output-records";
@@ -623,6 +623,49 @@ describe.each(LANES)("mixed follow-up: producer outputs and ordering signals [$n
       expect(await materializeIncoming(s.join, scope(s, s.consumer))).toEqual({ state: "waiting", reviewOperationId: "op-review-fake" });
       expect(s.reviews).toHaveLength(1);
       expect((await readMixedRun(s.join.run, s.ws, s.parentOperationId))!.state.children[s.consumer].status).toBe("pending");
+    });
+  });
+
+  describe("cloud-dispatch hold", () => {
+    afterEach(() => vi.unstubAllEnvs());
+    const HOLDS = [["aws-private", undefined], [undefined, "off"]] as const;
+    const hold = (beta?: string, dispatch?: string) => { vi.stubEnv("ZENITH_BETA_PROFILE", beta); vi.stubEnv("ZENITH_CLOUD_DISPATCH", dispatch); };
+    const statusOf = async (s: Scenario, id: string) => (await db().query<{ status: string }>("select status from platform.operations where workspace_id=$1 and id=$2", [s.ws, id]))[0].status;
+
+    it("refuses an approved parent before its claim, and starts it when the switch is on", async () => {
+      const s = await scenario({ references: false });
+      await db().query("update platform.operations set status = 'approved', lease_holder = null, lease_until = null, started_at = null where workspace_id = $1 and id = $2", [s.ws, s.parentOperationId]);
+      const beginExecution = vi.fn(async () => ({})), start = vi.fn(async () => ({ workflowId: "wf-fake", runId: "run-fake" }));
+      const broker = { beginExecution, getOperationDetail: async () => ({ operation: { id: s.parentOperationId, workspaceId: s.ws, capability: MIXED_PARENT_CAPABILITY, environmentId: s.plan.parentEnvironmentId, status: "approved", principal: { id: "user-planner" } } }) } as unknown as Broker;
+      const go = () => startMixedParent(broker, s.deps, { workspaceId: s.ws, operationId: s.parentOperationId, caller: { id: "user-planner" } as unknown as Principal }, { available: async () => ({ available: true }), start });
+      for (const [beta, dispatch] of [...HOLDS, ["aws-private", "on"]] as const) {
+        hold(beta, dispatch);
+        await expect(go()).rejects.toMatchObject({ code: "invalid_state", details: { reason: "cloud_dispatch_held" } });
+      }
+      expect(beginExecution).not.toHaveBeenCalled();
+      expect(start).not.toHaveBeenCalled();
+      hold(undefined, "on");
+      await expect(go()).resolves.toMatchObject({ startedNow: true });
+    });
+
+    it("refuses a child before its claim and before the run records a start, and starts it when the switch is on", async () => {
+      const s = await scenario({ references: false });
+      const claim = vi.spyOn(s.launcher, "claim"), start = vi.spyOn(s.launcher, "start");
+      for (const [beta, dispatch] of HOLDS) {
+        hold(beta, dispatch);
+        await expect(startProducer(s)).rejects.toMatchObject({ name: "MixedPlanError", code: "cloud_dispatch_held" });
+      }
+      expect(claim).not.toHaveBeenCalled();
+      expect(start).not.toHaveBeenCalled();
+      expect(await statusOf(s, s.childOperations[s.producer])).toBe("approved");
+      expect((await readMixedRun(s.join.run, s.ws, s.parentOperationId))!.state.children[s.producer].status).toBe("pending");
+      hold(undefined, "on");
+      await startProducer(s);
+      expect(claim).toHaveBeenCalledTimes(1);
+      // A child that already started is still observed while held.
+      hold("aws-private");
+      await expect(startProducer(s)).resolves.toBeUndefined();
+      expect(claim).toHaveBeenCalledTimes(1);
     });
   });
 });

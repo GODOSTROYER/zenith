@@ -5,7 +5,7 @@
 Every environment variable Zenith's code reads, which process reads it, whether production needs it, and whether it is a secret.
 The list is produced by a static scan (`scripts/ops/env-inventory.mjs`), and `tests/ops/env-inventory.test.ts` fails when code starts reading a variable that has no row here.
 
-**Scan result:** 659 names (308 read by a runtime process: web, worker, migrator, CLI, edge, backup job, Go runner; the rest are scripts/CI/acceptance tooling).
+**Scan result:** 660 names (309 read by a runtime process: web, worker, migrator, CLI, edge, backup job, Go runner; the rest are scripts/CI/acceptance tooling).
 
 ## Production minimum (read this first)
 
@@ -39,6 +39,7 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `NEXT_RUNTIME` | no† | — | no? | web | Files: `src/instrumentation.ts` |
 | `NODE_ENV` | yes | unset (images set `production`) | no | cli, lib (unreached), scripts, web, worker | `production` turns on the fail-closed checks: Temporal payload key required (src/lib/workflows/codec.ts), broker refuses an implicit/PGlite or in-memory platform store (src/lib/capabilities/platform.ts), worker refuses unauthenticated Temporal (workers/execution/startup.ts), secure cookies. Files: `scripts/acceptance/default-stack/j4-fixture-held.mjs`, `scripts/acceptance/packaged-worker.mjs`, `scripts/deploy/installation.mjs` +32 |
 | `ZENITH_BETA_PROFILE` | no† | — | no? | cli, scripts, web, worker | Files: `scripts/deploy/installation.mjs`, `src/lib/beta/profile.ts` |
+| `ZENITH_CLOUD_DISPATCH` | no† | — | no? | cli, web, worker | Files: `src/lib/beta/profile.ts`, `src/lib/env.ts` |
 | `ZENITH_COMPUTE_CATALOG_PATH` | no† | — | no? | deploy tooling, web | Files: `deploy/compute-prices/refresh.sh`, `src/lib/compute-catalog/store.ts` |
 | `ZENITH_COMPUTE_CUSTOM_QUEUE_DIR` | no† | — | no? | lib (unreached), web | Files: `src/app/api/platform/v1/environments/[id]/compute-recommendations/route.ts`, `src/lib/compute-catalog/refresh.ts` |
 | `ZENITH_COMPUTE_LATENCY_DIR` | no† | — | no? | web | Files: `src/lib/compute-catalog/latency.ts` |

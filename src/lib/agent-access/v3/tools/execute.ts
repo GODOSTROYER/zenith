@@ -6,6 +6,7 @@
  * than sent a second time. Browser approval and native final admission remain
  * the authority. Bearer grants never enter the model response or workflow args.
  */
+import { CloudDispatchHeldError, cloudStartBlock } from "@/lib/beta/profile";
 import { BrokerError, isBrokerError, notFound } from "@/lib/capabilities/errors";
 import type { OperationView } from "@/lib/capabilities/types";
 import { isBackpressureError } from "@/lib/ops/errors";
@@ -41,6 +42,10 @@ function digestMismatch(): BrokerError {
     "The operation's proposal digest is not the expectedDigest you passed. Nothing was executed.",
     "Use the proposalDigest returned by the propose tool for this operation, exactly. If the operation was re-proposed, it is a different operation."
   );
+}
+
+function dispatchHeld(message: string, reason: string, operationStatus: string, fix: string): McpToolError {
+  return new McpToolError("cloud_dispatch_held", message, 409, fix, { operationStatus, reason });
 }
 
 async function deployInput(ctx: ToolContext, op: OperationView): Promise<DeployWorkflowInput> {
@@ -103,6 +108,14 @@ export async function executeApprovedOperation(args: ExecuteApprovedOperationArg
     throw new BrokerError("invalid_state", `This operation is ${op.status}; only an approved operation can be executed.`, "Propose it again if the change is still wanted.", { status: op.status });
   }
 
+  // The hold refuses BEFORE the claim. A running operation passes on: its retained start is only read back.
+  if (op.status !== "running") {
+    const held = cloudStartBlock({ kind: kind === "deploy" ? "deploy" : "dayTwo", capability: op.capability });
+    if (held) throw dispatchHeld(held.message, held.reason, op.status, held.reason === "held"
+      ? "This call did not claim the operation and consumed no approval. Do not retry until a person says cloud dispatch is open."
+      : "This call did not claim the operation and consumed no approval. Ask the person to review and deploy this change in the Zenith web app.");
+  }
+
   // Probe BEFORE claiming: an engine outage must not consume an approval.
   const availability = await ctx.ports.workflows.available();
   if (!availability.available) {
@@ -154,6 +167,9 @@ export async function executeApprovedOperation(args: ExecuteApprovedOperationArg
     started = await start(mode);
   } catch (error) {
     if (error instanceof McpToolError || isBrokerError(error)) throw error;
+    if (error instanceof CloudDispatchHeldError) {
+      throw dispatchHeld(error.message, error.reason, startedNow ? "running" : op.status, "The operation is claimed but no workflow was started. Inspect it; do not propose a replacement operation.");
+    }
     throw new McpToolError(
       "workflow_start_unconfirmed",
       "The operation is claimed but its workflow could not be confirmed started.",

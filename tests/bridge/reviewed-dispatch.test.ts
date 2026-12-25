@@ -11,6 +11,7 @@ import type { ActionContext, ActionResult } from "@/lib/actions/core";
 import type { DeployWorkflowInput } from "@/lib/workflows/types";
 import { tempDataDir } from "../_support/data-dir";
 import { productSqlClient } from "../_support/product-sql-client";
+import { BackpressureError } from "@/lib/ops/errors";
 
 tempDataDir("zenith-reviewed-dispatch-");
 vi.stubEnv("ZENITH_STORE", "postgres");
@@ -423,6 +424,72 @@ describe("what a reservation does not survive", () => {
     expect(gateway.startDeploy).not.toHaveBeenCalled();
     // The operation nobody will start is closed too, so nobody is asked to approve it.
     expect((await operations()).map((op) => op.status)).toEqual(["cancelled"]);
+  });
+
+  /** A consumer stops between the authorization and the claim; its lease lapses and a second one puts the start off. */
+  async function outlivedConsumer() {
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); await click(); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+    const begin = h.broker.beginExecution.bind(h.broker), go = Promise.withResolvers<void>(), there = Promise.withResolvers<void>();
+    vi.spyOn(h.broker, "beginExecution").mockImplementationOnce(async (...args) => { there.resolve(); await go.promise; return begin(...args); })
+      .mockImplementationOnce(async () => { throw new BackpressureError("maintenance_dispatch_paused", "maintenance", "Dispatch is paused.", 5); });
+    const late = runReviewedDispatch();
+    await there.promise;
+    expect(await only()).toMatchObject({ state: "claimed", startAuthorized: true });
+    await lapse();
+    expect(await runReviewedDispatch()).toMatchObject({ waiting: 1 });
+    expect(await only()).toMatchObject({ state: "held", startAuthorized: false });
+    return async () => { go.resolve(); return late; };
+  }
+
+  it("a consumer that outlived its lease: it cannot start what was cancelled since", async () => {
+    const resume = await outlivedConsumer();
+    const row = await only();
+    // Only the reservation is cancelled; the process stops before it reaches the ledger.
+    await rows("select public.zenith_control_reviewed_deployment($1::jsonb)", [JSON.stringify({ command: "cancel", workspaceId: ws, deploymentId: row.deploymentId, actorId: "editor" })]);
+    await resume();
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
+    expect(await only()).toMatchObject({ state: "cancelled" });
+    expect((await operations()).map((op) => op.status)).toEqual(["cancelled"]);
+    expect((await environment()).active_deployment_id).toBeNull();
+  });
+
+  it("a consumer that outlived its lease: an open reservation starts once, under a new claim", async () => {
+    const resume = await outlivedConsumer();
+    expect(await resume()).toMatchObject({ claimed: 2, dispatched: 1 });
+    expect(await only()).toMatchObject({ state: "dispatched", startAuthorized: true });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows an operation that was found started without its authorization, and frees the environment", async () => {
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); await click(); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+    vi.spyOn(h.broker, "beginExecution").mockImplementationOnce(async () => { throw new BackpressureError("maintenance_dispatch_paused", "maintenance", "Dispatch is paused.", 5); });
+    await runReviewedDispatch();
+    const { operationId } = await only();
+    await request("editor", () => h.broker.beginExecution({ workspaceId: ws, operationId: operationId!, holder: "other", audience: "worker" }));
+    await workerFinishes(operationId!, "failed"); await aged(operationId!); await lapse();
+    expect(await runReviewedDispatch()).toMatchObject({ settled: 1 });
+    expect(await only()).toMatchObject({ state: "settled", outcome: "failed" });
+    expect((await environment()).active_deployment_id).toBeNull();
+  });
+
+  it("a cancellation ends the operation before it frees the environment, and only for someone who may cancel", async () => {
+    h.setEngine(scriptedEngine("reviewed-v1", () => requireApproval(1, "admin")));
+    await click();
+    const row = await only();
+    const { cancelReservation } = await import("@/lib/bridge/reviewed-dispatch");
+    const target = { workspaceId: ws, deploymentId: row.deploymentId };
+    expect(await cancelReservation({ ...target, actorId: "viewer" })).toBe("denied");
+    expect((await operations()).map((op) => op.status)).toEqual(["awaiting_approval"]);
+    const cancel = vi.spyOn(h.broker.deps.store, "cancelOperation").mockImplementationOnce(async () => {
+      expect(await environment()).toMatchObject({ active_deployment_id: row.deploymentId });
+      throw new Error("the ledger is away");
+    });
+    await expect(cancelReservation({ ...target, actorId: "editor" })).rejects.toThrow(/ledger/);
+    expect(await only()).toMatchObject({ state: "held" });
+    cancel.mockRestore();
+    expect(await cancelReservation({ ...target, actorId: "editor" })).toBe("cancelled");
+    expect((await operations()).map((op) => op.status)).toEqual(["cancelled"]);
+    expect((await environment()).active_deployment_id).toBeNull();
   });
 
   it("another workspace: it can neither read, cancel nor approve the reservation", async () => {

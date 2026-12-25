@@ -55,6 +55,8 @@ export interface ReviewedDispatchDeps {
   findOperation(workspaceId: string, idempotencyKey: string): Promise<string | undefined>;
   /** What the durable start intent proves. `never_sent`: no attempt was ever committed, so nothing reached Temporal. */
   startEvidence(workspaceId: string, operationId: string): Promise<{ state: "never_sent" | "unconfirmed" } | { state: "acknowledged"; startedAt?: string }>;
+  /** Take the newest fence for this reservation in the platform store. From then on no earlier consumer can claim its operation. */
+  takeGuard(row: { workspaceId: string; deploymentId: string }): Promise<{ scope: string; fenceToken: number }>;
 }
 const defaults: ReviewedDispatchDeps = {
   async findOperation(workspaceId, idempotencyKey) {
@@ -69,6 +71,14 @@ const defaults: ReviewedDispatchDeps = {
     if (!intent || intent.phase === "prepared") return { state: "never_sent" };
     if (intent.phase !== "acknowledged") return { state: "unconfirmed" };
     return { state: "acknowledged", ...(intent.observed_start_at ? { startedAt: new Date(intent.observed_start_at).toISOString() } : {}) };
+  },
+  async takeGuard({ workspaceId, deploymentId }) {
+    const { platformDb, repos } = await import("@/lib/controlplane/db");
+    const scope = `reviewed-deployment:${deploymentId}`;
+    // One holder name for every consumer: the reservation's lease decides who works on it, and this lease only orders them.
+    const lease = await repos.leases.acquire(await platformDb(), { scope, holder: scope, workspaceId, ttlMs: LEASE_SECONDS * 1000 });
+    if (!lease) throw new Error("The reservation's fence was not granted.");
+    return { scope, fenceToken: lease.fenceToken };
   },
 };
 type G = typeof globalThis & { __zenithReviewedDispatchDeps?: Partial<ReviewedDispatchDeps> };
@@ -96,6 +106,7 @@ async function readOperation(row: ReviewedReservation, operationId: string): Pro
 /** End an operation nobody claimed. True means it can never run. The compare-and-set in the ledger is the proof. */
 async function closeOperation(row: ReviewedReservation, operationId: string, reason: string): Promise<boolean> {
   const { store } = (await bridgeDeps().broker()).deps;
+  if ((await store.getOperation(row.workspaceId, operationId))?.startedAt) return false;
   if (await store.cancelOperation({ workspaceId: row.workspaceId, id: operationId, reason, actor: SYSTEM })) return true;
   const op = await store.getOperation(row.workspaceId, operationId);
   return !op || TERMINAL.has(op.status) && !op.startedAt;
@@ -142,6 +153,10 @@ const ENDED: Partial<Record<OperationStatus, { reason: string; message: string }
 
 /** Record what the operation proves about a deployment that may have started. Never starts anything. */
 async function follow(row: Row, op: OperationRecord | null, acknowledged = false): Promise<ReviewedStep> {
+  if (op?.startedAt && row.state === "claimed") {
+    const adopted = await advance(row, { step: "adopt" });
+    if (adopted !== "started") return adopted;
+  }
   if (!op) {
     if (row.state !== "claimed") return advance(row, { step: "uncertain", reason: "operation_missing", message: "The platform operation of this deployment could not be found. Ask an operator to inspect it.", retrySeconds: RETRY.uncertain });
     return wait(row, "operation_missing", RETRY.approval);
@@ -207,6 +222,8 @@ async function bindOperation(row: Row): Promise<{ op: OperationRecord } | { done
 }
 
 async function dispatchClaimed(row: Row, held: boolean): Promise<ReviewedStep> {
+  // First, so that whatever is read below stays true: a consumer whose lease lapsed can no longer claim the operation.
+  const guard = await deps().takeGuard(row);
   if (row.startAuthorized && row.operationId) {
     // An earlier process got as far as authorizing the start. Only an operation that
     // is still approved proves it never claimed; everything else is read back.
@@ -233,6 +250,7 @@ async function dispatchClaimed(row: Row, held: boolean): Promise<ReviewedStep> {
     if (!ctx || !d) { refusal = ctx ? "target_changed" : "authority_revoked"; return undefined; }
     return beginReservedWorkflow(ctx, d, {
       reservation: reservationIds(row),
+      guard,
       authorize: async () => {
         const verdict = await advanceReviewedDeployment(row, { step: "authorize" });
         if (verdict.outcome === "authorized") return undefined;
@@ -269,9 +287,17 @@ export async function runReviewedDispatch(options: { limit?: number; deploymentI
   if (!isPostgres()) return result;
   const held = cloudDispatchBlock() !== undefined;
   // One at a time, so a lease covers one deployment's work and not a queue in front of it.
+  let again: string | undefined;
+  const lost = new Set<string>();
   for (let taken = 0; taken < (options.limit ?? 10); taken++) {
-    const [row] = await claimReviewedDeployments({ holder: `reviewed:${randomUUID()}`, dispatch: !held, limit: 1, leaseSeconds: LEASE_SECONDS, ...(options.deploymentId ? { deploymentId: options.deploymentId } : {}) });
-    if (!row) break;
+    const wanted = again ?? options.deploymentId;
+    const [row] = await claimReviewedDeployments({ holder: `reviewed:${randomUUID()}`, dispatch: !held, limit: 1, leaseSeconds: LEASE_SECONDS, ...(wanted ? { deploymentId: wanted } : {}) });
+    if (!row) {
+      if (!again || options.deploymentId) break;
+      again = undefined;
+      continue;
+    }
+    again = undefined;
     result.claimed++;
     let step: ReviewedStep;
     try {
@@ -284,7 +310,9 @@ export async function runReviewedDispatch(options: { limit?: number; deploymentI
     }
     if (step === "dispatched" || step === "settled" || step === "released" || step === "uncertain" || step === "waiting" || step === "failed") result[step]++;
     else if (step === "cancelled") result.released++;
-    if (options.deploymentId) break;
+    // This process outlived its lease. What the next consumer put off may be possible now, so look once more with a new claim.
+    if (step === "lost" && !lost.has(row.deploymentId)) { lost.add(row.deploymentId); again = row.deploymentId; }
+    else if (options.deploymentId) break;
   }
   if (!options.deploymentId) result.closed = await closeLeftovers().catch(() => 0);
   return result;
@@ -303,19 +331,25 @@ async function closeLeftovers(): Promise<number> {
 }
 
 /**
- * Cancel one reservation. Before a start is authorized the reservation itself
- * decides; after that, only an operation that nobody claimed can still be ended.
+ * Cancel one reservation. A bound operation is ended first, by a compare-and-set
+ * that fails once anybody claimed it; only then is the environment given back.
  */
 export async function cancelReservation(target: { workspaceId: string; deploymentId: string; actorId: string }): Promise<"cancelled" | "running" | "finished" | "denied"> {
-  const first = await controlReviewedDeployment(target, { command: "cancel" });
-  const row = first.operationId ? (await readReviewedDeployments({ workspaceId: target.workspaceId, deploymentId: target.deploymentId, limit: 1 })).reservations[0] : undefined;
-  if (first.outcome === "cancelled") {
-    // Best effort: `closeLeftovers` repeats it.
-    if (row?.operationId) await closeOperation(row, row.operationId, "Cancelled from deployment controls.").catch(() => false);
-    return "cancelled";
+  // Twice, because a consumer can bind the operation between the check and the cancellation.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const may = await controlReviewedDeployment(target, { command: "cancel", check: true });
+    if (may.outcome === "finished") return "finished";
+    if (may.outcome === "started") return "running";
+    if (may.outcome !== "allowed") return "denied";
+    if (may.operationId) {
+      const row = (await readReviewedDeployments({ workspaceId: target.workspaceId, deploymentId: target.deploymentId, limit: 1 })).reservations[0];
+      if (!row || !(await closeOperation(row, may.operationId, "Cancelled from deployment controls."))) return "running";
+    }
+    const done = await controlReviewedDeployment(target, { command: "cancel", ...(may.operationId ? { operationSettled: true } : {}) });
+    if (done.outcome === "cancelled") return "cancelled";
+    // A consumer saw the ended operation first and recorded the cancellation itself.
+    if (done.outcome === "finished") return done.state === "cancelled" ? "cancelled" : "finished";
+    if (done.outcome !== "started") return "denied";
   }
-  if (first.outcome === "finished") return "finished";
-  if (first.outcome !== "started") return "denied";
-  if (first.state !== "claimed" || !row?.operationId || !(await closeOperation(row, row.operationId, "Cancelled from deployment controls."))) return "running";
-  return (await controlReviewedDeployment(target, { command: "cancel", operationSettled: true })).outcome === "cancelled" ? "cancelled" : "running";
+  return "running";
 }

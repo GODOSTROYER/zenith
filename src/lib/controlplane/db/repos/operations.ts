@@ -434,6 +434,8 @@ export interface ClaimInput {
   leaseMs?: number;
   /** the environment lease this execution runs under; asserted live in the same transaction */
   lease?: { scope: string; fenceToken: number };
+  /** a second lease that decides who may claim, asserted live in the same transaction and not recorded on the operation */
+  guard?: { scope: string; fenceToken: number };
   /** when given, the approval(s) must have been granted under exactly this policy bundle */
   expectedPolicyVersion?: string;
 }
@@ -456,9 +458,11 @@ export async function claimForExecution(sql: Sql, input: ClaimInput): Promise<Op
   const holder = requireText("holder", input.holder);
   const leaseMs = boundedMs("leaseMs", input.leaseMs ?? 60_000, 1000, 24 * 60 * 60 * 1000);
   const lease = input.lease ? { scope: input.lease.scope, fenceToken: input.lease.fenceToken } : undefined;
+  const guard = input.guard ? { scope: input.guard.scope, fenceToken: input.guard.fenceToken } : undefined;
   const expectedPolicyVersion = input.expectedPolicyVersion;
 
   return sql.tx(async (tx) => {
+    if (guard) await assertFence(tx, guard.scope, guard.fenceToken);
     // Live fence first: all fenced writers retain the same lock order. A stale fence takes failure priority.
     if (lease) await assertFence(tx, lease.scope, lease.fenceToken);
     const locked = await tx.query<OperationRow & { is_expired: boolean; is_stale: boolean }>(

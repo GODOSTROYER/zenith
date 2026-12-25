@@ -78,6 +78,8 @@ async function approveReservation(ctx: ActionContext, d: Deployment): Promise<Ac
  */
 export interface StartRecord {
   readonly reservation?: DeploymentReservation;
+  /** The consumer's fence in the platform store. The ledger claims the operation only while it is the newest one. */
+  readonly guard?: { scope: string; fenceToken: number };
   /** The last durable check, after admission and before the claim. A returned reason refuses the start; nothing was claimed. */
   authorize?(): Promise<string | undefined>;
   started(d: Deployment): void;
@@ -150,7 +152,7 @@ async function start(ctx: ActionContext, d: Deployment, record: StartRecord = pr
     const refusal = await record.authorize?.();
     if (refusal) return { ok: false, summary: "Workflow was not started.", error: refusal, data: deploymentData(d, op) };
     // Never return, log or save the compact grant.
-    await broker.beginExecution({ workspaceId: ctx.workspaceId, operationId: d.operationId, holder: `workflow:${d.operationId}`, audience: "worker", leaseMs: 5 * 60_000 });
+    await broker.beginExecution({ workspaceId: ctx.workspaceId, operationId: d.operationId, holder: `workflow:${d.operationId}`, audience: "worker", leaseMs: 5 * 60_000, ...(record.guard ? { guard: record.guard } : {}) });
     claimed = true;
     startAttempted = true;
     await (record.reservation ? deps.workflows.startDeploy(input, record.reservation) : deps.workflows.startDeploy(input));

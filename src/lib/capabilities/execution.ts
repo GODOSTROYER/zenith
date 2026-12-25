@@ -62,6 +62,8 @@ export interface BeginExecutionInput {
   audience: string;
   /** the environment lease this execution runs under; its fence token is carried in the grant */
   lease?: { scope: string; fenceToken: number };
+  /** a lease the caller must still hold for the claim to happen (`lease_lost` otherwise). It is not carried in the grant. */
+  guard?: { scope: string; fenceToken: number };
   /** the plan the executor regenerated right before apply; compared with the approved one */
   plan?: NormalizedPlan;
   /** execution heartbeat window (default 60 s) */
@@ -240,6 +242,7 @@ export async function beginExecution(deps: BrokerDeps, input: BeginExecutionInpu
       holder: input.holder,
       leaseMs: input.leaseMs,
       lease: input.lease,
+      ...(input.guard ? { guard: input.guard } : {}),
     });
   } catch (error) {
     if (isBrokerError(error) && error.code === "invalid_state") {

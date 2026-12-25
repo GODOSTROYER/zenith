@@ -178,6 +178,7 @@ export async function claimReviewedDeployments(options: ClaimOptions): Promise<C
 export type AdvanceStep =
   | { step: "bind"; operationId: string; steps?: unknown[] }
   | { step: "authorize" }
+  | { step: "adopt" }
   | { step: "dispatched"; startedAt?: string; retrySeconds?: number }
   | { step: "uncertain"; reason: string; message?: string; retrySeconds?: number }
   | { step: "wait"; reason?: string; retrySeconds?: number; notStarted?: boolean }
@@ -194,12 +195,12 @@ export async function advanceReviewedDeployment(row: Pick<ClaimedReservation, "d
 }
 
 export type ControlCommand =
-  | { command: "cancel"; operationSettled?: boolean }
+  | { command: "cancel"; operationSettled?: boolean; check?: boolean }
   | { command: "approve" }
   | { command: "operation_closed" }
   | { command: "operator_release"; note: string };
 const Controlled = z.object({
-  outcome: z.enum(["denied", "not_found", "finished", "started", "cancelled", "approved", "separation_required", "refused", "released", "recorded"]),
+  outcome: z.enum(["denied", "not_found", "finished", "started", "allowed", "cancelled", "approved", "separation_required", "refused", "released", "recorded"]),
   state: State.nullish(), result: z.string().nullish(), reason: z.string().nullish(), operationId: Id.nullish(),
 });
 export type ControlResult = z.infer<typeof Controlled>;

@@ -17,7 +17,9 @@
 -- * Nothing may start before `authorize`, which re-reads the requester, the
 --   connection, the target and the approval under row locks. Before it, the row
 --   can be cancelled in one statement and the environment is free again. After
---   it, only the authoritative platform operation decides.
+--   it, only the authoritative platform operation decides. Each consumer also
+--   takes a newer fence in the platform store, which the operation's claim
+--   checks, so an authorization is only ever withdrawn once nobody can use it.
 -- * Quotas are counted inside the reservation transaction, behind one lock on
 --   the limits row, so two reservations cannot both take the last slot.
 -- * Every terminal row says why, and frees the environment in the same
@@ -569,6 +571,13 @@ begin
     perform public.zenith_mark_reviewed_deployment(o, 'planning');
     return jsonb_build_object('outcome', 'authorized');
 
+  elsif step = 'adopt' then
+    -- The operation was found started without this reservation's authorization.
+    -- Record it, so the outcome can be followed and the environment freed.
+    if o.state <> 'claimed' or o.operation_id is null then return jsonb_build_object('outcome', 'refused', 'reason', 'not_ready'); end if;
+    update public.reviewed_deployment_outbox set start_authorized_at = coalesce(start_authorized_at, moment), updated_at = moment where deployment_id = o.deployment_id;
+    return jsonb_build_object('outcome', 'authorized');
+
   elsif step = 'dispatched' then
     if o.operation_id is null or o.start_authorized_at is null then return jsonb_build_object('outcome', 'refused', 'reason', 'not_authorized'); end if;
     update public.reviewed_deployment_outbox
@@ -699,6 +708,10 @@ begin
   end if;
 
   if command = 'cancel' then
+    -- `check`: may this person cancel it, and is it early enough? Changes nothing.
+    if coalesce((p_request->>'check')::boolean, false) then
+      return jsonb_build_object('outcome', case when o.state in ('held', 'claimed') then 'allowed' else 'started' end, 'state', o.state, 'operationId', o.operation_id);
+    end if;
     -- `operationSettled`: the caller cancelled the platform operation before anyone
     -- claimed it, which is proof that the authorized start can no longer happen.
     if o.state in ('held', 'claimed') and (o.start_authorized_at is null or coalesce((p_request->>'operationSettled')::boolean, false)) then

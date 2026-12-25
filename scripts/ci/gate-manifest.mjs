@@ -6297,7 +6297,7 @@ export const GATE_LANES = {
     tools: { node: "22.23.3", opa: "1.19.1" },
   },
   tofu: {
-    files: ["tests/tofu", "tests/providers/aws/drivers", "tests/providers/aws/identity", "tests/providers/gcp", "tests/providers/azure", "tests/providers/oci", "tests/execution/compile-refs-providers.test.ts", "tests/execution/journey.test.ts", "tests/security/tofu-secrets.test.ts", "tests/security/tofu-runner-env.test.ts", "tests/security/tofu-workspace-injection.test.ts"],
+    files: ["tests/tofu", "tests/providers/aws/drivers", "tests/providers/aws/identity", "tests/providers/gcp", "tests/providers/azure", "tests/providers/oci", "tests/execution/compile-refs-providers.test.ts", "tests/execution/journey.test.ts", "tests/security/tofu-secrets.test.ts", "tests/security/tofu-runner-env.test.ts", "tests/security/tofu-workspace-injection.test.ts", "tests/env-lifetime/spend-stop-policy.test.ts"],
     env: { ZENITH_TEST_TOFU_NETWORK: "1" }, report: ".data-ci-lane/tofu-lane.json",
     prerequisites: ["Node 22.23.3", "npm ci --ignore-scripts", "OpenTofu 1.12.5 at ZENITH_TOFU_BIN", "Provider registry network access and committed lockfiles", "Writable plugin cache at ZENITH_TOFU_PLUGIN_CACHE"],
     tools: { node: "22.23.3", tofu: "1.12.5" },

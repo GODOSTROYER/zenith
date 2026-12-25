@@ -8,6 +8,7 @@
  */
 import type { DriverContext } from "@/lib/drivers/types";
 import type { ResourceGraph, ResourceNode } from "@/lib/resources/types";
+import type { RestoreFacts, RestoreTarget } from "./rollback-decision";
 
 /** One environment variable a release reads from a secret store, pinned to the version its tasks started with. */
 export interface SecretPin {
@@ -35,6 +36,8 @@ export interface EffectiveRelease {
   containerPorts: number[];
   environmentKeys: string[];
   secrets: SecretPin[];
+  /** the HTTPS hostnames routed to the service when it was verified; empty for a service without one */
+  hosts?: string[];
   observedAt: string;
 }
 
@@ -71,6 +74,8 @@ export interface HostProofInput {
   host: string;
   /** the path requested over HTTPS (the health path of the route) */
   path: string;
+  /** false when `path` is not a declared health path, so a 4xx there says nothing; default true */
+  healthPath?: boolean;
   /** the path of the published URL; it must reach the same target group */
   urlPath: string;
   approvedDigest: string;
@@ -95,6 +100,18 @@ export const PROOF_STATEMENT =
 
 export interface ServingProofPort {
   proveServing(ctx: DriverContext, input: HostProofInput): Promise<HostProof>;
+}
+
+/** An adapter that can put a recorded release back exactly. `supported` answers per provider. */
+export interface ReleaseRestorePort {
+  supported(ctx: DriverContext): boolean;
+  readFacts(ctx: DriverContext, service: ResourceNode, input: { imageUri: string; release: EffectiveRelease }): Promise<RestoreFacts>;
+  restore(ctx: DriverContext, service: ResourceNode, target: RestoreTarget): Promise<{ detail?: string }>;
+}
+
+export function restorePortOf(workloads: unknown): ReleaseRestorePort | undefined {
+  const r = (workloads as { restore?: Partial<ReleaseRestorePort> } | undefined)?.restore;
+  return typeof r?.supported === "function" && typeof r.readFacts === "function" && typeof r.restore === "function" ? (r as ReleaseRestorePort) : undefined;
 }
 
 /** Narrow a workloads adapter to one that can prove a hostname; adapters without it stay unproven. */

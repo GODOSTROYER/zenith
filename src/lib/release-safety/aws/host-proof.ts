@@ -211,6 +211,7 @@ async function proveOnce(ctx: AwsEvidenceContext, input: HostProofInput, opts: H
     path: input.path,
     loadBalancerAddresses: await loadBalancerAddresses(before.complete.loadBalancerName, opts),
     certificateSerials: before.complete.certificateSerials,
+    healthPath: input.healthPath,
     knownResponseDigest: opts.knownResponseDigest?.(input),
   });
   const links = [...before.links, link];

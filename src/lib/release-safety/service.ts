@@ -72,6 +72,8 @@ export interface BeginInput {
   progressive?: ProgressiveSupport;
   /** the signed-provenance admission for a built image (see `ProvenanceSubject.builtAdmission`) */
   builtAdmission?: ProvenanceSubject["builtAdmission"];
+  /** rollback only: the exact recorded release being restored; default is the newest one that served this digest */
+  restoresRunId?: string;
   actor?: string;
 }
 
@@ -214,7 +216,8 @@ export class ReleaseSafetyService {
           await this.advance(run, "refused", { reason: scrub(safety.reason ?? "unsafe") }, "code rollback refused", actor);
           throw new ReleaseSafetyError("rollback_unsafe", safety.reason ?? "This code rollback is unsafe.");
         }
-        if (safety.restoresRunId && run.restoresRunId !== safety.restoresRunId) run = await this.advance(run, run.state, { restoresRunId: safety.restoresRunId }, "rollback target recorded", actor);
+        const restores = input.restoresRunId ?? safety.restoresRunId;
+        if (restores && run.restoresRunId !== restores) run = await this.advance(run, run.state, { restoresRunId: restores }, "rollback target recorded", actor);
       }
       run = await this.gateMigration(run, actor);
     }

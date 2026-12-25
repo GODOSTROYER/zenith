@@ -22,8 +22,12 @@
  *   and cron are covered by verifyInfrastructure).
  *   A response below 400 passes; 4xx/5xx and an unreachable host fail; a probe the
  *   safety rules refused is `unknown` (it says nothing about the app).
- *   Reachability does not say WHICH revision answered, so it never publishes a URL,
- *   under any profile: the address is recorded as diagnostic text.
+ *   Reachability does not say WHICH revision answered, so on its own it never publishes
+ *   a URL, under any profile: the address is recorded as diagnostic text. After a release,
+ *   each host that answered is then tied to the released image digest through provider
+ *   evidence (`proveRelease`). Only a proven URL is published; a contradicted one fails
+ *   the step and one that could not be established is `unknown`. A provider with no way
+ *   to establish it keeps the reachability result and publishes nothing.
  *
  * observeEnvironment — observe + runtime for every non-external node, persist,
  *   `computeDriftV2` with each driver's `expectedAttributes`, save the report,
@@ -53,6 +57,7 @@ import { requireExecutable } from "./desired";
 import { StepFailedError } from "./errors";
 import { buildDesiredState } from "./graph";
 import { withKeepAlive } from "./keepalive";
+import { PROOF_STATEMENT, proveRelease } from "./release-safety";
 import { collectState, persistState, storedResources, type NodeState } from "./observe";
 import { awsBootstrapContextForConnection } from "@/lib/credentials/aws/naming";
 import type { ObservabilityFactory, ProbeResult } from "./ports";
@@ -331,9 +336,11 @@ export function createVerifyActivities(rt: Runtime): VerifyActivities {
         return { status: "unknown", checks: 0, failed: 0, ...(evidence ? { evidenceId: evidence.id } : {}) };
       }
       const allowed = new Set(targets.map((t) => t.host));
-      const probes = await withKeepAlive(rt, { detail: "verify application", operation: { workspaceId: ec.workspaceId, operationId: ec.op.id } }, (signal) =>
-        mapLimit(probeable, rt.limits.concurrency, (target) => probeWithRetry(rt, target, allowed, signal).then((r) => ({ target, ...r })))
-      );
+      const { probes, proofs } = await withKeepAlive(rt, { detail: "verify application", operation: { workspaceId: ec.workspaceId, operationId: ec.op.id } }, async (signal) => {
+        const probes = await mapLimit(probeable, rt.limits.concurrency, (target) => probeWithRetry(rt, target, allowed, signal).then((r) => ({ target, ...r })));
+        const answered = new Set(probes.filter((p) => probeOk(p.result)).map((p) => p.target.host));
+        return { probes, proofs: await proveRelease(rt, ec, desired.graph!, answered, signal) };
+      });
       let failed = 0;
       let unknown = 0;
       const rows = probes.map(({ target, result, attempts }) => {
@@ -357,34 +364,40 @@ export function createVerifyActivities(rt: Runtime): VerifyActivities {
           ...(result.reason ? { reason: safeText(result.reason, 200) } : {}),
         };
       });
-      // This observes an HTTPS response to a health path, not which workload revision made it.
-      // Keep the intended identity attached for audit; no consumer may use it as served identity.
+      // A route below which nothing is declared to answer is listed as unverified; it fails or holds up nothing.
+      const undetermined = proofs.filter((p) => p.result === "unknown" && (p.primary || p.code !== "no_declared_response"));
+      failed += proofs.filter((p) => p.result === "contradicted").length;
+      unknown += undetermined.length;
+      const allProven = proofs.length > 0 && proofs.every((p) => p.result === "proven") && new Set(proofs.map((p) => p.host)).size === probes.length;
+      // A probe observes an HTTPS response to a health path, not which workload revision made it; the intended
+      // identity is attached for audit and is not served identity. Only a `proven` entry of `proofs` is.
       const body = {
-        scope: "https-reachability-only",
+        scope: allProven ? "revision-proven" : "https-reachability-only",
         ...identity,
         checks: probes.length, failed, unknown, hosts: rows, skipped, unverifiedServices,
+        ...(proofs.length > 0 ? { statement: PROOF_STATEMENT, proofs: proofs.slice(0, MAX_LISTED) } : {}),
       };
-      const evidence = await rt.evidence(ec.scope, { kind: "http_probe", digest: digest(body), summary: body, simulated: false, key: `app:${digest(rows.map((r) => [r.host, r.status, r.outcome])).slice(0, 16)}` }, { critical: false });
+      const evidence = await rt.evidence(ec.scope, { kind: "http_probe", digest: digest(body), summary: body, simulated: false, key: `app:${digest([rows.map((r) => [r.host, r.status, r.outcome]), proofs.map((p) => [p.url, p.result, p.code])]).slice(0, 16)}` }, { critical: false });
 
-      const passed = rows.filter((r) => r.result === "passed");
-      if (ec.deploymentId && passed.length > 0) {
-        const outputs: Output[] = passed.map((r) => ({
-          key: `url:${r.host}`,
-          label: `Reported HTTPS address (revision unverified): ${r.host}`,
-          value: `https://${r.host}/`,
+      const status: VerifyStepResult["status"] = failed > 0 ? "failed" : unknown > 0 || unverifiedServices.some((s) => s.reason === "no_https_route") ? "unknown" : "passed";
+      // Without stored evidence there is nothing to show for the claim, so no URL is published then.
+      const proven = evidence ? proofs.filter((p) => p.result === "proven") : [];
+      const provenHosts = new Set(proven.map((p) => p.host));
+      if (ec.deploymentId) {
+        const outputs: Output[] = [
+          ...proven.map((p): Output => ({ key: p.primary ? `url:${p.host}` : `url:${p.url.slice("https://".length)}`, label: `Verified address: ${p.url.slice("https://".length).replace(/\/$/, "")}`, value: p.url, kind: "url", targetId: `dns_record/${p.host}`, simulated: false })),
           // URL outputs are opened as links, which claims this revision is live. Reachability is diagnostic text.
-          kind: "text",
-          targetId: `dns_record/${r.host}`,
-          simulated: false,
-        }));
-        await rt.d.product.recordOutputs({ workspaceId: ec.workspaceId, environmentId: ec.environmentId, deploymentId: ec.deploymentId, outputs }).catch((err) => rt.log("warn", "could not record outputs", { error: errorText(err) }));
+          ...rows.filter((r) => r.result === "passed" && !provenHosts.has(r.host)).map((r): Output => ({ key: `url:${r.host}`, label: `Reported HTTPS address (revision unverified): ${r.host}`, value: `https://${r.host}/`, kind: "text", targetId: `dns_record/${r.host}`, simulated: false })),
+        ];
+        if (outputs.length > 0) await rt.d.product.recordOutputs({ workspaceId: ec.workspaceId, environmentId: ec.environmentId, deploymentId: ec.deploymentId, outputs }).catch((err) => rt.log("warn", "could not record outputs", { error: errorText(err) }));
       }
-      const publicUnverified = unverifiedServices.some((s) => s.reason === "no_https_route");
-      // No `url`: the workflow displays it as the result, and these checks establish only reachability.
+      // The workflow displays `url` as the result, so it is given only when the whole step passed.
+      const url = status === "passed" ? (proven.find((p) => p.primary) ?? proven[0])?.url : undefined;
       return {
-        status: failed > 0 ? "failed" : unknown > 0 || publicUnverified ? "unknown" : "passed",
+        status,
         checks: probes.length,
         failed,
+        ...(url ? { url } : {}),
         ...(evidence ? { evidenceId: evidence.id } : {}),
       } satisfies VerifyStepResult;
     },

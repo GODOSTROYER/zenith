@@ -67,10 +67,19 @@ function evidenceForPrior() {
     provenance: { level: "pinned_digest" },
     migration: { class: "none", status: "none", findings: [] },
     rollout: { strategy: "rolling", steps: [100], percent: 100, bakeSec: 0 },
-    readback: { status: "verified", observedDigest: imageDigest, at: noted },
+    readback: { status: "verified", observedDigest: imageDigest, at: noted, effective: {
+      format: "zenith.effective-release.v1", provider: "aws", serviceAddress: "container_service/web", imageDigest,
+      taskDefinitionArn: "arn:aws:ecs:us-east-1:123456789012:task-definition/web:1", configurationDigest: "9".repeat(64), containerName: "web", containerPorts: [3000], environmentKeys: [],
+      secrets: [{ env: "DATABASE_URL", secretArn: "arn:aws:secretsmanager:us-east-1:123456789012:secret:db-AbCdEf", versionId: "11111111-1111-4111-8111-111111111111" }],
+      hosts: ["app.example.test"], observedAt: noted,
+    } },
     version: 1, createdAt: start, updatedAt: end,
   };
-  return { workspaceId: WS, previous, revision, operation, reviewed, applyEvidence: [apply], releases: [release] };
+  const proof: EvidenceRecord = {
+    id: "probe", kind: "http_probe", workspaceId: WS, operationId: OP, createdAt: "2026-12-17T12:01:30.000Z", simulated: false, digest: "8".repeat(64),
+    summary: { proofs: [{ service: "container_service/web", host: "app.example.test", releaseRunId: "release", imageDigest, result: "proven", proof: { verdict: "proven", servedDigest: imageDigest } }] },
+  };
+  return { workspaceId: WS, previous, revision, operation, reviewed, applyEvidence: [apply], releases: [release], probeEvidence: [proof] };
 }
 
 describe("previous successful workflow identity", () => {
@@ -115,7 +124,8 @@ describe("durable rollback baseline evidence", () => {
   it("matches recorded revision + previous execution + applied configuration + image readback; no serving or rollback grant", () => {
     const input = evidenceForPrior();
     const result = verifyRollbackBaseline(input);
-    expect(result).toEqual({ state: "recorded", revisionNumber: 1, imageDigest, appliedPlanConfigurationDigest: configuration, baselineDigest: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect(result).toEqual({ state: "recorded", revisionNumber: 1, imageDigest, appliedPlanConfigurationDigest: configuration, runtimeConfigurationDigest: "9".repeat(64), pinnedSecretVersions: 1, provenHosts: ["app.example.test"], provenAt: "2026-12-17T12:01:30.000Z", baselineDigest: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect(JSON.stringify(result)).not.toMatch(/arn:|11111111-1111/); // no secret reference leaves this read
     expect(verifyRollbackBaseline(structuredClone(input))).toEqual(result);
     expect(Object.keys(result)).not.toContain("href");
     expect(Object.keys(result)).not.toContain("rollbackAllowed");
@@ -183,6 +193,30 @@ describe("durable rollback baseline evidence", () => {
     const [release] = fixture.releases;
     release.readback = { ...release.readback!, at: "2026-12-17T12:00:55.000Z" };
     expect(verifyRollbackBaseline(fixture)).toEqual({ state: "held", reason: "image_unverified" });
+  });
+  it("holds when the running configuration or a secret version was not recorded", () => {
+    const fixture = evidenceForPrior();
+    const [release] = fixture.releases;
+    const { effective, ...bare } = release.readback!;
+    for (const [readback, missing] of [
+      [bare, "runtime_configuration"],
+      [{ ...bare, effective: { ...effective!, imageDigest: `sha256:${"f".repeat(64)}` } }, "runtime_configuration"],
+      [{ ...bare, effective: { ...effective!, secrets: [{ ...effective!.secrets[0], versionId: undefined, unpinned: "changed_since_start" as const }] } }, "secret_versions"],
+    ] as const) expect(verifyRollbackBaseline({ ...fixture, releases: [{ ...release, readback }] })).toEqual({ state: "held", reason: "configuration_unverified", missing });
+  });
+  it("holds unless this release was proven to serve its hostname after it was read back", () => {
+    const fixture = evidenceForPrior();
+    const [probe] = fixture.probeEvidence;
+    const [entry] = probe.summary.proofs as Record<string, unknown>[];
+    for (const probeEvidence of [
+      [],
+      [{ ...probe, simulated: true }],
+      [{ ...probe, operationId: "other" }],
+      [{ ...probe, createdAt: start }],
+      [{ ...probe, summary: { scope: "https-reachability-only", hosts: [{ result: "passed" }] } }],
+      [{ ...probe, summary: { proofs: [{ ...entry, result: "unknown" }] } }],
+      [{ ...probe, summary: { proofs: [{ ...entry, releaseRunId: "other" }] } }],
+    ]) expect(verifyRollbackBaseline({ ...fixture, probeEvidence })).toEqual({ state: "held", reason: "image_unverified", missing: "hostname_proof" });
   });
   it("does not infer image completeness for a two-service manifest", () => {
     const fixture = evidenceForPrior();

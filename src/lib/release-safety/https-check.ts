@@ -109,6 +109,8 @@ export interface HttpsExpectation {
   loadBalancerAddresses: ReadonlySet<string>;
   /** serial numbers of the certificates attached to the listener */
   certificateSerials: ReadonlySet<string>;
+  /** the path is one the application declares healthy, so an error there contradicts it; default true */
+  healthPath?: boolean;
   /** Extra evidence only: a different body withdraws the proof, a matching one never grants it. */
   knownResponseDigest?: string;
 }
@@ -140,6 +142,8 @@ export function judgeHttps(seen: HttpsObservation, want: HttpsExpectation): { li
     }
     if (target?.protocol !== "https:" || target.host !== want.host) return { https, link: link("contradicted", "redirects_elsewhere", "The response redirects away from this hostname or off HTTPS.") };
     https.redirect = "same_host";
+  } else if (status >= 400 && status < 500 && want.healthPath === false) {
+    return { https, link: link("unproven", "no_declared_response", `The route has no health path below it, and its prefix answered ${status}.`) };
   } else if (status < 200 || status >= 300) return { https, link: link("contradicted", "error_status", `The response status was ${status}.`) };
   if (https.knownResponse === "different") return { https, link: link("unproven", "unexpected_response", "The response is not the configured known response.") };
   return { https, link: link("proven", "answered", `The load balancer answered with status ${status} and the listener's certificate.`) };

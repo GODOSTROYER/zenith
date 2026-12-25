@@ -71,5 +71,5 @@ export async function publishBuildOutput(op: ManagedOperation, input: { buildId:
         return { imageUri: `${t.workloadAccountId}.dkr.ecr.${t.region}.amazonaws.com/${repositoryName}@${image.digest}`, digest: image.digest, user: image.user, bytes };
       } finally { await file.close(); }
     } finally { await rm(dir, { recursive: true, force: true }); }
-  });
+  }, { buildId: input.buildId });
 }

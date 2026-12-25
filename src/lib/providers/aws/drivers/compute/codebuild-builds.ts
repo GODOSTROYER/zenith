@@ -41,7 +41,7 @@ import type { DriverContext } from "@/lib/drivers/types";
 import type { ResourceNode } from "@/lib/resources/types";
 import { hash6 } from "@/lib/providers/aws/drivers/shared";
 import { OperationRefused, assertNodeTags, lowerTagMap, sleep } from "./support/sdk";
-import { sourcePrefixFor, loadProject, sourceBucketOf, dockerBuildspec } from "./codebuild-project";
+import { sourcePrefixFor, loadProject, sourceBucketOf, dockerBuildspec, staticBuildspec } from "./codebuild-project";
 import { contextDirFromBuildspec, hostsFromBuildspec } from "./codebuild-isolation";
 import { allowlistDigest, BUILD_ISOLATION_PROFILES, type BuildAttestation } from "@/lib/execution/build-isolation";
 
@@ -260,7 +260,7 @@ export function awsBuildAttestation(build: Build): BuildAttestation {
   const profile = BUILD_ISOLATION_PROFILES.aws;
   const spec = build.source?.buildspec;
   const hosts = hostsFromBuildspec(spec);
-  const guarded = hosts !== undefined && spec !== undefined && spec.trimEnd() === dockerBuildspec(hosts, contextDirFromBuildspec(spec)).trimEnd();
+  const guarded = hosts !== undefined && spec !== undefined && [dockerBuildspec(hosts, contextDirFromBuildspec(spec)), staticBuildspec(hosts)].some((generated) => spec.trimEnd() === generated.trimEnd());
   const role = build.serviceRole ?? "";
   const dedicated = !!profile.identityPattern && profile.identityPattern.test(role);
   return {

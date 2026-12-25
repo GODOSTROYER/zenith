@@ -21,8 +21,8 @@ Zenith Managed AWS: a workspace without an AWS account deploys into one Zenith o
 | Bindings and host claims, including races | PGlite and PostgreSQL 16 |
 | Link signatures | The worked example in the S3 documentation |
 | Hostile build output is refused | `build.test.ts`, 32 malformed archives |
-| Builder in a container | CONTAINER_RESULT |
-| Infrastructure code | TOFU_RESULT |
+| Builder in a container | `tests/managed-aws/container/run.sh`, Docker, unprivileged, internal network: a normal build whose output the publisher's reader accepts; metadata addresses refused through the proxy and directly; an endless build ended by its own timer, and another by an outside stop. Failed builds left no output. Docker, not Fargate |
+| Infrastructure code | `tofu fmt -check` and `tofu validate` (OpenTofu 1.10, AWS provider 6.75.0); Go tests of builder and proxy. Never planned or applied |
 
 ## Only a live run can prove
 

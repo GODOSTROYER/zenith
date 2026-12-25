@@ -4,6 +4,8 @@
  * say exactly where it stands. "Reserved" is never reported as "deploying".
  */
 import type { ActionContext, ActionResult } from "@/lib/actions/core";
+import type { AwsBetaTarget } from "@/lib/beta/aws-target";
+import { bridgeDeps } from "@/lib/bridge/deps";
 import { awsPrivateBetaEnabled, cloudDispatchBlock } from "@/lib/beta/profile";
 import type { ReviewedDeployHoldReceipt, ReviewedDeploymentQuota, ReviewedReservation } from "@/lib/db/pg/reviewed-deployment";
 import { isPostgres, q } from "@/lib/db/store";
@@ -12,6 +14,18 @@ import type { Environment } from "@/lib/domain/types";
 /** True when a deployment to this environment must hold a durable reservation, and this store can give it one. */
 export const reservesDeployments = (env: Environment): boolean =>
   awsPrivateBetaEnabled() && isPostgres() && q.connection(env.connectionId)?.provider === "aws";
+
+/** The exact AWS account, region and connection this review is for, or why there is none. Unreadable means none. */
+export async function reviewedTarget(ctx: ActionContext, env: Environment): Promise<{ ok: true; target: Readonly<AwsBetaTarget> } | { ok: false; error: string }> {
+  const connectionId = q.connection(env.connectionId)?.platformConnectionId;
+  if (!connectionId) return { ok: false, error: `${env.name} is not linked to a verified AWS connection. Check the connection, then review the change again.` };
+  try {
+    const checked = await bridgeDeps().releaseTarget.review({ workspaceId: ctx.workspaceId, projectId: env.projectId, environmentId: env.id, connectionId, region: env.region });
+    return checked.ok ? { ok: true, target: checked.reviewed } : { ok: false, error: checked.message };
+  } catch {
+    return { ok: false, error: "The AWS target could not be checked. Try again shortly." };
+  }
+}
 
 /** One line for the review card while cloud dispatch is off. */
 export const heldNotice = (): string | undefined =>

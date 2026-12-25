@@ -21,7 +21,8 @@ export type ExecutionRoute =
   | { kind: "engine" }
   | { kind: "unlinked" }
   | { kind: "not_ready"; readiness: ExecutionReadiness }
-  | { kind: "unverified" }
+  /** `detail`: what the stored checks say, in words for the person */
+  | { kind: "unverified"; detail?: string }
   | { kind: "workflow"; provider: RealProvider; readiness: ExecutionReadiness; connection: CloudConnection };
 
 export async function executionRoute(env: Environment): Promise<ExecutionRoute> {
@@ -41,6 +42,10 @@ export async function executionRoute(env: Environment): Promise<ExecutionRoute> 
   try {
     const platform = await deps.platformConnection(conn.workspaceId, conn.platformConnectionId);
     if (platform?.status !== "verified") return { kind: "unverified" };
+    if (provider === "aws") {
+      const allowed = await deps.awsReadiness({ workspaceId: conn.workspaceId, connectionId: conn.platformConnectionId, environmentId: env.id });
+      if (!allowed.ok) return { kind: "unverified", detail: allowed.message };
+    }
   } catch {
     return { kind: "unverified" };
   }

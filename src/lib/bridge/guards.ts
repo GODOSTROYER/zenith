@@ -21,7 +21,7 @@ export async function providerBlock(env: Environment, route?: ExecutionRoute): P
   if (route.kind === "engine" && (!provider || provider.availability === "available")) return undefined;
   const displayName = provider?.displayName ?? providerId;
   const fix = route.kind === "unlinked" ? " Connect this account keylessly with connection.createAws."
-    : route.kind === "unverified" ? " Run connection.verifyAws before deploying."
+    : route.kind === "unverified" ? `${route.detail ? ` ${route.detail}` : ""} Run connection.verifyAws before deploying.`
     : route.kind === "not_ready" ? ` Missing: ${missingSummary(route.readiness)}. ${fixList(route.readiness).join(" ")}` : "";
   if (providerId === "aws" || provider?.availability === "preview")
     return (

@@ -140,6 +140,11 @@ export function createApplyActivities(rt: Runtime): Pick<ExecutionActivities, "a
               || !approval.approved || approval.rejected || !approval.approvalId) throw new StepFailedError("Replica repair requires its exact immutable target and digest-bound human approval.");
             ws = repair.ws;
           }
+          if (rt.d.reviewedTarget && connection.config.provider === "aws" && ["deployment.deploy", "deployment.rollback"].includes(ec.op.capability)) {
+            const target = await rt.d.reviewedTarget({ workspaceId: ec.workspaceId, projectId: ec.product.project.id, environmentId: ec.environmentId, operationId: ec.op.id,
+              deploymentId: ec.deploymentId, connectionId: connection.id, region: ec.product.environment.region });
+            if (!target.ok) throw new StepFailedError(`${target.message} Nothing was applied.`);
+          }
           const applied = await withProviderSession(rt, ec, { purpose: "deploy", fence: lease, connection, durationSec: LONG_SESSION_SEC }, async (session, claims) => {
             if (repair && (claims.constraints?.repairPlanDigest !== planDigest || claims.constraints?.repairBindingDigest !== repairBindingDigest(repair.binding))) throw new StepFailedError("Replica repair grant does not bind this reviewed plan and target.");
             if (!rt.d.planArtifacts) throw new StepFailedError("Durable reviewed-plan custody is required; a new review is required.");

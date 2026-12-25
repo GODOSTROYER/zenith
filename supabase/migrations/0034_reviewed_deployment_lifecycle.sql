@@ -51,6 +51,9 @@ alter table public.reviewed_deployment_outbox
   add column if not exists ended_by text,
   add column if not exists ended_at timestamptz,
   add column if not exists operation_closed_at timestamptz,
+  -- what the review showed, as the locked rows had it; and the exact cloud target
+  add column if not exists reviewed jsonb,
+  add column if not exists reviewed_target jsonb,
   add column if not exists updated_at timestamptz not null default clock_timestamp();
 
 alter table public.reviewed_deployment_outbox
@@ -163,6 +166,23 @@ begin
 end;
 $$;
 
+-- Everything a review shows about its target and the change itself. Stored at the
+-- reservation and computed again before the start: any difference refuses it.
+-- `approvalRequired` is left out because switching it on has its own answer.
+create or replace function public.zenith_reviewed_deployment_facts(v public.environments, c public.connections, manifest jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = pg_catalog, pg_temp
+as $$
+  select jsonb_build_object(
+    'class', v.class, 'name', v.data->'name', 'region', v.data->'region', 'baseDomain', v.data->'baseDomain',
+    'managementMode', v.data->'managementMode', 'target', v.data->'target',
+    'policies', case when jsonb_typeof(v.data->'policies') = 'object' then (v.data->'policies') - 'approvalRequired' end,
+    'connection', jsonb_build_object('id', c.id, 'provider', c.provider, 'region', c.data->'region', 'platformConnectionId', c.data->'platformConnectionId'),
+    'manifest', encode(sha256(convert_to(manifest::text, 'UTF8')), 'hex'));
+$$;
+
 -- What a caller may know about one reservation.
 create or replace function public.zenith_reviewed_deployment_view(o public.reviewed_deployment_outbox)
 returns jsonb
@@ -178,6 +198,7 @@ as $$
     'requiresApproval', o.requires_approval, 'approvedBy', o.approved_by, 'requiresBuild', o.requires_build,
     'costDeltaUsd', o.cost_delta_usd, 'projectedMonthlyUsd', o.projected_monthly_usd,
     'startAuthorized', o.start_authorized_at is not null, 'waitReason', o.wait_reason,
+    'reviewedTarget', o.reviewed_target,
     'outcome', o.outcome, 'reason', o.reason, 'endedBy', o.ended_by, 'operationClosed', o.operation_closed_at is not null,
     'deploymentStatus', (select d.status from public.deployments d where d.id = o.deployment_id),
     'createdAt', o.created_at, 'endedAt', o.ended_at);
@@ -285,6 +306,7 @@ declare
   a text := p_request->>'actorId';
   token text := p_request->>'reviewedToken';
   reservation_kind text := coalesce(p_request->>'kind', 'deploy');
+  target jsonb := nullif(p_request->'reviewedTarget', 'null'::jsonb);
   witness jsonb := p_request->'witness';
   member public.members%rowtype;
   conn public.connections%rowtype;
@@ -375,6 +397,14 @@ begin
     return jsonb_build_object('outcome', 'target_unavailable');
   end if;
 
+  -- The reviewed cloud target must be the one these locked rows point at.
+  if target is not null and (jsonb_typeof(target) <> 'object' or target->>'workspaceId' is distinct from w
+     or target->>'projectId' is distinct from p or target->>'environmentId' is distinct from e
+     or target->>'connectionId' is distinct from conn.data->>'platformConnectionId'
+     or target->>'region' is distinct from environment.data->>'region') then
+    return jsonb_build_object('outcome', 'stale_review');
+  end if;
+
   if reservation_kind = 'rollback' then
     revision := p_request->>'revisionId';
     select r.number, m.manifest into rev_no, manifest
@@ -437,10 +467,11 @@ begin
   insert into public.reviewed_deployment_outbox (workspace_id, project_id, environment_id, review_token,
     requested_by, revision_id, revision_number, deployment_id, previous_revision_id, connection_id, platform_connection_id,
     project_version, environment_version, connection_version, requires_approval, state, created_at,
-    kind, requires_build, cost_delta_usd, projected_monthly_usd, next_attempt_at, updated_at)
+    kind, requires_build, cost_delta_usd, projected_monthly_usd, next_attempt_at, updated_at, reviewed, reviewed_target)
   values (w, p, e, token, a, revision, rev_no, deployment, environment.deployed_revision_id, conn.id, conn.data->>'platformConnectionId',
     project.version, environment.version, conn.version, approval_required, 'held', created,
-    reservation_kind, needs_build, estimate, projected, created, created);
+    reservation_kind, needs_build, estimate, projected, created, created,
+    public.zenith_reviewed_deployment_facts(environment, conn, manifest), target);
 
   perform public.zenith_touch_project(w, p);
   return jsonb_build_object('outcome', 'held', 'replayed', false, 'state', 'held',
@@ -558,8 +589,17 @@ begin
        or environment.connection_id is distinct from o.connection_id
        or environment.active_deployment_id is distinct from o.deployment_id
        or environment.deployed_revision_id is distinct from o.previous_revision_id
-       or environment.data->>'managementMode' is distinct from 'zenith_managed' then
+       or environment.data->>'managementMode' is distinct from 'zenith_managed'
+       or o.reviewed is null
+       or o.reviewed is distinct from public.zenith_reviewed_deployment_facts(environment, conn,
+            (select m.manifest from public.revision_manifests m where m.revision_id = o.revision_id and m.workspace_id = o.workspace_id)) then
       return jsonb_build_object('outcome', 'refused', 'reason', 'target_changed');
+    end if;
+    -- An approval counts while its approver is still an admin here. Otherwise somebody else has to give it.
+    if o.approved_by is not null and not exists (
+      select 1 from public.members m where m.workspace_id = o.workspace_id and m.id = o.approved_by and m.role = 'admin') then
+      update public.reviewed_deployment_outbox set approved_by = null, approved_at = null, requires_approval = true, updated_at = moment where deployment_id = o.deployment_id;
+      return jsonb_build_object('outcome', 'refused', 'reason', 'awaiting_approval');
     end if;
     -- An approval policy switched on after the review applies to this deployment too.
     if (environment.data#>>'{policies,approvalRequired}')::boolean is distinct from false and o.approved_at is null then
@@ -792,6 +832,7 @@ $$;
 /* --------------------------------- grants --------------------------------- */
 
 revoke all on function public.zenith_reviewed_deployment_quota(public.reviewed_deployment_limits, text, text, boolean, text) from public, anon, authenticated, service_role;
+revoke all on function public.zenith_reviewed_deployment_facts(public.environments, public.connections, jsonb) from public, anon, authenticated, service_role;
 revoke all on function public.zenith_reviewed_deployment_view(public.reviewed_deployment_outbox) from public, anon, authenticated, service_role;
 revoke all on function public.zenith_mark_reviewed_deployment(public.reviewed_deployment_outbox, text) from public, anon, authenticated, service_role;
 revoke all on function public.zenith_touch_project(text, text) from public, anon, authenticated, service_role;

@@ -661,6 +661,11 @@ export interface ExecutionDeps {
   provenance?: BuildProvenanceAuthority;
   /** Build isolation admission policy; default refuses unrestricted egress. */
   buildIsolation?: import("./build-isolation").BuildIsolationPolicy;
+  /**
+   * Is this deployment's AWS target still the reviewed one? Asked once, right before the first session that may change the
+   * account. The platform composition always supplies it; isolated contract compositions may omit it.
+   */
+  reviewedTarget?: (input: { workspaceId: string; projectId: string; environmentId: string; operationId: string; deploymentId?: string; connectionId: string; region: string }) => Promise<{ ok: true } | { ok: false; message: string }>;
   workloads?: WorkloadsPort;
   migrations?: MigrationsPort;
   /**

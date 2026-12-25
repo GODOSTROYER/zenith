@@ -26,6 +26,7 @@ import { platformDriverLookup } from "./driver-lookup";
 import { createReleasePorts } from "./release";
 import { createEffectLedger } from "@/lib/effects/ledger";
 import { createPlatformReleaseSafety } from "./release-safety";
+import { checkReviewedTarget } from "@/lib/bridge/worker-target";
 import { createGithubContextVerifier } from "@/lib/sources/github/inspect";
 import { composeReconcilePorts } from "./reconcile";
 import { createAzureSourceStorageResolver } from "@/lib/providers/azure/release/source-binding";
@@ -138,6 +139,8 @@ export function composeExecutionActivities(opts: ComposeExecutionOptions): Worke
     buildIsolation: { allowOpenEgress: process.env.ZENITH_BUILD_ALLOW_OPEN_EGRESS === "1" },
     // A non-root build context is built only when its source-inspection digest re-derives from the approved commit (PROD-LIFE-08/09).
     sourceContext: createGithubContextVerifier({ db: async () => opts.db }),
+    // A reserved AWS deployment changes the account only while its target is still the reviewed one.
+    reviewedTarget: (input) => checkReviewedTarget(opts.db, input),
     // Digest-bound release runs, provenance gate, migration approval, rollout and readback (PROD-LIFE-10).
     releaseSafety: createPlatformReleaseSafety(opts.db),
     // The canonical executable semantics a human reviewed, recorded write-once at planning and recomputed at every dispatch (PROD-DUR-03).

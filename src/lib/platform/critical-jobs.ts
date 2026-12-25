@@ -152,7 +152,14 @@ export const MAINTENANCE_JOBS = {
     // intent under a fenced claim. Isolated from reaping: a Temporal outage is counted, never a reaper failure.
     const { runIntentRelay } = await import("@/lib/controlplane/outbox/temporal");
     const relay = await runIntentRelay({ sql: db, limit: 50 }).catch(() => null);
-    return { value: { ...r, ...(relay ?? {}) }, performed: r.ran, counts: { jobs: r.jobs, ...(relay ?? { relayFailed: 1 }) } };
+    // Reviewed deployment reservations: start what is due, follow what started, and give back what a stopped process left.
+    // After the relay, so a start it just read back is recorded in the same run. Isolated in the same way.
+    const { reviewedDeploymentPass } = await import("@/lib/bridge/reviewed-pass");
+    const reviewed = await reviewedDeploymentPass({ limit: 10 }).catch(() => null);
+    const reservations = reviewed
+      ? { reviewedClaimed: reviewed.claimed, reviewedSettled: reviewed.settled, reviewedUncertain: reviewed.uncertain, reviewedFailed: reviewed.failed, reviewedRepaired: reviewed.repaired }
+      : { reviewedPassFailed: 1 };
+    return { value: { ...r, ...(relay ?? {}) }, performed: r.ran, counts: { jobs: r.jobs, ...(relay ?? { relayFailed: 1 }), ...reservations } };
   },
   async "key-rewrap"(db: Sql): Promise<JobOutcome<import("@/lib/keycustody/rewrap-job").KeyRewrapResult>> {
     const { keyRewrapPass } = await import("@/lib/keycustody/rewrap-job");

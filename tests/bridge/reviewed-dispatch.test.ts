@@ -11,6 +11,7 @@ import type { ActionContext, ActionResult } from "@/lib/actions/core";
 import type { DeployWorkflowInput } from "@/lib/workflows/types";
 import { tempDataDir } from "../_support/data-dir";
 import { productSqlClient } from "../_support/product-sql-client";
+import { BETA_TARGET_ENV, customerConfig, CUSTOMER_ACCOUNT, proveConnection, seedVerifiedConnection } from "../_support/aws-target";
 import { BackpressureError } from "@/lib/ops/errors";
 
 tempDataDir("zenith-reviewed-dispatch-");
@@ -23,7 +24,8 @@ await import("@/lib/actions/defs");
 const { loadSnapshot, resetPgClient } = await import("@/lib/db/postgres-store");
 const { runWithSnapshot } = await import("@/lib/db/request-snapshot");
 const { db, flushPendingAsync, q } = await import("@/lib/db/store");
-const { setBridgeDepsForTests } = await import("@/lib/bridge/deps");
+const { bridgeDeps, setBridgeDepsForTests } = await import("@/lib/bridge/deps");
+const { repos } = await import("@/lib/controlplane/db");
 const { runReviewedDispatch, setReviewedDispatchDepsForTests } = await import("@/lib/bridge/reviewed-dispatch");
 const { deliverPlanApproval } = await import("@/lib/bridge/lifecycle");
 const { repairUnboundDeployments } = await import("@/lib/bridge/deploy");
@@ -41,6 +43,9 @@ const sqlFile = (file: string) => readFileSync(new URL(`../../supabase/migration
 let pg: PGlite;
 let h: Awaited<ReturnType<typeof makeHarness>>;
 let ws: string;
+/** The platform's id of the environment's AWS connection. */
+let link: string;
+let admission: { ok: true } | { ok: false; reason: string };
 let evidence: "never_sent" | "unconfirmed" | "acknowledged";
 const client = productSqlClient(async (text, params) => (await pg.query<Record<string, unknown>>(text, params)).rows);
 const gateway = {
@@ -103,10 +108,14 @@ beforeEach(async () => {
   setPlatformBrokerForTests(h.broker);
   setBridgeDepsForTests({
     workflows: gateway, readiness: async () => ({ provider: "aws", ready: true, checks: [], checkedAt: new Date().toISOString() }),
-    platformConnection: async () => ({ status: "verified" as const }),
+    rollbackAdmission: async () => admission,
     browserSession: async (c) => ({ method: "browser_session", subject: c.actor.id, verifiedAtMs: Date.now() }),
   });
   (globalThis as PlatformHolder).__zenithPlatformDb = Promise.resolve(h.db);
+  for (const [name, value] of Object.entries(BETA_TARGET_ENV)) vi.stubEnv(name, value);
+  admission = { ok: true };
+  link = `link-${ws}`;
+  await seedVerifiedConnection(h.db!, ws, link);
   setReviewedDispatchDepsForTests({ startEvidence: async () => ({ state: evidence }) });
   const manifest = { version: 1, services: [{ id: "web", name: "web", kind: "web", source: { type: "image", image: "example.local/web:1" }, size: "small", replicas: 1, port: 3000, ownership: "managed", env: [] }], resources: [], routes: [], bindings: [] };
   await pg.exec(`truncate public.workspaces, public.members, public.connections, public.projects, public.environments, public.revisions, public.revision_manifests,
@@ -114,7 +123,7 @@ beforeEach(async () => {
     update public.reviewed_deployment_limits set max_builds=1, max_running_environments=5, max_active_deployments=5;`);
   await rows("insert into public.workspaces (id, workspace_id, slug, name) values ($1,$1,'demo','Demo')", [ws]);
   for (const [id, role] of [["editor", "editor"], ["admin", "admin"], ["viewer", "viewer"]]) await rows("insert into public.members (id, workspace_id, email, role, data) values ($1,$2,$3,$4,$5)", [id, ws, `${id}@example.test`, role, JSON.stringify({ name: id })]);
-  await rows("insert into public.connections (id, workspace_id, provider, status, data) values ('linked-aws',$1,'aws','healthy',$2)", [ws, JSON.stringify({ platformConnectionId: "platform-link", label: "AWS", region: "us-east-1", grantedPermissions: [] })]);
+  await rows("insert into public.connections (id, workspace_id, provider, status, data) values ('linked-aws',$1,'aws','healthy',$2)", [ws, JSON.stringify({ platformConnectionId: link, label: "AWS", region: "us-east-1", grantedPermissions: [] })]);
   await rows("insert into public.projects (id, workspace_id, slug, name, data) values ($1,$2,'portfolio','Portfolio',$3)", [projectId, ws, JSON.stringify({ workingManifest: manifest, origin: { type: "blank" } })]);
   await rows("insert into public.environments (id, workspace_id, project_id, class, connection_id, data) values ($1,$2,$3,'staging','linked-aws',$4)", [environmentId, ws, projectId,
     JSON.stringify({ name: "Beta", managementMode: "zenith_managed", policies: { approvalRequired: false, allowStatefulDeletion: false }, region: "us-east-1", baseDomain: "example.test" })]);
@@ -259,7 +268,8 @@ describe("a process that stops", () => {
   it("before the claim: the next pass starts the reservation", async () => {
     const { holdReviewedAwsDeployment } = await import("@/lib/db/pg/reviewed-deployment");
     const token = await tokenNow();
-    await request("editor", () => holdReviewedAwsDeployment(actor("editor"), token, 0));
+    const reviewed = await bridgeDeps().releaseTarget.review({ workspaceId: ws, projectId, environmentId, connectionId: link, region: "us-east-1" });
+    await request("editor", () => holdReviewedAwsDeployment(actor("editor"), token, 0, reviewed.ok ? { reviewedTarget: reviewed.reviewed } : {}));
     expect(await runReviewedDispatch()).toMatchObject({ dispatched: 1 });
     expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
   });
@@ -426,6 +436,90 @@ describe("what a reservation does not survive", () => {
     expect((await operations()).map((op) => op.status)).toEqual(["cancelled"]);
   });
 
+  const waiting = async () => { vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); await click(); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on"); return only(); };
+  const refusedAsChanged = async () => {
+    await runReviewedDispatch();
+    expect(await only()).toMatchObject({ state: "released", reason: "target_changed" });
+    expect((await operations()).map((op) => op.status)).toEqual(["cancelled"]);
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
+    expect((await environment()).active_deployment_id).toBeNull();
+  };
+
+  it("the plan names the exact AWS target, and the reservation keeps it", async () => {
+    const token = await tokenNow();
+    const plan = (await request("editor", async () => (await runAction("deploy.apply", actor("editor"), { reviewedToken: token }, { mode: "plan" })).plan))!;
+    expect(plan.blocked).toBeUndefined();
+    expect(plan.details).toContain(`Deploys to AWS account ${CUSTOMER_ACCOUNT} in us-east-1.`);
+    expect((await waiting()).reviewedTarget).toEqual({ kind: "customer-owned", workspaceId: ws, projectId, environmentId, accountId: CUSTOMER_ACCOUNT, region: "us-east-1", connectionId: link, bindingVersion: 1 });
+  });
+
+  it.each([
+    ["region", `data = jsonb_set(data, '{region}', '"eu-west-1"')`], ["name", `data = jsonb_set(data, '{name}', '"Other"')`],
+    ["stateful deletion policy", `data = jsonb_set(data, '{policies,allowStatefulDeletion}', 'true')`], ["class", "class = 'production'"],
+  ])("another %s than the reviewed one", async (_what, change) => {
+    await waiting();
+    await pg.exec(`update public.environments set ${change}, version = version + 1`);
+    await refusedAsChanged();
+  });
+
+  it("another manifest than the reviewed one", async () => {
+    await waiting();
+    await pg.exec(`update public.revision_manifests set manifest = jsonb_set(manifest, '{services,0,port}', '9999')`);
+    await refusedAsChanged();
+  });
+
+  it("an AWS connection that was switched to another role since, even with every check passed again", async () => {
+    const row = await waiting();
+    const next = customerConfig(CUSTOMER_ACCOUNT, "ZenithDeployRole-v2");
+    const staged = (await repos.connectionRotations.stage(h.db!, { workspaceId: ws, connectionId: link, candidateConfig: next, createdBy: "admin" }))!;
+    await repos.connectionRotations.recordCandidateVerification(h.db!, { workspaceId: ws, id: staged.id, ok: true, detail: "ok" });
+    expect((await repos.connectionRotations.promote(h.db!, { workspaceId: ws, id: staged.id, actorId: "admin" })).ok).toBe(true);
+    await proveConnection(h.db!, ws, link, next);
+    await refusedAsChanged();
+    expect((await deployment(row.deploymentId)).data.error).toMatch(/changed after review.*Nothing was started/);
+  });
+
+  it("an AWS connection whose permission check failed since", async () => {
+    await waiting();
+    const { recordAwsCheck } = await import("@/lib/connections/aws-checks");
+    await recordAwsCheck(h.db!, { workspaceId: ws, connectionId: link, config: customerConfig(), kind: "trust", outcome: "failed", checkVersion: 1 });
+    await refusedAsChanged();
+  });
+
+  it("the worker compares the same target once more, by operation", async () => {
+    const { checkReviewedTarget } = await import("@/lib/bridge/worker-target");
+    await click();
+    const row = await only();
+    const input = { workspaceId: ws, projectId, environmentId, connectionId: link, region: "us-east-1", operationId: row.operationId!, deploymentId: row.deploymentId };
+    expect(await checkReviewedTarget(h.db!, input)).toEqual({ ok: true });
+    expect(await checkReviewedTarget(h.db!, { ...input, operationId: "op-other" })).toMatchObject({ ok: false });
+    expect(await checkReviewedTarget(h.db!, { ...input, deploymentId: undefined })).toMatchObject({ ok: false });
+    await repos.connections.revokeAudited(h.db!, { workspaceId: ws, id: link, actorId: "admin" });
+    expect(await checkReviewedTarget(h.db!, input)).toMatchObject({ ok: false });
+  });
+
+  it("the approver losing access before the start: somebody else has to approve", async () => {
+    await requireProductApproval();
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); await click();
+    const row = await only();
+    await act("deploy.approve", { deploymentId: row.deploymentId }, "admin");
+    expect((await only()).approvedBy).toBe("admin");
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+    await pg.exec("update public.members set role='viewer' where id='admin'");
+    await lapse(); await runReviewedDispatch();
+    expect(await only()).toMatchObject({ state: "held", approvedBy: null, requiresApproval: true, waitReason: "awaiting_approval" });
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
+    await rows("insert into public.members (id, workspace_id, email, role, data) values ('second',$1,'second@example.test','admin','{\"name\":\"second\"}')", [ws]);
+    expect(await act("deploy.approve", { deploymentId: row.deploymentId }, "second")).toMatchObject({ ok: true });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+
+  it("the environment keeps its region and name while a reservation is open", async () => {
+    await waiting();
+    for (const change of [{ region: "eu-west-1" }, { name: "renamed" }])
+      expect(await act("env.update", { environmentId, ...change }, "admin")).toMatchObject({ ok: false, error: expect.stringMatching(/deployment is planning on Beta right now/) });
+  });
+
   /** A consumer stops between the authorization and the claim; its lease lapses and a second one puts the start off. */
   async function outlivedConsumer() {
     vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); await click(); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
@@ -525,6 +619,39 @@ describe("rollback", () => {
     expect(await reservations()).toHaveLength(3);
     expect((await operations()).filter((op) => op.capability === "deployment.rollback")).toHaveLength(1);
     expect(gateway.startDeploy).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("a rollback the records do not allow", () => {
+  const back = (mode: "plan" | "execute", revision: string) => request("editor", async () => runAction("deploy.rollback", actor("editor"), { toRevisionId: revision }, { mode }));
+  async function served() {
+    await click();
+    const first = await only();
+    await workerFinishes(first.operationId!, "succeeded"); await aged(first.operationId!); await lapse(); await runReviewedDispatch();
+    await pg.exec(`update public.projects set version=version+1, data=jsonb_set(data,'{workingManifest,services,0,port}','8080')`);
+    await click();
+    const second = (await reservations())[0];
+    await workerFinishes(second.operationId!, "succeeded"); await aged(second.operationId!); await lapse(); await runReviewedDispatch();
+    stored.push(...await rows("select * from public.revision_manifests"));
+    return first.revisionId;
+  }
+  it("is refused in the plan and at the click, before anything is reserved", async () => {
+    const revision = await served();
+    admission = { ok: false, reason: "web cannot be rolled back: no release of that revision was proven." };
+    expect((await back("plan", revision)).plan).toMatchObject({ blocked: expect.stringMatching(/no release of that revision/) });
+    expect((await back("execute", revision)).result).toMatchObject({ ok: false, error: expect.stringMatching(/no release of that revision/) });
+    expect(await reservations()).toHaveLength(2);
+  });
+  it("reads the real records by default, and refuses when they cannot be read", async () => {
+    const revision = await served();
+    const { rollbackAdmission: _fake, ...rest } = bridgeDeps();
+    const real = (await import("@/lib/server/rollback-baseline")).readRollbackAdmission;
+    setBridgeDepsForTests({ ...rest, rollbackAdmission: (input) => real(h.db!, input) });
+    expect((await back("execute", revision)).result).toMatchObject({ ok: false, error: expect.stringMatching(/^web cannot be rolled back/) });
+    setBridgeDepsForTests({ ...rest, rollbackAdmission: async () => { throw new Error("away"); } });
+    expect((await back("plan", revision)).plan).toMatchObject({ blocked: expect.stringMatching(/could not be read/) });
+    expect((await back("execute", revision)).result).toMatchObject({ ok: false, error: expect.stringMatching(/could not be read/) });
+    expect(await reservations()).toHaveLength(2);
   });
 });
 

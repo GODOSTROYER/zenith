@@ -20,6 +20,8 @@ assert(/^http:\/\/127\.0\.0\.1:/.test(process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""
   && /^127\.0\.0\.1:/.test(process.env.ZENITH_TEMPORAL_ADDRESS ?? ""), "Only scripts/reviewed-deployment-live.mjs starts this, against its own loopback stores.");
 
 const killAt = given.find((arg) => arg.startsWith("--kill="))?.slice("--kill=".length);
+/** Once: a resumed process may come past the same place again. */
+let stopAt = given.find((arg) => arg.startsWith("--stop="))?.slice("--stop=".length);
 const die = async (): Promise<never> => { process.kill(process.pid, "SIGKILL"); return new Promise<never>(() => undefined); };
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
@@ -30,7 +32,7 @@ globalThis.fetch = async (input, init) => {
   if (point("before")) await die();
   const response = await realFetch(input, init);
   if (point("after")) await die();
-  if (rpc && given.find((arg) => arg.startsWith("--stop="))?.slice("--stop=".length) === `after:${rpc}${step ? `:${step}` : ""}`) process.kill(process.pid, "SIGSTOP");
+  if (stopAt && stopAt === `after:${rpc}${step ? `:${step}` : ""}`) { stopAt = undefined; process.kill(process.pid, "SIGSTOP"); }
   return response;
 };
 

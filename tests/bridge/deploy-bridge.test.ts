@@ -5,6 +5,7 @@ import type { DeployWorkflowInput } from "@/lib/workflows/types";
 import type { Deployment } from "@/lib/domain/types";
 import type { Client } from "@temporalio/client";
 import { tempDataDir } from "../_support/data-dir";
+import { awsAllowed } from "../_support/aws-target";
 tempDataDir("zenith-bridge-deploy-", { fast: true });
 const { ctx, seed, ready, manifest } = await import("./support");
 const { db, q, readEvents, readAudit } = await import("@/lib/db/store");
@@ -30,7 +31,7 @@ const exec = async (action: string, input: unknown = {}, context: ActionContext 
 const plan = async (action = "deploy.apply", input: unknown = {}, context: ActionContext = ctx) => (await runAction(action, context, input, { mode: "plan" })).plan!;
 const latest = () => db().deployments.at(-1)!;
 const browserCtx = { ...ctx, actor: { type: "user" as const, id: "admin-b", name: "Admin B" } };
-const browser = () => setBridgeDepsForTests({ workflows: gateway, readiness, platformConnection, browserSession: async (c) => ({ method: "browser_session", subject: c.actor.id, verifiedAtMs: Date.now() }) });
+const browser = () => setBridgeDepsForTests({ workflows: gateway, readiness, platformConnection, ...awsAllowed, browserSession: async (c) => ({ method: "browser_session", subject: c.actor.id, verifiedAtMs: Date.now() }) });
 
 beforeEach(async () => {
   vi.restoreAllMocks(); vi.clearAllMocks(); gateway.startDeploy.mockResolvedValue({ started: true }); gateway.signalApproval.mockResolvedValue({ delivered: true }); gateway.cancelOperation.mockResolvedValue({ delivered: true });
@@ -40,7 +41,7 @@ beforeEach(async () => {
   broker = createBroker({ ...h.deps, scopes: productScopeResolver(), roles: productRoleResolver() });
   setPlatformBrokerForTests(broker);
   readiness.mockResolvedValue(ready); platformConnection.mockResolvedValue({ status: "verified" });
-  setBridgeDepsForTests({ workflows: gateway, readiness, platformConnection });
+  setBridgeDepsForTests({ workflows: gateway, readiness, platformConnection, ...awsAllowed });
 });
 afterEach(() => { setBridgeDepsForTests(null); setPlatformBrokerForTests(null); vi.restoreAllMocks(); });
 

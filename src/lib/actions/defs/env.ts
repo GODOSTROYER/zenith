@@ -99,7 +99,8 @@ export function inFlight(environmentId: string): Deployment | undefined {
  */
 export async function environmentBusy(ctx: { workspaceId: string }, environmentId: string): Promise<{ status: string; source: "authority" | "product" } | undefined> {
   const product = inFlight(environmentId);
-  const simulated = product && product.executor !== "workflow" ? product : undefined;
+  // A reserved deployment that has not started has no platform operation yet, or none that is active. The product record says so.
+  const simulated = product && (product.executor !== "workflow" || product.guidedReviewHeld) ? product : undefined;
   try {
     const { isMemoryStoreEnabled } = await import("@/lib/capabilities/platform");
     if (isMemoryStoreEnabled()) return product ? { status: product.status, source: "product" } : undefined;

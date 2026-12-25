@@ -10,6 +10,9 @@ import type { DeploymentReservation } from "@/lib/beta/profile";
 import type { Broker } from "@/lib/capabilities/platform";
 import type { BrowserSessionProof } from "@/lib/capabilities/types";
 import type { Sql } from "@/lib/controlplane/types";
+import type { AwsDeployReadiness } from "@/lib/connections/aws-readiness";
+import type { AwsReleaseCheck, AwsReleaseScope } from "@/lib/connections/aws-release-binding";
+import type { readRollbackAdmission, RollbackAdmission } from "@/lib/server/rollback-baseline";
 import type { ConnectionResolver, ProviderConnection } from "@/lib/credentials/types";
 import type { DeployWorkflowInput } from "@/lib/workflows/types";
 import type { DestroyWorkflowInput } from "@/lib/workflows/definitions/destroy";
@@ -29,6 +32,15 @@ export interface BridgeDeps {
   workflows: WorkflowGateway;
   readiness(provider: string): Promise<ExecutionReadiness>;
   platformConnection(workspaceId: string, id: string): Promise<Pick<ProviderConnection, "status"> | null>;
+  /** May this AWS connection deploy now? Decided from its stored checks; unknown, expired or changed means no. */
+  awsReadiness(input: { workspaceId: string; connectionId: string; environmentId: string }): Promise<AwsDeployReadiness>;
+  /** The exact AWS target a release is reviewed for, and whether it is still that one right before the start. */
+  releaseTarget: {
+    review(scope: AwsReleaseScope): Promise<AwsReleaseCheck>;
+    recheck(scope: AwsReleaseScope, stored: unknown): Promise<AwsReleaseCheck>;
+  };
+  /** The recorded half of the rollback decision: is there a release of that revision to restore? */
+  rollbackAdmission(input: Parameters<typeof readRollbackAdmission>[1]): Promise<RollbackAdmission>;
   browserSession(ctx: ActionContext): Promise<BrowserSessionProof | undefined>;
   teardownSession(ctx: ActionContext): Promise<BrowserSessionProof | undefined>;
   connectionSql(): Promise<Sql>;
@@ -73,6 +85,12 @@ const defaults: BridgeDeps = {
     const { platformDb, repos } = await import("@/lib/controlplane/db");
     return repos.connections.get(await platformDb(), workspaceId, id);
   },
+  awsReadiness: async (input) => (await import("@/lib/connections/aws-readiness")).loadAwsDeployReadiness(await bridgeDeps().connectionSql(), input),
+  releaseTarget: {
+    review: async (scope) => (await import("@/lib/connections/aws-release-binding")).reviewAwsRelease(await bridgeDeps().connectionSql(), scope),
+    recheck: async (scope, stored) => (await import("@/lib/connections/aws-release-binding")).recheckAwsRelease(await bridgeDeps().connectionSql(), scope, stored),
+  },
+  rollbackAdmission: async (input) => (await import("@/lib/server/rollback-baseline")).readRollbackAdmission(await bridgeDeps().connectionSql(), input),
   browserSession: async (ctx) => {
     if (ctx.actor.type !== "user" || ctx.integration) return undefined;
     const [{ currentRequest }, { isSupabaseConfigured }, { hostedMode }] = await Promise.all([

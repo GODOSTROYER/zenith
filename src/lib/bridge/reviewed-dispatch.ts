@@ -244,10 +244,15 @@ async function dispatchClaimed(row: Row, held: boolean): Promise<ReviewedStep> {
     return approvalRoundOf(op) > 0 ? follow(row, op) : wait(row, "awaiting_approval", RETRY.approval);
   }
 
-  let refusal: string | undefined;
+  let refusal: string | undefined, changed: string | undefined;
   const result = await asRequester(row, async (ctx) => {
     const d = ctx && q.deployment(row.deploymentId);
     if (!ctx || !d) { refusal = ctx ? "target_changed" : "authority_revoked"; return undefined; }
+    // The platform's side of the reviewed target: account, binding version and what the connection may do now.
+    const env = q.environment(row.environmentId), connectionId = env && q.connection(env.connectionId)?.platformConnectionId;
+    if (!env || !connectionId) { refusal = "target_changed"; return undefined; }
+    const target = await bridgeDeps().releaseTarget.recheck({ workspaceId: row.workspaceId, projectId: row.projectId, environmentId: row.environmentId, connectionId, region: env.region }, row.reviewedTarget);
+    if (!target.ok) { refusal = "target_changed"; changed = `${target.message} Nothing was started.`; return undefined; }
     return beginReservedWorkflow(ctx, d, {
       reservation: reservationIds(row),
       guard,
@@ -262,7 +267,7 @@ async function dispatchClaimed(row: Row, held: boolean): Promise<ReviewedStep> {
   });
   if (refusal === "lost") return "lost";
   if (refusal === "awaiting_approval") return wait(row, "awaiting_approval", RETRY.approval);
-  if (refusal === "authority_revoked" || refusal === "target_changed") return abandon(row, refusal, REFUSED[refusal], op);
+  if (refusal === "authority_revoked" || refusal === "target_changed") return abandon(row, refusal, changed ?? REFUSED[refusal], op);
   const after = await readOperation(row, op.id);
   // Refused or deferred before the claim (pause, quota, an unreadable authority): nothing started, try again later.
   if (after && !after.startedAt && ["approved", "queued"].includes(after.status)) {

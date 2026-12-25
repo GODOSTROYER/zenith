@@ -10,6 +10,7 @@ import { startDayTwo, startDeploy } from "@/lib/workflows/client";
 import { WORKFLOW_TYPES } from "@/lib/workflows/types";
 import type { DeployWorkflowInput } from "@/lib/workflows/types";
 import { tempDataDir } from "../_support/data-dir";
+import { awsAllowed } from "../_support/aws-target";
 
 tempDataDir("zenith-workflow-callers-", { fast: true });
 const { McpDeployInput } = await import("@/lib/agent-access/v3/deploy-admission");
@@ -46,6 +47,7 @@ describe("existing callers remain compatible with the scalar payload contract", 
     const wire = transport();
     const start = vi.fn((input: DeployWorkflowInput) => startDeploy(input, { client: wire.client }));
     setBridgeDepsForTests({
+      ...awsAllowed,
       workflows: {
         startDeploy: start,
         signalApproval: async () => ({ delivered: true }),

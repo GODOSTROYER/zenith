@@ -1,6 +1,7 @@
 /** Product -> broker -> fake workflow; no cloud/Temporal or live identity calls. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tempDataDir } from "../_support/data-dir";
+import { awsAllowed } from "../_support/aws-target";
 import { seed, ctx, ready } from "../bridge/support";
 import { makePlan, change } from "../execution/fakes/fixtures";
 import { allowDecision, scriptedEngine, sessionFor } from "../capabilities/support";
@@ -38,7 +39,7 @@ beforeEach(async () => {
   const source = await broker.propose({ capability: "infrastructure.plan", scope }, { kind: "user", id: ctx.actor.id, name: ctx.actor.name }, { plan });
   vi.spyOn(store, "getPlanEvidence").mockImplementation(async () => ({ id: "fixture-evidence", workspaceId: ctx.workspaceId, operationId: source.operation.id, kind: "tofu_plan", digest: plan.planDigest,
     summary: { ...planEvidence({ plan, facts, cost: {}, graphDigest: "a".repeat(64), stage: "plan" }).summary, destroy: true, destroyAddresses: ["object_store/assets"], statefulDeletes: facts.destroyedStatefulAddresses, retained: ["Secret/ns/keep"] }, simulated: false, createdAt: new Date().toISOString() }));
-  setBridgeDepsForTests({ broker: async () => broker, readiness: async () => ready, platformConnection: async () => ({ status: "verified" }),
+  setBridgeDepsForTests({ ...awsAllowed, broker: async () => broker, readiness: async () => ready, platformConnection: async () => ({ status: "verified" }),
     teardownSession: async (context) => sessionFor(context.actor.id), workflows: { startDestroy, startDeploy: async () => undefined, signalApproval, cancelOperation: async () => ({ delivered: true }) } });
 });
 afterEach(() => { setBridgeDepsForTests(null); setPlatformBrokerForTests(null); setDestroyReviewDispatcherForTests(undefined); vi.restoreAllMocks(); });
@@ -89,7 +90,7 @@ describe("env.teardown", () => {
     expect((await broker.deps.store.getOperation(ctx.workspaceId, approved.operation.id))?.status).toBe("uncertain");
   });
   it("refuses missing browser proof, foreign environments and unreviewed extra fields", async () => {
-    setBridgeDepsForTests({ ...bridgeDeps(), teardownSession: async () => undefined });
+    setBridgeDepsForTests({ ...awsAllowed, ...bridgeDeps(), teardownSession: async () => undefined });
     expect((await runAction("env.teardown", ctx, input, { mode: "execute" })).result?.ok).toBe(false);
     expect((await runAction("env.teardown", { ...ctx, workspaceId: "foreign" }, input, { mode: "execute" })).result?.ok).toBe(false);
     expect((await runAction("env.teardown", ctx, { ...input, planDigest: "f".repeat(64) }, { mode: "execute" })).result?.ok).toBe(false);

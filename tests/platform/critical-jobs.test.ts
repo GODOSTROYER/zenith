@@ -63,6 +63,14 @@ describe("critical job runs", () => {
     expect(result).toMatchObject({ status: "ok", value: { ran: true, jobs: 0 } });
   });
 
+  it("moves reviewed deployment reservations in the same run, and a failure there is counted without failing the reaper", async () => {
+    const pass = await import("@/lib/bridge/reviewed-pass");
+    const spy = vi.spyOn(pass, "reviewedDeploymentPass").mockResolvedValueOnce({ claimed: 3, dispatched: 1, settled: 1, released: 0, uncertain: 1, waiting: 0, failed: 0, closed: 0, repaired: 2 });
+    expect((await MAINTENANCE_JOBS["runner-reaper"](db)).counts).toMatchObject({ reviewedClaimed: 3, reviewedSettled: 1, reviewedUncertain: 1, reviewedFailed: 0, reviewedRepaired: 2 });
+    spy.mockRejectedValueOnce(new Error("store away"));
+    expect(await MAINTENANCE_JOBS["runner-reaper"](db)).toMatchObject({ performed: true, counts: { reviewedPassFailed: 1 } });
+  });
+
   it("prevents overlap across sources: a second trigger while one holds the lease does nothing", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });

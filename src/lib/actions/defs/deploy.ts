@@ -7,7 +7,8 @@
 import { z } from "zod";
 import { awsPrivateBetaEnabled } from "@/lib/beta/profile";
 import { privateDeployBlock } from "@/lib/bridge/guided-beta-admission";
-import { answerReservation, heldNotice, reservesDeployments, settleEnded } from "@/lib/bridge/reviewed-reserve";
+import { bridgeDeps } from "@/lib/bridge/deps";
+import { answerReservation, heldNotice, reservesDeployments, reviewedTarget, settleEnded } from "@/lib/bridge/reviewed-reserve";
 import { existingReviewedOutcome, reviewedRevisionId, reviewToken, staleReview } from "./reviewed-deploy";
 import { defineAction, type ActionContext, type ActionPlan } from "@/lib/actions/core";
 import { db, flushPendingAsync, isPostgres, q, revisionManifestAsync, save } from "@/lib/db/store";
@@ -31,7 +32,7 @@ import { sandboxRetryRefusal } from "./retry-sandbox-guard";
 import { isV2 } from "@/lib/resources/manifest-v2";
 import { environmentPricer } from "@/lib/cost/environment";
 import { fmtUsd } from "@/lib/format";
-import { executionRoute, addWorkflowCheck, startWorkflowDeployment, startWorkflowRollback } from "@/lib/bridge/deploy";
+import { executionRoute, type ExecutionRoute, addWorkflowCheck, startWorkflowDeployment, startWorkflowRollback } from "@/lib/bridge/deploy";
 import { approveWorkflowDeployment, cancelWorkflowDeployment, workflowApprovalPlan } from "@/lib/bridge/lifecycle";
 import { providerBlock, connectionBlock, statefulDeletionBlock, approvalSeparation } from "@/lib/bridge/guards";
 import { findSecret } from "@/lib/capabilities/secret-guard";
@@ -120,6 +121,30 @@ function blockingIssues(m: AnyManifest): string[] {
     .map((i) => `${i.message}${i.fix ? ` ${i.fix}` : ""}`);
 }
 
+/** Name the exact AWS target on the plan of a reserved deployment, or block it when there is none. */
+async function addTarget(ctx: ActionContext, env: Environment, plan: ActionPlan): Promise<void> {
+  if (!reservesDeployments(env)) return;
+  const reviewed = await reviewedTarget(ctx, env);
+  if (reviewed.ok) plan.details.push(`Deploys to AWS account ${reviewed.target.accountId} in ${reviewed.target.region}.`);
+  else {
+    plan.blocked = [plan.blocked, reviewed.error].filter(Boolean).join(" ");
+    plan.details.push(reviewed.error);
+  }
+}
+
+/** Why the records do not allow a return to this revision, if they do not. The worker decides again before the first change. */
+async function rollbackAdmissionBlock(ctx: ActionContext, env: Environment, revision: Revision, route: ExecutionRoute): Promise<string | undefined> {
+  if (route.kind !== "workflow") return undefined;
+  const services = revision.manifest.services.filter((s) => s.ownership === "managed" && s.kind !== "static")
+    .map((s) => `${s.kind === "cron" ? "scheduled_job" : "container_service"}/${s.name}`);
+  try {
+    const admission = await bridgeDeps().rollbackAdmission({ workspaceId: ctx.workspaceId, environmentId: env.id, provider: q.connection(env.connectionId)?.provider ?? "", revisionId: revision.id, services });
+    return admission.ok ? undefined : admission.reason;
+  } catch {
+    return "The recorded releases of this environment could not be read, so a rollback cannot be checked. Try again shortly.";
+  }
+}
+
 async function deployPlan(ctx: ActionContext, env: Environment, project: Project): Promise<ActionPlan> {
   const before = reviewToken(project, env);
   const cs = await changesetForAsync(env, project);
@@ -155,7 +180,10 @@ async function deployPlan(ctx: ActionContext, env: Environment, project: Project
      */
     requiredRole: "editor",
   };
-  if (!blocked && (await executionRoute(env)).kind === "workflow") await addWorkflowCheck(ctx, env, plan);
+  if (!blocked && (await executionRoute(env)).kind === "workflow") {
+    await addTarget(ctx, env, plan);
+    await addWorkflowCheck(ctx, env, plan);
+  }
   const currentProject = requireProject(ctx, project.id);
   const currentEnv = requireEnvironment(ctx, env.id);
   if (currentEnv.projectId !== currentProject.id || reviewToken(currentProject, currentEnv) !== before)
@@ -329,10 +357,12 @@ defineAction<ApplyInput>({
     if (reserves) {
       if (route.kind !== "workflow") return refuse("This environment is not ready for a managed deployment. Check its AWS connection, then review the change again.");
       const { holdReviewedAwsDeployment } = await import("@/lib/db/pg/reviewed-deployment");
+      const reviewed = await reviewedTarget(ctx, env);
+      if (!reviewed.ok) return refuse(reviewed.error);
       await settleEnded(ctx, env).catch(() => undefined);
       return answerReservation(ctx, env, await holdReviewedAwsDeployment({ ...ctx, projectId: project.id, environmentId: env.id }, input.reviewedToken!,
         { deltaUsd: changeset.totalCostDeltaUsd, projectedMonthlyUsd: changeset.projectedMonthlyUsd },
-        { changeSummary: tally(changeset), message: input.message?.trim() }));
+        { changeSummary: tally(changeset), message: input.message?.trim(), reviewedTarget: reviewed.target }));
     }
     // Acquire the engine before the final check: initialization can await, and a
     // background completion may advance the serving revision while it does.
@@ -756,8 +786,10 @@ defineAction<RollbackInput>({
       };
     const target = resolved.revision;
     const cs = diffManifests(current?.manifest ?? emptyManifest(), target.manifest, environmentPricer(env));
+    const route = await executionRoute(env);
     const blocked =
-      [(reservesDeployments(env) ? undefined : privateDeployBlock(env)) ?? (await providerBlock(env)) ?? connectionBlock(env), await statefulDeletionBlock(env, cs, "rollback")]
+      [(reservesDeployments(env) ? undefined : privateDeployBlock(env)) ?? (await providerBlock(env, route)) ?? connectionBlock(env),
+        await rollbackAdmissionBlock(ctx, env, target, route), await statefulDeletionBlock(env, cs, "rollback")]
         .filter((r): r is string => Boolean(r))
         .join(" ") || undefined;
     const plan: ActionPlan = {
@@ -785,7 +817,10 @@ defineAction<RollbackInput>({
       requiresApproval: env.policies.approvalRequired,
       blocked,
     };
-    if (!blocked && (await executionRoute(env)).kind === "workflow") await addWorkflowCheck(ctx, env, plan, "deployment.rollback");
+    if (!blocked && route.kind === "workflow") {
+      await addTarget(ctx, env, plan);
+      await addWorkflowCheck(ctx, env, plan, "deployment.rollback");
+    }
     return plan;
   },
   async execute(ctx, input) {
@@ -833,13 +868,17 @@ defineAction<RollbackInput>({
         error: statefulRefusal,
       };
 
+    const inadmissible = await rollbackAdmissionBlock(ctx, env, resolved.revision, route);
+    if (inadmissible) return refuse(inadmissible);
     if (reserves) {
       if (route.kind !== "workflow") return refuse("This environment is not ready for a managed rollback. Check its AWS connection first.");
+      const reviewed = await reviewedTarget(ctx, env);
+      if (!reviewed.ok) return refuse(reviewed.error);
       const { holdReviewedRollback } = await import("@/lib/db/pg/reviewed-deployment");
       const cs = diffManifests(current?.manifest ?? emptyManifest(), resolved.revision.manifest, environmentPricer(env));
       await settleEnded(ctx, env).catch(() => undefined);
       return answerReservation(ctx, env, await holdReviewedRollback({ ...ctx, projectId: env.projectId, environmentId: env.id }, resolved.revision.id,
-        { deltaUsd: cs.totalCostDeltaUsd, projectedMonthlyUsd: cs.projectedMonthlyUsd }));
+        { deltaUsd: cs.totalCostDeltaUsd, projectedMonthlyUsd: cs.projectedMonthlyUsd }, { reviewedTarget: reviewed.target }));
     }
     if (route.kind === "workflow") return startWorkflowRollback({ ctx, env, revision: resolved.revision, changeset: diffManifests(current?.manifest ?? emptyManifest(), resolved.revision.manifest, environmentPricer(env)) });
     const engine = await getEngine();

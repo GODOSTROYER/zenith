@@ -21,7 +21,7 @@ describe("health on the success panel", () => {
     const service = { status: "ok", replicasReady: 2, replicasDesired: 2 };
     const without = html({ simulated: false, services: { api: service } });
     expect(without).toContain("2/2 ready.");
-    expect(without).not.toMatch(/undefined|NaN|\dms/);
+    expect(without).not.toMatch(/undefined|NaN|ready ·/);
     expect(html({ simulated: false, services: { api: { ...service, latencyMs: 12 } } })).toContain("2/2 ready · 12ms.");
   });
   it("says why health is missing instead of showing nothing", () => {

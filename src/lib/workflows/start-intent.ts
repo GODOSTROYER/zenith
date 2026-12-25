@@ -5,10 +5,11 @@ import type { Payload } from "@temporalio/common";
 import { msToTs } from "@temporalio/common/lib/time";
 import { decodeArrayFromPayloads, decodeMapFromPayloads, encodeMapToPayloads, encodeToPayloadsWithContext } from "@temporalio/common/lib/internal-non-workflow/codec-helpers";
 import { isMemoryStoreEnabled, type Broker } from "@/lib/capabilities/platform";
+import { CloudDispatchHeldError, cloudStartBlock, type DeploymentReservation } from "@/lib/beta/profile";
 import { digest } from "@/lib/controlplane/digest";
 import { assertPlatformSchemaCurrent, openPlatformDb, platformDbConfigFromEnv, type PlatformDbHandle } from "@/lib/controlplane/db";
 import * as intents from "@/lib/controlplane/db/repos/workflow-start-intents";
-import type { StartRequest, WorkflowStartIntent, WorkflowStartKind } from "@/lib/controlplane/db/repos/workflow-start-intents";
+import type { ScalarArguments, StartRequest, WorkflowStartIntent, WorkflowStartKind } from "@/lib/controlplane/db/repos/workflow-start-intents";
 import { temporalConfigFromEnv, type TemporalConnectionConfig } from "./config";
 import { workflowClient } from "./client";
 import { TASK_QUEUE } from "./types";
@@ -147,10 +148,22 @@ async function sendStart(client: Client, intent: WorkflowStartIntent, payloads: 
     return ack.runId;
   } catch { return undefined; }
 }
+/** The cloud-dispatch hold for one exact start. A reservation counts only when every id it names is the one being started. */
+function assertDispatchOpen(kind: WorkflowStartKind, args: ScalarArguments, reservation?: DeploymentReservation): void {
+  const reserved=!!reservation && (["workspaceId","projectId","environmentId","deploymentId","revisionId"] as const).every(key=>reservation[key] === args[key]);
+  const refusal=cloudStartBlock({kind,reserved,...(typeof args.capability === "string" ? {capability:args.capability} : {})});
+  if (refusal) throw new CloudDispatchHeldError(refusal);
+}
 type Store = Pick<typeof intents,"prepare"|"claim">;
 async function start(db: PlatformDbHandle, store: Store, config: TemporalConnectionConfig,
-  getClient: ()=>Promise<Client>, taskQueue: string, kind: WorkflowStartKind, input: unknown): Promise<ConfirmedWorkflowStart> {
+  getClient: ()=>Promise<Client>, taskQueue: string, kind: WorkflowStartKind, input: unknown, reservation?: DeploymentReservation): Promise<ConfirmedWorkflowStart> {
   const desired=request(kind,input,config,taskQueue);
+  // Refused before an intent row exists. An intent already attempted is only read back below, so a hold never hides a running workflow.
+  try { assertDispatchOpen(kind,desired.arguments,reservation); }
+  catch (error) {
+    const prior=await intents.get(db,desired.arguments.workspaceId as string,desired.arguments.operationId as string).catch(()=>null);
+    if (!prior || prior.phase === "prepared") throw error;
+  }
   let intent:WorkflowStartIntent;
   try { intent=await store.prepare(db,desired); } // Commits before connecting or issuing transport.
   catch { throw new intents.WorkflowStartIntentError(); }
@@ -176,9 +189,13 @@ async function start(db: PlatformDbHandle, store: Store, config: TemporalConnect
       handle:client.workflow.getHandle(retained.binding.workflowId,observed.runId),intent:retained});
   } catch { return unconfirmed(); }
 }
-/** Canonical production route. Dedicated one-connection SQL handle prevents an enclosing application transaction from delaying intent commit until after transport. */
-export async function startWorkflowIntent(kind: WorkflowStartKind, input: unknown): Promise<ConfirmedWorkflowStart> {
-  // Capture the typed scalar input and validated destination before opening a store. There is no per-call client/config/broker/proof argument.
+/**
+ * Canonical production route, and the deepest shared point of the cloud-dispatch hold (`CloudDispatchHeldError`).
+ * `reservation` is the durable reservation of a reviewed deployment, required for a deploy under the private profile.
+ * Dedicated one-connection SQL handle prevents an enclosing application transaction from delaying intent commit until after transport.
+ */
+export async function startWorkflowIntent(kind: WorkflowStartKind, input: unknown, admission: { reservation?: DeploymentReservation } = {}): Promise<ConfirmedWorkflowStart> {
+  // Capture the typed scalar input and validated destination before opening a store. There is no per-call client/config/broker argument; a reservation is matched to these arguments, never trusted alone.
   const args=intents.snapshotWorkflowArguments(kind,input);
   const config=temporalConfigFromEnv();
   const dbConfig=platformDbConfigFromEnv();
@@ -186,7 +203,7 @@ export async function startWorkflowIntent(kind: WorkflowStartKind, input: unknow
   const db=await openPlatformDb({kind:"postgres",url:dbConfig.url,max:1,migrate:false});
   try {
     await assertPlatformSchemaCurrent(db);
-    return await start(db,intents,config,()=>workflowClient(config),TASK_QUEUE,kind,args);
+    return await start(db,intents,config,()=>workflowClient(config),TASK_QUEUE,kind,args,admission.reservation);
   } finally { await db.close(); }
 }
 /**
@@ -203,6 +220,8 @@ function isNotFound(error: unknown): boolean {
 export interface StartRecoveryDeps {
   config?: TemporalConnectionConfig;
   getClient?: (config: TemporalConnectionConfig) => Promise<Client>;
+  /** Reads the durable reservation of a retained deploy start; without it a prepared deploy is refused under the private profile. */
+  reservation?: (args: ScalarArguments) => Promise<DeploymentReservation | undefined>;
   /** Test clock for the recovery window. */
   now?: () => number;
   /** Test-only isolated authority store (honoured only under NODE_ENV=test). */
@@ -218,6 +237,8 @@ export interface StartRecoveryDeps {
  *    running under a live lease, resend the IDENTICAL request (same requestId, workflow id,
  *    arguments, memo and identity), which Temporal deduplicates. Nothing new is authorized: no
  *    new attempt id, no new workflow id, no approval or lease is minted.
+ *  - held: while cloud dispatch is held neither of the above sends anything; the result is "retry", so
+ *    lifting the hold within the relay's budget still delivers it. Readback is unaffected.
  *  - anything else (found-but-different workflow, expired window, lapsed operation) is
  *    "refused": the intent is kept as evidence and an operator inspects it.
  */
@@ -232,10 +253,11 @@ export async function recoverWorkflowStartIntent(db: PlatformDbHandle, workspace
   if (endpoint(config) !== binding.endpointDigest || config.namespace !== binding.namespace) return "refused";
   const getClient=()=>(deps.getClient ?? workflowClient)(config);
   const now=deps.now ?? Date.now;
+  const reserved=async()=>binding.kind === "deploy" ? deps.reservation?.(binding.arguments) : undefined;
   try {
     if (intent.phase === "prepared") {
       const store=process.env.NODE_ENV === "test" && deps.store ? deps.store : intents;
-      await start(db,store,config,getClient,binding.taskQueue,binding.kind,binding.arguments);
+      await start(db,store,config,getClient,binding.taskQueue,binding.kind,binding.arguments,await reserved());
       return "acknowledged";
     }
     const client=await getClient();
@@ -249,6 +271,8 @@ export async function recoverWorkflowStartIntent(db: PlatformDbHandle, workspace
     if (!exists) {
       const age=now()-Date.parse(intent.attempted_at ?? "");
       if (!(age >= 0 && age <= START_RECOVERY_WINDOW_MS)) return "refused";
+      // A resend is a new dispatch as far as the cloud is concerned.
+      assertDispatchOpen(binding.kind,binding.arguments,await reserved());
       const live=await db.query("select 1 from platform.operations where workspace_id=$1 and id=$2 and status='running' and lease_holder is not null and lease_until>clock_timestamp()",
         [workspaceId,operationId]);
       if (!live.length) return "refused";
@@ -264,6 +288,7 @@ export async function recoverWorkflowStartIntent(db: PlatformDbHandle, workspace
     await intents.acknowledge(db,intent,observed);
     return "acknowledged";
   } catch (error) {
+    if (error instanceof CloudDispatchHeldError) return error.reason === "held" ? "retry" : "refused";
     return error instanceof intents.WorkflowStartIntentError ? "refused" : "retry";
   }
 }
@@ -274,7 +299,7 @@ export function createIsolatedWorkflowStarterForTests(db: PlatformDbHandle, brok
   guard();
   const captured=Object.freeze({...config});
   const store=intents.createIsolatedStartIntentStoreForTests(broker);
-  return Object.freeze({ start: (kind:WorkflowStartKind,input:unknown)=>{
-    guard(); return start(db,store,captured,async()=>client,taskQueue,kind,input);
+  return Object.freeze({ start: (kind:WorkflowStartKind,input:unknown,admission:{reservation?:DeploymentReservation}={})=>{
+    guard(); return start(db,store,captured,async()=>client,taskQueue,kind,input,admission.reservation);
   } });
 }

@@ -13,7 +13,7 @@ export const MAX_LIFETIME_HOURS = 14 * 24;
 export const LIFETIME_WARNING_HOURS = [48, 12] as const;
 const HOUR_MS = 3_600_000;
 
-type LifetimeEnvironment = Pick<Environment, "expiresAt">;
+export type LifetimeEnvironment = Pick<Environment, "expiresAt">;
 type TargetEnvironment = Pick<Environment, "target">;
 
 /** Simulated and local environments cost nothing and stay persistent. */

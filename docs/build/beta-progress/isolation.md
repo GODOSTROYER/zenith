@@ -5,12 +5,20 @@ Branch `claude/beta-isolation`. Done; nothing in progress.
 ## Done
 
 - **Build egress guard** covers static-site builds as well as Dockerfile builds. Repository code runs in an unprivileged child
-  container without the build role. It reaches TCP 443 on allowlisted hosts only. Metadata, the credentials endpoint, private
+  container without the build role. It reaches TCP 443 on allowlisted hosts, and TCP 80 on the official Debian, Ubuntu and
+  Alpine mirrors only. Metadata, the credentials endpoint, private
   ranges, the build container and DNS are refused; allowlisted names are pinned to addresses before the build starts. The build
   aborts if the guard is not first in its chains.
 - **Runtime egress** is TCP 443 to public addresses, plus groups of the same environment. Security groups cannot deny, so the
   rule lists the public ranges. One group per workload, one network per environment, no path between environments.
-- **Build role trust** is limited to its own project in its own account.
+- **Role trust**: a build role serves its own project in its own account. Roles for ECS tasks, EventBridge and the EKS cluster
+  serve their own account. EC2 and Lambda document no such condition, so their roles have none; the table is in
+  `compute/support/tf.ts`.
+- **Pinned images** may name a `zenith-*` repository only when it is a registry of the same environment.
+- **EKS nodes** use the same public HTTPS ranges as workloads. An interface VPC endpoint needs its own rule.
+- **Secrets kept in the customer's cloud account** are refused for AWS services at review, apply and rollback, in plain words,
+  before a revision is written.
+- **CI**: the `build-guard` job runs the container test of the build guard and requires every scenario by name.
 - **Policy harness** (`tests/adversarial/isolation`): two workspaces and two environments in one account, from the real compiler
   output and the shipped CloudFormation template.
 - **Adversarial suite**: routes that take a tenant id in the query or body, attacked by a signed-in caller with a second factor;
@@ -21,8 +29,9 @@ Branch `claude/beta-isolation`. Done; nothing in progress.
 ## Decisions to know
 
 - Deployed apps may reach the internet over HTTPS. Plain HTTP and other ports are refused.
-- A Dockerfile that installs packages from plain-HTTP mirrors (`apt` on Debian and Ubuntu images by default) fails behind the
-  guard. Switch the mirror to HTTPS in the Dockerfile.
+- `apt` and `apk` work with the plain-HTTP mirrors stock images use, because those tools check package signatures. Nothing else
+  fetched over port 80 is checked. The rule is by address, so other sites on a mirror's address are reachable on port 80 too.
+  Hosts an operator adds are HTTPS only.
 - Runtime DNS uses the VPC resolver. Security groups do not filter it.
 - The build allowlist is by address, so other names served from an allowlisted address are reachable too.
 - Each workload has 46 egress rules (the default quota is 60 per group).
@@ -34,23 +43,15 @@ Branch `claude/beta-isolation`. Done; nothing in progress.
   group is `/zenith/zenith-<env>-<service>` (`logGroupNameFor`), so a `logs.read` session is refused its own runtime logs.
 - **aws-connect**, same file, `ecsServicePolicy`: clusters are named `zenith-<env>-<service>`. Use `service/${cluster}-*/*` and
   `cluster/${cluster}-*`; `service.restart` and `service.scale` sessions are refused their own service today.
-- **orchestrator**, `src/lib/providers/aws/drivers/compute/support/tf.ts`, `assumeRoleJson`: add an `aws:SourceAccount` condition,
-  as `buildTrustJson` in `codebuild-project.ts` does.
-- **orchestrator**, `src/lib/providers/aws/drivers/eks/eks-cluster.ts:78`: replace `0.0.0.0/0` with `PUBLIC_HTTPS_RANGES` from
-  `drivers/shared/security-group.ts`.
 - **import**, the deployment review in `src/app/(product)/p/[slug]/setup/**`: tell the user "Your app can reach the internet over
   HTTPS. Other outbound traffic is blocked, except to this environment's own services." No screen says it yet.
-- **orchestrator**: a secret named by provider ARN (not `vault:`) is refused at compile time for ECS services. Either support it or
-  say so in the setup form.
-- **orchestrator**, `.github/workflows/ci.yml`: no CI job runs the container test of the build guard; it is skipped there. To run it
-  on a Linux runner with Docker (about three minutes):
-  `ZENITH_TEST_BUILD_GUARD=1 npx vitest run tests/execution/build-guard-container.test.ts`.
 
 ## Proven, and how
 
 | Claim | Evidence |
 | --- | --- |
-| The guard refuses everything listed above, and allowlisted HTTPS works | Local container run, `ZENITH_TEST_BUILD_GUARD=1` with `tests/execution/build-guard-container.test.ts`, 6 of 6, with a control run without the guard. Local, not AWS |
+| The guard refuses everything listed above, and allowlisted HTTPS works | Local container run, `node scripts/ci/run-gate.mjs build-guard --run`, 7 of 7, with a control run without the guard. Local, not AWS |
+| An unmodified `RUN apt-get update` works through the pins, and fails when an index is altered | Same run. The mirror is a local container that serves Debian's real signed indexes on port 80 |
 | App, build, execution, events and flow-log roles of one environment are refused on everything of another | Offline policy evaluation of generated documents, 6 pairs, positive and negative controls. `iam-evaluator.ts` lists what it does not model |
 | Routes, vault and secret delivery refuse another workspace | Tests on the real request layer, vault and compiler, with the identity provider and AWS mocked |
 | The live script starts only when confirmed, never counts an unknown answer as a refusal, and removes what it made | Offline tests with mocked clients; its shell probes also ran in both container images without a network |
@@ -61,5 +62,7 @@ Branch `claude/beta-isolation`. Done; nothing in progress.
   CodeBuild creates and starts the project.
 - The guard works inside CodeBuild's own container, and does not disturb its agent or log delivery.
 - Real metadata and credentials endpoints, resolver addresses and Fargate's link-local behaviour.
+- ECS, EventBridge and EKS send `aws:SourceAccount` for these roles. AWS documents it for the ECS task role; the page for the
+  execution role, which has the same principal, does not mention it.
 - Image pulls, logs and secrets work over the listed public ranges, and other traffic is dropped.
 - The build images can be pulled from the public registry in the customer's account.

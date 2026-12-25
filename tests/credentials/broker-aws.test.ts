@@ -126,10 +126,13 @@ describe("oidc_web_identity", () => {
     expect(input.Policy).toContain("zenith-env-prod1");
   });
 
-  it("passes no Policy when the role policy is the control (infrastructure.apply)", async () => {
+  it("keeps an apply session inside its environment, and refuses one without an environment", async () => {
     const h = harness();
-    await h.broker.withSession(req({ purpose: "deploy", grant: grant({ cap: "infrastructure.apply" }) }), noop);
-    expect(stsMock.commandCalls(AssumeRoleWithWebIdentityCommand)[0].args[0].input).not.toHaveProperty("Policy");
+    await h.broker.withSession(req({ purpose: "deploy", grant: grant({ cap: "infrastructure.apply", env: "env1" }) }), noop);
+    const policy = stsMock.commandCalls(AssumeRoleWithWebIdentityCommand)[0].args[0].input.Policy;
+    expect(policy).toBe(JSON.stringify(sessionPolicyFor("infrastructure.apply", { accountId: ACCOUNT, region: "ap-south-1", environmentId: "env1" })));
+    expect(JSON.parse(policy!).Statement.filter((s: { Effect: string }) => s.Effect === "Deny")).toHaveLength(2);
+    await expect(h.broker.withSession(req({ purpose: "deploy", grant: grant({ cap: "infrastructure.apply", env: undefined }) }), noop)).rejects.toMatchObject({ reason: "session_policy_unavailable" });
   });
 
   it("lets a caller-supplied session policy replace the derived one (after validation)", async () => {

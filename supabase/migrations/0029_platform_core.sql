@@ -5674,6 +5674,27 @@ insert into platform.schema_migrations (version, name, checksum)
 values (69, 'aws_connection_checks', '47846426fb5f4a2260459f3abf84e839f85d0d1682ddd2fade42bb5b83201d4a')
 on conflict (version) do nothing;
 
+-- ============================ migration 70: aws_environment_bindings ============================
+
+create table if not exists platform.aws_environment_bindings (
+  workspace_id text not null,
+  environment_id text not null,
+  project_id text not null,
+  connection_id text not null,
+  account_id text not null check (account_id ~ '^[0-9]{12}$'),
+  region text not null check (length(region) between 1 and 40),
+  authority_digest text not null check (authority_digest ~ '^[0-9a-f]{64}$'),
+  version integer not null default 1 check (version > 0),
+  bound_at timestamptz not null default clock_timestamp(),
+  primary key (workspace_id, environment_id),
+  foreign key (workspace_id, connection_id) references platform.provider_connections (workspace_id, id)
+);
+alter table platform.aws_environment_bindings enable row level security;
+
+insert into platform.schema_migrations (version, name, checksum)
+values (70, 'aws_environment_bindings', 'e2789be434fd7a28c6f1dbf0a1736eadeb7264cd5bfda3086cd7e8aabcbbf742')
+on conflict (version) do nothing;
+
 -- ============================ hardening (Supabase roles) ============================
 
 do $$

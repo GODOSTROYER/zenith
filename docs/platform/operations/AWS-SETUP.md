@@ -85,11 +85,15 @@ Each operation gets its own session, not the role's full reach:
   invalidated; they are never stored, logged or returned.
 - **Narrowed per capability.** For observation, log reads, service restart and
   scale, and database snapshots the broker adds an inline session policy that
-  can only *remove* permissions from the role. Infrastructure apply and destroy
-  get no session policy: a Terraform apply touches too many services to list in
-  the 2,048-character limit, so the tag- and name-conditioned deploy role and the
-  permission boundary are the control there
-  ([session-policy.ts](../../../src/lib/credentials/aws/session-policy.ts) is explicit about this).
+  can only *remove* permissions from the role.
+- **Kept inside one environment.** Deploy, apply, destroy, rollback and drift
+  repair sessions may not change, delete or retag a resource tagged for another
+  environment, nor create one tagged as another environment. An apply uses about
+  250 actions, too many to list in the 2,048-character limit, so the deploy role
+  and the permission boundary still decide *which* actions are allowed. The guard
+  does not cover untagged resources or services that send IAM no resource tags,
+  such as S3 buckets
+  ([session-policy.ts](../../../src/lib/credentials/aws/session-policy.ts) lists the limits).
 - **Tagged and named.** Every session carries the tags `zenith:workspace`,
   `zenith:operation` and `zenith:capability`, and the role session name is
   `zenith-<first 24 characters of the operation id>`, so a CloudTrail event can be
@@ -283,6 +287,19 @@ exact connection values and the Zenith release's own list of actions. After that
 or apply the current OpenTofu module, with the same parameters. It adds
 `ReadOwnBootstrapRoles` and `ReadOwnBootstrapPolicies` to the observe role: read access to
 Zenith's own roles and policies by exact name. Then select **Verify**.
+
+### Each release is bound to one target
+
+In the AWS private beta, a review records the exact account, region, connection and
+binding version it was made for. The version moves when the environment uses another
+connection or region, or when the connection's access is rotated, even if it is rotated
+back. A release whose target no longer matches is refused and must be reviewed again. The
+operator sets the allowed region and Zenith's own accounts with the four
+`ZENITH_BETA_AWS_*` settings; without them every such release is refused.
+
+This check is available to the deploy path but not called by it yet.
+
+### What the permission check does not see
 
 The check reads policy text. It does not see organization service control policies, and it
 does not prove that every resource pattern matches. If you put your own permissions boundary

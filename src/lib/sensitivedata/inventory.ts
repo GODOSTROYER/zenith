@@ -296,6 +296,8 @@ export const TABLES: Readonly<Record<string, TableSink>> = {
     columns: { secret_hash: digestOnly("sha-256 of the token; the token is shown once") } },
   "platform.aws_connection_checks": { owner: "connections/aws-checks", classification: "operational", retention: operational("latest result per connection config and check kind"), purpose: "whether an AWS connection's trust is exclusive and its deploy role sufficient, per exact config",
     columns: { config_digest: digestOnly(), policy_version: plain("template or policy version identifier"), detail: plain("fixed check vocabulary, role names and IAM action names") } },
+  "platform.aws_environment_bindings": { owner: "connections/aws-release-binding", classification: "operational", retention: operational("one current row per environment"), purpose: "the exact AWS account, region and connection an environment deploys to, with a version that advances on change",
+    columns: { account_id: plain("customer AWS account id"), authority_digest: digestOnly() } },
   "platform.plugin_grants": { owner: "plugins", classification: "credential-derived", retention: expiring("revocable, expiring grants"), purpose: "plugin grants; the token is shown once and stored as a hash",
     columns: { token_hash: digestOnly("sha-256 of the token"), credential_id: plain("credential id"), scopes: plain("scope names"), project_ids: plain("ids"), environment_ids: plain("ids") } },
   "platform.plugin_events": { owner: "plugins", classification: "operational", retention: ledger(OPS07), purpose: "plugin audit events", columns: { detail: plain("fixed event details") } },

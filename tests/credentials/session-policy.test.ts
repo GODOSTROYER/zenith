@@ -8,6 +8,7 @@ import {
   sessionPolicyNeedsEnvironment,
   validateSessionPolicy,
 } from "@/lib/credentials/aws";
+import { COMPILER_RESOURCE_ACTIONS, COMPILER_RUNTIME_ACTIONS } from "@/lib/credentials/aws/compiler-actions";
 import { ACCOUNT } from "./helpers";
 
 const ctx = { accountId: ACCOUNT, region: "ap-south-1", environmentId: "env-prod1" };
@@ -42,10 +43,8 @@ describe("sessionPolicyFor", () => {
     }
   });
 
-  it("returns undefined for capabilities whose role policy is the control (apply, deploy, destroy, …)", () => {
-    for (const cap of ["infrastructure.apply", "infrastructure.destroy", "deployment.deploy", "deployment.rollback", "drift.repair", "infrastructure.plan", "dns.modify"]) {
-      expect(sessionPolicyFor(cap, ctx)).toBeUndefined();
-    }
+  it("returns undefined for capabilities whose role policy is the control", () => {
+    for (const cap of ["infrastructure.plan", "dns.modify", "database.restore"]) expect(sessionPolicyFor(cap, ctx)).toBeUndefined();
   });
 
   it("covers every catalog capability without throwing (narrowed or explicitly none)", () => {
@@ -187,5 +186,61 @@ describe("validateSessionPolicy", () => {
     expect(() => validateSessionPolicy(exactly(2048))).not.toThrow();
     expect(() => validateSessionPolicy(exactly(2049))).toThrow(/2048/);
     expect(() => validateSessionPolicy({ ...ok, Statement: [{ ...ok.Statement[0], Resource: "arn:aws:s3:::zenith-☃" }] })).toThrow(/U\+0020/);
+  });
+});
+
+/** Just enough IAM evaluation for the guard: action patterns, Resource "*", StringNotEquals and Null. Anything else throws. */
+function allows(policy: ReturnType<typeof sessionPolicyFor>, action: string, keys: Record<string, string> = {}): boolean {
+  const matching = statements(policy).filter((s) => {
+    expect(s.Resource).toBe("*");
+    const hit = asArray(s.Action as string | string[]).some((a) => new RegExp(`^${a.replace(/[*]/g, ".*")}$`, "i").test(action));
+    return hit && Object.entries((s.Condition ?? {}) as Record<string, Record<string, string>>).every(([op, tests]) => Object.entries(tests).every(([key, want]) => {
+      if (op === "Null") return want === String(!(key in keys));
+      if (op === "StringNotEquals") return keys[key] !== want; // AWS: a missing key also satisfies a negated operator
+      throw new Error(`operator ${op} is not modelled`);
+    }));
+  });
+  return matching.some((s) => s.Effect === "Allow") && !matching.some((s) => s.Effect === "Deny");
+}
+
+describe("apply and deploy sessions stay inside their environment", () => {
+  const guarded = ["infrastructure.apply", "infrastructure.destroy", "deployment.deploy", "deployment.rollback", "drift.repair"];
+  const RESOURCE = "aws:ResourceTag/zenith:environment", REQUEST = "aws:RequestTag/zenith:environment";
+  const needed = [...new Set([COMPILER_RESOURCE_ACTIONS, COMPILER_RUNTIME_ACTIONS].flatMap((set) => JSON.stringify(set).match(/"[a-z0-9-]+:[A-Za-z]+"/g) ?? []).map((a) => a.slice(1, -1)))];
+  const other = `${ctx.environmentId}-other`;
+
+  it.each(guarded)("%s keeps every action a deploy uses, on its own and on untagged resources", (cap) => {
+    const policy = sessionPolicyFor(cap, ctx);
+    expect(needed.length).toBeGreaterThan(200);
+    for (const keys of [{}, { [RESOURCE]: ctx.environmentId! }, { [REQUEST]: ctx.environmentId! }, { [RESOURCE]: ctx.environmentId!, [REQUEST]: ctx.environmentId! }]) {
+      expect(needed.filter((action) => !allows(policy, action, keys))).toEqual([]);
+    }
+  });
+
+  it.each(guarded)("%s cannot change, delete or retag another environment's resources", (cap) => {
+    const policy = sessionPolicyFor(cap, ctx);
+    for (const action of ["ec2:TerminateInstances", "ec2:DeleteVpc", "ec2:CreateTags", "rds:DeleteDBInstance", "rds:ModifyDBInstance", "rds:AddTagsToResource", "ecs:UpdateService", "ecs:DeleteService", "ecs:TagResource", "lambda:UpdateFunctionCode", "eks:DeleteCluster", "elasticache:DeleteReplicationGroup", "elasticloadbalancing:DeleteLoadBalancer", "secretsmanager:DeleteSecret", "sqs:DeleteQueue", "sns:DeleteTopic", "iam:PutRolePolicy", "iam:TagRole", "iam:DeleteRole", "kms:ScheduleKeyDeletion", "logs:DeleteLogGroup", "codebuild:UpdateProject", "events:PutTargets", "cloudfront:DeleteDistribution", "acm:DeleteCertificate", "ecr:DeleteRepository", "ssm:PutParameter"]) {
+      expect(allows(policy, action, { [RESOURCE]: other }), action).toBe(false);
+    }
+    // Reading and referring to a shared network or image still works.
+    for (const action of ["ec2:DescribeVpcs", "ec2:CreateSubnet", "ec2:CreateSecurityGroup", "ec2:RunInstances", "ecr:BatchGetImage", "kms:Decrypt"]) expect(allows(policy, action, { [RESOURCE]: other }), action).toBe(true);
+  });
+
+  it.each(guarded)("%s cannot create or tag anything as another environment, and needs an environment", (cap) => {
+    for (const action of ["ec2:RunInstances", "rds:CreateDBInstance", "ecs:CreateService", "iam:CreateRole"]) expect(allows(sessionPolicyFor(cap, ctx), action, { [REQUEST]: other }), action).toBe(false);
+    expect(() => sessionPolicyFor(cap, { ...ctx, environmentId: undefined })).toThrow(/environment/);
+    expect(() => sessionPolicyFor(cap, { ...ctx, environmentId: "a*" })).toThrow(SessionPolicyError);
+  });
+
+  it.each(guarded)("%s fits AWS's session policy limit with the longest environment id", (cap) => {
+    expect(validateSessionPolicy(sessionPolicyFor(cap, { ...ctx, environmentId: longEnv })).length).toBeLessThanOrEqual(SESSION_POLICY_MAX_CHARS);
+  });
+
+  it("accepts a full allow only together with a deny that narrows it", () => {
+    const all = { Effect: "Allow", Action: "*", Resource: "*" };
+    const deny = { Effect: "Deny", Action: ["ec2:Delete*"], Resource: "*" };
+    expect(() => validateSessionPolicy({ Version: "2012-10-17", Statement: [all, { ...deny, Condition: { StringNotEquals: { [RESOURCE]: "e" } } }] })).not.toThrow();
+    expect(() => validateSessionPolicy({ Version: "2012-10-17", Statement: [all] })).toThrow(/narrows nothing/);
+    expect(() => validateSessionPolicy({ Version: "2012-10-17", Statement: [all, { Effect: "Deny", Resource: "*" }] })).toThrow(SessionPolicyError);
   });
 });

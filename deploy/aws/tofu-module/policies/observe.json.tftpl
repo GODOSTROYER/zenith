@@ -194,6 +194,33 @@
       ]
     },
     {
+      "Sid": "ReadOwnBootstrapRoles",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole",
+        "iam:GetRolePolicy",
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies"
+      ],
+      "Resource": [
+        "arn:${partition}:iam::${account_id}:role/ZenithObserveRole${name_suffix}",
+        "arn:${partition}:iam::${account_id}:role/ZenithDeployRole${name_suffix}",
+        "arn:${partition}:iam::${account_id}:role/ZenithSecretWriterRole${name_suffix}"
+      ]
+    },
+    {
+      "Sid": "ReadOwnBootstrapPolicies",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetPolicy",
+        "iam:GetPolicyVersion"
+      ],
+      "Resource": [
+        "arn:${partition}:iam::${account_id}:policy/ZenithObservePolicy${name_suffix}",
+        "arn:${partition}:iam::${account_id}:policy/ZenithDeploy*${name_suffix}"
+      ]
+    },
+    {
       "Sid": "ReadTofuState",
       "Effect": "Allow",
       "Action": [
@@ -216,7 +243,7 @@
         "ssm:GetParameters",
         "ssm:GetParametersByPath"
       ],
-      "NotResource": "arn:${partition}:ssm:*:${account_id}:parameter/zenith/image-pointer/*"
+      "NotResource": "arn:${partition}:ssm:*:${account_id}:parameter/zenith${name_suffix}/image-pointer/*"
     }
   ]
 }

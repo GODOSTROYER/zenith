@@ -312,6 +312,7 @@ export interface CredentialBroker {
    * otherwise it is reported as not found (no cross-tenant probing). AWS
    * connections check the observe role by default; `role: "deploy"` checks the
    * deploy role the same way (assume it, then compare the caller identity).
+   * Both also require the role to refuse other connections' identities.
    */
   verifyConnection(
     connectionId: string,
@@ -344,6 +345,12 @@ export type DenialReason =
   | "session_policy_invalid"
   | "session_policy_unavailable"
   | "sts_failed"
+  /** the role also accepts requests that carry another connection's identity */
+  | "trust_not_exclusive"
+  /** the refusal check could not be completed (throttling, network, expired token): retry */
+  | "trust_inconclusive"
+  /** a deploy or secret.write session needs a verification that proved the roles refuse other connections */
+  | "trust_unproven"
   | "issuer_unavailable"
   | "runner_unavailable"
   | "audit_failed"

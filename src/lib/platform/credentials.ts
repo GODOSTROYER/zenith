@@ -11,6 +11,7 @@ import { canonical, digest } from "@/lib/controlplane/digest";
 import { repos, isOpenedPlatformDbHandle, assertPlatformSchemaCurrent } from "@/lib/controlplane/db";
 import type { Sql, CapabilityGrantClaims } from "@/lib/controlplane/types";
 import { AwsCredentialBroker, type AwsBrokerOptions } from "@/lib/credentials/aws";
+import { awsTrustProven } from "@/lib/connections/aws-checks";
 import { mintWorkloadToken, type WorkloadTokenDeps } from "@/lib/credentials/oidc/issuer";
 import { CredentialDeniedError, type CredentialBroker, type CredentialRequest, type DenialReason, type ProviderConnection, type ProviderSession } from "@/lib/credentials/types";
 import { createGcpSession } from "@/lib/providers/gcp";
@@ -293,7 +294,7 @@ export function platformCredentialBroker(db: Sql, options: PlatformCredentialOpt
     await repos.events.append(db, { ...event, operationId: operation?.id });
   };
   const effects = createEffectLedger(db);
-  const aws = new AwsCredentialBroker({ ...options.aws, now, resolveConnection, emit, runnerTransport: createRunnerAwsTransportFactory({ effects }) });
+  const aws = new AwsCredentialBroker({ ...options.aws, now, resolveConnection, emit, trustProven: (connection) => awsTrustProven(db, connection), runnerTransport: createRunnerAwsTransportFactory({ effects }) });
 
   // One capability per session. Only unsigned REST payloads leave this callback;
   // the runner authenticates locally. C4 is supplied by the read-jobs workstream.

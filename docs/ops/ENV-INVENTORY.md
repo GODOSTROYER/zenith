@@ -5,7 +5,7 @@
 Every environment variable Zenith's code reads, which process reads it, whether production needs it, and whether it is a secret.
 The list is produced by a static scan (`scripts/ops/env-inventory.mjs`), and `tests/ops/env-inventory.test.ts` fails when code starts reading a variable that has no row here.
 
-**Scan result:** 676 names (309 read by a runtime process: web, worker, migrator, CLI, edge, backup job, Go runner; the rest are scripts/CI/acceptance tooling).
+**Scan result:** 680 names (309 read by a runtime process: web, worker, migrator, CLI, edge, backup job, Go runner; the rest are scripts/CI/acceptance tooling).
 
 ## Production minimum (read this first)
 
@@ -605,6 +605,10 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `ZENITH_API_IMAGE` | n/a (tooling) | — | no? | scripts | Files: `scripts/deploy/installation.mjs` |
 | `ZENITH_API_PORT` | n/a (tooling) | — | no? | scripts | Files: `scripts/deploy/installation.mjs` |
 | `ZENITH_BACKUP_ALLOW_UNENCRYPTED` | n/a (tooling) | — | no? | lib (unreached) | Files: `src/lib/ops/recovery/encryption.ts` |
+| `ZENITH_BETA_AWS_CONTROL_ACCOUNT_ID` | n/a (tooling) | — | no? | lib (unreached) | Files: `src/lib/beta/aws-policy.ts` |
+| `ZENITH_BETA_AWS_MANAGED_ACCOUNT_ID` | n/a (tooling) | — | no? | lib (unreached) | Files: `src/lib/beta/aws-policy.ts` |
+| `ZENITH_BETA_AWS_MANAGED_TARGET_ID` | n/a (tooling) | — | no? | lib (unreached) | Files: `src/lib/beta/aws-policy.ts` |
+| `ZENITH_BETA_AWS_REGION` | n/a (tooling) | — | no? | lib (unreached) | Files: `src/lib/beta/aws-policy.ts` |
 | `ZENITH_BROWSER_EXECUTABLE` | n/a (tooling) | — | no? | scripts | Files: `scripts/agent-browser.ts`, `scripts/theme-browser.ts` |
 | `ZENITH_BUILD_ID` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/zenith-managed/build/builder.go` |
 | `ZENITH_CANONICAL_CLEANUP_OUTCOME` | n/a (tooling) | — | no? | scripts | Files: `scripts/ci/run-guest-file-write-gate.mjs` |

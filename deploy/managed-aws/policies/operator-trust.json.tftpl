@@ -1,0 +1,26 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AssumeFromTheWorkerOnly",
+      "Effect": "Allow",
+      "Principal": { "AWS": "${worker_role_arn}" },
+      "Action": "sts:AssumeRole",
+      "Condition": {
+        "StringEquals": { "sts:ExternalId": "${external_id}" },
+        "StringLike": { "sts:RoleSessionName": "zenith-*" }
+      }
+    },
+    {
+      "Sid": "TagForOneEnvironment",
+      "Effect": "Allow",
+      "Principal": { "AWS": "${worker_role_arn}" },
+      "Action": "sts:TagSession",
+      "Condition": {
+        "StringEquals": { "aws:RequestTag/zenith:target": "${managed_target_id}" },
+        "StringLike": { "aws:RequestTag/zenith:key": "zmt-????????????????????" },
+        "ForAllValues:StringEquals": { "aws:TagKeys": ["zenith:key", "zenith:target", "zenith:workspace", "zenith:environment", "zenith:operation"] }
+      }
+    }
+  ]
+}

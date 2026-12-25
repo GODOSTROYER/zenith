@@ -40,6 +40,8 @@ npx tsx scripts/platform/migrate.ts --url "$ZENITH_PLATFORM_MIGRATION_URL"
 npx tsx scripts/platform/migrate.ts --url "$ZENITH_PLATFORM_MIGRATION_URL" --status
 ```
 
+`supabase/migrations/0029_platform_core.sql` is generated from the platform migrations and rewritten in place whenever one is added. A new project gets the whole platform schema from it. An existing project has already recorded that file as applied, so `db push` skips the new version: only `scripts/platform/migrate.ts` upgrades it. Run it on every update, and don't repair or re-apply `0029` by hand.
+
 The application and the migration target must be the same project.
 
 ## 3. Register the sign-up hook

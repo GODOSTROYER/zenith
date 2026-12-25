@@ -43,14 +43,20 @@ port only if it is not the default), with **no path and no trailing slash**.
 7. **Permissions → Repository permissions**: set **Contents** to **Read-only**. GitHub adds **Metadata: Read-only**
    automatically. Leave every other repository, organization and account permission at **No access**. Zenith checks
    that each installation token grants only `contents: read` and refuses anything broader.
-8. **Subscribe to events**: leave every checkbox **unchecked**. GitHub sends `installation` and
-   `installation_repositories` events to every App with an active webhook, without a checkbox. These are the events
+8. **Subscribe to events**: leave every checkbox **unchecked**. GitHub sends `installation`,
+   `installation_repositories` and `github_app_authorization` events to every App with an active webhook, without a checkbox. These are the events
    Zenith handles (`src/lib/sources/github/webhook.ts`):
    - `installation` with action `deleted` or `suspend`: revokes every binding of that installation.
    - `installation_repositories` with action `removed`: revokes the bindings of the removed repositories.
    - `installation` `created`, `unsuspend` and `new_permissions_accepted`, `installation_repositories` `added`, and
      `ping`: acknowledged (204). They never grant or restore access. Reconnecting is always an explicit admin action.
+   - `github_app_authorization` with action `revoked`: acknowledged (204) and changes nothing. A person withdrew their own
+     authorization of the App; the workspace's repository connections belong to the installation and stay.
    - Any other event, for example `push` after you tick its box, is refused with 400 and appears as a failed delivery.
+
+   Zenith does not rely on these deliveries alone. The `github-bindings` maintenance job asks GitHub about each connection
+   at least 15 minutes after its last check, and the deployment review and **Verify access** check on demand. An installation
+   that is gone, suspended or no longer includes the repository is revoked; an unclear answer changes nothing.
 9. **Where can this GitHub App be installed?** Choose **Only on this account** if only your own account or
    organization will connect repositories. Choose **Any account** if users connect repositories owned by other
    accounts or organizations.

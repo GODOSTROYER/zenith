@@ -48,6 +48,7 @@
 import type { CompileContext } from "@/lib/drivers/types";
 import type { ResourceNode } from "@/lib/resources/types";
 import type { ContainerServiceSpec, EnvEntry, IdentitySpec, ScheduledJobSpec } from "@/lib/resources/specs";
+import { providerSecretMessage } from "@/lib/secrets/refs";
 import { NAME_PREFIX } from "@/lib/credentials/aws/naming";
 import { addSecurityGroup, cloudName, nodeName, securityGroupLabel, subnetsOf, tfLabel } from "@/lib/providers/aws/drivers/shared";
 import { dependencies, requireOne } from "./support/refs";
@@ -136,6 +137,7 @@ function secretNodes(ctx: CompileContext, node: ResourceNode, env: EnvEntry[]): 
     if (!grant || !secret || secret.kind !== "secret") {
       throw new ComputeCompileError("missing_neighbour", `environment variable ${e.key} is a secret reference but its identity has no grant naming a secret node for it (expected a grant via "env:${e.key}").`);
     }
+    if (secret.ownership !== "managed") throw new ComputeCompileError("unsupported", providerSecretMessage(nodeName(node.address), [e.key]));
     out.push({ key: e.key, secret });
   }
   if (new Set(out.map((o) => o.key)).size !== out.length) throw new ComputeCompileError("invalid_spec", "an environment variable is declared twice.");

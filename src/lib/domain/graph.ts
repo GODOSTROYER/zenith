@@ -168,7 +168,7 @@ export function validateManifest(manifest: AnyManifest): ValidationIssue[] {
             level: "warning",
             nodeId: s.id,
             message: `"${s.name}" reads ${e.key} from ${e.secretRef}, which is not Zenith's secret store.`,
-            fix: `Zenith records the name and nothing else — the provider has to resolve ${e.secretRef} at deploy time. Set the value on the provider side, or store it in Zenith with system.setSecret, which leaves a reference scoped to this service.`,
+            fix: `Zenith records the name and nothing else. Services on AWS cannot use it: store the value in Zenith with system.setSecret, which leaves a reference scoped to this service. On other clouds the provider has to resolve ${e.secretRef} at deploy time.`,
           });
       } else if (e.value === undefined)
         issues.push({

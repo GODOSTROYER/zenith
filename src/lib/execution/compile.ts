@@ -37,6 +37,7 @@ import type { ProviderConnection } from "@/lib/credentials/types";
 import { awsBootstrapContextForConnection } from "@/lib/credentials/aws/naming";
 import { AwsLimitError, assertAwsBootstrapLimits } from "@/lib/credentials/aws/limits";
 import type { ProviderKey, ResourceGraph } from "@/lib/resources/types";
+import { providerSecretProblems } from "@/lib/secrets/refs";
 import { refLocalName } from "@/lib/providers/aws/drivers/shared/refs";
 import { assembleWorkspace, TofuWorkspaceError, type BackendConfig } from "@/lib/tofu/workspace";
 import type { ProviderSetName, ProviderSetSpec } from "@/lib/tofu/providers";
@@ -126,6 +127,8 @@ function substituteReferences(value: unknown, source: string, resolved: Readonly
 
 export function compileGraph(input: { graph: ResourceGraph; environmentId: string; region: string; tags: Record<string, string>; drivers: DriverLookup; connection?: ProviderConnection; inputs?: readonly ConsumedInput[] }): CompiledGraph {
   const { graph, drivers } = input;
+  const [secretProblem] = providerSecretProblems(graph);
+  if (secretProblem) throw new StepFailedError(safeText(secretProblem, 400));
   // Manifest markers `{{zenith.input.<name>}}` in non-secret fields become placeholders the drivers copy like any string; they become the
   // typed-input variable expression after compilation. Every marker is validated here (undeclared, secret in a non-secret field, ...).
   const consumed = new Map((input.inputs ?? []).map((item) => [item.name, item]));

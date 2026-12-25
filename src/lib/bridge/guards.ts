@@ -7,7 +7,9 @@
 import { roleOf, type ActionContext } from "@/lib/actions/core";
 import { db, q, revisionManifestAsync } from "@/lib/db/store";
 import { isStatefulKind } from "@/lib/domain/graph";
-import { emptyManifest, type Changeset, type Deployment, type Environment } from "@/lib/domain/types";
+import { emptyManifest, type AnyManifest, type Changeset, type Deployment, type Environment } from "@/lib/domain/types";
+import { isV2 } from "@/lib/resources/manifest-v2";
+import { isVaultRef, providerSecretMessage } from "@/lib/secrets/refs";
 import { providerRegistry } from "@/lib/providers/types";
 import { executionRoute, type ExecutionRoute } from "@/lib/bridge/deploy";
 import { fixList, missingSummary } from "@/lib/bridge/readiness";
@@ -47,6 +49,19 @@ export function connectionBlock(env: Environment): string | undefined {
       `Start the service behind it (LocalStack needs Docker running), re-run the check in Settings → Connections, or point ${env.name} at a healthy connection.`
     );
   return undefined;
+}
+
+/** A service on AWS can read only secrets Zenith stores; said at review and again before a revision is written. */
+export function providerSecretBlock(env: Environment, manifest: AnyManifest): string | undefined {
+  const home = q.connection(env.connectionId)?.provider;
+  const placement = isV2(manifest) ? manifest.nodePlacement : undefined;
+  const messages = manifest.services.flatMap((s) => {
+    const provider = (placement?.[s.id] ?? placement?.[s.name])?.provider ?? home;
+    if (provider !== "aws" || s.kind === "static" || s.ownership !== "managed") return [];
+    const keys = s.env.filter((e) => e.secretRef && !isVaultRef(e.secretRef)).map((e) => e.key);
+    return keys.length ? [providerSecretMessage(s.name, keys)] : [];
+  });
+  return messages.join(" ") || undefined;
 }
 
 export async function statefulDeletionBlock(

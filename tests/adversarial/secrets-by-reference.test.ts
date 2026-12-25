@@ -109,11 +109,11 @@ describe("a provider secret named by ARN", () => {
   const compile = (ref: string) => { registerAwsDrivers(); return compileGraph({ graph: graphNaming(ref), environmentId: B.environmentId, region: "eu-west-1", tags: {}, drivers: findDriver }); };
 
   it.each([
-    ["arn:aws:secretsmanager:eu-west-1:111111111111:secret:zenith/env-a/api-key-AbCdEf", /has no OpenTofu address/],
-    ["zenith/env-a/api-key", /is not an exact secretsmanager ARN/],
-    ["arn:aws:secretsmanager:eu-west-1:111111111111:secret:zenith/*", /is not an exact secretsmanager ARN/],
-  ])("%s does not compile into a task that can read it", (ref, reason) => {
-    expect(() => compile(ref)).toThrow(reason);
+    "arn:aws:secretsmanager:eu-west-1:111111111111:secret:zenith/env-a/api-key-AbCdEf",
+    "zenith/env-a/api-key",
+    "arn:aws:secretsmanager:eu-west-1:111111111111:secret:zenith/*",
+  ])("%s does not compile into a task that can read it", (ref) => {
+    expect(() => compile(ref)).toThrow(/reads BORROWED from a secret in your cloud account/);
   });
 
   it("control: a vault reference compiles", () => { expect(compile("vault:proj-b/svc-b/KEY").fragments.size).toBeGreaterThan(0); });

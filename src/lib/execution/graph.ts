@@ -20,6 +20,7 @@
  *   - a node placed on a provider other than the environment's: refused unless the
  *     caller holds a `MixedAdmission` (mixed/admission.ts), minted only when every
  *     partition of a stored parent plan has a bound, verified connection
+ *   - a service or job on AWS that reads a secret Zenith does not store
  *   - a managed service built from a `blueprint` source (only the sandbox
  *     provider can run those)
  *
@@ -37,6 +38,7 @@ import { isUnsupportedNativeType } from "@/lib/resources/native-types";
 import type { ResourceGraph } from "@/lib/resources/types";
 import { STATEFUL_KINDS } from "@/lib/resources/types";
 import { upgradeManifest } from "@/lib/resources/upgrade";
+import { providerSecretProblems } from "@/lib/secrets/refs";
 import { RENDERABLE_KINDS } from "@/lib/providers/kubernetes/render";
 import { assessZenithGraph } from "@/lib/providers/zenith/render";
 import type { ArtifactSpec } from "@/lib/resources/specs";
@@ -155,5 +157,6 @@ export function findGraphProblems(graph: ResourceGraph, environmentProvider: str
       }
     }
   }
+  problems.push(...providerSecretProblems(graph));
   return problems.map((p) => safeText(p, 400));
 }

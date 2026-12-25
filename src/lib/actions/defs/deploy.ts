@@ -32,7 +32,7 @@ import { environmentPricer } from "@/lib/cost/environment";
 import { fmtUsd } from "@/lib/format";
 import { executionRoute, addWorkflowCheck, startWorkflowDeployment, startWorkflowRollback } from "@/lib/bridge/deploy";
 import { approveWorkflowDeployment, cancelWorkflowDeployment, workflowApprovalPlan } from "@/lib/bridge/lifecycle";
-import { providerBlock, connectionBlock, statefulDeletionBlock, approvalSeparation } from "@/lib/bridge/guards";
+import { providerBlock, connectionBlock, providerSecretBlock, statefulDeletionBlock, approvalSeparation } from "@/lib/bridge/guards";
 import { findSecret } from "@/lib/capabilities/secret-guard";
 import {
   clone,
@@ -60,12 +60,14 @@ function manualModeBlock(env: Environment): string | undefined {
 }
 
 async function deployBlock(env: Environment, project: Project, cs: Changeset): Promise<string | undefined> {
+  const secretBlock = providerSecretBlock(env, project.workingManifest);
   const betaBlock = privateDeployBlock(env);
-  if (betaBlock) return betaBlock;
+  if (betaBlock) return [betaBlock, secretBlock].filter(Boolean).join(" ");
   const reasons = [
     manualModeBlock(env),
     await providerBlock(env),
     connectionBlock(env),
+    secretBlock,
     await statefulDeletionBlock(env, cs),
     ...blockingIssues(project.workingManifest),
   ].filter((r): r is string => Boolean(r));
@@ -280,6 +282,9 @@ defineAction<ApplyInput>({
         summary: `${env.name} cannot be deployed to right now.`,
         error: providerRefusal,
       };
+
+    const secretRefusal = providerSecretBlock(env, working);
+    if (secretRefusal) return refuse(secretRefusal);
 
     const errors = blockingIssues(working);
     if (errors.length)
@@ -733,7 +738,7 @@ defineAction<RollbackInput>({
     const target = resolved.revision;
     const cs = diffManifests(current?.manifest ?? emptyManifest(), target.manifest, environmentPricer(env));
     const blocked =
-      [privateDeployBlock(env) ?? (await providerBlock(env)) ?? connectionBlock(env), await statefulDeletionBlock(env, cs, "rollback")]
+      [privateDeployBlock(env) ?? (await providerBlock(env)) ?? connectionBlock(env), providerSecretBlock(env, target.manifest), await statefulDeletionBlock(env, cs, "rollback")]
         .filter((r): r is string => Boolean(r))
         .join(" ") || undefined;
     const plan: ActionPlan = {
@@ -786,6 +791,8 @@ defineAction<RollbackInput>({
     const blocked = (await providerBlock(env, route)) ?? connectionBlock(env);
     if (blocked) return refuse(blocked);
     if ("refusal" in resolved) return refuse(resolved.refusal);
+    const secretRefusal = providerSecretBlock(env, resolved.revision.manifest);
+    if (secretRefusal) return refuse(secretRefusal);
 
     // The same wall `deploy.apply` enforces, against the same live revision: a
     // rollback (or a promotion, which runs through here) whose target predates

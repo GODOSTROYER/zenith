@@ -82,6 +82,42 @@ describe("routing and proposals", () => {
     expect(propose.mock.calls[0][0]).toMatchObject({ capability: "deployment.deploy", input: { revisionId: d.revisionId, deploymentId: d.id } });
     expect((await h.store.getOperation(ctx.workspaceId, d.operationId!))?.status).toBe("running");
   });
+  it.each(["arn:aws:secretsmanager:eu-west-1:123456789012:secret:api-key-AbCdEf", "prod/api-key"])("a secret kept in the person's own cloud account (%s) is refused at review, in plain words, before anything is written", async (secretRef) => {
+    const service = q.project(ctx.projectId!)!.workingManifest.services[0];
+    service.env = [{ key: "API_KEY", secretRef }];
+    const propose = vi.spyOn(broker, "propose");
+    const said = `"${service.name}" reads API_KEY from a secret in your cloud account. Services on AWS can only use secrets stored in Zenith. Store the value for API_KEY in Zenith, then review again.`;
+    for (const action of ["deploy.plan", "deploy.apply"]) {
+      const p = await plan(action);
+      expect(p.blocked).toBe(said);
+      expect(p.reviewedDeployment).toBeUndefined();
+    }
+    const result = await exec("deploy.apply");
+    expect(result).toMatchObject({ ok: false, error: said });
+    expect(db().revisions).toHaveLength(1); expect(db().deployments).toHaveLength(0);
+    expect(propose).not.toHaveBeenCalled(); expect(gateway.startDeploy).not.toHaveBeenCalled();
+  });
+  it("a secret stored in Zenith, a static site and a sandbox target are not affected by that refusal", async () => {
+    const service = q.project(ctx.projectId!)!.workingManifest.services[0];
+    service.env = [{ key: "API_KEY", secretRef: "vault:p/s/API_KEY" }];
+    expect((await plan()).blocked).toBeUndefined();
+    const { providerSecretBlock } = await import("@/lib/bridge/guards");
+    const env = q.environment(ctx.environmentId!)!;
+    const withRef = (kind: "web" | "static") => ({ ...manifest, services: [{ ...service, kind, env: [{ key: "API_KEY", secretRef: "prod/api-key" }] }] });
+    expect(providerSecretBlock(env, withRef("web"))).toMatch(/API_KEY/);
+    expect(providerSecretBlock(env, withRef("static"))).toBeUndefined();
+    q.connection("bridge-connection")!.provider = "sandbox";
+    expect(providerSecretBlock(env, withRef("web"))).toBeUndefined();
+  });
+  it("a rollback to a revision that reads such a secret is refused the same way", async () => {
+    const target = q.revision(q.revisionsOf(ctx.projectId!)[0].id)!;
+    const old = { ...target, id: "rev-old", number: 0, manifest: { ...target.manifest, services: target.manifest.services.map((s) => ({ ...s, env: [{ key: "API_KEY", secretRef: "prod/api-key" }] })) } };
+    db().revisions.push(old);
+    const input = { toRevisionId: "rev-old" };
+    expect((await plan("deploy.rollback", input)).blocked).toMatch(/reads API_KEY from a secret in your cloud account/);
+    expect((await exec("deploy.rollback", input)).error).toMatch(/reads API_KEY from a secret in your cloud account/);
+    expect(db().deployments).toHaveLength(0);
+  });
   it("source builds set build=true", async () => {
     q.project(ctx.projectId!)!.workingManifest.services[0].source = { type: "git", repo: "acme/web", ref: "main" };
     expect((await exec("deploy.apply")).ok).toBe(true); expect(gateway.startDeploy.mock.calls[0][0].build).toBe(true);

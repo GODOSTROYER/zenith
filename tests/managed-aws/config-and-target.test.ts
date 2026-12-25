@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { managedAwsAvailability, readManagedAwsConfig, requireManagedAwsConfig } from "@/lib/managed-aws/config";
 import { managedKey, managedNames } from "@/lib/managed-aws/names";
 import { matchManagedTarget, reviewedTargetOf } from "@/lib/managed-aws/target";
-import { A, B, bindingFor, CONTROL, env, ready, TARGET, WORKLOAD } from "./_support/config";
+import { A, B, bindingFor, CONTROL, env, operatorPolicies, ready, TARGET, WORKLOAD } from "./_support/config";
 
 describe("operator configuration", () => {
   it("stays off, and shown as coming soon, without the flag", () => {
@@ -82,5 +82,11 @@ describe("target match", () => {
     expect(() => matchManagedTarget({ ...base(), binding })).toThrow("refused");
     expect(matchManagedTarget({ ...base(), binding, phase: "teardown" }).names.key).toBe(binding.resourceKey);
     expect(() => matchManagedTarget({ ...base(), binding: bindingFor(A, { state: "released" }), phase: "teardown" })).toThrow("refused");
+  });
+});
+
+describe("operator role policies", () => {
+  it("fit the size IAM allows for a managed policy", () => {
+    for (const name of ["operator-workload", "operator-platform", "run-boundary", "build-boundary"] as const) expect(JSON.stringify(operatorPolicies(name)).length, name).toBeLessThanOrEqual(6144);
   });
 });

@@ -1,3 +1,46 @@
 # managed-aws
 
-Done: design in `docs/platform/MANAGED-AWS.md`. Next: managed target, infrastructure, builder, ingress, teardown.
+Zenith Managed AWS: a workspace without an AWS account deploys into one Zenith operates. Design: [MANAGED-AWS.md](../../platform/MANAGED-AWS.md).
+**Off by default. Never run against AWS. The worker does not send any operation to it yet (Requests 1 and 2).**
+
+## Done
+
+- Operator configuration, target, durable binding and host claims (`src/lib/managed-aws/{config,target,bindings,port}.ts`, platform migration 69).
+- Operator sessions: one per step, session policy plus session tag, binding checked again before each (`session.ts`, `policies.ts`).
+- `resolveConnection` in `src/lib/execution/context.ts`: a managed environment uses its reviewed binding or refuses; a bound environment that names any other connection refuses too.
+- Resources, host rules, deployment sequence, teardown with readback (`environment.ts`, `ingress.ts`, `deploy.ts`, `teardown.ts`).
+- Builder: `createManagedAwsBuildPort` behind `BuildPort`, output verification, publishing by digest (`build/`).
+- `deploy/managed-aws/`: OpenTofu baseline, policies, builder and proxy images, README.
+
+## Proven locally
+
+| Claim | How |
+| --- | --- |
+| Two workspaces' sessions cannot touch each other's resources | Modelled account plus IAM evaluator (`tests/managed-aws/_support`), run on the exact session policies and `deploy/managed-aws/policies` files; each limit is also tested alone. A model, not AWS. |
+| Refusal on every missing or changed binding, grant, configuration field | `config-and-target`, `isolation`, `context`, `bindings` tests |
+| Bindings and host claims, including races | PGlite and PostgreSQL 16 |
+| Link signatures | The worked example in the S3 documentation |
+| Hostile build output is refused | `build.test.ts`, 32 malformed archives |
+| Builder in a container | CONTAINER_RESULT |
+| Infrastructure code | TOFU_RESULT |
+
+## Only a live run can prove
+
+The list in the design, first of all: the builder starts on Fargate under its default confinement; AWS evaluates these policies as the model does;
+network rules, endpoint policies and the resolver firewall hold from inside a task; certificate, health, rule and deletion timing; cost.
+
+## Requests
+
+1. **Orchestrator, `src/lib/execution/platform.ts`:** compose `managedAws: createManagedAwsPort({ db })` into `ExecutionDeps`, and `createManagedSessions({ config: readManagedAwsConfig, loadBinding: s => loadManagedBinding(db, s), emit })` for the executor. In `src/lib/execution/ports.ts` replace the module augmentation at the end of `src/lib/managed-aws/port.ts` with a plain `managedAws?: ManagedAwsPort`.
+2. **Orchestrator, release and destroy activities:** when `isManagedAwsEnvironment(ec)`, call `prepareManagedEnvironment` → `storeManagedSource` → `createManagedAwsBuildPort` → `deployManagedEnvironment`, and for destroy `drainManagedBinding` (at admission) → `teardownEnvironment(op, v => releaseManagedBinding(db, scope, v))`. Until then the OpenTofu path refuses these environments, because their connection has no state bucket and no external id.
+3. **aws-connect / queue:** store the reviewed target as `proposal.input.awsTarget` (`reviewedTargetOf(binding)`). `context.ts` reads it from there. Environment creation calls `bindManagedEnvironment` and sets `connectionId` to `managedAwsConnectionId(environmentId)`.
+4. **isolation, `src/lib/execution/build-isolation.ts`:** add a provider key for `MANAGED_AWS_BUILD_PROFILE` (`src/lib/managed-aws/build/launch.ts`); admission rejects its attestation until then.
+5. **logs:** read managed environments with `op.step("logs.read", …)` and `target.names.appLogGroup`.
+6. **UI (`create-form.tsx`, `step-provider.tsx`, `connection-admin.tsx`, `cloud-accounts-screen.tsx`):** keep "Coming soon" unless a server component passes `managedAwsAvailability() === "available"`. No surface was changed here, so all still show "Coming soon".
+7. **Orchestrator, migration number:** 69 collides with aws-connect's 69; the registry needs contiguous numbers. Renumber one, then run `npx tsx scripts/platform/emit-sql.ts`. Supabase `0038` is unused.
+8. **Orchestrator:** run `node scripts/ops/env-inventory.mjs --write`; `tests/ops/env-inventory.test.ts` fails until the six new names are listed.
+9. **Orchestrator, worker schedule:** call `sweepBuildTasks` for environments with a build in the last hour.
+
+## Open questions for the owner
+
+The eight decisions at the end of the design. None blocks merging while the mode is off.

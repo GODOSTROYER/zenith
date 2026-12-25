@@ -4,7 +4,10 @@ A workspace with no AWS account deploys into an AWS account that Zenith operates
 Scope and gates: [OPTION-B-SELF-SERVICE-BETA.md](operations/OPTION-B-SELF-SERVICE-BETA.md). This page authorizes no AWS access.
 
 **Status:** off. The product shows "Coming soon" until `ZENITH_MANAGED_AWS_ENABLED=on` **and** the target configuration is
-complete. Nothing here has run against AWS. Proof so far is mocked clients, policy evaluation and local containers.
+complete. Nothing here has run against AWS. Proof so far is a modelled account, policy evaluation and local containers.
+
+**Code:** `src/lib/managed-aws/` (target, sessions, resources, ingress, builder, teardown), `deploy/managed-aws/` (account
+baseline, policies, builder and proxy images), `tests/managed-aws/`. The worker does not yet send any operation there.
 
 **Names.** This mode is `zenith-managed` in `src/lib/beta/aws-target.ts`. It is not the `zenith_managed` management mode, which
 means *the customer's own cloud*, and not the `zenith` provider, which is Kubernetes. Environments in this mode use connection
@@ -33,8 +36,8 @@ The environment key is `zmt-` plus 20 hexadecimal characters of a SHA-256 over t
 means one environment's name pattern can never be a prefix of another's.
 
 **A deployment:** check the binding → create or confirm environment resources → launch a one-use build → verify and publish by
-digest → register a task definition pinned to the digest → update the service → write the host rule → read everything back →
-independent HTTPS check. Each step opens its own session, narrowed to that step and that environment.
+digest → claim the host and write its rule → register a task definition pinned to the digest → update the service → read
+everything back → independent HTTPS check. Each step opens its own session, narrowed to that step and that environment.
 
 ## Trust boundaries and what separates two workspaces
 
@@ -72,15 +75,15 @@ not used here.
 1. It has no task role, so the credentials endpoint has nothing to serve. It gets one short-lived link to read its own source
    archive and one to write one output object. It holds no registry credential.
 2. Its security group reaches only the S3 endpoint and the egress proxy. The proxy refuses private, link-local and metadata
-   addresses after resolving the name itself.
+   addresses after resolving the name itself. Plain `http://` package requests are sent on over TLS.
 3. It has fixed CPU, memory and disk. The tool's own timer is a courtesy; the control plane stops the task at the deadline, and a
    sweep stops any build task that has outlived it.
 4. No cache is shared between builds.
 
 **The publisher** downloads the output with a size cap and accepts only an OCI layout with one Linux/amd64 image. It recomputes every
 digest and size, refuses unknown entries, and uploads to that environment's repository with a session that can write nowhere else.
-It then reads the manifest back and compares digests. The receipt binds source digest, builder image digest, policy version, task and
-output digest. **What this does not prove:** that the image is an honest result of the Dockerfile. A hostile Dockerfile can forge
+It then reads the manifest back and compares digests. The build result carries the builder image digest, isolation profile, task
+and output digest; the source digest is on the task and in the image tag. **What this does not prove:** that the image is an honest result of the Dockerfile. A hostile Dockerfile can forge
 its own output, which harms only its own workspace.
 
 The task metadata address stays reachable inside any Fargate task and cannot be blocked by a security group. It exposes the task's

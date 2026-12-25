@@ -10,6 +10,7 @@ import { validateSessionPolicy } from "@/lib/credentials/aws/policy";
 import { assertServiceSpec, effectiveUser, readServing, writeManagedSecret } from "@/lib/managed-aws/environment";
 import { MANAGED_STEPS, managedArns, managedSessionPolicy, managedSessionPolicyJson, STEP_CAPABILITIES } from "@/lib/managed-aws/policies";
 import { storeManagedSource } from "@/lib/managed-aws/build/launch";
+import { deployManagedEnvironment } from "@/lib/managed-aws/deploy";
 import { ensureRoute, managedHost, removeRoute } from "@/lib/managed-aws/ingress";
 import { teardownEnvironment } from "@/lib/managed-aws/teardown";
 import { createHash } from "node:crypto";
@@ -201,6 +202,16 @@ describe("two environments in one account", () => {
     for (const over of [{ image: imageOf(b) }, { image: `${imageOf(a).split("@")[0]}:latest` }, { image: `nginx@sha256:${"1".repeat(64)}` }, { secrets: [secretOfB] }, { replicas: 3 }, { vcpu: 4 }, { memoryMb: 30000 }, { port: 80 }, { healthPath: "x" }, { environment: { AWS_PROFILE: "x" } }]) expect(() => assertServiceSpec(t, specOf(a, over)), JSON.stringify(over)).toThrow();
     for (const u of [undefined, "", "0", "root", "0:0", "root:root", "00", "bad user"]) expect(effectiveUser(u)).toBe("10001:10001");
     expect(effectiveUser("node")).toBe("node");
+  });
+});
+
+describe("one deployment", () => {
+  it("claims the host before it writes a rule, and reports what AWS serves", async () => {
+    const op = await open(account, w, A), run = (claimHost: (h: string) => Promise<void>) => deployManagedEnvironment(op, { spec: specOf(op), slug: "shop", claimHost, timeoutMs: 0, pollMs: 0 });
+    await expect(run(async () => { throw new Error("host taken"); })).rejects.toThrow("host taken");
+    expect([account.rules.size, account.services.size]).toEqual([0, 0]);
+    await expect(run(async () => { expect(account.rules.size).toBe(0); })).resolves.toMatchObject({ state: "serving", host: managedHost(op.target, "shop"), problems: [] });
+    expect(account.denied).toEqual([]);
   });
 });
 

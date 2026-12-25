@@ -1,9 +1,7 @@
 # Product, hosted, agent and platform schemas share the Supabase database.
 # Supabase, authenticated durable Temporal and ingress are prerequisites; see INSTALLATION.md.
-# GitHub App (optional): scripts/deploy/installation.mjs does not yet accept ZENITH_GITHUB_APP_* fields or mount their
-# secret files, so a generated installation runs with the GitHub App reported as not configured (public repositories
-# still work; ZENITH_AGENT_ORIGIN is generated from NEXT_PUBLIC_SITE_URL). Variables, file custody and the API (uid 1001)
-# and worker (uid 10001) ownership rules: docs/platform/operations/GITHUB-APP-SETUP.md.
+# GitHub App and Temporal client-certificate files are private inputs: the installer mounts each service's own copies
+# through private-binds.compose.json (docs/platform/INSTALLATION.md).
 x-ownership: &ownership
   io.zenith.installation: ${ZENITH_INSTALLATION_ID:?prepare private configuration}
 x-restrictions: &restrictions
@@ -72,6 +70,28 @@ services:
     cpus: 1
     mem_limit: 1g
     pids_limit: 128
+  # One-shot and idempotent: confirms the namespace and registers the search attribute the durable schedules need.
+  # It never creates a namespace. Exit 11: namespace not confirmed; 12: attribute absent and not creatable, or wrong type.
+  temporal-provision:
+    <<: *restrictions
+    profiles: [maintenance]
+    restart: 'no'
+    image: temporalio/temporal:1.9.1@sha256:ad4c82c97bd12b417d1ea942610dbcd511afb250c4d5ed26c694009533df447e
+    user: '1001:1001'
+    env_file:
+      - path: ${ZENITH_PRIVATE_DIR:?prepare private configuration}/temporal.env
+        format: raw
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        temporal operator namespace describe --namespace "$$TEMPORAL_NAMESPACE" --command-timeout 15s >/dev/null 2>&1 || exit 11
+        attribute() { temporal operator search-attribute list --command-timeout 15s 2>/dev/null | awk '$$1 == "ZenithScheduleOwner" { print $$2 }'; }
+        [ -n "$$(attribute)" ] || temporal operator search-attribute create --name ZenithScheduleOwner --type Keyword --command-timeout 15s >/dev/null 2>&1 || true
+        i=0; until [ "$$(attribute)" = Keyword ]; do i=$$((i+1)); [ $$i -lt 15 ] || exit 12; sleep 2; done
+    tmpfs: ['/tmp:rw,noexec,nosuid,size=16m,uid=1001,gid=1001,mode=1770']
+    cpus: 0.25
+    mem_limit: 128m
+    pids_limit: 32
 networks:
   installation:
     labels: *ownership

@@ -57,6 +57,7 @@ const environment = {
 
 beforeAll(() => {
   resetDb({
+    connections: [fixtures.sandboxConnection()],
     environments: [environment],
     revisions: [
       revision(1, manifest()), // healthy

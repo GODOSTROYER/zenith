@@ -1,0 +1,125 @@
+# A Temporal server dedicated to Zenith. Run it through temporal.sh, which creates the private directory and keys.
+# Runbook, limits and proof: docs/platform/operations/TEMPORAL-SERVER.md
+# One node, no high availability. No port is published: clients join the internal `clients` network and present a certificate.
+name: ${ZENITH_TEMPORAL_PROJECT:?run through temporal.sh}
+x-restrictions: &restrictions
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: local
+    options: {max-size: 10m, max-file: '3'}
+x-admin: &admin
+  <<: *restrictions
+  image: temporalio/admin-tools:1.32.0@sha256:a9f84fb9a374b2374fe2e67c8efc0468ff3f1c66c8a0b14597ec86e349e62bca
+  profiles: [maintenance]
+  user: '1000:1000'
+  restart: 'no'
+  cpus: 0.5
+  mem_limit: 256m
+  pids_limit: 64
+  entrypoint: [/bin/sh, -euc]
+services:
+  postgres:
+    <<: *restrictions
+    image: postgres:16.15-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+    user: '70:70'
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: temporal
+      POSTGRES_DB: postgres
+      POSTGRES_INITDB_ARGS: --data-checksums --auth-host=scram-sha-256
+    env_file: &database
+      - path: ${ZENITH_TEMPORAL_PRIVATE_DIR:?run through temporal.sh}/database.env
+        format: raw
+    command: [postgres, -c, shared_buffers=128MB, -c, max_connections=60]
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,uid=70,gid=70,mode=1770
+      - /var/run/postgresql:rw,noexec,nosuid,size=1m,uid=70,gid=70,mode=0775
+    networks: [database]
+    cpus: 1
+    mem_limit: 512m
+    shm_size: 128m
+    pids_limit: 128
+    stop_grace_period: 1m
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, temporal, -d, postgres]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
+  temporal:
+    <<: *restrictions
+    image: temporalio/server:1.32.0@sha256:c3e752127759616bb1615e0f9ba0e21635aeb5fdeb922de4f371c350955f46ae
+    user: '1000:1000'
+    # After a reboot Docker starts both services together; the server exits until PostgreSQL answers and is started again.
+    restart: unless-stopped
+    depends_on:
+      postgres: {condition: service_healthy}
+    entrypoint: [temporal-server]
+    command: [--config-file, /etc/zenith-temporal/server.yaml, start]
+    environment: {GOMEMLIMIT: 640MiB}
+    env_file: *database
+    volumes:
+      - ./server.yaml:/etc/zenith-temporal/server.yaml:ro
+      # The directory, not its files: rotation replaces files and the server must see the new ones.
+      - ${ZENITH_TEMPORAL_PRIVATE_DIR:?run through temporal.sh}/server:/run/zenith-temporal:ro
+    tmpfs: ['/tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000,mode=1770']
+    networks: [database, clients]
+    cpus: 1
+    mem_limit: 768m
+    pids_limit: 256
+    stop_grace_period: 30s
+    healthcheck:
+      # Only an open port: the frontend accepts nothing without a certificate. temporal.sh check proves the rest.
+      test: [CMD, nc, -z, 127.0.0.1, '7233']
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
+  # Creates or upgrades both schemas. Safe to run again.
+  schema:
+    <<: *admin
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment: {SQL_HOST: postgres, SQL_PORT: '5432', SQL_USER: temporal, SQL_PLUGIN: postgres12}
+    env_file: *database
+    networks: [database]
+    command:
+      - >-
+        for pair in temporal:temporal temporal_visibility:visibility; do
+        export SQL_DATABASE="$${pair%%:*}"; dir="/etc/temporal/schema/postgresql/v12/$${pair#*:}/versioned";
+        temporal-sql-tool create-database;
+        temporal-sql-tool update-schema --schema-dir "$$dir" ||
+        { temporal-sql-tool setup-schema --version 0.0; temporal-sql-tool update-schema --schema-dir "$$dir"; };
+        done
+  # Creates the one namespace with bounded retention and Zenith's search attribute. Safe to run again.
+  namespace:
+    <<: *admin
+    depends_on:
+      temporal: {condition: service_healthy}
+    environment:
+      NAMESPACE: ${ZENITH_TEMPORAL_NAMESPACE:?run through temporal.sh}
+      RETENTION: ${ZENITH_TEMPORAL_RETENTION:?run through temporal.sh}
+    volumes: ['${ZENITH_TEMPORAL_PRIVATE_DIR:?run through temporal.sh}/clients/operator:/run/zenith-temporal:ro']
+    networks: [clients]
+    command:
+      - >-
+        set -- --address temporal:7233 --tls-ca-path /run/zenith-temporal/ca.crt --tls-server-name temporal
+        --tls-cert-path /run/zenith-temporal/client.crt --tls-key-path /run/zenith-temporal/client.key --command-timeout 10s;
+        i=0; until temporal operator cluster health "$$@"; do i=$$((i+1)); [ $$i -lt 30 ] || exit 1; sleep 2; done;
+        if temporal operator namespace describe --namespace "$$NAMESPACE" "$$@" >/dev/null 2>&1;
+        then temporal operator namespace update --namespace "$$NAMESPACE" --retention "$$RETENTION" "$$@";
+        else temporal operator namespace create --namespace "$$NAMESPACE" --retention "$$RETENTION" "$$@"; fi;
+        i=0; until temporal operator search-attribute list --namespace "$$NAMESPACE" "$$@" | grep -q 'ZenithScheduleOwner ';
+        do i=$$((i+1)); [ $$i -lt 30 ] || exit 1;
+        temporal operator search-attribute create --namespace "$$NAMESPACE" --name ZenithScheduleOwner --type Keyword "$$@" || true;
+        sleep 2; done
+networks:
+  database: {internal: true}
+  clients:
+    internal: true
+    name: ${ZENITH_TEMPORAL_PROJECT:?run through temporal.sh}-clients
+volumes:
+  postgres-data: {}

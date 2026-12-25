@@ -12,8 +12,9 @@
  *    (`deliveries`), successes and failures alike; a crash between the event
  *    and the send is replayed at the next boot rather than lost. There is no
  *    paging and no on-call rotation. docs/LIMITATIONS.md keeps the boundary.
- *  - **Same inputs as the screens.** Health comes from `@/lib/logsim` — exactly
- *    what the health cards render — cost from the price table, deploy outcomes
+ *  - **Same inputs as the screens.** Sandbox health comes from `@/lib/logsim` —
+ *    exactly what the health cards render. Health rules do not evaluate on any
+ *    other provider: they say so instead of reporting an all-clear. Cost from the price table, deploy outcomes
  *    from the durable deployment records. An alert can never disagree with the
  *    page it sits on, because it reads the page's own data.
  *  - **Simulated stays labelled.** `AlertEvent.simulated` is true whenever the
@@ -44,7 +45,7 @@ import {
   type DeploymentStatus,
   type Environment,
 } from "@/lib/domain/types";
-import { environmentHealth } from "@/lib/logsim";
+import { environmentHealth, simulatesEnvironment } from "@/lib/logsim";
 import { log } from "@/lib/log";
 import { isServerless } from "@/lib/serverless";
 import { findChannel } from "./channels";
@@ -175,7 +176,24 @@ function newestFinished(environmentId: string): Deployment | undefined {
     .sort((a, b) => ((a.endedAt ?? a.createdAt) < (b.endedAt ?? b.createdAt) ? 1 : -1))[0];
 }
 
+/**
+ * A health rule on a provider this evaluator cannot read. It never fires, and
+ * its sentence is "not checked", never "healthy".
+ */
+function notChecked(rule: AlertRule, env: Environment): AlertCondition | undefined {
+  if (!env.deployedRevisionId || simulatesEnvironment(env.id)) return undefined;
+  return {
+    firing: false,
+    summary: `Health in ${env.name} is not checked by alert rules yet.`,
+    detail: `This rule does not evaluate ${env.name}: rules read health only for Sandbox environments today. That is not an all-clear. Use your cloud provider's own alarms until it does.`,
+    severity: ALERT_KINDS[rule.kind].severity,
+    simulated: false,
+  };
+}
+
 function healthCondition(rule: AlertRule, env: Environment): AlertCondition {
+  const unchecked = notChecked(rule, env);
+  if (unchecked) return unchecked;
   const services = Object.entries(environmentHealth(env.id));
   const degraded = services.filter(([, h]) => h.status === "degraded");
   const base = { severity: ALERT_KINDS[rule.kind].severity, simulated: true };
@@ -283,6 +301,8 @@ function budgetCondition(rule: AlertRule, env: Environment): AlertCondition {
 }
 
 function replicaCondition(rule: AlertRule, env: Environment): AlertCondition {
+  const unchecked = notChecked(rule, env);
+  if (unchecked) return unchecked;
   const base = { severity: ALERT_KINDS[rule.kind].severity, simulated: true };
   const floor = thresholdOf(rule)!;
   const services = Object.entries(environmentHealth(env.id));

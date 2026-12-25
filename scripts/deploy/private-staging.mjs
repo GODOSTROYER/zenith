@@ -3,7 +3,9 @@
 // bind-mount ownership, so other platforms bind the original file unchanged.
 // On Linux each private bind is replaced by a 0400 copy owned by the consuming
 // uid, written by a short-lived root helper with no network and only the
-// file-ownership capabilities. The originals keep their 0600 mode.
+// file-ownership capabilities. The originals keep their 0600 mode. A private
+// directory becomes a 0700 directory with the same owner. It is updated in place,
+// so a running container sees the new files through its existing bind.
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
@@ -24,10 +26,11 @@ export function stagedPath(stageRoot, uid, source) {
  * Services without a numeric non-root `user`, named volumes and files outside
  * `privateRoot` (for example repository files) are left unchanged.
  * @param {{ services: Record<string, { user?: string, volumes?: unknown[] }> }} document
- * @param {{ privateRoot: string, stageRoot: string, platform?: string }} options
+ * `directories` maps a private directory to the exact files it holds.
+ * @param {{ privateRoot: string, stageRoot: string, platform?: string, directories?: Record<string, string[]> }} options
  */
-export function stagedComposition(document, { privateRoot, stageRoot, platform = process.platform }) {
-  /** @type {{ source: string, staged: string, uid: string, gid: string }[]} */
+export function stagedComposition(document, { privateRoot, stageRoot, platform = process.platform, directories = {} }) {
+  /** @type {{ source: string, staged: string, uid: string, gid: string, files?: string[] }[]} */
   const copies = [];
   if (platform !== 'linux') return { document, copies };
   const result = structuredClone(document);
@@ -39,7 +42,11 @@ export function stagedComposition(document, { privateRoot, stageRoot, platform =
       const [bound, ...rest] = mount.split(':'), source = path.isAbsolute(bound) ? path.resolve(bound) : bound;
       if (!path.isAbsolute(source) || !inside(source, privateRoot) || inside(source, stageRoot)) return mount;
       const staged = stagedPath(stageRoot, user[1], source);
-      if (!copies.some(copy => copy.staged === staged)) copies.push({ source, staged, uid: user[1], gid: user[2] });
+      if (!copies.some(copy => copy.staged === staged)) {
+        const files = directories[source];
+        if (files && (!files.length || files.some(name => !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)))) throw new Error('private-staging:input');
+        copies.push({ source, staged, uid: user[1], gid: user[2], ...(files ? { files } : {}) });
+      }
       return [staged, ...rest].join(':');
     });
   }
@@ -58,6 +65,13 @@ export function stagingArguments(copies, { stageRoot, image, labels = {} }) {
     if (path.dirname(copy.staged) !== stageRoot) throw new Error('private-staging:destination');
     const name = path.basename(copy.staged);
     args.push('--mount', `type=bind,source=${copy.source},target=/in/${index},readonly`);
+    if (copy.files) {
+      const out = `/out/${name}`;
+      return [`mkdir -p ${out}`, `chmod 0700 ${out}`, `rm -f ${out}/.*.tmp`,
+        ...copy.files.map(file => `cp /in/${index}/${file} ${out}/.${file}.tmp && chown ${copy.uid}:${copy.gid} ${out}/.${file}.tmp && chmod 0400 ${out}/.${file}.tmp && mv -f ${out}/.${file}.tmp ${out}/${file}`),
+        `for f in ${out}/*; do case "\${f##*/}" in ${copy.files.join('|')}) ;; *) rm -f "$f" ;; esac; done`,
+        `chown ${copy.uid}:${copy.gid} ${out}`].join('\n');
+    }
     return `cp /in/${index} /out/.${name}.tmp && chown ${copy.uid}:${copy.gid} /out/.${name}.tmp && chmod 0400 /out/.${name}.tmp && mv -f /out/.${name}.tmp /out/${name}`;
   });
   return [...args, '--entrypoint', '/bin/sh', image, '-ec', steps.join('\n')];

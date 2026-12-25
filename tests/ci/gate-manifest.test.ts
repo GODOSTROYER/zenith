@@ -301,10 +301,12 @@ const replayAdditionIds = new Set([
   "workflows:tests/workflows/versioning-audit.test.ts:daf8e7f59be8"
 ]);
 const errorBoundaryWorkflowId = "workflows:tests/platform/error-boundary.test.ts:4ee93ed6c454";
-// Reviewed successor fixtures of the frozen replay corpus (PROD-MIX-04 destroy release gate); exact IDs only.
-const replaySuccessorIds = new Set(["workflows:tests/workflows/history-replay.test.ts:9891832a548c"]);
+// Reviewed successor fixtures of the frozen replay corpus (PROD-MIX-04 destroy release gate, operator smoke workflow); exact IDs only.
+const replaySuccessorIds = new Set(["workflows:tests/workflows/history-replay.test.ts:9891832a548c", "workflows:tests/workflows/history-replay.test.ts:3eea2f3abd82"]);
+/** The operator smoke workflow's own test file (tests/workflows/smoke.test.ts). */
+const smokeWorkflowId = "workflows:tests/workflows/smoke.test.ts:4ee93ed6c454";
 function withoutKnownWorkflowSuccessors(items: Requirement[]): Requirement[] {
-  return items.filter(item => !replayAdditionIds.has(item.id) && !replaySuccessorIds.has(item.id) && item.id !== errorBoundaryWorkflowId);
+  return items.filter(item => !replayAdditionIds.has(item.id) && !replaySuccessorIds.has(item.id) && item.id !== errorBoundaryWorkflowId && item.id !== smokeWorkflowId);
 }
 const criticalScheduleWorkflowIds = new Set(CRITICAL_SCHEDULE_TEMPORAL_REQUIREMENTS.map(item => requirementId("workflows", item)));
 function priorCriticalScheduleWorkflowRequirements(sourceRoot = root) {
@@ -2466,12 +2468,12 @@ function workflowNativeSetupProblems(job: WorkflowNativeJob): string[] {
 describe("workflow native PostgreSQL prerequisites [source/report models]", () => {
   it("keeps all 58 workflow identities and exact native source flags while declaring real PostgreSQL", () => {
     const manifest = manifestFor("workflows", root);
-    expect(manifest.requirements).toHaveLength(114);
+    expect(manifest.requirements).toHaveLength(116);
     expect(priorCriticalScheduleWorkflowRequirements()).toHaveLength(60);
     expect(priorWave2WorkflowRequirements()).toHaveLength(58);
     expect(manifest.requirements.filter(item => wave2WorkflowIds.has(item.id)).map(item => item.id)).toEqual([...wave2WorkflowIds]);
     expect(WORKFLOW_NATIVE_POSTGRES_FILES).toEqual(workflowNativeGroups.map(group => group.file));
-    expect(new Set(manifest.requirements.map(item => item.id)).size).toBe(114);
+    expect(new Set(manifest.requirements.map(item => item.id)).size).toBe(116);
     expect(createHash("sha256").update(JSON.stringify(priorWave2WorkflowRequirements().map(item => item.id).sort())).digest("hex"))
       .toBe("d3a15adf854819fd8577c3b55b48dd55640d6522bdc57cad2c707c867ffecad3");
     expect(manifest.tools).toEqual({ node: "22.23.3", postgres: "16.15", temporal: "1.9.1" });
@@ -2733,7 +2735,7 @@ describe("mandatory saved builtin settlement cases [report models]", () => {
     expect(historical).toEqual([...previous, ...required]);
     expect(cleanupWriterNamed()).toHaveLength(68); expect(priorCleanupPlatformRequirements()).toHaveLength(1012);
     expect(manifestFor("postgres", root).requirements).toHaveLength(93);
-    expect(requirementsFor("workflows", root)).toHaveLength(114);
+    expect(requirementsFor("workflows", root)).toHaveLength(116);
     expect(priorCriticalScheduleWorkflowRequirements()).toHaveLength(60);
     expect(priorWave2WorkflowRequirements()).toHaveLength(58);
     expect(priorServiceLinuxCases(linuxGuestManifest().requiredCases)).toHaveLength(127); expect(linuxGuestManifest().allowedSkips).toHaveLength(3);
@@ -2972,8 +2974,8 @@ describe("mandatory owned critical scheduling [source/report models]", () => {
     const manifest = manifestFor("workflows", root);
     expect(named()).toEqual(expected.map(item => ({ ...item, id: requirementId("workflows", item) })));
     expect(new Set(named().map(item => item.id)).size).toBe(2);
-    expect(manifest.requirements).toHaveLength(114);
-    expect(new Set(manifest.requirements.map(item => item.id)).size).toBe(114);
+    expect(manifest.requirements).toHaveLength(116);
+    expect(new Set(manifest.requirements.map(item => item.id)).size).toBe(116);
     expect(priorCriticalScheduleWorkflowRequirements()).toHaveLength(60);
     expect(createHash("sha256").update(JSON.stringify(priorCriticalScheduleWorkflowRequirements().map(item => item.id).sort())).digest("hex"))
       .toBe("0bd6b090ef0f7802fd97c99d267614f334193ff13400aae17758daf3f24f723b");
@@ -3189,7 +3191,7 @@ describe("incoming platform and workflow obligations", () => {
   });
   it("keeps all eight added workflow files in the complete mandatory lane", () => {
     const current = manifestFor("workflows", root);
-    expect(current.requirements).toHaveLength(114);
+    expect(current.requirements).toHaveLength(116);
     expect(current.requirements.filter(item => item.id === errorBoundaryWorkflowId)).toEqual([
       { file: "tests/platform/error-boundary.test.ts", id: errorBoundaryWorkflowId },
     ]);
@@ -3209,8 +3211,8 @@ describe("full history codec successor admission", () => {
     const current = manifestFor("workflows", root);
     const codec = current.requirements.filter(item => item.id === historyCodecWorkflowId);
     expect(codec).toHaveLength(1);
-    expect(current.requirements).toHaveLength(114);
-    expect(current.requirements.filter(item => item.id !== historyCodecWorkflowId)).toHaveLength(113);
+    expect(current.requirements).toHaveLength(116);
+    expect(current.requirements.filter(item => item.id !== historyCodecWorkflowId)).toHaveLength(115);
     const priorWithoutCodec = withoutKnownWorkflowSuccessors(current.requirements).filter(item => item.id !== historyCodecWorkflowId && !integrationWorkflowIds.has(item.id));
     expect(priorWithoutCodec).toHaveLength(75);
     expect(priorWithoutCodec.filter(item => !wave5WorkflowIds.has(item.id))).toHaveLength(70);
@@ -3325,7 +3327,7 @@ describe("mandatory frozen current-code workflow replay", () => {
   const named = (sourceRoot = root) => requirementsFor("workflows", sourceRoot).filter(item => replayAdditionIds.has(item.id));
   it("appends exactly 34 literal checks and preserves the exact 71 predecessor identities", () => {
     const manifest = manifestFor("workflows", root), added = named(), previous = withoutKnownWorkflowSuccessors(manifest.requirements);
-    expect(manifest.requirements).toHaveLength(114);
+    expect(manifest.requirements).toHaveLength(116);
     expect(previous).toHaveLength(78);
     const historicalPrevious = previous.filter(item => !integrationWorkflowIds.has(item.id));
     expect(historicalPrevious).toHaveLength(76);
@@ -3342,7 +3344,7 @@ describe("mandatory frozen current-code workflow replay", () => {
     expect(new Set(added.map(item => item.id))).toEqual(replayAdditionIds);
     const successors = manifest.requirements.filter(item => replaySuccessorIds.has(item.id));
     expect(successors.map(({ id: _id, ...item }) => item)).toEqual(WORKFLOW_HISTORY_REPLAY_SUCCESSOR_REQUIREMENTS);
-    expect(manifest.requirements.filter(item => item.id !== errorBoundaryWorkflowId)).toEqual([...previous, ...added, ...successors]);
+    expect(manifest.requirements.filter(item => item.id !== errorBoundaryWorkflowId && item.id !== smokeWorkflowId)).toEqual([...previous, ...added, ...successors]);
     expect(added.filter(item => item.suite === "committed workflow histories: inventory and integrity")).toHaveLength(6);
     expect(added.filter(item => item.suite === "committed workflow histories replay against the current bundle")).toHaveLength(21);
     expect(added.filter(item => item.suite === "the replay gate has teeth")).toHaveLength(2);
@@ -3363,7 +3365,7 @@ describe("mandatory frozen current-code workflow replay", () => {
     const directory = path.join(root, "tests/fixtures/workflow-histories");
     const manifestBytes = fs.readFileSync(path.join(directory, "MANIFEST.json"));
     expect(createHash("sha256").update(manifestBytes).digest("hex"))
-      .toBe("cd1f03f9e330e44b420087ab260aaa9a09f03dca62c4b961eacf5c1627812748");
+      .toBe("1e7d50a59e4d370d188211829a8e6c1719a335bb18c6301b6902ac08af665c88");
     const manifest = JSON.parse(manifestBytes.toString("utf8")) as { fixtures: Record<string, string> };
     const filenames = added.filter(item => item.suite === "committed workflow histories replay against the current bundle").map(item => item.test!.replace(/ replays deterministically$/, "")).sort();
     expect(Object.keys(manifest.fixtures).sort()).toEqual(filenames);

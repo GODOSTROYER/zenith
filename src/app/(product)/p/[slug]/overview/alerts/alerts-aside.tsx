@@ -15,7 +15,7 @@ import { formatMetric, utcClock, type MetricKeyLike } from "@/lib/view/project-v
 import { type AlertRowView } from "@/lib/view/project-views-alerts";
 import { cx } from "@/lib/format";
 import { useDashboardMetric } from "@/lib/client/dashboard-observability";
-import { observationNote, previewThreshold, THRESHOLD_LIMITS, THRESHOLD_METRICS, type ThresholdMetric } from "@/lib/view/dashboard-observability";
+import { observationNote, previewThreshold, readingNote, THRESHOLD_LIMITS, THRESHOLD_METRICS, type ThresholdMetric } from "@/lib/view/dashboard-observability";
 import { ruleLabel } from "../../observe/alert-labels";
 
 const SECTION = "border-b border-line pb-6 mb-6";
@@ -59,7 +59,7 @@ export function MetricsSummary({
               {current.loading ? <Skeleton width="3rem" height={24} /> : n === undefined ? "—" : formatMetric(t.metric, n)}
             </span>
           </>;
-          return <li key={t.metric} title={observationNote(current.signals?.[t.metric]?.state ?? current.state)}>
+          return <li key={t.metric} title={readingNote(current.signals?.[t.metric], current)}>
             {t.metric === "errors" ? <div className="py-1">{value}</div> :
               <Link href={hrefFor(t.metric)} className="block rounded-ctl py-1 hover:underline">{value}</Link>}
           </li>;
@@ -255,7 +255,7 @@ export function Thresholds({
             <ThresholdPreview key={JSON.stringify([envId, revisionId, serviceId])} signals={current.signals} />
           ) : (
             <p className="mt-2 text-[13px] text-ink-mute">
-              {serviceId ? current.note : "Select a deployed service first."} Metric rules can’t be saved here.
+              {(serviceId ? current.note : "Select a deployed service first").replace(/\.?$/, ".")} Metric rules can’t be saved here.
             </p>
           )}
         </div>

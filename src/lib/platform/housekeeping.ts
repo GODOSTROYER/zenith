@@ -1,5 +1,5 @@
 /**
- * Bounded system maintenance of the control store; never executes cloud work.
+ * Bounded system maintenance of the control store; never changes a cloud.
  * Repository constants own expiry windows; the operation service owns status
  * transitions. Cleanup locks candidates and rechecks expiry on the DELETE so a
  * concurrent reservation/nonce refresh cannot lose a newly live replay record.
@@ -39,14 +39,23 @@ async function lifetimePass(limit: number): Promise<LifetimeSweep | undefined> {
   return lifetimeHousekeeping(limit);
 }
 
-export async function housekeepingPass(db: Sql, options: { limit?: number; lifetimes?: typeof lifetimePass } = {}): Promise<HousekeepingResult> {
+/** Reads AWS through the observe role and stores what it finds; it never changes a cloud. */
+async function inventoryPass(db: Sql): Promise<unknown> {
+  const { inventoryHousekeeping } = await import("@/lib/env-lifetime/inventory-job");
+  return inventoryHousekeeping(db);
+}
+
+export async function housekeepingPass(db: Sql, options: { limit?: number; lifetimes?: typeof lifetimePass; inventory?: typeof inventoryPass } = {}): Promise<HousekeepingResult> {
   const limit = options.limit ?? HOUSEKEEPING_LIMIT;
   if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
     throw new Error("Housekeeping limit must be an integer from 1 to 1000.");
   const result = await controlStorePass(db, limit);
   if (!result.ran) return result;
-  try { await (options.lifetimes ?? lifetimePass)(limit); }
-  catch { throw new Error("Environment lifetimes could not be checked; check product database connectivity and migration 0035."); }
+  // Both run whatever happens to the other, then either failure is reported.
+  const lifetimes = await Promise.allSettled([(options.lifetimes ?? lifetimePass)(limit)]);
+  const inventory = await Promise.allSettled([(options.inventory ?? inventoryPass)(db)]);
+  if (lifetimes[0].status === "rejected") throw new Error("Environment lifetimes could not be checked; check product database connectivity and migration 0035.");
+  if (inventory[0].status === "rejected") throw new Error("The AWS inventory could not be stored; check product database connectivity and migration 0035.");
   return result;
 }
 

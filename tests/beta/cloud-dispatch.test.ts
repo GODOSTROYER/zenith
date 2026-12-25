@@ -133,7 +133,7 @@ describe("every workflow start goes through startWorkflowIntent", () => {
     const legacy = files.filter(({ file, text }) => file !== "src/lib/workflows/client.ts"
       && [...text.matchAll(/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*["'](?:@\/lib\/workflows\/client|(?:\.\.?\/)+(?:workflows\/)?client)["']/g)].some(match => /\bstart(?:Deploy|Destroy|DayTwo|Remediation|Reconcile)\w*/.test(match[1]))
       || /workflows\/client["']\)\)?\s*\.\s*start[A-Z]/.test(text)).map(({ file }) => file);
-    expect(legacy).toEqual(["src/lib/platform/reconcile.ts"]); // drift repair, checked on the worker before its first cloud write
+    expect(legacy).toEqual(["src/lib/platform/reconcile.ts"]); // drift repair, checked before its claim and again on the worker
   });
   it("the callers of startWorkflowIntent are the ones with a test for the hold", () => {
     expect(matching(/\bstartWorkflowIntent\s*\(/)).toEqual([

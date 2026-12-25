@@ -24,7 +24,9 @@ import { isPostgres, q, readEvents } from "@/lib/db/store";
 import { readEventsAsync } from "@/lib/db/pg/history";
 import type { DeploymentEvent, DeploymentStatus } from "@/lib/domain/types";
 import { followsStatus } from "@/lib/domain/deployment-status";
-import { intParam, membershipCheck, route, scopedDeployment } from "@/lib/server/context";
+import { buildLogScope } from "@/lib/observability/live-scope";
+import { refreshBuildLogs } from "@/lib/observability/build-logs";
+import { intParam, membershipCheck, requireWorkspace, resolveActor, route, scopedDeployment } from "@/lib/server/context";
 import { readJournalLine } from "@/lib/server/deployment-log-journal";
 import { sseResponse, type SseEvent } from "@/lib/server/sse";
 
@@ -39,8 +41,10 @@ export const GET = route<{ id: string }>(async (req, { id }) => {
   // unenumerable through the event log too.
   const deployment = scopedDeployment(id);
 
-  let cursor = intParam(req, "after", -1);
+  // The default bounds stop at 1,000, which would replay a long journal on every reconnect.
+  let cursor = intParam(req, "after", -1, { min: -1, max: Number.MAX_SAFE_INTEGER });
   let terminalSince: number | null = null;
+  const builds = buildLogScope(requireWorkspace().id, await resolveActor(req), deployment);
   /** the newest status the log has reported on this connection */
   let streamed: DeploymentStatus | undefined;
 
@@ -64,6 +68,9 @@ export const GET = route<{ id: string }>(async (req, { id }) => {
     } else {
       terminalSince = null;
     }
+
+    // Copies new build output into the journal, which the next tick then streams. Shared and paced; never awaited here.
+    if (builds && !terminalSince) void refreshBuildLogs(builds);
 
     return events.flatMap((e): SseEvent[] => {
       if (e.type !== "log") return [{ event: e.type, id: e.seq, data: e }];

@@ -4,6 +4,8 @@ Written against branch `claude/beta-guardrails`, guide input at `3e550cf911ba537
 
 These controls apply when `ZENITH_BETA_PROFILE=aws-private`. None of them deletes anything. A person approves every teardown.
 
+**Not connected yet.** Three behaviours below need the deployment queue to call these checks: refusing a deployment to an expired environment or without a current inventory, checking size limits again when a deployment starts, and letting rollback and teardown run while paused. Until then, a pause also refuses rollback and teardown. The exact changes are in [the guardrails progress note](../../build/beta-progress/guardrails.md). Remove this paragraph when they are in and the drill passes.
+
 ## Environment expiry
 
 - A new AWS environment lasts 7 days unless its creator chooses 24 or 72 hours. The date is shown before it is created.

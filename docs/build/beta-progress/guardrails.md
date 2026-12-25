@@ -61,7 +61,8 @@ Small edits in files without an owner: `src/lib/actions/defs/{_shared,project,pr
 - **Mocked AWS**: inventory pagination, denied first and later pages, a denied region, throttling, malformed and endless pages.
 - **Real signature check, local certificate**: SNS messages. **Local HTTPS server**: the canary collector.
 - **OpenTofu 1.12.5 with the real provider schema**: `validate`, and `test` with a mocked provider. **Offline policy evaluation** against `deploy/aws`: every deleting action and the rollback actions stay allowed; paid creation is denied.
-- Requests 1 and 3 were tried in a scratch copy: 0034 and 0035 load together, and the drill passes with admission alone. That is not a test of the queue stream's code.
+- Request 1 was only loaded: patched 0034 and 0035 apply together in memory. Its refusals were not run through a reservation. Request 3's admission change was tried locally and removed: the drill passed with admission alone, and one existing test needed the change named there.
+- **Types** checked for this stream's paths only, not the whole project.
 
 ## What only a live run can prove
 

@@ -299,8 +299,8 @@ Never add `--volumes` to `down` on a production installation, and never run a gl
 ## What was proven, and what was not
 
 `scripts/deploy/proof/installation-proof.mjs` repeats the local proof. It uses the real API, worker and migration images,
-PostgreSQL 16 behind a TLS transaction pooler, PostgREST, the dedicated Temporal server from `deploy/temporal`, and Caddy. It covers sections 4 to
-10, an upgrade whose API never becomes healthy, a killed upgrade, and a refused irreversible migration. It also runs the
+PostgreSQL 16 behind a TLS transaction pooler, PostgREST, the dedicated Temporal server from `deploy/temporal`, and Caddy. It covers steps 4 to
+10, the cloud-changes switch in both containers, an upgrade whose API never becomes healthy, a killed upgrade, and a refused irreversible migration. It also runs the
 product's own GitHub credential readers on the mounted files as uid 1001 and uid 10001.
 
 A real host differs in these ways:
@@ -308,7 +308,7 @@ A real host differs in these ways:
 | Local proof | Real host |
 |---|---|
 | Private CA and private DNS names for Supabase | Supabase's own root for the database, public certificates elsewhere |
-| No Supabase Auth, so nobody signed in | Sign-in, invitations and OAuth redirects need a person to test them |
+| No Supabase Auth, so nobody signed in or started a deployment from the browser | Sign-in, invitations and OAuth redirects need a person to test them |
 | pgbouncer | Supabase's pooler |
 | The dedicated Temporal server with no other load | The same server under real load, with backups you schedule; Temporal Cloud was not tried |
 | Mock GitHub; a locally signed webhook | A registered App and GitHub's own deliveries |

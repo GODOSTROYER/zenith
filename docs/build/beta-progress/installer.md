@@ -27,6 +27,10 @@ from the repository recipes, PostgreSQL 16 behind a TLS transaction pooler, Post
 `deploy/temporal`, Caddy in a container. An earlier run used one shared client certificate against a separate Temporal 1.32.0 server. Checked by hand as well: Caddy as a host binary, and that the migrator fails without the database CA.
 
 - The dedicated server's five access and smoke checks pass with the installed worker; renewed certificates reach running containers.
+- With `ZENITH_CLOUD_DISPATCH=off`, the API and the worker each hold a waiting deployment start and send nothing, and do not hold a
+  removal. The same image with only the switch set to `on` no longer holds it. The starts are fixture records without a real
+  approval, driven through each service's recovery relay; nobody signed in and pressed Deploy.
+- The installation comes back with `start` after the Temporal server and its network are taken down and recreated.
 - Install and start; both durable schedules created; readiness passes through the public origin.
 - Rows, both volumes, keys, identity and schedules are the same after an upgrade, a failed upgrade, a rollback, an
   irreversible upgrade and a killed upgrade.
@@ -39,8 +43,7 @@ from the repository recipes, PostgreSQL 16 behind a TLS transaction pooler, Post
   any reload, and a plain `caddy reload` without the installer does the same.
 
 Mocked or stood in: Supabase's DNS names and certificates, GitHub's API, and later releases (the same application with new
-digests and test migrations). Both containers run with `ZENITH_CLOUD_DISPATCH=off`; no cloud
-write was attempted, so this proof does not show one being refused.
+digests and test migrations).
 
 ## Only a live run can prove
 

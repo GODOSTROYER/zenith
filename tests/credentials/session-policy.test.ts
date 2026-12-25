@@ -9,6 +9,8 @@ import {
   validateSessionPolicy,
 } from "@/lib/credentials/aws";
 import { COMPILER_RESOURCE_ACTIONS, COMPILER_RUNTIME_ACTIONS } from "@/lib/credentials/aws/compiler-actions";
+import { environmentName } from "@/lib/credentials/aws/naming";
+import { logGroupNameFor } from "@/lib/providers/aws/drivers/data/cloudwatch-log-group";
 import { ACCOUNT } from "./helpers";
 
 const ctx = { accountId: ACCOUNT, region: "ap-south-1", environmentId: "env-prod1" };
@@ -90,6 +92,28 @@ describe("sessionPolicyFor", () => {
     const wildcard = statements(policy).filter((s) => s.Resource === "*");
     expect(wildcard).toHaveLength(1);
     expect(asArray(wildcard[0].Action)).toEqual(["logs:GetQueryResults", "logs:StopQuery", "logs:DescribeQueries"]);
+  });
+
+  it("logs.read reads the runtime log groups the driver creates for this environment, and no other environment's", () => {
+    const reads = ["logs:FilterLogEvents", "logs:GetLogEvents", "logs:StartQuery", "logs:DescribeLogStreams"];
+    const group = (env: string, address = "log_group/web") => logGroupNameFor({ namePrefix: environmentName(env) }, address);
+    const mayRead = (env: string, action: string, name: string, tag?: string) => statements(sessionPolicyFor("logs.read", { ...ctx, environmentId: env })).some((s) => {
+      const condition = s.Condition as { StringEquals: Record<string, string> } | undefined;
+      if (condition) expect(Object.keys(condition)).toEqual(["StringEquals"]);
+      return s.Effect === "Allow" && asArray(s.Action).includes(action)
+        && asArray(s.Resource).some((r) => new RegExp(`^${r.replace(/[*]/g, ".*")}$`).test(`arn:aws:logs:ap-south-1:${ACCOUNT}:log-group:${name}:log-stream:x`))
+        && Object.entries(condition?.StringEquals ?? {}).every(([key, want]) => key === "aws:ResourceTag/zenith:environment" && tag === want);
+    });
+    expect(group("app")).toBe("/zenith/zenith-app-web");
+    for (const action of reads) {
+      for (const address of ["log_group/web", "log_group/api/worker", `log_group/${"x".repeat(250)}`]) expect(mayRead("app", action, group("app", address), "app"), address).toBe(true);
+      // `app` is a hyphen-delimited prefix of `app-2`: the name alone cannot tell them apart, the tag does.
+      expect(mayRead("app", action, group("app-2"), "app-2")).toBe(false);
+      expect(mayRead("app-2", action, group("app"), "app")).toBe(false);
+      expect(mayRead("app", action, group("app2"), "app2")).toBe(false);
+      expect(mayRead("app", action, group("app"))).toBe(false); // untagged: not provably this environment's
+      expect(mayRead("app", action, "/zenith/other-group", "app")).toBe(false);
+    }
   });
 
   it("service.restart/scale confine UpdateService to one environment's cluster and require the environment tag", () => {

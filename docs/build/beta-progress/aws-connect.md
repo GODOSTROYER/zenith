@@ -27,6 +27,9 @@
    disabled under one "Coming soon" label. Existing connections to them stay manageable and the server API is unchanged.
    Outside the profile, Kubernetes and Zenith managed stay available: they have their own gates.
 
+Also: `logs.read` sessions can read the runtime groups `/zenith/zenith-<env>-<name>`, only when the group carries this
+environment's `zenith:environment` tag. Exported: `runtimeLogGroupPrefix`. A group without the tag is refused.
+
 Also: rotating an external ID keeps offering the same new ID until it verifies, so the customer can trust it first.
 
 ## Requests
@@ -84,4 +87,4 @@ Also: rotating an external ID keeps offering the same new ID until it verifies, 
 - That the observe role can read the bootstrap's roles and policies with the two new statements, and that the policies as
   read allow every call a real deploy makes (service control policies and resource patterns are not evaluated).
 - That AWS accepts the deploy session policy together with the session tags (packed size), and which services send
-  `aws:ResourceTag` for each call.
+  `aws:ResourceTag` for each call, including the four log reads (documented by AWS, not tried here).

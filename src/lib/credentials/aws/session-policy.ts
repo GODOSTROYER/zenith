@@ -10,7 +10,9 @@
  *  - `infrastructure.observe`, `topology.read`, `firewall.inspect`,
  *    `metrics.read`: read-only describe/list/get. Most Describe/List APIs do
  *    not support resource-level scoping, so these are action-scoped over `*`.
- *  - `logs.read`: log-group ARN prefixes for ONE environment. The query-result
+ *  - `logs.read`: log-group ARN prefixes for ONE environment. The runtime
+ *    groups (`/zenith/zenith-<env>-<name>`) must also carry this environment's
+ *    tag, because `app` is a name prefix of `app-2`. The query-result
  *    calls (`GetQueryResults`, `StopQuery`, `DescribeQueries`) accept only
  *    `Resource: "*"` in IAM; query ids are unguessable and only the caller that
  *    started a query has one, which is the accepted residual.
@@ -176,14 +178,21 @@ export function logGroupPrefixes(environmentId: string): string[] {
   return [`/zenith/${environmentId}/`, `/aws/ecs/${name}-`, `/aws/lambda/${name}-`, `/aws/codebuild/${name}-`];
 }
 
+/** Runtime log groups (`cloudwatch-log-group.ts`). A name prefix only: always pair it with the environment tag. */
+export const runtimeLogGroupPrefix = (environmentId: string): string => `/zenith/${environmentName(environmentId)}-`;
+
+const LOG_READS = ["logs:FilterLogEvents", "logs:GetLogEvents", "logs:StartQuery", "logs:DescribeLogStreams"];
+
 function logsPolicy(ctx: SessionPolicyContext): SessionPolicyDocument {
   const env = requireEnvironment(ctx, "logs.read");
-  const p = partitionOf(ctx);
+  const groups = (prefix: string) => `arn:${partitionOf(ctx)}:logs:${ctx.region}:${ctx.accountId}:log-group:${prefix}*`;
   return doc([
+    { Effect: "Allow", Action: LOG_READS, Resource: logGroupPrefixes(env).map(groups) },
     {
       Effect: "Allow",
-      Action: ["logs:FilterLogEvents", "logs:GetLogEvents", "logs:StartQuery", "logs:DescribeLogStreams"],
-      Resource: logGroupPrefixes(env).map((prefix) => `arn:${p}:logs:${ctx.region}:${ctx.accountId}:log-group:${prefix}*`),
+      Action: LOG_READS,
+      Resource: groups(runtimeLogGroupPrefix(env)),
+      Condition: { StringEquals: { [`aws:ResourceTag/${TAG_ENVIRONMENT}`]: env } },
     },
     { Effect: "Allow", Action: ["logs:GetQueryResults", "logs:StopQuery", "logs:DescribeQueries"], Resource: "*" },
   ]);

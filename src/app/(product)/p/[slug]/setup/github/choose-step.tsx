@@ -219,7 +219,8 @@ export function ChooseStep({
     (source.status === "loading" ? "Reading this project's source…" : source.status === "error" ? "Retry reading this project's source first." : undefined);
 
   const branchOptions = useMemo(() => {
-    if (branches.status !== "ready") return [];
+    // GitHub names a default branch even for a repository without a single commit; there is nothing to choose then.
+    if (branches.status !== "ready" || branches.data.length === 0) return [];
     const options = new Map(branches.data.map(b => [b.name, b.protected ? `${b.name} · protected` : b.name]));
     if (providerDefault) options.set(providerDefault, `${options.get(providerDefault) ?? providerDefault} · default`);
     if (branch && !options.has(branch)) options.set(branch, `${branch} · attached`);
@@ -490,7 +491,7 @@ function BuildResult({
       {(folders.size > 1 || (check.needsRoot && folders.size > 0)) && (
         <Field label="App folder">
           <Select
-            value={root ?? (result.selected ? result.selected.root || "." : "")}
+            value={root ?? (!check.needsRoot && result.selected ? result.selected.root || "." : "")}
             placeholder="Choose an app folder"
             disabled={disabled}
             options={[...folders].map(([folder, label]) => ({ value: folder || ".", label }))}

@@ -11,7 +11,8 @@ const router = { push, back: vi.fn() };
 const shell = { boot: { role: "admin", auth: { configured: true } } };
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/overview", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => shell, useShellOptional: () => shell }));
-vi.mock("@/components/shell/project-context", () => ({ useProjectData: () => ({ project: { workspaceId: "workspace", id: "project", slug: "portfolio" } }) }));
+const manifest = vi.hoisted(() => ({ version: 1, services: [] as object[], resources: [], bindings: [], routes: [] }));
+vi.mock("@/components/shell/project-context", () => ({ useProjectData: () => ({ project: { workspaceId: "workspace", id: "project", slug: "portfolio", workingManifest: manifest } }) }));
 vi.mock("@/components/shell/use-project-href", () => ({ useProjectHref: () => (sub: string) => `/p/portfolio/${sub}` }));
 vi.mock("@/components/screens/use-run-action", () => ({ useRunAction: () => ({ run }) }));
 
@@ -23,6 +24,10 @@ const infraPlan = {
   envVars: [{ name: "DATABASE_URL", classification: "secret", roots: [""] }],
   migrations: [{ root: "", tool: "prisma", command: "SECRET-MIGRATION-CANARY" }], risks: [], unknowns: ["Confirm the database owner."],
 } satisfies SourcePlan;
+const findings = { format: "zenith.github-import.v1", port: { value: 8080, evidence: [{ path: "Dockerfile", line: 4 }] },
+  envVars: [{ name: "DATABASE_URL", classification: "secret", evidence: [{ path: "src/db.ts", line: 7 }] }],
+  datastores: [{ kind: "postgres", supported: true, evidence: [{ path: "package.json", line: 9 }] }, { kind: "mongodb", supported: false, evidence: [] }],
+  migrations: [{ tool: "prisma", evidence: [] }], context: { basis: "copy_sources", evidence: [] }, risks: ["No lockfile was found."], unknowns: ["Confirm the database owner."], truncated: false };
 let cleanup: (() => void) | undefined;
 function render(el: React.ReactNode) {
   const host = document.createElement("div");
@@ -36,7 +41,7 @@ const click = async (button: HTMLButtonElement) => {
   expect(button.disabled).toBe(false);
   await act(async () => { button.click(); });
 };
-afterEach(() => { cleanup?.(); vi.unstubAllGlobals(); push.mockReset(); run.mockReset(); });
+afterEach(() => { cleanup?.(); vi.unstubAllGlobals(); push.mockReset(); run.mockReset(); manifest.services = []; });
 
 describe("GitHub import from the user's entry point", () => {
   it("links both fresh and returning users directly into the project import flow", () => {
@@ -48,7 +53,7 @@ describe("GitHub import from the user's entry point", () => {
     }
   });
   it("finds a connected repository beyond page one, respects a non-main default, preserves selection when paging and resumes a partial write", async () => {
-    const observed: string[] = [];
+    const observed: string[] = [], recorded: object[] = [];
     let attached: Record<string, unknown> | null = null;
     const commit = "a".repeat(40), digest = "b".repeat(64);
     const mocked = vi.fn(async (raw: RequestInfo | URL, init?: RequestInit) => {
@@ -68,7 +73,7 @@ describe("GitHub import from the user's entry point", () => {
         expect(u.searchParams.get("ref")).toBe("production");
         return json({ owner: "acme", repo: "web", viaBinding: true, repositoryId: 7, bindingId: "binding", commitSha: commit,
           candidates: [{ root: "", strategy: "dockerfile", dockerfile: "Dockerfile", confidence: "high", note: "" }], monorepo: false, truncated: false, unknowns: [],
-          plan: infraPlan,
+          plan: infraPlan, dockerfiles: ["Dockerfile"], importFindings: findings,
           buildSource: { repo: "acme/web", ref: commit, dockerfile: "Dockerfile", contextDir: "", contextDigest: digest } });
       }
       if (u.pathname.endsWith("/project-source")) {
@@ -80,42 +85,32 @@ describe("GitHub import from the user's entry point", () => {
         }
         return json({ source: attached, version: attached ? 1 : 0 });
       }
+      if (u.pathname.endsWith("/build-draft")) { recorded.push(JSON.parse(String(init!.body))); return json({ services: [] }); }
       throw Error("Unexpected request");
     });
     vi.stubGlobal("fetch", mocked);
-    run.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ ok: true });
+    run.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ ok: true, data: { serviceId: "svc" } });
     const el = render(<ConnectGithub/>);
     await act(async () => {});
     await click(button(el, "Load more repositories"));
     expect(el.querySelector("h1")?.textContent).toBe("Choose a repository");
     expect(el.textContent).toContain("production · default");
-    const rec = el.querySelector<HTMLElement>('[aria-label="Infrastructure recommendation"]')!;
-    expect(rec).not.toBeNull();
-    expect(rec.querySelector("dl")?.textContent).toContain("Web service");
-    expect(rec.querySelector("dl")?.textContent).toContain("PostgreSQL, MongoDB (keep external)");
-    expect(rec.textContent).toContain("No database is provisioned and nothing deploys");
-    expect(rec.textContent).toContain("defaults to port 3000");
     expect(el.textContent).toContain("Dockerfile detected");
-    expect(el.textContent).not.toContain("Ready to build");
-    const details = rec.querySelector("details")!;
-    const baselineReads = [...observed];
-    await act(async () => { details.querySelector("summary")!.click(); });
-    expect(details.open).toBe(true);
-    expect(details.textContent).toContain("port 8080");
-    expect(details.textContent).not.toContain("SECRET-COMMAND-CANARY");
-    expect(details.textContent).not.toContain("SECRET-MIGRATION-CANARY");
-    expect(details.textContent).toContain("DATABASE_URL");
-    expect(details.textContent).toContain("1 unknown");
-    expect(observed).toEqual(baselineReads);
+    // Everything a person needs to judge is on screen before Continue, with where it came from.
+    const built = el.querySelector<HTMLElement>('section[aria-label="What will be built"]')!;
+    expect(built.textContent).toContain(commit.slice(0, 12)); expect(built.textContent).toContain("production");
+    const unsure = el.querySelector<HTMLElement>('[aria-label="Not sure yet"]')!.textContent!;
+    expect(unsure).toContain("DATABASE_URL"); expect(unsure).toContain("src/db.ts:7");
+    expect(unsure).toContain("PostgreSQL"); expect(unsure).toContain("package.json:9");
+    expect(unsure).toContain("MongoDB. Zenith does not create it"); expect(unsure).toContain("Prisma migrations");
+    expect(unsure).toContain("Confirm the database owner."); expect(unsure).toContain("No health endpoint was found");
+    expect(el.textContent).toContain("No lockfile was found.");
+    expect(el.textContent).not.toContain("SECRET-COMMAND-CANARY"); expect(el.textContent).not.toContain("SECRET-MIGRATION-CANARY");
     expect(run).not.toHaveBeenCalled();
     await click(button(el, "Load more branches"));
     expect(el.querySelectorAll("select")[1].value).toBe("production");
     expect(el.textContent).toContain("feature");
-    const portChoice = el.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    expect(portChoice.checked).toBe(false);
-    expect(portChoice.parentElement?.textContent).toContain("Use detected port 8080");
-    await act(async () => { portChoice.click(); });
-    expect(portChoice.checked).toBe(true);
+    expect([...el.querySelectorAll("input")].map(i => i.value)).toEqual(["web", "8080", ""]);
     await click(button(el, "Continue"));
     expect(el.textContent).toContain("The source is attached.");
     await click(button(el, "Continue"));
@@ -123,10 +118,11 @@ describe("GitHub import from the user's entry point", () => {
     expect(run.mock.calls[0][1]).toEqual(run.mock.calls[1][1]);
     expect(run.mock.calls[1][1].input).toMatchObject({ ref: commit, dockerfile: "Dockerfile", githubImport: { bindingId: "binding", branch: "production", proof: { contextDigest: digest } } });
     expect(run.mock.calls[1][1].input.port).toBe(8080);
-    expect(observed.filter(p => p.startsWith("POST "))).toEqual(["POST /api/platform/v1/github/project-source"]);
+    expect(observed.filter(p => p.startsWith("POST "))).toEqual(["POST /api/platform/v1/github/project-source", "POST /api/platform/v1/github/build-draft?step=inspect"]);
+    expect(recorded).toEqual([{ projectId: "project", serviceId: "svc", branch: "production", root: "" }]);
     expect(push).toHaveBeenCalledWith("/p/portfolio/setup/review");
   });
-  it("does not present cross-app infrastructure for an unchosen folder and discards the old plan after switching branches", async () => {
+  it("does not present another app's findings for an unchosen folder and discards them after switching branches", async () => {
     const commit = "a".repeat(40);
     const candidates = [{ root: "", strategy: "dockerfile", dockerfile: "Dockerfile", confidence: "high", note: "" }];
     const inspected: URL[] = [];
@@ -146,6 +142,8 @@ describe("GitHub import from the user's entry point", () => {
         const selectedRoot = u.searchParams.get("root");
         return json({ owner: "acme", repo: "web", viaBinding: true, bindingId: "binding", repositoryId: 7,
           commitSha: commit, candidates: selectedRoot ? [{ ...candidates[0], root: selectedRoot }] : candidates, selected: selectedRoot ? { ...candidates[0], root: selectedRoot } : candidates[0], truncated: false, unknowns: [],
+          ...(selectedRoot ? { dockerfiles: ["Dockerfile"], buildSource: { repo: "acme/web", ref: commit, dockerfile: "Dockerfile", contextDir: "", contextDigest: "b".repeat(64) },
+            importFindings: selectedRoot === "examples/api" ? { ...findings, port: undefined, datastores: [] } : findings } : {}),
           ...(u.searchParams.get("ref") === "older" ? {} : { plan: selectedRoot ? { ...infraPlan, multiApp: true, apps, root: selectedRoot,
             services: selectedRoot === "examples/api" ? [{ ...infraPlan.services[0], root: selectedRoot }, { ...infraPlan.services[0], name: "other", root: selectedRoot, port: 8081 }] :
               [{ ...infraPlan.services[0], root: selectedRoot }] } :
@@ -166,24 +164,24 @@ describe("GitHub import from the user's entry point", () => {
     await change(el.querySelectorAll("select")[2], "examples/web");
     expect(inspected.at(-1)?.searchParams.get("ref")).toBe(commit);
     expect(inspected.at(-1)?.searchParams.get("root")).toBe("examples/web");
-    expect(el.textContent).toContain("MongoDB (keep external)");
-    const optIn = el.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    await act(async () => { optIn.click(); });
-    expect(optIn.checked).toBe(true);
+    expect(el.textContent).toContain("MongoDB");
+    const values = () => [...el.querySelectorAll("input")].map(i => i.value);
+    expect(values()).toEqual(["web", "8080", ""]);
     await change(el.querySelectorAll("select")[2], "examples/api");
-    expect(el.querySelector('input[type="checkbox"]')).toBeNull();
+    // The other app's port never carries over: this one is a default, and says so.
+    expect(values()).toEqual(["api", "3000", ""]);
+    expect(el.textContent).toContain("Port 3000 is a default");
     await change(el.querySelectorAll("select")[2], "examples/web");
-    expect(el.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false);
     await change(el.querySelectorAll("select")[2], "examples/api");
     expect(inspected.at(-1)?.searchParams.get("ref")).toBe(commit);
     expect(inspected.at(-1)?.searchParams.get("root")).toBe("examples/api");
-    expect(el.textContent).toContain("App folder: examples/api");
+    expect(el.textContent).not.toContain("MongoDB");
     await change(el.querySelectorAll("select")[1], "slow");
     expect(typeof releaseSlow).toBe("function");
     expect(el.textContent).not.toContain("MongoDB");
     await change(el.querySelectorAll("select")[1], "older");
     await act(async () => { releaseSlow!(); });
-    expect(el.textContent).toContain("No infrastructure recommendation was returned");
+    expect(button(el, "Continue").disabled).toBe(false);
     expect(el.textContent).not.toContain("MongoDB");
     expect(run).not.toHaveBeenCalled();
   });
@@ -220,4 +218,81 @@ describe("GitHub import from the user's entry point", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  describe("choices the repository leaves open", () => {
+    const commit = "a".repeat(40);
+    const serve = (inspect: (q: URLSearchParams) => object, branches: object = { branches: [{ name: "main", commitSha: commit }], defaultBranch: "main", nextCursor: null }) => {
+      const posts: { path: string; body: Record<string, unknown> }[] = [], asked: URLSearchParams[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (raw: RequestInfo | URL, init?: RequestInit) => {
+        const u = new URL(String(raw), "http://localhost");
+        if (init?.method === "POST") { const body = JSON.parse(String(init.body)); posts.push({ path: u.pathname, body }); return json(u.pathname.endsWith("/project-source") ? { source: { ...body, repository: "acme/shop" }, version: 1 } : { services: [] }); }
+        if (u.pathname.endsWith("/binding")) return json({ appConfigured: true, nextCursor: null, bindings: [{ bindingId: "binding", owner: "acme", repo: "shop", repositoryId: 7, version: 1, state: "connected" }] });
+        if (u.pathname.endsWith("/branches")) return json(branches);
+        if (u.pathname.endsWith("/project-source")) return json({ source: null, version: 0 });
+        asked.push(u.searchParams);
+        return json({ owner: "acme", repo: "shop", viaBinding: true, bindingId: "binding", bindingVersion: 1, repositoryId: 7, commitSha: commit, monorepo: true, truncated: false, unknowns: [], ...inspect(u.searchParams) });
+      }));
+      return { posts, asked };
+    };
+    const app = (root: string, dockerfile?: string) => ({ root, strategy: dockerfile ? "dockerfile" : "buildpack", ...(dockerfile ? { dockerfile } : {}), needsDockerfile: false, confidence: "high", note: "" });
+    const field = (el: HTMLElement, label: string) => { const l = [...el.querySelectorAll("label")].find(x => x.textContent?.startsWith(label))!; return el.querySelector<HTMLElement>(`#${CSS.escape(l.htmlFor)}`)!.closest("div")!.parentElement!.querySelector("select")!; };
+    const change = async (select: HTMLSelectElement, value: string) => act(async () => { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); });
+
+    it("carries the chosen Dockerfile and build folder of a monorepo app through to the draft", async () => {
+      const files = ["apps/api/Dockerfile", "apps/web/Dockerfile", "apps/web/Dockerfile.edge"];
+      const { posts, asked } = serve(q => {
+        const root = q.get("root"), candidates = [app("apps/api", files[0]), app("apps/web", files[1])];
+        if (!root) return { candidates, dockerfiles: files };
+        const dockerfile = q.get("dockerfile") ?? `${root}/Dockerfile`, contextDir = q.get("contextDir") ?? root;
+        return { candidates: [app(root, `${root}/Dockerfile`)], selected: app(root, dockerfile), dockerfiles: files, suggestedContext: { dir: root, basis: "convention", evidence: [] },
+          importFindings: { ...findings, context: { basis: contextDir === root ? "convention" : "chosen", evidence: [] } }, buildSource: { repo: "acme/shop", ref: commit, dockerfile, contextDir, contextDigest: "c".repeat(64) } };
+      });
+      run.mockResolvedValue({ ok: true, data: { serviceId: "svc" } });
+      const el = render(<ConnectGithub/>); await act(async () => {});
+      expect(button(el, "Continue").disabled).toBe(true);
+      await change(field(el, "App folder"), "apps/web");
+      expect(el.textContent).toContain("The build folder is assumed to be apps/web");
+      await change(field(el, "Dockerfile"), "apps/web/Dockerfile.edge");
+      await change(field(el, "Build folder"), ".");
+      expect(el.textContent).not.toContain("The build folder is assumed");
+      expect(Object.fromEntries(asked.at(-1)!)).toMatchObject({ ref: commit, root: "apps/web", dockerfile: "apps/web/Dockerfile.edge", contextDir: "", detail: "1" });
+      await click(button(el, "Continue"));
+      expect(posts[0].body).toMatchObject({ root: "apps/web", contextDir: "" });
+      expect(run.mock.calls[0][1].input).toMatchObject({ name: "web", ref: commit, dockerfile: "apps/web/Dockerfile.edge", port: 8080, githubImport: { root: "apps/web", proof: { contextDir: "", contextDigest: "c".repeat(64) } } });
+      expect(run.mock.calls[0][1].input.githubImport).not.toHaveProperty("replaces");
+    });
+    it("stops at an app without a Dockerfile", async () => {
+      serve(() => ({ candidates: [app("")], selected: app(""), dockerfiles: [] }));
+      const el = render(<ConnectGithub/>); await act(async () => {});
+      expect(el.textContent).toContain("Needs a Dockerfile"); expect(button(el, "Continue").disabled).toBe(true);
+      expect(button(el, "Check again")).toBeTruthy(); expect(el.querySelector('[aria-label="What will be built"]')).toBeNull();
+    });
+    it("names an empty and an archived repository", async () => {
+      serve(() => { throw Error("not inspected"); }, { branches: [], defaultBranch: "main", nextCursor: null });
+      let el = render(<ConnectGithub/>); await act(async () => {});
+      expect(el.textContent).toContain("This repository is empty"); expect(button(el, "Continue").disabled).toBe(true);
+      cleanup!(); cleanup = undefined;
+      serve(() => ({ candidates: [app("", "Dockerfile")], selected: app("", "Dockerfile"), dockerfiles: ["Dockerfile"], importFindings: findings, buildSource: { repo: "acme/shop", ref: commit, dockerfile: "Dockerfile", contextDir: "", contextDigest: "c".repeat(64) } }), { branches: [{ name: "main", commitSha: commit }], defaultBranch: "main", archived: true, nextCursor: null });
+      el = render(<ConnectGithub/>); await act(async () => {});
+      expect(el.textContent).toContain("This repository is archived on GitHub"); expect(button(el, "Continue").disabled).toBe(false);
+    });
+    const existing = (repo: string) => ({ id: "svc", name: "shop", kind: "web", port: 5000, healthPath: "/live", size: "small", replicas: 2, env: [], ownership: "managed", source: { type: "git", repo, ref: "1".repeat(40), dockerfile: "Dockerfile" } });
+    it("updates the service already built from this repository, whatever the branch", async () => {
+      manifest.services = [existing("https://github.com/acme/shop")];
+      serve(() => ({ candidates: [app("", "Dockerfile")], selected: app("", "Dockerfile"), dockerfiles: ["Dockerfile"], importFindings: findings, buildSource: { repo: "acme/shop", ref: commit, dockerfile: "Dockerfile", contextDir: "", contextDigest: "c".repeat(64) } }));
+      run.mockResolvedValue({ ok: true, data: { serviceId: "svc" } });
+      const el = render(<ConnectGithub/>); await act(async () => {});
+      expect(field(el, "Add to the draft as").value).toBe("svc");
+      expect(el.textContent).toContain("The draft uses port 5000, but the code points to port 8080");
+      await click(button(el, "Continue"));
+      expect(run.mock.calls[0][1].input).toMatchObject({ name: "shop", port: 5000, healthPath: "/live", githubImport: { replaces: { serviceId: "svc", ref: "1".repeat(40) } } });
+      await change(field(el, "Add to the draft as"), "new");
+      expect(el.textContent).toContain('The draft already has "shop"'); expect(button(el, "Continue").disabled).toBe(true);
+    });
+    it("explains a second repository before attaching anything", async () => {
+      manifest.services = [existing("https://github.com/acme/blog")];
+      const { posts } = serve(() => ({ candidates: [app("", "Dockerfile")], selected: app("", "Dockerfile"), dockerfiles: ["Dockerfile"], buildSource: { repo: "acme/shop", ref: commit, dockerfile: "Dockerfile", contextDir: "", contextDigest: "c".repeat(64) } }));
+      const el = render(<ConnectGithub/>); await act(async () => {});
+      expect(el.textContent).toContain("A project uses one source repository"); expect(button(el, "Continue").disabled).toBe(true); expect(posts).toEqual([]);
+    });
+  });
 });

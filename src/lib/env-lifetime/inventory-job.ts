@@ -10,7 +10,7 @@ import { workerStoreScope } from "@/lib/execution";
 import { createConnectionsPort } from "@/lib/execution/platform";
 import { platformCredentialBroker } from "@/lib/platform/credentials";
 import { RECONCILER_PRINCIPAL } from "@/lib/reconcile/types";
-import { takeInventory, type InventoryItem, type InventoryPorts, type InventoryReading, type InventoryRecords, type InventoryTarget } from "./inventory";
+import { takeInventory, type InventoryItem, type InventoryPorts, type InventoryReading, type InventoryRecords } from "./inventory";
 
 /** A complete reading is repeated after this long, well inside the hour after which new deployments are held. */
 const REFRESH_MS = 15 * 60_000;

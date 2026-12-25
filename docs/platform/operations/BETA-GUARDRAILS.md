@@ -1,5 +1,7 @@
 # Beta guardrails: expiry, limits, inventory and spend
 
+Written against branch `claude/beta-guardrails`, guide input at `3e550cf911ba53757fbf543d862521f552d29c69`. Not rehearsed against a real AWS account.
+
 These controls apply when `ZENITH_BETA_PROFILE=aws-private`. None of them deletes anything. A person approves every teardown.
 
 ## Environment expiry

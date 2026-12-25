@@ -7,12 +7,12 @@ import { load } from 'js-yaml';
 import { z } from 'zod';
 import { stagedComposition, stagingArguments } from './private-staging.mjs';
 import { assertPrivate, hash, json, privateLocation, refuse, replaceFile, root, writeJson } from './private-files.mjs';
-import { TEMPORAL_CLIENT_FILES, TEMPORAL_TLS_PATHS, assertCredentials, credentialBinds, credentialDirectories, githubEnvironment, loadCredentials, readInputCredentials,
+import { DATABASE_CA_PATH, TEMPORAL_CLIENT_FILES, TEMPORAL_TLS_PATHS, assertCredentials, credentialBinds, credentialDirectories, githubEnvironment, loadCredentials, readInputCredentials,
   usesClientCertificate, validateGithubApp, writeCredentials } from './credentials.mjs';
 export { assertPrivate, privateLocation, writeJson };
 
 /** @typedef {import('./credentials.mjs').GithubAppInput} GithubAppInput */
-/** @typedef {{mode:'production'|'disposable', apiPort:number, images:{api:string,worker:string,migration:string}, environment:Record<string,string>, githubApp?:GithubAppInput, temporalNetwork?:string}} InstallationInput */
+/** @typedef {{mode:'production'|'disposable', apiPort:number, images:{api:string,worker:string,migration:string}, environment:Record<string,string>, githubApp?:GithubAppInput, temporalNetwork?:string, databaseCaFile?:string}} InstallationInput */
 /** @typedef {InstallationInput & {schemaVersion:2,installationId:string,projectName:string,workerId?:string,source:{head:string,contentSha256:string,dirty:boolean}}} PreparedInstallation */
 const compose = path.join(root, 'deploy/self-hosted/compose.yml');
 const overlay = path.join(root, 'deploy/self-hosted/compose.disposable.yml');
@@ -173,7 +173,7 @@ function assertTemporalAuthentication(env, prepared) {
 export function validateInput(input, prepared = false) {
   if (prepared) assertPreparedVersion(input);
   if (!input || typeof input !== 'object' || Array.isArray(input) || !['production', 'disposable'].includes(input.mode)) refuse('mode');
-  const allowed = new Set(['mode', 'apiPort', 'images', 'environment', 'githubApp', 'temporalNetwork', ...(prepared ? ['schemaVersion', 'installationId', 'projectName', 'source', 'workerId'] : [])]);
+  const allowed = new Set(['mode', 'apiPort', 'images', 'environment', 'githubApp', 'temporalNetwork', 'databaseCaFile', ...(prepared ? ['schemaVersion', 'installationId', 'projectName', 'source', 'workerId'] : [])]);
   if (Object.keys(input).some(key => !allowed.has(key))) refuse('unknown-installation-field');
   if (!Number.isInteger(input.apiPort) || input.apiPort < 1024 || input.apiPort > 65535) refuse('apiPort');
   if (!input.images || typeof input.images !== 'object' || Array.isArray(input.images)) refuse('images');
@@ -190,7 +190,8 @@ export function validateInput(input, prepared = false) {
   }
   assertPrivateBetaInput(input.mode, env);
   for (const [field, values] of Object.entries(switches)) if (env[field] !== undefined && !values.includes(env[field])) refuse(field);
-  if (input.mode !== 'production' && (input.githubApp !== undefined || input.temporalNetwork !== undefined)) refuse('production-only-field');
+  if (input.mode !== 'production' && (input.githubApp !== undefined || input.temporalNetwork !== undefined || input.databaseCaFile !== undefined)) refuse('production-only-field');
+  if (input.databaseCaFile !== undefined && (prepared ? input.databaseCaFile !== DATABASE_CA_PATH : typeof input.databaseCaFile !== 'string' || !path.isAbsolute(input.databaseCaFile))) refuse('databaseCaFile');
   validateGithubApp(input.githubApp, prepared);
   if (input.temporalNetwork !== undefined && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(input.temporalNetwork)) refuse('temporalNetwork');
   if (env.ZENITH_PLUGIN_TRUSTED_PUBLISHERS !== undefined) trustedPublishers(env.ZENITH_PLUGIN_TRUSTED_PUBLISHERS);
@@ -334,11 +335,13 @@ export function environmentsFor(config, dir) {
   // and hosted intent remain in the shared environment used by both tiers.
   const admission = runtime.ZENITH_BETA_PROFILE === 'aws-private'
     ? { ZENITH_WAITLIST_GATE_ENABLED: '1', ZENITH_WAITLIST_ADMIN_IDS: admins } : {};
+  // Added to the public roots for these Node processes; it replaces nothing.
+  const databaseCa = config.databaseCaFile ? { NODE_EXTRA_CA_CERTS: DATABASE_CA_PATH } : {};
   const common = { ...runtime, NODE_ENV: 'production', ZENITH_STORE: 'postgres', ZENITH_HOSTED_STORE: 'postgres', ZENITH_PLATFORM_DB: 'postgres', ZENITH_PLATFORM_DB_MAX: '5',
     // Production starts with cloud dispatch and the agent surface off. The disposable acceptance stack exercises linked agents.
     ZENITH_CLOUD_DISPATCH: runtime.ZENITH_CLOUD_DISPATCH ?? 'off', ZENITH_AGENT_CONTROL: runtime.ZENITH_AGENT_CONTROL ?? (config.mode === 'production' ? '0' : '1'),
     ZENITH_AGENT_ORIGIN: runtime.NEXT_PUBLIC_SITE_URL, ZENITH_OIDC_ISSUER: `${runtime.NEXT_PUBLIC_SITE_URL}/api/oidc`,
-    ...(config.mode === 'disposable' ? disposableTemporalClient : {}) };
+    ...databaseCa, ...(config.mode === 'disposable' ? disposableTemporalClient : {}) };
   return {
     // Plugin publisher trust is a web-app setting; the worker never registers plugins.
     'api.env': { ...common, ...admission, ...githubEnvironment(config, 'api'), ZENITH_PLATFORM_ORIGIN: runtime.NEXT_PUBLIC_SITE_URL, PORT: '3400', HOSTNAME: '0.0.0.0', ZENITH_DATA: '/data', ...(publishers ? { ZENITH_PLUGIN_TRUSTED_PUBLISHERS: publishers } : {}) },
@@ -350,7 +353,7 @@ export function environmentsFor(config, dir) {
       ...(common.ZENITH_TEMPORAL_API_KEY ? { TEMPORAL_API_KEY: common.ZENITH_TEMPORAL_API_KEY } : {}),
       ...(common.ZENITH_TEMPORAL_TLS_CERT_FILE ? { TEMPORAL_TLS_SERVER_CA_CERT_PATH: common.ZENITH_TEMPORAL_TLS_CA_FILE, TEMPORAL_TLS_CLIENT_CERT_PATH: common.ZENITH_TEMPORAL_TLS_CERT_FILE, TEMPORAL_TLS_CLIENT_KEY_PATH: common.ZENITH_TEMPORAL_TLS_KEY_FILE } : {}),
       ...(common.ZENITH_TEMPORAL_TLS_SERVER_NAME ? { TEMPORAL_TLS_SERVER_NAME: common.ZENITH_TEMPORAL_TLS_SERVER_NAME } : {}) },
-    'migration.env': { NODE_ENV: 'production', ZENITH_PLATFORM_DB: 'postgres', ZENITH_PLATFORM_DB_URL: migrationUrl, ZENITH_PLATFORM_DB_MAX: '1' },
+    'migration.env': { NODE_ENV: 'production', ZENITH_PLATFORM_DB: 'postgres', ZENITH_PLATFORM_DB_URL: migrationUrl, ZENITH_PLATFORM_DB_MAX: '1', ...databaseCa },
     'compose.env': { ZENITH_INSTALLATION_ID: config.installationId, ZENITH_PRIVATE_DIR: dir, ZENITH_API_PORT: String(config.apiPort), ZENITH_API_IMAGE: config.images.api, ZENITH_WORKER_IMAGE: config.images.worker, ZENITH_MIGRATION_IMAGE: config.images.migration },
   };
 }
@@ -369,7 +372,7 @@ export function prepare(input, directory) {
   environment.ZENITH_CONTROL_SIGNING_JWK = JSON.stringify({ ...control.privateKey.export({ format: 'jwk' }), kid: `control-${id}`, alg: 'EdDSA' });
   environment.ZENITH_OIDC_SIGNING_JWK = JSON.stringify({ ...oidc.privateKey.export({ format: 'jwk' }), kid: `oidc-${id}`, alg: 'RS256' });
   /** @type {PreparedInstallation} */
-  const result = { ...input, ...(input.githubApp ? { githubApp: preparedGithubApp(input.githubApp) } : {}), environment, schemaVersion: 2, installationId: id, projectName: `zenith-${id}`, source: sourceBinding() };
+  const result = { ...input, ...(input.githubApp ? { githubApp: preparedGithubApp(input.githubApp) } : {}), ...(input.databaseCaFile ? { databaseCaFile: DATABASE_CA_PATH } : {}), environment, schemaVersion: 2, installationId: id, projectName: `zenith-${id}`, source: sourceBinding() };
   validateInput(result, true);
   fs.mkdirSync(dir, { mode: 0o700, recursive: true });
   assertPrivate(dir, true);
@@ -583,7 +586,8 @@ const hasBinds = config => Boolean(Object.keys(credentialDirectories(config)).le
 /** Production credential mounts and the optional existing Temporal network, as a Compose override.
  * @param {PreparedInstallation} config @param {string} dir */
 function privateBinds(config, dir) {
-  const services = Object.fromEntries(Object.entries(credentialBinds(config, dir)).map(([name, volumes]) => [name, { ...(volumes.length ? { volumes } : {}), ...(config.temporalNetwork ? { networks: ['temporal'] } : {}) }]));
+  const services = Object.fromEntries(Object.entries(credentialBinds(config, dir)).filter(([name, volumes]) => volumes.length || config.temporalNetwork && name !== 'platform-migrate')
+    .map(([name, volumes]) => [name, { ...(volumes.length ? { volumes } : {}), ...(config.temporalNetwork && name !== 'platform-migrate' ? { networks: ['temporal'] } : {}) }]));
   return { services, ...(config.temporalNetwork ? { networks: { temporal: { external: true, name: config.temporalNetwork } } } : {}) };
 }
 export const LINUX_BINDS_FILE = 'linux-private-binds.compose.json';
@@ -598,7 +602,7 @@ export function linuxPrivateBinds(config, directory, platform = process.platform
   let services;
   if (config.workerId) services = joinComposition(config, dir).services;
   else if (config.mode === 'production') {
-    const users = { api: '1001:1001', 'execution-worker': '10001:10001', 'temporal-provision': '1001:1001' };
+    const users = { api: '1001:1001', 'execution-worker': '10001:10001', 'temporal-provision': '1001:1001', 'platform-migrate': '1001:1001' };
     services = Object.fromEntries(Object.entries(credentialBinds(config, dir)).map(([name, volumes]) => [name, { user: users[/** @type {keyof typeof users} */ (name)], volumes }]));
   } else {
     const base = load(fs.readFileSync(compose, 'utf8')), engines = load(fs.readFileSync(overlay, 'utf8'));

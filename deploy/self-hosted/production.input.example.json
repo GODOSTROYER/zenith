@@ -6,6 +6,7 @@
     "worker": "<immutable execution worker repository@sha256:digest>",
     "migration": "<immutable migration repository@sha256:digest>"
   },
+  "databaseCaFile": "</absolute/private/path/prod-ca-2021.crt downloaded from the Supabase project database settings>",
   "temporalNetwork": "<existing Docker network of a self-hosted Temporal; remove this field otherwise>",
   "githubApp": {
     "appId": "<numeric GitHub App ID; remove githubApp to run without the App>",

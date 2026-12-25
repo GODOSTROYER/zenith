@@ -1,5 +1,6 @@
 /**
- * Operator credential files of a production installation: the Temporal client certificate and the GitHub App secrets.
+ * Operator credential files of a production installation: the Temporal client certificate, the GitHub App secrets and the
+ * database CA (Supabase signs its database certificates with its own root, which no container trusts by default).
  * The input names host files; preparation checks and copies them, and only container paths enter the configuration.
  * Each consuming service has its own directory, so a service never receives a file it does not use.
  */
@@ -9,11 +10,12 @@ import { X509Certificate, createPrivateKey } from 'node:crypto';
 import { assertPrivate, privateLocation, refuse, replaceFile } from './private-files.mjs';
 
 /** @typedef {{appId:string, clientId:string, privateKeyFile?:string, clientSecretFile?:string, webhookSecretFile?:string}} GithubAppInput */
-/** @typedef {{mode:string, workerId?:string, environment:Record<string,string>, githubApp?:GithubAppInput, temporalNetwork?:string}} CredentialConfig */
+/** @typedef {{mode:string, workerId?:string, environment:Record<string,string>, githubApp?:GithubAppInput, temporalNetwork?:string, databaseCaFile?:string}} CredentialConfig */
 export const TEMPORAL_CLIENT_FILES = Object.freeze(['ca.crt', 'client.crt', 'client.key']);
 /** Host file in the input; container path in the prepared configuration. */
 export const TEMPORAL_TLS_PATHS = Object.freeze({ ZENITH_TEMPORAL_TLS_CA_FILE: '/run/zenith-temporal/ca.crt',
   ZENITH_TEMPORAL_TLS_CERT_FILE: '/run/zenith-temporal/client.crt', ZENITH_TEMPORAL_TLS_KEY_FILE: '/run/zenith-temporal/client.key' });
+export const DATABASE_CA_PATH = '/run/zenith-database/ca.crt';
 const GITHUB_FILES = Object.freeze(['privateKeyFile', 'clientSecretFile', 'webhookSecretFile']);
 
 /** @param {CredentialConfig} config */
@@ -34,7 +36,7 @@ export function validateGithubApp(app, prepared) {
  * @param {CredentialConfig} config @returns {Record<string, string[]>} */
 export function credentialDirectories(config) {
   if (config.mode !== 'production') return {};
-  return { ...(usesClientCertificate(config) ? { 'temporal-tls': [...TEMPORAL_CLIENT_FILES] } : {}),
+  return { ...(config.databaseCaFile ? { 'database-ca': ['ca.crt'] } : {}), ...(usesClientCertificate(config) ? { 'temporal-tls': [...TEMPORAL_CLIENT_FILES] } : {}),
     ...(config.githubApp ? { ...(config.workerId ? {} : { 'github/api': ['app-key.pem', 'client-secret'], 'github/webhook': ['webhook-secret'] }), 'github/worker': ['app-key.pem'] } : {}) };
 }
 
@@ -43,9 +45,9 @@ export function credentialDirectories(config) {
 export function credentialBinds(config, dir) {
   const directories = credentialDirectories(config);
   const bind = (/** @type {string} */ name, /** @type {string} */ target) => directories[name] ? [`${path.join(dir, name)}:${target}:ro`] : [];
-  const temporal = bind('temporal-tls', '/run/zenith-temporal');
-  return { api: [...temporal, ...bind('github/api', '/run/zenith-github/app'), ...bind('github/webhook', '/run/zenith-github/webhook')],
-    'execution-worker': [...temporal, ...bind('github/worker', '/run/zenith-github/app')], 'temporal-provision': temporal };
+  const temporal = bind('temporal-tls', '/run/zenith-temporal'), database = bind('database-ca', '/run/zenith-database');
+  return { api: [...database, ...temporal, ...bind('github/api', '/run/zenith-github/app'), ...bind('github/webhook', '/run/zenith-github/webhook')],
+    'execution-worker': [...database, ...temporal, ...bind('github/worker', '/run/zenith-github/app')], 'temporal-provision': temporal, 'platform-migrate': database };
 }
 
 /** @param {CredentialConfig} config @param {'api'|'worker'} service @returns {Record<string,string>} */
@@ -72,6 +74,14 @@ const printable = (value, minimum, maximum) => new RegExp(`^[\\x21-\\x7e]{${mini
  * @param {CredentialConfig} input @returns {Map<string, Buffer>} private relative path to content */
 export function readInputCredentials(input) {
   /** @type {Map<string, Buffer>} */ const files = new Map();
+  if (input.databaseCaFile) {
+    const ca = readPrivate(input.databaseCaFile, 'databaseCaFile');
+    try {
+      const blocks = ca.toString('utf8').match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? [];
+      if (!blocks.length || !blocks.every(block => new X509Certificate(block).ca)) throw new Error();
+    } catch { refuse('databaseCaFile'); }
+    files.set('database-ca/ca.crt', ca);
+  }
   if (input.mode === 'production' && usesClientCertificate(input)) {
     const [ca, cert, key] = Object.keys(TEMPORAL_TLS_PATHS).map(field => readPrivate(input.environment[field], field));
     try { new X509Certificate(ca); } catch { refuse('ZENITH_TEMPORAL_TLS_CA_FILE'); }
@@ -117,7 +127,7 @@ export function loadCredentials(config, dir) {
 export function writeCredentials(config, dir, credentials) {
   if (config.mode !== 'production') return;
   const directories = credentialDirectories(config);
-  for (const name of ['temporal-tls', 'github/api', 'github/webhook', 'github/worker']) if (!directories[name]) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+  for (const name of ['database-ca', 'temporal-tls', 'github/api', 'github/webhook', 'github/worker']) if (!directories[name]) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
   if (!config.githubApp) fs.rmSync(path.join(dir, 'github'), { recursive: true, force: true });
   for (const file of credentialPaths(config)) {
     const content = credentials.get(file);

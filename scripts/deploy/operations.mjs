@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { composeArgs, composeEnvironment, generated, latestSupabaseMigration, preparedGithubApp, probeReadiness, readPrepared, readRelease, sourceBinding, stageLinuxBinds, validateInput, writeInstallation } from './installation.mjs';
-import { TEMPORAL_TLS_PATHS, assertClientCertificate, loadCredentials, readInputCredentials, usesClientCertificate, validateGithubApp } from './credentials.mjs';
+import { DATABASE_CA_PATH, TEMPORAL_TLS_PATHS, assertClientCertificate, loadCredentials, readInputCredentials, usesClientCertificate, validateGithubApp } from './credentials.mjs';
 import { assertPrivate, json, privateLocation, refuse, replaceFile, root, writeJson } from './private-files.mjs';
 
 /** @typedef {import('./installation.mjs').PreparedInstallation} PreparedInstallation */
@@ -20,7 +20,7 @@ import { assertPrivate, json, privateLocation, refuse, replaceFile, root, writeJ
 /** @typedef {(args:string[], timeout?:number)=>EngineResult} Engine */
 /** @typedef {{run?:Engine, fetcher?:typeof fetch, wait?:(ms:number)=>Promise<unknown>, healthAttempts?:number}} Dependencies */
 /** @typedef {{images:PreparedInstallation['images'], databaseBackupReference:string, supabaseMigrationsApplied?:string, acceptIrreversibleMigrations?:number[],
- *   environment?:Record<string,string|null>, githubApp?:import('./credentials.mjs').GithubAppInput|null, temporalNetwork?:string|null}} UpgradeInput */
+ *   environment?:Record<string,string|null>, githubApp?:import('./credentials.mjs').GithubAppInput|null, temporalNetwork?:string|null, databaseCaFile?:string|null}} UpgradeInput */
 
 /** @type {Engine} */
 const docker = (args, timeout = 120_000) => {
@@ -257,7 +257,7 @@ const stageLinuxBindsWith = (config, dir, tools) => stageLinuxBinds(config, dir,
 const FIXED = new Set(['SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL', 'ZENITH_TEMPORAL_NAMESPACE']);
 /** @param {PreparedInstallation} current @param {UpgradeInput} input @param {string} dir */
 function upgradedConfiguration(current, input, dir) {
-  const allowed = new Set(['images', 'databaseBackupReference', 'supabaseMigrationsApplied', 'acceptIrreversibleMigrations', 'environment', 'githubApp', 'temporalNetwork']);
+  const allowed = new Set(['images', 'databaseBackupReference', 'supabaseMigrationsApplied', 'acceptIrreversibleMigrations', 'environment', 'githubApp', 'temporalNetwork', 'databaseCaFile']);
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !allowed.has(key))) refuse('unknown-upgrade-field');
   // A reference names the backup for a human; it must not be a connection string.
   if (typeof input.databaseBackupReference !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 ._:/+-]{7,199}$/.test(input.databaseBackupReference)) refuse('databaseBackupReference');
@@ -274,13 +274,14 @@ function upgradedConfiguration(current, input, dir) {
   const tlsFields = Object.keys(TEMPORAL_TLS_PATHS), newTls = tlsFields.filter(field => typeof changes[field] === 'string');
   if (newTls.length && newTls.length !== tlsFields.length) refuse('temporal-authentication');
   if (input.githubApp) validateGithubApp(input.githubApp, false);
-  const incoming = readInputCredentials({ mode: current.mode, environment: newTls.length ? environment : {}, ...(input.githubApp ? { githubApp: input.githubApp } : {}) });
+  const incoming = readInputCredentials({ mode: current.mode, environment: newTls.length ? environment : {}, ...(input.githubApp ? { githubApp: input.githubApp } : {}), ...(input.databaseCaFile ? { databaseCaFile: input.databaseCaFile } : {}) });
   if (newTls.length) Object.assign(environment, TEMPORAL_TLS_PATHS);
-  const { githubApp: _app, temporalNetwork: _network, ...rest } = current;
+  const { githubApp: _app, temporalNetwork: _network, databaseCaFile: _ca, ...rest } = current;
   const app = input.githubApp === null ? undefined : input.githubApp ? preparedGithubApp(input.githubApp) : current.githubApp;
   const network = input.temporalNetwork === null ? undefined : input.temporalNetwork ?? current.temporalNetwork;
+  const ca = input.databaseCaFile === null ? undefined : input.databaseCaFile ? DATABASE_CA_PATH : current.databaseCaFile;
   /** @type {PreparedInstallation} */
-  const config = { ...rest, ...(app ? { githubApp: app } : {}), ...(network ? { temporalNetwork: network } : {}), images: input.images, environment, source: sourceBinding() };
+  const config = { ...rest, ...(ca ? { databaseCaFile: ca } : {}), ...(app ? { githubApp: app } : {}), ...(network ? { temporalNetwork: network } : {}), images: input.images, environment, source: sourceBinding() };
   validateInput(config, true);
   return { config, accepted, credentials: new Map([...loadCredentials(current, dir), ...incoming]) };
 }

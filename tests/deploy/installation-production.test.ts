@@ -95,6 +95,23 @@ describe('production Temporal authentication', () => {
   });
 });
 
+describe('database certificate authority', () => {
+  it('reaches exactly the three services that open the database, as an additional trust root', () => {
+    const dir = directory('database-ca'), config = prepare(input(v => { v.databaseCaFile = tls.ca; }), dir), files = environmentsFor(config, dir);
+    for (const name of ['api.env', 'worker.env', 'migration.env']) expect(files[name].NODE_EXTRA_CA_CERTS, name).toBe('/run/zenith-database/ca.crt');
+    const { document, copies } = linuxPrivateBinds(config, dir, 'linux');
+    expect(Object.keys(document.services).sort()).toEqual(['api', 'execution-worker', 'platform-migrate']);
+    expect(copies.map(copy => copy.uid)).toEqual(['1001', '10001']);
+    expect(readPrepared(dir)).toEqual(config);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'installation.json'), 'utf8')).databaseCaFile).toBe('/run/zenith-database/ca.crt');
+    prepareJoin(path.join(dir, 'keyring.json'), directory('database-ca-joined')); readPrepared(directory('database-ca-joined'));
+  });
+  it('refuses a leaf certificate and a relative path', () => {
+    expect(() => prepare(input(v => { v.databaseCaFile = tls.cert; }), directory('database-leaf'))).toThrow('databaseCaFile');
+    expect(() => validateInput(input(v => { v.databaseCaFile = 'ca.crt'; }))).toThrow('databaseCaFile');
+  });
+});
+
 describe('GitHub App custody', () => {
   it('gives the API all three secrets and the worker only the App ID and private key', () => {
     const dir = directory('github'), config = prepare(input(v => { v.githubApp = github; }), dir), files = environmentsFor(config, dir);

@@ -71,6 +71,9 @@ async function bind(tx: Sql, scope: AwsReleaseScope, connectionId: string): Prom
     "select config from platform.provider_connections where workspace_id = $1 and id = $2 and status = 'verified' and revoked_at is null for share", [scope.workspaceId, connectionId]);
   const config = rows[0]?.config as AwsConnectionConfig | undefined;
   if (config?.provider !== "aws") return null;
+  // Held until commit: the account cannot pass to another workspace while this environment is being bound to it.
+  const { repos } = await import("@/lib/controlplane/db");
+  if (!await repos.awsAccounts.usable(tx, { workspaceId: scope.workspaceId, config }, { lock: true })) return null;
   const [{ rotations }] = await tx.query<{ rotations: number }>(
     "select count(*)::int as rotations from platform.connection_rotations where workspace_id = $1 and connection_id = $2 and status = 'promoted'", [scope.workspaceId, connectionId]);
   const authority = digest({ project: scope.projectId, connection: connectionId, config: connectionConfigDigest(config), rotations: Number(rotations), account: config.accountId, region: scope.region });

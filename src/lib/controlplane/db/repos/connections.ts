@@ -19,6 +19,7 @@ import { ControlStoreError, requireText } from "../errors";
 import { assertNoSecretKeys } from "../secrets";
 import { json, newId, opt } from "../sql";
 import { isOpenedPlatformDbHandle } from "../open";
+import * as awsAccounts from "./aws-accounts";
 import * as events from "./events";
 import { markConnectionRevoking as markGuestBindingsRevoking } from "./k8s-guest-bindings";
 import { assertDefaultMcpProductTopology, assertFinalMcpProductTopology } from "./workflow-start-deploy-authority";
@@ -98,24 +99,41 @@ export async function list(sql: Sql, workspaceId: string, filter: { provider?: s
 }
 
 /**
+ * A pass counts only when the connection's AWS account can belong to this workspace. Runs in the transaction that records
+ * the outcome, so the account is taken exactly when the connection becomes verified.
+ */
+async function settleOutcome(tx: Sql, workspaceId: string, config: ConnectionConfig, result: { ok: boolean; detail?: string }): Promise<{ ok: boolean; detail?: string }> {
+  return !result.ok || await awsAccounts.claim(tx, workspaceId, config) ? result : { ok: false, detail: awsAccounts.AWS_ACCOUNT_UNAVAILABLE };
+}
+
+/**
  * Record a verification outcome. Only `pending_verification`, `verified` and
- * `failed` connections can be re-verified; a revoked one returns null.
+ * `failed` connections can be re-verified; a revoked one returns null. Read the
+ * returned `status`: a pass is recorded as `failed` when the AWS account belongs
+ * to another workspace.
  */
 export async function recordVerification(
   sql: Sql,
   input: { workspaceId: string; id: string; ok: boolean; detail?: string }
 ): Promise<ProviderConnection | null> {
   if (input.detail !== undefined && input.detail.length > 1000) throw new ControlStoreError("invalid_input", "verification detail is too long (max 1000 characters).");
-  const rows = await sql.query<ConnectionRow>(
-    `update platform.provider_connections
-        set status = case when $3::boolean then 'verified' else 'failed' end,
-            verified_at = case when $3::boolean then clock_timestamp() else verified_at end,
-            verification_detail = $4
-      where workspace_id = $1 and id = $2 and status <> 'revoked'
-      returning ${COLUMNS}`,
-    [requireText("workspaceId", input.workspaceId), requireText("id", input.id), input.ok, input.detail ?? null]
-  );
-  return rows.length ? toConnection(rows[0]) : null;
+  const ws = requireText("workspaceId", input.workspaceId);
+  const id = requireText("id", input.id);
+  return sql.tx(async (tx) => {
+    const locked = await tx.query<{ config: ConnectionConfig }>("select config from platform.provider_connections where workspace_id = $1 and id = $2 and status <> 'revoked' for update", [ws, id]);
+    if (!locked.length) return null;
+    const outcome = await settleOutcome(tx, ws, locked[0].config, input);
+    const rows = await tx.query<ConnectionRow>(
+      `update platform.provider_connections
+          set status = case when $3::boolean then 'verified' else 'failed' end,
+              verified_at = case when $3::boolean then clock_timestamp() else verified_at end,
+              verification_detail = $4
+        where workspace_id = $1 and id = $2 and status <> 'revoked'
+        returning ${COLUMNS}`,
+      [ws, id, outcome.ok, outcome.detail ?? null]
+    );
+    return rows.length ? toConnection(rows[0]) : null;
+  });
 }
 
 interface VerificationRow extends ConnectionRow {
@@ -174,6 +192,7 @@ export async function recordCapturedVerification(sql: Sql, captured: ConnectionV
       const members = await tx.query<{ id: string; workspace_id: string; role: string }>(
         "select id,workspace_id,role from public.members where workspace_id=$1 and id=$2 for share", [row.workspace_id, entry.actorId]);
       if (members.length !== 1 || members[0].id !== entry.actorId || members[0].workspace_id !== row.workspace_id || !["editor", "admin"].includes(members[0].role)) return null;
+      const outcome = await settleOutcome(tx, row.workspace_id, row.config, result);
       await assertFinalMcpProductTopology(sql, tx);
       const rows = await tx.query<ConnectionRow>(`update platform.provider_connections
         set status=case when $3::boolean then 'verified' else 'failed' end,
@@ -184,7 +203,7 @@ export async function recordCapturedVerification(sql: Sql, captured: ConnectionV
           and provider=$10 and mode=$11 and config=$12::text::jsonb
           and verification_detail is not distinct from $13::text and created_by=$14
           and exists(select 1 from public.members where workspace_id=$1 and id=$15 and role in ('editor','admin'))
-        returning ${COLUMNS}`, [row.workspace_id, row.id, result.ok, result.detail ?? null, row.status,
+        returning ${COLUMNS}`, [row.workspace_id, row.id, outcome.ok, outcome.detail ?? null, row.status,
         row.verified_at_raw, row.created_at_raw, row.revoked_at_raw, row.legacy_connection_id, row.provider, row.mode,
         json(row.config), row.verification_detail, row.created_by, entry.actorId]);
       await assertFinalMcpProductTopology(sql, tx);

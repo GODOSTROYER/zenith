@@ -19,6 +19,8 @@ export type AwsDeployBlock =
   /** jobs run with the runner's own identity, which Zenith cannot check */
   | "runner_not_checkable"
   | "no_deploy_role"
+  /** the account is not confirmed as this workspace's: one AWS account belongs to one workspace */
+  | "account_unavailable"
   | "trust_unproven"
   | "permissions_unknown"
   | "permissions_expired"
@@ -33,6 +35,8 @@ export type AwsDeployReadiness =
 
 export interface AwsDeployReadinessInput {
   connection: Pick<ProviderConnection, "config" | "status" | "revokedAt"> | null;
+  /** the AWS account belongs to this connection's workspace (`repos.awsAccounts.usable`) */
+  accountUsable: boolean;
   trust: AwsConnectionCheck | null;
   permissions: AwsConnectionCheck | null;
   now: Date;
@@ -61,6 +65,7 @@ export function awsDeployReadiness(input: AwsDeployReadinessInput): AwsDeployRea
   if (config.mode === "runner") return no("runner_not_checkable", "Zenith cannot check the permissions of a runner's own AWS identity.");
   if (connection.status !== "verified") return no("not_verified", `This connection is not verified. ${VERIFY}`);
   if (!config.deployRoleArn) return no("no_deploy_role", "This connection has no deploy role, so it can only read.");
+  if (!input.accountUsable) return no("account_unavailable", `This connection's AWS account is not confirmed for this workspace. ${VERIFY}`);
   const configDigest = connectionConfigDigest(config);
   if (!trustCheckPasses(trust) || trust!.configDigest !== configDigest) return no("trust_unproven", `Zenith has not confirmed that this connection's roles refuse other connections. ${VERIFY}`);
 
@@ -95,5 +100,6 @@ export async function loadAwsDeployReadiness(sql: Sql, input: { workspaceId: str
   const { repos } = await import("@/lib/controlplane/db");
   const connection = await repos.connections.get(sql, input.workspaceId, input.connectionId);
   const [trust, permissions] = connection ? [await getAwsCheck(sql, connection, "trust"), await getAwsCheck(sql, connection, "deploy_permissions")] : [null, null];
-  return awsDeployReadiness({ connection, trust, permissions, now: input.now ?? new Date(), resourceTypes: input.resourceTypes, environmentId: input.environmentId });
+  const accountUsable = connection !== null && await repos.awsAccounts.usable(sql, connection);
+  return awsDeployReadiness({ connection, accountUsable, trust, permissions, now: input.now ?? new Date(), resourceTypes: input.resourceTypes, environmentId: input.environmentId });
 }

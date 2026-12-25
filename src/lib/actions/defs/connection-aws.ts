@@ -129,7 +129,7 @@ function creationPlan(ctx: ActionContext, input: Input): ActionPlan {
       ...AWS_CONNECTION_PERMISSIONS,
       `Run ${TEMPLATE} or deploy/aws/tofu-module in your AWS account; Zenith does not create this bootstrap stack.`,
       isDerived(input) && input.bootstrapNameSuffix === undefined
-        ? "Bootstrap NameSuffix: generated for this connection, so it never collides with another connection in the same account. Zenith derives the role ARNs from the account id and this suffix."
+        ? "Bootstrap NameSuffix: generated for this connection, so this workspace can add another connection to the same account. Zenith derives the role ARNs from the account id and this suffix."
         : `Bootstrap NameSuffix: ${input.bootstrapNameSuffix || "empty"}. Use the same value in the bootstrap stack and this connection.`,
       ...(mode === "oidc_web_identity" ? [
         `OIDC subject: ${values?.subject ?? `zenith:ws:${ctx.workspaceId}:conn:<connection-id>`}. The exact connection id and subject are shown right after creation.`,
@@ -204,13 +204,15 @@ defineAction<z.infer<typeof Ref>>({
       if (!platform || platform.status === "revoked" || platform.config.provider !== "aws") return { ok: false, summary: "Verification refused.", error: "A usable platform AWS connection was not found. Create a new connection." };
       const broker = await deps.credentialBroker(resolve);
       const target = { workspaceId: ctx.workspaceId, id: conn.platformConnectionId, config: platform.config };
-      const result = await verifyAwsRoles(broker, target);
+      const checked = await verifyAwsRoles(broker, target);
       const recorded = await sql.tx(async (tx) => {
-        const row = await repos.connections.recordVerification(tx, { workspaceId: ctx.workspaceId, id: target.id, ok: result.ok, detail: result.detail });
-        if (row) await recordAwsVerification(tx, target, result);
+        const row = await repos.connections.recordVerification(tx, { workspaceId: ctx.workspaceId, id: target.id, ok: checked.ok, detail: checked.detail });
+        if (row) await recordAwsVerification(tx, target, checked);
         return row;
       });
       if (!recorded) return { ok: false, summary: "Verification was not saved.", error: "The platform connection was revoked during verification; create a new connection." };
+      // The roles can pass while the account belongs to another workspace; the stored status decides.
+      const result = checked.ok && recorded.status !== "verified" ? { ...checked, ok: false, detail: recorded.verificationDetail ?? checked.detail } : checked;
       // Usable and exclusive, but not able to deploy: readable, not healthy.
       const blocked = deployBlocker(result);
       conn.status = !result.ok ? "disconnected" : blocked ? "degraded" : "healthy";

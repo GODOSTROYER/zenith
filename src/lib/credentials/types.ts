@@ -351,6 +351,8 @@ export type DenialReason =
   | "trust_inconclusive"
   /** a deploy or secret.write session needs a verification that proved the roles refuse other connections */
   | "trust_unproven"
+  /** a deploy or secret.write session needs an AWS account that belongs to the connection's workspace */
+  | "account_unavailable"
   | "issuer_unavailable"
   | "runner_unavailable"
   | "audit_failed"

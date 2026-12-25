@@ -28,6 +28,7 @@ import * as buildLaunches from "./build-launches";
 import * as workflowStartIntents from "./workflow-start-intents";
 import * as approvedSourceSnapshots from "./approved-source-snapshots";
 import * as approvals from "./approvals";
+import * as awsAccounts from "./aws-accounts";
 import * as connections from "./connections";
 import * as connectionRotations from "./connection-rotations";
 import * as cost from "./cost";
@@ -77,6 +78,7 @@ export {
   workflowStartIntents,
   approvedSourceSnapshots,
   approvals,
+  awsAccounts,
   connections,
   connectionRotations,
   cost,
@@ -150,6 +152,7 @@ export function bindRepos(sql: Sql) {
     workflowStartIntents: bind(workflowStartIntents, sql),
     approvedSourceSnapshots: bind(approvedSourceSnapshots, sql),
     approvals: bind(approvals, sql),
+    awsAccounts: bind(awsAccounts, sql),
     connections: bind(connections, sql),
     connectionRotations: bind(connectionRotations, sql),
     cost: bind(cost, sql),

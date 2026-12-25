@@ -15,6 +15,7 @@ import { digest } from "@/lib/controlplane/digest";
 import { ControlStoreError, requireText } from "../errors";
 import { assertNoSecretKeys } from "../secrets";
 import { json, newId, opt } from "../sql";
+import * as awsAccounts from "./aws-accounts";
 import * as events from "./events";
 
 export type RotationStatus = "staged" | "verified" | "failed" | "promoted" | "aborted" | "superseded";
@@ -168,7 +169,7 @@ export async function abort(sql: Sql, input: { workspaceId: string; id: string; 
   });
 }
 
-export type PromoteRefusal = "not_found" | "not_verified" | "stale_verification" | "base_changed" | "revoked";
+export type PromoteRefusal = "not_found" | "not_verified" | "stale_verification" | "base_changed" | "revoked" | "account_unavailable";
 export type PromoteResult =
   | { ok: true; connection: ProviderConnection; rotation: ConnectionRotation; previousConfig: ConnectionConfig }
   | { ok: false; reason: PromoteRefusal };
@@ -200,6 +201,7 @@ export async function promote(sql: Sql, input: { workspaceId: string; id: string
     if (rotation.status !== "verified") return { ok: false, reason: "not_verified" };
     if (!found[0].fresh) return { ok: false, reason: "stale_verification" };
     if (digest(live.config) !== rotation.baseConfigDigest || digest(rotation.candidateConfig) !== rotation.candidateDigest) return { ok: false, reason: "base_changed" };
+    if (!await awsAccounts.claim(tx, ws, rotation.candidateConfig)) return { ok: false, reason: "account_unavailable" };
     const updated = await tx.query<PromotedRow>(
       `update platform.provider_connections
           set config = $3::text::jsonb, status = 'verified', verified_at = clock_timestamp(), verification_detail = $4

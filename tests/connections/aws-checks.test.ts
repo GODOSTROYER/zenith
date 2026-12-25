@@ -40,8 +40,8 @@ let bootstrap: IamModel;
 const serve = (config: AwsConnectionConfig) => { bootstrap = bootstrapIam(config); serveIam(iam, bootstrap); };
 const ready = (id: string, more: object = {}) => loadAwsDeployReadiness(sql, { workspaceId: ctx.workspaceId, connectionId: id, ...more });
 const run = async (action: string, input: unknown) => (await runAction(action, ctx, input, { mode: "execute" })).result!;
-async function create(): Promise<{ id: string; externalId: string }> {
-  const r = await run("connection.createAws", { accountId: ACCOUNT, region: "us-east-1", mode: "aws_assume_role" });
+async function create(accountId = ACCOUNT): Promise<{ id: string; externalId: string }> {
+  const r = await run("connection.createAws", { accountId, region: "us-east-1", mode: "aws_assume_role" });
   expect(r.ok, r.error).toBe(true);
   const data = r.data as { connectionId: string; externalId: string };
   serve((await load(data.connectionId)).config as AwsConnectionConfig);
@@ -81,6 +81,42 @@ describe("connection.verifyAws", () => {
     trustedSts(sts, ok, trustOnly(externalId));
     expect((await run("connection.verifyAws", { connectionId: id })).ok).toBe(true);
     expect(await session(id, "deploy")).toBe("ran");
+  });
+});
+
+describe("an AWS account that belongs to another workspace", () => {
+  const TAKEN = "444455556666", OTHER = "ws-elsewhere";
+  it("cannot be verified or deployed to here, and the answer says nothing about the other workspace", async () => {
+    sts.on(GetCallerIdentityCommand).resolves({ Account: TAKEN });
+    const { id, externalId } = await create(TAKEN);
+    trustedSts(sts, ok, trustOnly(externalId));
+    expect((await run("connection.verifyAws", { connectionId: id })).ok).toBe(true);
+    expect(await session(id, "deploy")).toBe("ran");
+
+    // The account passes to another workspace only after every connection here is revoked.
+    const elsewhere = await repos.connections.create(sql, { workspaceId: OTHER, config: (await load(id)).config, createdBy: "u2" });
+    expect(await repos.connections.recordVerification(sql, { workspaceId: OTHER, id: elsewhere.id, ok: true })).toMatchObject({ status: "failed" });
+    await repos.connections.revokeAudited(sql, { workspaceId: ctx.workspaceId, id, actorId: ctx.actor.id });
+    expect(await repos.connections.recordVerification(sql, { workspaceId: OTHER, id: elsewhere.id, ok: true })).toMatchObject({ status: "verified" });
+
+    const again = await create(TAKEN);
+    trustedSts(sts, ok, trustOnly(again.externalId));
+    const refused = await run("connection.verifyAws", { connectionId: again.id });
+    expect(refused).toMatchObject({ ok: false, error: expect.stringContaining("can belong to only one Zenith workspace") });
+    expect(JSON.stringify([refused, await load(again.id)])).not.toContain(OTHER);
+    expect(q.connection(again.id)?.status).toBe("disconnected");
+    await expect(session(again.id, "deploy")).rejects.toMatchObject({ reason: "connection_not_verified" });
+  });
+
+  it("stops deploys, not reads, through a connection whose account is not confirmed here", async () => {
+    sts.on(GetCallerIdentityCommand).resolves({ Account: "444455557777" });
+    const { id, externalId } = await create("444455557777");
+    trustedSts(sts, ok, trustOnly(externalId));
+    expect((await run("connection.verifyAws", { connectionId: id })).ok).toBe(true);
+    await sql.query("update platform.aws_account_claims set workspace_id = $1 where account_id = '444455557777'", [OTHER]);
+    expect(await ready(id)).toMatchObject({ ok: false, reason: "account_unavailable", message: expect.not.stringContaining(OTHER) });
+    await expect(session(id, "deploy")).rejects.toMatchObject({ reason: "account_unavailable", message: expect.not.stringContaining(OTHER) });
+    expect(await session(id, "observe")).toBe("ran");
   });
 });
 

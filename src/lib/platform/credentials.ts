@@ -294,7 +294,7 @@ export function platformCredentialBroker(db: Sql, options: PlatformCredentialOpt
     await repos.events.append(db, { ...event, operationId: operation?.id });
   };
   const effects = createEffectLedger(db);
-  const aws = new AwsCredentialBroker({ ...options.aws, now, resolveConnection, emit, trustProven: (connection) => awsTrustProven(db, connection), runnerTransport: createRunnerAwsTransportFactory({ effects }) });
+  const aws = new AwsCredentialBroker({ ...options.aws, now, resolveConnection, emit, trustProven: (connection) => awsTrustProven(db, connection), accountUsable: (connection) => repos.awsAccounts.usable(db, connection), runnerTransport: createRunnerAwsTransportFactory({ effects }) });
 
   // One capability per session. Only unsigned REST payloads leave this callback;
   // the runner authenticates locally. C4 is supplied by the read-jobs workstream.

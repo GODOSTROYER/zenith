@@ -346,8 +346,8 @@ export async function verifyAnyConnection(ctx: ActionContext, connectionId: stri
         ? await repos.connections.recordCapturedVerification(sql, captured, checked)
         : await repos.connections.recordVerification(tx, { workspaceId: ctx.workspaceId, id: row.id, ...checked });
       if (!recorded) throw new LifecycleRefusal("The connection or current membership changed during verification.");
-      if (!await repos.connections.appendLifecycleEvent(tx, { workspaceId: ctx.workspaceId, id: row.id, type: "connection.verified", actorId: ctx.actor.id, data: { ok: checked.ok } })) throw new LifecycleRefusal("The verification event could not be recorded.", "unavailable");
-      return checked;
+      if (!await repos.connections.appendLifecycleEvent(tx, { workspaceId: ctx.workspaceId, id: row.id, type: "connection.verified", actorId: ctx.actor.id, data: { ok: recorded.status === "verified" } })) throw new LifecycleRefusal("The verification event could not be recorded.", "unavailable");
+      return recorded.status === "verified" ? checked : { ok: false, detail: recorded.verificationDetail ?? checked.detail };
     });
     ok = result.ok;
     detail = result.detail;
@@ -582,6 +582,7 @@ export async function promoteRotation(ctx: ActionContext, input: RotationRef): P
       stale_verification: "The candidate was verified too long ago. Run rotate again so it is re-verified, then promote.",
       base_changed: "The connection changed after this rotation was staged. Abort it and stage a new one.",
       revoked: "The connection was revoked. Revocation is terminal; create a new connection.",
+      account_unavailable: repos.awsAccounts.AWS_ACCOUNT_UNAVAILABLE,
     };
     throw new LifecycleRefusal(why[result.reason], result.reason === "not_found" ? "not_found" : "invalid_state");
   }

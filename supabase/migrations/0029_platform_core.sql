@@ -5747,6 +5747,20 @@ insert into platform.schema_migrations (version, name, checksum)
 values (71, 'github_import_records', '98dbdd46579563c6870fb4b4414a77a0aa173ec3fd499c907ab7e7f5ca8cba83')
 on conflict (version) do nothing;
 
+-- ============================ migration 72: aws_account_claims ============================
+
+create table if not exists platform.aws_account_claims (
+  account_id text primary key check (account_id ~ '^[0-9]{12}$'),
+  workspace_id text not null,
+  claimed_at timestamptz not null default clock_timestamp()
+);
+create index if not exists aws_account_claims_workspace on platform.aws_account_claims (workspace_id);
+alter table platform.aws_account_claims enable row level security;
+
+insert into platform.schema_migrations (version, name, checksum)
+values (72, 'aws_account_claims', '024c332cd1d01f18272e65a79954ca27fac4d4e58830c6f66d2dab171be76b6b')
+on conflict (version) do nothing;
+
 -- ============================ hardening (Supabase roles) ============================
 
 do $$

@@ -763,6 +763,7 @@ Registered migrations: **71**; highest version: **71**.
 | 69 | `aws_connection_checks` | `47846426fb5f4a2260459f3abf84e839f85d0d1682ddd2fade42bb5b83201d4a` |
 | 70 | `aws_environment_bindings` | `e2789be434fd7a28c6f1dbf0a1736eadeb7264cd5bfda3086cd7e8aabcbbf742` |
 | 71 | `github_import_records` | `98dbdd46579563c6870fb4b4414a77a0aa173ec3fd499c907ab7e7f5ca8cba83` |
+| 72 | `aws_account_claims` | `024c332cd1d01f18272e65a79954ca27fac4d4e58830c6f66d2dab171be76b6b` |
 <!-- platform-migrations:end -->
 
 For the actual target, `npm run migrate:platform -- --status` calls the canonical

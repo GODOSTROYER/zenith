@@ -86,6 +86,11 @@ export interface AwsBrokerOptions {
    * secret.write session. Not provided means no proof, so those sessions are refused.
    */
   trustProven?: (connection: ProviderConnection) => Promise<boolean>;
+  /**
+   * Does the connection's AWS account belong to its workspace? Asked before every deploy and secret.write session, runner
+   * connections included. The platform composition always provides it.
+   */
+  accountUsable?: (connection: ProviderConnection) => Promise<boolean>;
   /** derive a per-capability inline session policy when the request has none (default true) */
   deriveSessionPolicy?: boolean;
   /** put zenith:* session tags in the web-identity token (default true; trust policies must allow sts:TagSession) */
@@ -312,6 +317,9 @@ export class AwsCredentialBroker implements CredentialBroker {
 
     if (req.purpose !== "observe" && config.mode !== "runner" && !(await this.#o.trustProven?.(connection))) {
       throw new Denial("trust_unproven", "Zenith has not confirmed that this connection's roles refuse other connections. Verify the connection again, then retry.");
+    }
+    if (req.purpose !== "observe" && this.#o.accountUsable && !(await this.#o.accountUsable(connection))) {
+      throw new Denial("account_unavailable", "This connection's AWS account is not confirmed for this workspace. Verify the connection again, then retry.");
     }
 
     const requested = req.durationSec ?? config.sessionDurationSec ?? DEFAULT_SESSION_SEC;

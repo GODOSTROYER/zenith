@@ -115,6 +115,24 @@ describe("a release is bound to one exact AWS target", () => {
     expect((await reviewAwsRelease(sql, scope, { policy })).ok).toBe(false);
   });
 
+  it("neither binds nor dispatches to an account that belongs to another workspace", async () => {
+    const reviewed = await review();
+    const holder = (workspaceId: string) => sql.query("update platform.aws_account_claims set workspace_id = $1 where account_id = $2", [workspaceId, ACCOUNT]);
+    await holder("ws-elsewhere");
+    try {
+      const recheck = await recheckAwsRelease(sql, scope, stored(reviewed), { policy });
+      const fresh = await reviewAwsRelease(sql, { ...scope, environmentId: `env-${randomUUID()}` }, { policy });
+      for (const answer of [recheck, fresh]) expect(answer).toMatchObject({ ok: false, reason: "account_unavailable", message: expect.not.stringContaining("ws-elsewhere") });
+    } finally { await holder(WS); }
+    expect(await recheckAwsRelease(sql, scope, stored(reviewed), { policy })).toMatchObject({ ok: true });
+  });
+
+  it("lets several environments of one workspace share its account", async () => {
+    const other = { ...scope, environmentId: `env-${randomUUID()}`, connectionId: await connect() };
+    expect((await review()).accountId).toBe(ACCOUNT);
+    expect((await review(other)).accountId).toBe(ACCOUNT);
+  });
+
   it("refuses Zenith's own accounts and any region the operator did not enable", async () => {
     expect(await reviewAwsRelease(sql, scope, { policy: { ...policy, controlPlaneAccountId: ACCOUNT } })).toMatchObject({ ok: false, reason: "account_not_allowed" });
     expect(await reviewAwsRelease(sql, scope, { policy: { ...policy, managedWorkloadAccountId: ACCOUNT } })).toMatchObject({ ok: false, reason: "account_not_allowed" });

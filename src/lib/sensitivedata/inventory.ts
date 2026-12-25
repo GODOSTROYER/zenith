@@ -354,6 +354,7 @@ export const TABLES: Readonly<Record<string, TableSink>> = {
   "public.waitlist_settings": { owner: "waitlist", classification: "operational", retention: customer("one row; overwritten on each change"), purpose: "global waitlist switch and the operator id that last changed it", columns: {} },
   "public.waitlist_rate_limits": { owner: "waitlist", classification: "operational", retention: expiring("window expiry"), purpose: "intake rate limits keyed by an HMAC (never the raw address)", columns: {} },
   "public.waitlist_admission_previews": { owner: "waitlist", classification: "operational", retention: expiring("preview expiry"), purpose: "admission previews", columns: {} },
+  "public.waitlist_access_events": { owner: "waitlist", classification: "personal-data", retention: ledger(OPS07), purpose: "operator admissions and revocations by email, with the operator id", columns: { entry: tenant("the queue entry admitted or removed: email and answers, behind row level security, readable by the server key only", "design", "personal-data") } },
 
   /* ---------------------------------- hosted.* ---------------------------------- */
   "hosted.schema_migrations": { owner: "hosted", classification: "operational", retention: ledger("migration ledger"), purpose: "hosted migration ledger", columns: {} },

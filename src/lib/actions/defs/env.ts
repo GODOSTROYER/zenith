@@ -827,17 +827,23 @@ defineAction<SetConnection>({
 const DeleteEnv = z.object({ environmentId: z.string().optional() });
 type DeleteEnv = z.infer<typeof DeleteEnv>;
 
-/** In the beta, Zenith keeps the record of an AWS environment until its own resource records say teardown finished. */
-async function liveResourceBlock(ctx: ActionContext, env: Environment, deployed: boolean): Promise<string | undefined> {
-  if (!deployed || !lifetimeApplies(env, q.connection(env.connectionId)?.provider, awsPrivateBetaEnabled())) return undefined;
+/**
+ * In the beta, Zenith keeps an environment's record until its own resource records say teardown finished: without the record
+ * nobody can tear the resources down from Zenith. `target` is what the caller is deleting. Undefined means it may go.
+ */
+export async function liveResourceBlock(ctx: ActionContext, env: Environment, target: "it" | "the project" = "it"): Promise<string | undefined> {
+  if (!awsPrivateBetaEnabled()) return undefined;
+  const aws = lifetimeApplies(env, q.connection(env.connectionId)?.provider, true);
+  const deployed = !!env.deployedRevisionId || q.deploymentsOf(env.id).length > 0;
   try {
     const { platformDb, repos } = await import("@/lib/controlplane/db");
     const resources = await repos.resources.listByEnvironment(await platformDb(), ctx.workspaceId, env.id, { includeDeleted: true });
     const left = resources.filter((r) => r.ownership === "managed" && r.status !== "deleted").length;
-    if (resources.length && !left) return undefined;
-    return `${env.name} may still have AWS resources that cost money${left ? ` (${left} recorded)` : ""}. Tear it down first, then delete it.`;
+    if (!left && (resources.length || !aws || !deployed)) return undefined;
+    return `${env.name} may still have cloud resources that cost money${left ? ` (${left} recorded)` : ""}. Tear it down first, then delete ${target}.`;
   } catch {
-    return `Zenith cannot check whether ${env.name} still has AWS resources. Try again when the deployment service is available.`;
+    if (!aws && !deployed) return undefined;
+    return `Zenith cannot check whether ${env.name} still has cloud resources. Try again when the deployment service is available.`;
   }
 }
 
@@ -856,7 +862,7 @@ async function envDelete(ctx: ActionContext, input: DeleteEnv) {
       : `A deployment is ${busy.status} on ${env.name}. Wait for it to finish, or cancel it on the Deploys page, then delete the environment.`;
   else if (siblings.length === 0)
     blocked = `${env.name} is the only environment in ${project.name}, and every project screen needs one. Create another environment first, or delete the whole project in Settings → Danger zone.`;
-  else blocked = await liveResourceBlock(ctx, env, !!env.deployedRevisionId || deployments.length > 0);
+  else blocked = await liveResourceBlock(ctx, env);
 
   const details = [
     `Removes the environment record, its budget and its deploy policy from ${project.name}.`,

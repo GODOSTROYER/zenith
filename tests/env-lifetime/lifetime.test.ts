@@ -137,8 +137,60 @@ describe("deleting an environment record", () => {
     await recorded(["deleted"]);
     expect(await run("env.delete", { environmentId: "e1" })).toMatchObject({ ok: true });
   });
-  it("allows one that was never deployed", async () => {
+  it("allows one that was never deployed, once the records say so", async () => {
     vi.stubEnv("ZENITH_PLATFORM_BROKER_MEMORY", "1");
+    vi.spyOn(await import("@/lib/controlplane/db"), "platformDb").mockRejectedValue(new Error("down"));
+    expect((await run("env.delete", { environmentId: "e1" })).error).toContain("cannot check");
+    await recorded([]);
     expect(await run("env.delete", { environmentId: "e1" })).toMatchObject({ ok: true });
+  });
+  it("still finds resources after the environment moved to another connection, or lost its deployment records", async () => {
+    vi.stubEnv("ZENITH_PLATFORM_BROKER_MEMORY", "1");
+    await recorded(["unknown"]);
+    expect((await run("env.delete", { environmentId: "e2" })).error).toContain("(1 recorded). Tear it down first");
+    expect((await run("env.delete", { environmentId: "e1" })).error).toContain("(1 recorded). Tear it down first");
+  });
+});
+
+describe("deleting a project", () => {
+  const recorded = async (byEnvironment: Record<string, string[]>) => {
+    const platform = await import("@/lib/controlplane/db");
+    vi.spyOn(platform, "platformDb").mockResolvedValue({ query: async (_: string, params: unknown[]) => (byEnvironment[String(params[1])] ?? []).map((status) => ({ status, ownership: "managed" })) } as never);
+  };
+  const remove = async (mode: "plan" | "execute") => runAction("project.delete", as("admin"), { projectId: "p" }, { mode });
+  beforeEach(() => vi.stubEnv("ZENITH_PLATFORM_BROKER_MEMORY", "1"));
+
+  it("refuses, in the plan and in execute, while any environment still has resources, and removes nothing", async () => {
+    await recorded({ e2: ["active", "deleted"] });
+    const { plan } = await remove("plan"), { result } = await remove("execute");
+    expect(plan!.blocked).toBe("local may still have cloud resources that cost money (1 recorded). Tear it down first, then delete the project.");
+    expect(result).toMatchObject({ ok: false, error: plan!.blocked });
+    expect(q.project("p")).toBeDefined();
+    expect(q.environmentsOf("p")).toHaveLength(2);
+  });
+  it("names every environment that is in the way", async () => {
+    await recorded({ e1: ["active"], e2: ["failed"] });
+    expect((await remove("execute")).result!.error).toMatch(/^beta may still.*\. local may still/);
+  });
+  it("refuses when the records cannot be read, or a deployed environment has none", async () => {
+    const platform = await import("@/lib/controlplane/db");
+    vi.spyOn(platform, "platformDb").mockRejectedValue(new Error("down"));
+    expect((await remove("execute")).result!.error).toContain("cannot check whether beta");
+    q.environment("e1")!.deployedRevisionId = "r1";
+    await recorded({});
+    expect((await remove("execute")).result!.error).toContain("beta may still have");
+    expect(q.project("p")).toBeDefined();
+  });
+  it("deletes once teardown is recorded for all of them", async () => {
+    q.environment("e1")!.deployedRevisionId = "r1";
+    await recorded({ e1: ["deleted"] });
+    expect((await remove("execute")).result).toMatchObject({ ok: true });
+    expect(q.project("p")).toBeUndefined();
+    expect(q.environmentsOf("p")).toHaveLength(0);
+  });
+  it("is unchanged outside the beta", async () => {
+    vi.stubEnv("ZENITH_BETA_PROFILE", "off");
+    await recorded({ e1: ["active"] });
+    expect((await remove("execute")).result).toMatchObject({ ok: true });
   });
 });

@@ -23,7 +23,7 @@ import { importCompose } from "@/lib/importers/compose";
 import type { ImportReport } from "@/lib/importers/types";
 import { slugify, uniqueName } from "@/lib/importers/types";
 import { providerRegistry } from "@/lib/providers/types";
-import { buildEnvironment, envPlanDetails, environmentBusy, activityUnavailableMessage, liveRevision } from "./env";
+import { buildEnvironment, envPlanDetails, environmentBusy, activityUnavailableMessage, liveResourceBlock, liveRevision } from "./env";
 import { getEngine } from "./_engine";
 import { fmtUsd } from "@/lib/format";
 import { clone, commit, manifestLossNote, planFromDiff, requireConnection, requireProject } from "./_shared";
@@ -477,9 +477,9 @@ type DeleteProject = z.infer<typeof DeleteProject>;
 
 /**
  * One reading of the deletion, shared by plan and execute: what goes, what
- * stays, and the one condition that refuses. A project whose environments are
- * mid-deploy is not deletable — the engine would keep writing to records that
- * no longer exist.
+ * stays, and what refuses. A project whose environments are mid-deploy is not
+ * deletable — the engine would keep writing to records that no longer exist.
+ * In the beta, neither is one whose environments may still have resources.
  */
 async function projectDelete(ctx: ActionContext, input: DeleteProject) {
   const project = requireProject(ctx, input.projectId);
@@ -494,9 +494,11 @@ async function projectDelete(ctx: ActionContext, input: DeleteProject) {
   }))).flat();
   const live = envs.filter((e) => e.deployedRevisionId);
 
+  const resources = busy.length ? [] : (await Promise.all(envs.map((e) => liveResourceBlock(ctx, e, "the project")))).filter((b) => b !== undefined);
+
   const blocked = busy.some(b => b.dep.status === "authority_unavailable") ? activityUnavailableMessage : busy.length
     ? `${busy.map((b) => `${b.env.name} is ${b.dep.status}`).join(", ")}. Wait for that deployment to finish, or cancel it on the Deploys page, then delete the project.`
-    : undefined;
+    : resources.length ? resources.join(" ") : undefined;
 
   const details = [
     `Removes ${project.name} and everything Zenith holds about it: ${envs.length} environment(s), ${revisions.length} revision(s), ${deployments.length} deployment record(s), ${findings.length} security finding(s), ${runs.length} Navigator run(s).`,

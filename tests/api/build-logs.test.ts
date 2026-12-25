@@ -61,7 +61,7 @@ const stream = (events: FakeEvent[], pageSize?: number) => logs.on(GetLogEventsC
 const recorded = (id = "dep-a") => store.readEvents(id).flatMap((e) => e.type === "log" ? [e] : []);
 const provider = () => recorded().filter((e) => e.stream === "provider").map((e) => e.line);
 const scope = () => { const d = store.q.deployment("dep-a")!, env = store.q.environment("env-a")!;
-  return { workspaceId: "ws-a", principal: { kind: "user" as const, id: ADA.id }, environment: { id: env.id, projectId: env.projectId, connectionId: env.connectionId }, deployment: { id: d.id, operationId: d.operationId, endedAt: d.endedAt } }; };
+  return { workspaceId: "ws-a", principal: { kind: "user" as const, id: ADA.id, name: ADA.name }, environment: { id: env.id, projectId: env.projectId, connectionId: env.connectionId }, deployment: { id: d.id, operationId: d.operationId, endedAt: d.endedAt } }; };
 const pass = () => collectBuildLogs(deps(), scope());
 
 describe("a finished build", () => {

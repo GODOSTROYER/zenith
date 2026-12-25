@@ -56,7 +56,7 @@ describe("build port", () => {
   const archive = Buffer.from("approved source"), sourceDigest = createHash("sha256").update(archive).digest("hex");
   const ctx = (scope = A) => ({ workspaceId: scope.workspaceId, environmentId: scope.environmentId, operationId: "op_1", signal: new AbortController().signal }) as never;
   const port = (scope = A) => createManagedAwsBuildPort({ operation: () => sessionsFor(account, w).open({ grant: grantFor(scope, "deployment.deploy", { exp: Math.floor(clock / 1000) + 7200 }), scope, reviewed: reviewedTargetOf(bindingFor(scope)) }), now: () => new Date(clock), pollMs: 0, workDir: dir });
-  const input = (over: Record<string, unknown> = {}, source: Record<string, unknown> = {}) => ({ service: { address: "service.web" }, pipeline: { address: "build.web", spec: { source: { repo: "r", ref: "main", ...source }, output: { registry: "registry.web" }, location: "customer_account" } }, registry: { address: "registry.web" }, source: { s3Key: `builds/${bindingFor(A).resourceKey}/source/${sourceDigest}.tar.gz`, digest: sourceDigest, bucket: TARGET.buildBucket }, idempotencyKey: "build-1", ...over }) as never;
+  const input = (over: Record<string, unknown> = {}, source: Record<string, unknown> = {}) => ({ service: { address: "service.web" }, pipeline: { address: "build.web", spec: { source: { repo: "r", ref: "main", ...source }, output: { registry: "registry.web" }, location: "customer_account" } }, registry: { address: "registry.web" }, source: { s3Key: `builds/${bindingFor(A).resourceKey}/source/${sourceDigest}.zip`, digest: sourceDigest, bucket: TARGET.buildBucket }, idempotencyKey: "build-1", ...over }) as never;
   const task = () => [...account.tasks.values()].at(-1);
   const job = () => JSON.parse(task().overrides.containerOverrides[0].environment[0].value);
   const end = (exitCode?: number) => { const t = task(); t.lastStatus = t.desiredStatus = "STOPPED"; t.stoppedAt = new Date(clock); if (exitCode !== undefined) t.containers[0].exitCode = exitCode; };
@@ -90,7 +90,7 @@ describe("build port", () => {
     expect(JSON.stringify(task().overrides)).not.toMatch(/SecretAccessKey|AWS_SECRET|taskRole/);
     const other = new URL(job().outputUrl); other.pathname = `/builds/${bindingFor(B).resourceKey}/x/image.tar`;
     expect(() => account.followLink(other.href, "PUT", archive)).toThrow("AccessDenied");
-    const theirs = new URL(job().sourceUrl); theirs.pathname = `/builds/${bindingFor(B).resourceKey}/source/${sourceDigest}.tar.gz`;
+    const theirs = new URL(job().sourceUrl); theirs.pathname = `/builds/${bindingFor(B).resourceKey}/source/${sourceDigest}.zip`;
     expect(() => account.followLink(theirs.href, "GET")).toThrow("AccessDenied");
   });
 
@@ -145,8 +145,8 @@ describe("build port", () => {
   });
 
   it("refuses another environment's source, paths outside the context and a foreign context", async () => {
-    const s = (over: object) => ({ source: { s3Key: `builds/${bindingFor(A).resourceKey}/source/${sourceDigest}.tar.gz`, digest: sourceDigest, bucket: TARGET.buildBucket, ...over } });
-    for (const over of [s({ s3Key: `builds/${bindingFor(B).resourceKey}/source/${sourceDigest}.tar.gz` }), s({ digest: "0".repeat(64) }), s({ bucket: "other-bucket" })]) await expect(port().startBuild(ctx(), input(over))).rejects.toThrow("approved source");
+    const s = (over: object) => ({ source: { s3Key: `builds/${bindingFor(A).resourceKey}/source/${sourceDigest}.zip`, digest: sourceDigest, bucket: TARGET.buildBucket, ...over } });
+    for (const over of [s({ s3Key: `builds/${bindingFor(B).resourceKey}/source/${sourceDigest}.zip` }), s({ digest: "0".repeat(64) }), s({ bucket: "other-bucket" })]) await expect(port().startBuild(ctx(), input(over))).rejects.toThrow("approved source");
     for (const source of [{ dockerfile: "../Dockerfile" }, { dockerfile: "/etc/passwd" }, { contextDir: "../x" }, { contextDir: "app", contextDigest: sourceDigest, dockerfile: "Dockerfile" }]) await expect(port().startBuild(ctx(), input({}, source)), JSON.stringify(source)).rejects.toThrow();
     await expect(port().startBuild(ctx(B), input())).rejects.toThrow("another environment");
     expect(account.tasks.size).toBe(0);

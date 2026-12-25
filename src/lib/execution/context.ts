@@ -116,6 +116,9 @@ function managedConnection(rt: Runtime, ec: Pick<ExecContext, "workspaceId" | "p
 /** Zenith Managed AWS: the operator's own AWS account. Neither the customer's cloud nor the Kubernetes `zenith` provider. */
 export const isManagedAwsEnvironment = (ec: Pick<ExecContext, "product">): boolean => isManagedAwsConnectionId(ec.product.environment.connectionId);
 
+/** The target a person reviewed, as stored with the operation. */
+export const reviewedAwsTarget = (input: unknown): unknown => input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>).awsTarget : undefined;
+
 type ConnectionScope = Pick<ExecContext, "workspaceId" | "product"> & { op?: Partial<Pick<OperationRecord, "id" | "proposal" | "capability">> };
 
 /**
@@ -127,8 +130,7 @@ async function managedAwsEnvironmentConnection(rt: Runtime, ec: ConnectionScope)
   const port = rt.d.managedAws;
   if (!port) throw new StepFailedError("This worker has no Zenith Managed AWS account composed, so this environment cannot be operated.");
   if (environment.provider !== "aws" || environment.connectionId !== `zenith-managed-aws:${environment.id}`) throw new StepFailedError("This environment's hosting mode and connection disagree; nothing was changed.");
-  const input = ec.op?.proposal?.input;
-  const reviewed = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>).awsTarget : undefined;
+  const reviewed = reviewedAwsTarget(ec.op?.proposal?.input);
   try {
     const target = await port.match({
       scope: { workspaceId: ec.workspaceId, projectId: project.id, environmentId: environment.id },

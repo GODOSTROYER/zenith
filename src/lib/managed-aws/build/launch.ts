@@ -14,7 +14,7 @@ import { CreateClusterCommand, DescribeTaskDefinitionCommand, DescribeTasksComma
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { digest as canonicalDigest } from "@/lib/controlplane/digest";
 import type { DriverContext } from "@/lib/drivers/types";
-import { contextDirOf, normalizeContextDir, type BuildAttestation, type BuildIsolationProfile } from "@/lib/execution/build-isolation";
+import { BUILD_ISOLATION_PROFILES, contextDirOf, normalizeContextDir, type BuildAttestation } from "@/lib/execution/build-isolation";
 import type { BuildPort, BuildResult } from "@/lib/execution/ports";
 import type { BuildPipelineSpec } from "@/lib/resources/specs";
 import { isAwsError, pause } from "../aws-errors";
@@ -34,23 +34,10 @@ const TAG_BUILD = "zenith:build", TAG_SOURCE = "zenith:source-digest";
 const COMPUTE_CLASS = "fargate-2cpu-4gi";
 const HEX64 = /^[0-9a-f]{64}$/;
 
-/** For `BUILD_ISOLATION_PROFILES`; the isolation stream registers it under its own provider key. */
-export const MANAGED_AWS_BUILD_PROFILE: Omit<BuildIsolationProfile, "provider"> = {
-  id: "aws.managed-fargate.v1",
-  limits: { maxTimeoutSec: BUILD_TIMEOUT_SEC, computeClasses: [COMPUTE_CLASS] },
-  identityPattern: /^arn:aws:iam::\d{12}:role\/zenith-managed\/zmt-[0-9a-f]{20}-build$/,
-  mechanisms: {
-    identity: "one-use Fargate task with no task role; its execution role can only pull the builder image and write the build log, and its credentials are not offered to the container",
-    metadata: "the task metadata address describes the task itself and serves no credential because no task role exists",
-    network: "the build security group reaches only the S3 endpoint and the egress proxy, which refuses private, link-local and metadata addresses",
-    dependencies: "the egress proxy allows named hosts on port 443 only; the digest of that list is recorded",
-    filesystem: "the stored source is read-only to the task and checked by digest before use; the working copy inside the task is disposable",
-    resources: "fixed 2 vCPU and 4 GB, and a 1500 second deadline enforced by the control plane",
-  },
-};
+export const MANAGED_AWS_BUILD_PROFILE = BUILD_ISOLATION_PROFILES["zenith-managed-aws"];
 
 export const managedBuildId = (target: ManagedAwsTarget, idempotencyKey: string): string => `b${createHash("sha256").update(JSON.stringify([target.names.key, idempotencyKey])).digest("hex").slice(0, 32)}`;
-export const managedSourceKey = (target: ManagedAwsTarget, sourceDigest: string): string => `${target.names.buildPrefix}source/${sourceDigest}.tar.gz`;
+export const managedSourceKey = (target: ManagedAwsTarget, sourceDigest: string): string => `${target.names.buildPrefix}source/${sourceDigest}.zip`;
 
 /** Stores the approved archive under its own digest. The caller has already checked repository access and commit. */
 export async function storeManagedSource(op: ManagedOperation, archive: Uint8Array, sourceDigest: string): Promise<{ s3Key: string; digest: string; bucket: string }> {
@@ -59,7 +46,7 @@ export async function storeManagedSource(op: ManagedOperation, archive: Uint8Arr
   const where = { Bucket: t.buildBucket, Key, ExpectedBucketOwner: t.workloadAccountId };
   await op.step("build.source", async session => {
     const s3 = session.client(S3Client);
-    await s3.send(new PutObjectCommand({ ...where, Body: archive, ContentLength: archive.length, ContentType: "application/gzip", ChecksumSHA256: Buffer.from(sourceDigest, "hex").toString("base64") }));
+    await s3.send(new PutObjectCommand({ ...where, Body: archive, ContentLength: archive.length, ContentType: "application/zip", ChecksumSHA256: Buffer.from(sourceDigest, "hex").toString("base64") }));
     const back = await s3.send(new GetObjectCommand({ ...where, ChecksumMode: "ENABLED" }));
     const bytes = await back.Body?.transformToByteArray();
     if (!bytes || createHash("sha256").update(bytes).digest("hex") !== sourceDigest) throw new ManagedAwsError("readback_failed", "The stored source archive could not be confirmed.");
@@ -243,11 +230,11 @@ export function createManagedAwsBuildPort(options: ManagedBuildPortOptions): Bui
 
 /** Stops every build task of this environment that is older than the deadline, whoever forgot it. */
 export async function sweepBuildTasks(op: ManagedOperation, now: Date): Promise<{ stopped: number }> {
-  const { target } = op, buildId = `b${"0".repeat(32)}`;
-  return op.step("build.launch", async s => {
+  const { target } = op;
+  return op.step("build.sweep", async s => {
     const ecs = s.client(ECSClient);
     const late = (await findTasks(ecs, target, { family: target.names.buildFamily })).filter(t => t.lastStatus !== "STOPPED" && now.getTime() - (t.createdAt?.getTime() ?? 0) > (BUILD_TIMEOUT_SEC + 300) * 1000);
     for (const t of late) await ecs.send(new StopTaskCommand({ cluster: target.names.cluster, task: t.taskArn, reason: "Zenith build sweep" }));
     return { stopped: late.length };
-  }, { buildId });
+  });
 }

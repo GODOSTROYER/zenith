@@ -617,6 +617,8 @@ export interface ExecutionDeps {
    * is `zenith` has no other way to obtain a session, so a worker without it refuses such an environment by name.
    */
   managed?: import("@/lib/providers/zenith/managed-port").ManagedSubstratePort;
+  /** The Zenith-operated AWS workload account. Absent, or present and off, refuses every managed AWS environment. */
+  managedAws?: import("@/lib/managed-aws/port").ManagedAwsRuntime;
   /** Required by canonical production planning/apply. Explicit isolated adapters are for tests only. */
   planArtifacts?: PlanArtifactsPort;
   /** External-effect ledger (PROD-DUR-07/08). Production composition always sets it; isolated contract compositions may omit it. */

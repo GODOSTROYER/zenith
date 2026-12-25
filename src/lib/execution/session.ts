@@ -25,7 +25,10 @@ import type { CredentialPurpose, ProviderConnection, ProviderSession } from "@/l
 import type { DriverContext } from "@/lib/drivers/types";
 import type { ResourceNode } from "@/lib/resources/types";
 import { ENVIRONMENT_ID_PATTERN, TAG_ENVIRONMENT, TAG_MANAGED, TAG_WORKSPACE, environmentName, awsBootstrapContextForConnection } from "@/lib/credentials/aws/naming";
-import { isManagedConnection, MANAGED_CONNECTION_PREFIX, type ExecLike } from "./context";
+import { isManagedConnection, MANAGED_CONNECTION_PREFIX, reviewedAwsTarget, type ExecLike } from "./context";
+import { ManagedAwsError } from "@/lib/managed-aws/errors";
+import { managedFacade } from "@/lib/managed-aws/facade";
+import { isManagedAwsConnectionId, MANAGED_CONNECTION_PREFIX as MANAGED_AWS_PREFIX } from "@/lib/managed-aws/port";
 import { ManagedSubstrateError } from "@/lib/providers/zenith/managed-port";
 import type { ZenithSession } from "@/lib/providers/zenith/session";
 import type { ManagedDatabaseProvider } from "@/lib/providers/zenith/database";
@@ -140,6 +143,29 @@ export async function withManagedSession<T>(
   }
 }
 
+/**
+ * Zenith Managed AWS: the grant is issued exactly as for a customer session. The session handed on carries no credential;
+ * each managed step opens its own, after the binding, the reviewed target and the grant are checked again.
+ */
+async function withManagedAwsSession<T>(rt: Runtime, ec: Pick<ExecLike, "op">, opts: SessionOptions, fn: (session: ProviderSession, claims: CapabilityGrantClaims) => Promise<T>): Promise<T> {
+  const managed = rt.d.managedAws;
+  if (!managed) throw new StepFailedError("This worker has no Zenith Managed AWS account composed, so this environment cannot be operated.");
+  const input = (ec.op as Partial<OperationRecord>).proposal?.input;
+  const { claims } = await rt.d.broker.issueGrant(ec.op.id, GRANT_AUDIENCE, opts.fence ? { scope: opts.fence.scope, fenceToken: opts.fence.fenceToken } : undefined, {
+    ...(opts.capability ? { capability: opts.capability } : {}),
+    ...(opts.durationSec ? { durationSec: opts.durationSec } : {}),
+  });
+  if (!claims.proj) throw new StepFailedError("The capability grant names no project; nothing was changed.");
+  try {
+    const op = await managed.open({ grant: claims, reviewed: reviewedAwsTarget(input),
+      scope: { workspaceId: opts.connection.workspaceId, projectId: claims.proj, environmentId: opts.connection.id.slice(MANAGED_AWS_PREFIX.length) } });
+    return await fn(managedFacade(op, new Date(claims.exp * 1000).toISOString()), claims);
+  } catch (err) {
+    if (err instanceof ManagedAwsError && err.code !== "readback_failed") throw new StepFailedError(err.message);
+    throw err;
+  }
+}
+
 export async function withProviderSession<T>(
   rt: Runtime,
   ec: Pick<ExecLike, "op">,
@@ -152,6 +178,7 @@ export async function withProviderSession<T>(
     return withManagedSession(rt, ec, { ...opts, workspaceId: opts.connection.workspaceId, environmentId: opts.connection.id.slice(MANAGED_CONNECTION_PREFIX.length) },
       (session, claims) => fn(session as unknown as ProviderSession, claims));
   }
+  if (isManagedAwsConnectionId(opts.connection.id)) return withManagedAwsSession(rt, ec, opts, fn);
   const fence = opts.fence ? { scope: opts.fence.scope, fenceToken: opts.fence.fenceToken } : undefined; // the grant names the fence, never the holder
   const { claims } = await rt.d.broker.issueGrant(ec.op.id, GRANT_AUDIENCE, fence, {
     ...(opts.capability ? { capability: opts.capability } : {}),

@@ -18,6 +18,8 @@ import { createOciBuildPort, createOciWorkloadsPort, createOciMigrationsPort } f
 import { createAzureBuildPort, createAzureWorkloadsPort, createAzureMigrationsPort, createAzureReleaseLaunchJournal, type AzureBuildOptions } from "./release-azure";
 import { startBuildOnce } from "@/lib/effects/build-launch";
 import { progressiveUnsupportedReason } from "@/lib/release-safety/rollout";
+import { managedOperationOf } from "@/lib/managed-aws/facade";
+import { createManagedReleasePorts, type ManagedReleaseOptions } from "@/lib/managed-aws/release";
 import type { ManagedSubstratePort } from "@/lib/providers/zenith/managed-port";
 import { createZenithBuildPort, createKubernetesBuildPort } from "@/lib/providers/kubernetes/build";
 import { createZenithWorkloadsPort, createZenithMigrationsPort } from "./release-zenith";
@@ -30,7 +32,7 @@ import { readEffectiveRelease } from "@/lib/release-safety/aws/effective-release
 import type { EvidenceTiming } from "@/lib/release-safety/aws/support";
 
 /** Dispatch on the environment's driver context, then each adapter verifies its broker session. */
-export function createReleasePorts(options: { db?: Sql; azure?: AzureBuildOptions; managed?: ManagedSubstratePort; aws?: AwsWorkloadsOptions } = {}): { build: BuildPort; workloads: WorkloadsPort & ServingProofPort & { restore: ReleaseRestorePort }; migrations: MigrationsPort } {
+export function createReleasePorts(options: { db?: Sql; azure?: AzureBuildOptions; managed?: ManagedSubstratePort; aws?: AwsWorkloadsOptions; managedAws?: ManagedReleaseOptions } = {}): { build: BuildPort; workloads: WorkloadsPort & ServingProofPort & { restore: ReleaseRestorePort }; migrations: MigrationsPort } {
   const azure = { ...options.azure, launches: options.azure?.launches ?? (options.db ? createAzureReleaseLaunchJournal(options.db) : undefined) };
   const ports: Record<string, { build: BuildPort; workloads: WorkloadsPort; migrations: MigrationsPort }> = {
     aws: { build: createAwsBuildPort(options.db), workloads: createAwsWorkloadsPort(options.aws), migrations: createAwsMigrationsPort() },
@@ -41,7 +43,10 @@ export function createReleasePorts(options: { db?: Sql; azure?: AzureBuildOption
     // PROD-MAN-01: the Zenith-operated cluster. Present only when a managed substrate is composed (never faked).
     ...(options.managed ? { zenith: { build: createZenithBuildPort({ managed: options.managed }), workloads: createZenithWorkloadsPort(options.managed), migrations: createZenithMigrationsPort() } } : {}),
   };
+  // Zenith Managed AWS shares the provider key with customer accounts; the session, not the provider, says which one it is.
+  const managedAws = createManagedReleasePorts(options.managedAws ?? {});
   const select = (ctx: DriverContext) => {
+    if (managedOperationOf(ctx.session)) return managedAws;
     if (ctx.provider === "zenith" && !("zenith" in ports)) throw new StepFailedError("Zenith-managed release requires the managed substrate; set the ZENITH_MANAGED_* configuration.");
     if (ctx.provider !== "aws" && ctx.provider !== "gcp" && ctx.provider !== "azure" && ctx.provider !== "kubernetes" && ctx.provider !== "oci" && ctx.provider !== "zenith") throw new StepFailedError("Release ports are unavailable for this provider.");
     if ((ctx.session as { provider?: string } | undefined)?.provider !== ctx.provider) throw new StepFailedError("Release provider does not match the broker session.");

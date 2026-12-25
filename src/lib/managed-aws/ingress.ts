@@ -98,6 +98,14 @@ export async function ensureRoute(op: ManagedOperation, input: { host: string; t
   });
 }
 
+/** The environment's one route as the load balancer has it. Null when it has none; refuses a rule that is not the expected one. */
+export async function readRoute(op: ManagedOperation, host: string): Promise<{ targetGroupArn: string } | null> {
+  return op.step("observe", async session => {
+    const [own] = ownRules(await readRules(session.client(ElasticLoadBalancingV2Client), op.target), op.target.names.key, host);
+    return own?.targetGroupArn ? { targetGroupArn: own.targetGroupArn } : null;
+  });
+}
+
 /** Deletes every rule tagged for this environment and confirms none is left. */
 export async function removeRoute(op: ManagedOperation): Promise<{ removed: number }> {
   const { target } = op;

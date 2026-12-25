@@ -19,10 +19,12 @@ import type { ManagedAwsTarget } from "./target";
 export const MANAGED_STEPS = [
   "observe", "logs.read",
   "identity", "data", "network", "workload", "route", "secret.write",
-  "build.source", "build.handoff", "build.launch", "build.publish",
+  "build.source", "build.handoff", "build.launch", "build.publish", "build.sweep",
   "teardown.route", "teardown.workload", "teardown.data", "teardown.network", "teardown.identity",
 ] as const;
 export type ManagedStep = (typeof MANAGED_STEPS)[number];
+
+export const BUILD_SWEEP_CAPABILITY = "system.managed_build_sweep";
 
 /** The operation capability each step needs. A read step may run inside any operation; a mutating step may not. */
 const DEPLOY = ["deployment.deploy", "deployment.rollback", "infrastructure.apply"];
@@ -33,6 +35,8 @@ export const STEP_CAPABILITIES: Readonly<Record<ManagedStep, readonly string[]>>
   workload: [...DEPLOY, "service.restart", "service.scale"],
   "secret.write": ["secret.write"],
   "build.source": ["deployment.deploy"], "build.handoff": ["deployment.deploy"], "build.launch": ["deployment.deploy"], "build.publish": ["deployment.deploy"],
+  // Not a catalog capability, so no person's or agent's grant can name it: only the maintenance pass uses it, to stop tasks.
+  "build.sweep": [BUILD_SWEEP_CAPABILITY],
   "teardown.route": ["infrastructure.destroy"], "teardown.workload": ["infrastructure.destroy"], "teardown.data": ["infrastructure.destroy"],
   "teardown.network": ["infrastructure.destroy"], "teardown.identity": ["infrastructure.destroy"],
 });
@@ -149,6 +153,8 @@ function statements(target: ManagedAwsTarget, step: ManagedStep, buildId?: strin
         listTasks,
         allow("ecs:DescribeTaskDefinition", "*"),
       ];
+    case "build.sweep":
+      return [allow(["ecs:StopTask", "ecs:DescribeTasks"], a.tasks), listTasks];
     case "build.publish":
       return [
         allow(["s3:GetObject", "s3:DeleteObject"], `${build()}image.tar`),

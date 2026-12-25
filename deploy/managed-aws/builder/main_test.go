@@ -1,9 +1,8 @@
 package main
 
 import (
-	"archive/tar"
+	"archive/zip"
 	"bytes"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -11,30 +10,33 @@ import (
 	"testing"
 )
 
-func archive(t *testing.T, headers ...tar.Header) ([]byte, string) {
+type entry struct {
+	name string
+	mode os.FileMode
+}
+
+func archive(t *testing.T, entries ...entry) ([]byte, string) {
 	t.Helper()
 	var b bytes.Buffer
-	gz := gzip.NewWriter(&b)
-	tw := tar.NewWriter(gz)
-	for _, h := range headers {
-		if h.Typeflag == tar.TypeReg {
-			h.Size = 2
-		}
-		if err := tw.WriteHeader(&h); err != nil {
+	w := zip.NewWriter(&b)
+	for _, e := range entries {
+		h := &zip.FileHeader{Name: e.name, Method: zip.Deflate}
+		h.SetMode(e.mode)
+		f, err := w.CreateHeader(h)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if h.Typeflag == tar.TypeReg {
-			tw.Write([]byte("ok"))
+		if !e.mode.IsDir() {
+			f.Write([]byte("ok"))
 		}
 	}
-	tw.Close()
-	gz.Close()
+	w.Close()
 	sum := sha256.Sum256(b.Bytes())
 	return b.Bytes(), hex.EncodeToString(sum[:])
 }
 
 func TestExtract(t *testing.T) {
-	good, digest := archive(t, tar.Header{Name: "app/Dockerfile", Typeflag: tar.TypeReg, Mode: 0o600})
+	good, digest := archive(t, entry{"app/Dockerfile", 0o600}, entry{"app/run.sh", 0o755})
 	dir := t.TempDir()
 	if err := extract(good, dir, digest); err != nil {
 		t.Fatal(err)
@@ -42,17 +44,21 @@ func TestExtract(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "app/Dockerfile")); string(b) != "ok" {
 		t.Fatal("file missing")
 	}
+	if i, err := os.Stat(filepath.Join(dir, "app/run.sh")); err != nil || i.Mode().Perm()&0o100 == 0 {
+		t.Fatal("executable bit lost")
+	}
 	if extract(good, t.TempDir(), digest[:63]+"x") == nil {
 		t.Fatal("wrong digest accepted")
 	}
-	for name, h := range map[string]tar.Header{
-		"parent":   {Name: "../x", Typeflag: tar.TypeReg},
-		"absolute": {Name: "/x", Typeflag: tar.TypeReg},
-		"symlink":  {Name: "x", Typeflag: tar.TypeSymlink, Linkname: "/etc"},
-		"hardlink": {Name: "x", Typeflag: tar.TypeLink, Linkname: "y"},
-		"device":   {Name: "x", Typeflag: tar.TypeChar},
+	for name, h := range map[string][]entry{
+		"parent":    {{"../x", 0o644}},
+		"absolute":  {{"/x", 0o644}},
+		"symlink":   {{"x", os.ModeSymlink | 0o777}},
+		"device":    {{"x", os.ModeDevice | 0o644}},
+		"duplicate": {{"x", 0o644}, {"x", 0o644}},
+		"empty":     {},
 	} {
-		b, d := archive(t, h)
+		b, d := archive(t, h...)
 		if extract(b, t.TempDir(), d) == nil {
 			t.Fatalf("%s accepted", name)
 		}

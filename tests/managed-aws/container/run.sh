@@ -25,9 +25,9 @@ for _ in $(seq 50); do [ -s "$work/data/ca.pem" ] && break; sleep 0.1; done
 # start <name> <Dockerfile text> <timeout seconds>: the same capabilities, size and lack of privilege as the task definition
 start() {
   rm -rf "$work/src"; mkdir -p "$work/src/app"; printf '%s\n' "$2" >"$work/src/app/Dockerfile"; echo hello >"$work/src/app/hello.txt"
-  tar --format=ustar -czf "$work/data/objects/$1.tar.gz" -C "$work/src" app/Dockerfile app/hello.txt
-  local digest; digest=$(sha256sum "$work/data/objects/$1.tar.gz" | cut -d' ' -f1)
-  local job="{\"version\":1,\"sourceUrl\":\"https://objects.fixture.test/$1.tar.gz\",\"outputUrl\":\"https://objects.fixture.test/$1.image\",\"sourceDigest\":\"$digest\",\"contextDir\":\"app\",\"dockerfile\":\"app/Dockerfile\",\"timeoutSec\":$3,\"proxyUrl\":\"http://build-proxy:3128\"}"
+  python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED); [z.write(sys.argv[2]+"/"+n,n) for n in ("app/Dockerfile","app/hello.txt")]; z.close()' "$work/data/objects/$1.zip" "$work/src"
+  local digest; digest=$(sha256sum "$work/data/objects/$1.zip" | cut -d' ' -f1)
+  local job="{\"version\":1,\"sourceUrl\":\"https://objects.fixture.test/$1.zip\",\"outputUrl\":\"https://objects.fixture.test/$1.image\",\"sourceDigest\":\"$digest\",\"contextDir\":\"app\",\"dockerfile\":\"app/Dockerfile\",\"timeoutSec\":$3,\"proxyUrl\":\"http://build-proxy:3128\"}"
   docker rm -f $p-build >/dev/null 2>&1 || true
   docker run -d --name $p-build --network $net --memory 4g --cpus 2 \
     --cap-drop AUDIT_WRITE --cap-drop KILL --cap-drop MKNOD --cap-drop NET_BIND_SERVICE --cap-drop NET_RAW --cap-drop SETPCAP --cap-drop SYS_CHROOT \

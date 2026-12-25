@@ -453,9 +453,12 @@ function sourceBundles(deps: SourceBundleDeps = {}, githubDb: () => Promise<impo
           const rows=await abortable(deps.sourceSnapshots.list({workspaceId:snapshot.workspaceId,operationId:snapshot.operationId,projectId:snapshot.projectId,environmentId:snapshot.environmentId}),ctx.signal);
           if(!rows.some(row=>sourceSnapshotDigest(row)===sourceSnapshotDigest(snapshot)))refuse("Approved source authority could not be confirmed.");
           await abortable(deps.sourceSnapshots.assertReviewed(snapshot),ctx.signal);
+          const managedAws = managedOperationOf(ctx.session);
           let bucket: string;
           let azureLocation: Awaited<ReturnType<typeof azureStorage.resolve>> | undefined;
-          if (ctx.provider === "aws") {
+          if (managedAws) {
+            bucket = managedAws.target.config.buildBucket;
+          } else if (ctx.provider === "aws") {
             const aws = ctx as DriverContext<AwsSession>;
             if (!/^\d{12}$/.test(aws.session.accountId)) refuse("Source AWS session account is invalid.");
             bucket = await abortable(awsBucket(aws, pipeline), ctx.signal);
@@ -481,6 +484,7 @@ function sourceBundles(deps: SourceBundleDeps = {}, githubDb: () => Promise<impo
           await abortable(deps.sourceSnapshots.assertReviewed(snapshot),ctx.signal);
           const key = `zenith/${ctx.environmentId}/${input.service.address.split("/")[1]}/${bundle.sha256}.${format}`;
           checkSignal(ctx.signal);
+          if (managedAws) return { ...await abortable(storeManagedSource(managedAws, bundle.archive, bundle.sha256), ctx.signal) };
           if (ctx.provider === "aws") await abortable(uploadAws(ctx as DriverContext<AwsSession>, bucket, key, bundle), ctx.signal);
           else if (ctx.provider === "gcp") await abortable(uploadGcp(ctx as DriverContext<GcpSession>, bucket, key, bundle, limits), ctx.signal);
           else if (ctx.provider === "zenith" || ctx.provider === "kubernetes") {

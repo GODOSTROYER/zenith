@@ -225,6 +225,9 @@ function assertHttp(spec: Pick<ManagedServiceSpec, "port" | "healthPath">): void
   if (!/^\/[A-Za-z0-9_\-./~]{0,255}$/.test(spec.healthPath)) throw new ManagedAwsError("invalid_input", "The health path is not valid.");
 }
 
+const imagePrefix = (target: ManagedAwsTarget): string => `${target.config.workloadAccountId}.dkr.ecr.${target.config.region}.amazonaws.com/${target.names.repository}@`;
+export const isOwnImage = (target: ManagedAwsTarget, image: string): boolean => image.startsWith(imagePrefix(target)) && /^sha256:[0-9a-f]{64}$/.test(image.slice(imagePrefix(target).length));
+
 export function assertServiceSpec(target: ManagedAwsTarget, spec: ManagedServiceSpec): void {
   assertHttp(spec);
   const t = target.config;
@@ -354,6 +357,23 @@ export async function waitServing(op: ManagedOperation, expected: { image: strin
     if (state.state !== "rolling_out" || now() >= deadline) return state;
     await pause(opts.pollMs ?? 10_000, opts.signal);
   }
+}
+
+export interface ManagedLiveState extends ManagedServingState { image?: string; targetGroupArn?: string; running: number; desired: number }
+
+/** What the environment serves now, whichever release put it there. The caller compares the digest. */
+export async function readLive(op: ManagedOperation): Promise<ManagedLiveState> {
+  const { target } = op;
+  const now = await op.step("observe", async session => {
+    const ecs = session.client(ECSClient), service = await describeManagedService(ecs, target);
+    if (!service?.taskDefinition) return undefined;
+    const { taskDefinition: td } = await ecs.send(new DescribeTaskDefinitionCommand({ taskDefinition: service.taskDefinition }));
+    return { arn: service.taskDefinition, image: td?.containerDefinitions?.[0]?.image ?? "", targetGroupArn: service.loadBalancers?.[0]?.targetGroupArn, running: service.runningCount ?? 0, desired: service.desiredCount ?? 0 };
+  });
+  if (!now) return { state: "absent", problems: [], running: 0, desired: 0 };
+  const facts = { image: now.image, targetGroupArn: now.targetGroupArn, running: now.running, desired: now.desired };
+  if (!isOwnImage(target, now.image)) return { state: "drifted", taskDefinitionArn: now.arn, problems: ["the service runs an image from outside its own repository"], ...facts };
+  return { ...await readServing(op, { image: now.image, taskDefinitionArn: now.arn }), ...facts };
 }
 
 /* ---------------------------------- secrets ------------------------------- */

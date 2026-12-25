@@ -369,7 +369,7 @@ async function buildOne(
   if (!source || typeof source.repo !== "string") throw new StepFailedError(`${artifact.pipeline} has no source repository.`);
 
   // Admission of the build INPUT: buildpack plans and an invalid or unsupported context directory are refused before any bundle is prepared.
-  const contextDir = contextDirFor(node, pipeline);
+  const contextDir = contextDirFor(ec, node, pipeline);
   const approvedSource=ec.approvedSourceSnapshots?.find(s=>s.serviceAddress===node.address);
   if(!approvedSource) throw new StepFailedError("This build plan has no approved source snapshot; a new operation and review are required.");
   // A non-root context is accepted only when it carries the digest source inspection produced AND that digest re-derives from the approved commit.
@@ -455,9 +455,9 @@ async function admitBuildContext(rt: Runtime, ec: ExecContext, node: ResourceNod
 }
 
 /** Validated build context of the pipeline, as a StepFailedError (a definitive, non-retried refusal). */
-function contextDirFor(node: ResourceNode, pipeline: ResourceNode): string {
+function contextDirFor(ec: ExecContext, node: ResourceNode, pipeline: ResourceNode): string {
   try {
-    return contextDirOf(pipeline.spec as unknown as BuildPipelineSpec, providerOf(node));
+    return contextDirOf(pipeline.spec as unknown as BuildPipelineSpec, providerOf(ec, node));
   } catch (error) {
     if (error instanceof BuildIsolationError) throw new StepFailedError(`${safeText(error.message, 300)} (${pipeline.address}).`);
     throw error;
@@ -465,7 +465,8 @@ function contextDirFor(node: ResourceNode, pipeline: ResourceNode): string {
 }
 
 const buildPolicy = (rt: Runtime) => rt.d.buildIsolation ?? { allowOpenEgress: false };
-const providerOf = (node: ResourceNode): BuildProviderKey => {
+const providerOf = (ec: ExecContext, node: ResourceNode): BuildProviderKey => {
+  if (isManagedAwsEnvironment(ec)) return "zenith-managed-aws";
   if (node.provider !== "aws" && node.provider !== "gcp" && node.provider !== "azure" && node.provider !== "zenith" && node.provider !== "kubernetes") throw new StepFailedError(`Source builds on ${safeText(node.provider, 20)} have no build isolation profile and are refused.`);
   return node.provider;
 };
@@ -484,7 +485,7 @@ async function recordBuildProvenance(
   source: ApprovedSourceSnapshot,
   built: { imageUri: string; digest: string; attestation: BuildAttestation | undefined; contextDir: string; contextDigest?: string }
 ): Promise<void> {
-  const provider = providerOf(node);
+  const provider = providerOf(ec, node);
   const authority = rt.d.provenance;
   if (!authority) throw new StepFailedError("This worker has no build provenance signer configured, so built artifacts cannot be released.");
   if (!built.attestation) throw new StepFailedError(`The build of ${node.address} returned no isolation attestation from its provider, so nothing will be deployed from it.`);
@@ -554,7 +555,7 @@ async function admitBuiltArtifacts(rt: Runtime, ec: ExecContext, graph: Resource
     try {
       await verifyBuildProvenance(
         joinJws(record.summary.jwsParts),
-        { workspaceId: ec.workspaceId, operationId: ec.op.id, environmentId: ec.environmentId, provider: providerOf(node), serviceAddress: node.address, pipelineAddress: pipeline.address, contextDir: contextDirFor(node, pipeline), contextDigest: contextDigestFor(pipeline, contextDirFor(node, pipeline)), imageDigest: image.digest, source, policy: buildPolicy(rt) },
+        { workspaceId: ec.workspaceId, operationId: ec.op.id, environmentId: ec.environmentId, provider: providerOf(ec, node), serviceAddress: node.address, pipelineAddress: pipeline.address, contextDir: contextDirFor(ec, node, pipeline), contextDigest: contextDigestFor(pipeline, contextDirFor(ec, node, pipeline)), imageDigest: image.digest, source, policy: buildPolicy(rt) },
         keys
       );
     } catch (error) {

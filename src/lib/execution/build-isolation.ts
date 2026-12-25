@@ -26,7 +26,7 @@ import { digest } from "@/lib/controlplane/digest";
 
 export const BUILD_ISOLATION_VERSION = "zenith.build-isolation.v1" as const;
 
-export type BuildProviderKey = "aws" | "gcp" | "azure" | "zenith" | "kubernetes";
+export type BuildProviderKey = "aws" | "gcp" | "azure" | "zenith" | "kubernetes" | "zenith-managed-aws";
 
 export interface BuildIsolationProfile {
   id: string;
@@ -107,6 +107,20 @@ export const BUILD_ISOLATION_PROFILES: Readonly<Record<BuildProviderKey, BuildIs
       dependencies: "dependency downloads are allowed only to the destinations the build namespace policy names",
       filesystem: "the source bundle is an immutable Secret mounted read-only and addressed by digest",
       resources: "fixed 2 CPU / 4 GiB limits, 1800 second active deadline, no retries",
+    },
+  },
+  "zenith-managed-aws": {
+    id: "aws.managed-fargate.v1",
+    provider: "zenith-managed-aws",
+    limits: { maxTimeoutSec: 1500, computeClasses: ["fargate-2cpu-4gi"] },
+    identityPattern: /^arn:aws:iam::\d{12}:role\/zenith-managed\/zmt-[0-9a-f]{20}-build$/,
+    mechanisms: {
+      identity: "one-use Fargate task with no task role; its execution role can only pull the builder image and write the build log, and its credentials are not offered to the container",
+      metadata: "the task metadata address describes the task itself and serves no credential because no task role exists",
+      network: "the build security group reaches only the S3 endpoint and the egress proxy, which refuses private, link-local and metadata addresses",
+      dependencies: "the egress proxy allows named hosts on port 443 only; the digest of that list is recorded",
+      filesystem: "the stored source is read-only to the task and checked by digest before use; the working copy inside the task is disposable",
+      resources: "fixed 2 vCPU and 4 GB, and a 1500 second deadline enforced by the control plane",
     },
   },
 });

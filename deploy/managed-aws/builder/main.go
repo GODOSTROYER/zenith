@@ -7,8 +7,8 @@ package main
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -98,50 +98,51 @@ func extract(archive []byte, destination, expected string) error {
 	if hex.EncodeToString(sum[:]) != expected {
 		return errors.New("the source does not match its digest")
 	}
-	gz, err := gzip.NewReader(bytes.NewReader(archive))
+	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
-		return errors.New("the source is not a gzip archive")
+		return errors.New("the source is not a ZIP archive")
 	}
-	defer gz.Close()
-	tr, seen, total := tar.NewReader(gz), map[string]bool{}, int64(0)
-	for {
-		h, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return errors.New("the source archive is damaged")
-		}
+	seen, total := map[string]bool{}, uint64(0)
+	for _, h := range zr.File {
 		name := strings.TrimSuffix(h.Name, "/")
 		if len(seen) >= 50000 || name == "" || path.IsAbs(name) || strings.ContainsAny(name, "\\\x00") || path.Clean(name) != name || name == ".." || strings.HasPrefix(name, "../") || seen[name] {
 			return errors.New("the source archive holds an unsafe path")
 		}
 		seen[name] = true
 		target := filepath.Join(destination, name)
-		if h.Typeflag == tar.TypeDir {
+		if h.Mode().IsDir() {
 			if err = os.MkdirAll(target, 0o755); err != nil {
 				return err
 			}
 			continue
 		}
-		if h.Typeflag != tar.TypeReg {
+		if !h.Mode().IsRegular() {
 			return errors.New("the source archive holds a link or special entry")
 		}
-		if total += h.Size; h.Size < 0 || total > 256<<20 {
+		if h.UncompressedSize64 > 256<<20 || total+h.UncompressedSize64 > 256<<20 {
 			return errors.New("the unpacked source is too large")
 		}
+		total += h.UncompressedSize64
 		if err = os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
 		mode := os.FileMode(0o644)
-		if h.Mode&0o111 != 0 {
+		if h.Mode()&0o111 != 0 {
 			mode = 0o755
 		}
 		f, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 		if err != nil {
 			return errors.New("the source archive holds conflicting paths")
 		}
-		_, err = io.CopyN(f, tr, h.Size)
+		var in io.ReadCloser
+		if in, err = h.Open(); err == nil {
+			// The declared size bounds the copy; reading to the end also checks the CRC.
+			var n int64
+			if n, err = io.Copy(f, io.LimitReader(in, int64(h.UncompressedSize64)+1)); err == nil && uint64(n) != h.UncompressedSize64 {
+				err = io.ErrUnexpectedEOF
+			}
+			in.Close()
+		}
 		if closeErr := f.Close(); err != nil || closeErr != nil {
 			return errors.New("the source could not be unpacked")
 		}

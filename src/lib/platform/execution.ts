@@ -32,6 +32,7 @@ import { createAzureSourceStorageResolver } from "@/lib/providers/azure/release/
 import type { SourceBundleDeps } from "./source-bundle";
 import { createApprovedSourceRuntime } from "./approved-source-runtime";
 import { createDefaultManagedSubstrate } from "./zenith-managed";
+import { createManagedAwsRuntime } from "@/lib/managed-aws/port";
 import { createIsolationCustody } from "./zenith-isolation-custody";
 import { createIsolatedSourceStore, createBuildCustody, buildProfileDigest } from "@/lib/providers/kubernetes/build";
 import { createDefaultMachinePort } from "@/lib/machines/composition";
@@ -114,6 +115,11 @@ export function composeExecutionActivities(opts: ComposeExecutionOptions): Worke
   // absent it is a port that refuses every managed operation by variable name, so non-managed environments are unaffected.
   const product = createProductPort();
   const managed = opts.ports?.managed ?? createDefaultManagedSubstrate({ product, db: opts.db });
+  // Zenith Managed AWS: always composed, and refuses every environment while ZENITH_MANAGED_AWS_ENABLED is not "on".
+  const managedAws = opts.ports?.managedAws ?? createManagedAwsRuntime({ db: async () => opts.db, emit: async event => {
+    const operation = event.operationId ? await repos.operations.get(opts.db, event.workspaceId, event.operationId) : null;
+    await repos.events.append(opts.db, { ...event, operationId: operation?.id });
+  } });
   const azureStorage = opts.sourceBundles?.azureStorage ?? createAzureSourceStorageResolver(opts.db);
   const sourceRuntime = createApprovedSourceRuntime(opts.db, {
     resources: opts.ports?.resources ?? platformPorts.resources,
@@ -128,10 +134,10 @@ export function composeExecutionActivities(opts: ComposeExecutionOptions): Worke
     ...platformPorts, portability: createPortabilityPort(opts.db), planArtifacts, effects: createEffectLedger(opts.db),
     isolationCustody: createIsolationCustody({ db: opts.db, ops: platformPorts.ops, leases: platformPorts.leases }),
     drivers: platformDriverLookup,
-    product, managed, broker: createExecutionBroker(opts.db), credentials,
+    product, managed, managedAws, broker: createExecutionBroker(opts.db), credentials,
     tofu, cost: defaultCostPort(),
     observability: ({ session, ...input }) => createObservabilityFabric(sourcesForEnvironment({ ...input, sessions: session.provider === "aws" ? { aws: session } : session.provider === "kubernetes" ? { kubernetes: session } : (session as { provider?: string }).provider === "zenith" ? { kubernetes: (session as unknown as { kubernetes: import("@/lib/credentials/types").KubernetesSession }).kubernetes } : {} }), { session: describeSession(session) }),
-    prober: createSafeProber(), ...createReleasePorts({ db: opts.db, azure, managed }),
+    prober: createSafeProber(), ...createReleasePorts({ db: opts.db, azure, managed, managedAws: { claimHost: managedAws.claimHost } }),
     // PROD-LIFE-09: built artifacts are signed with, and admitted against, the pinned control-plane key.
     provenance: { signer: () => getControlSigner(), keys: () => getControlVerificationKeys() },
     // Unrestricted build egress is refused unless the operator sets this recorded exception.

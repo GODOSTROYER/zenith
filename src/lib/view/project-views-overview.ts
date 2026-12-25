@@ -39,11 +39,15 @@ export function runningOutputs(
   return latest.outputs;
 }
 
-/** The project's domain for the header: the first service (manifest order) that has a public address. */
+/**
+ * The project's domain for the header: the first service (manifest order) that has a public address. An address whose
+ * own check did not prove it (a `text` output) is not offered as the domain; the services table still lists it.
+ */
 export function primaryDomain(manifest: ManifestGraph, outputs?: readonly Output[]): HostView | null {
   for (const s of manifest.services) {
     const host = primaryHost(manifest, s.id, outputs);
-    if (host) return host;
+    const unproven = host && !host.url && outputs?.some((o) => o.kind === "text" && o.value.replace(/\/$/, "").toLowerCase() === `https://${host.host}`.toLowerCase());
+    if (host && !unproven) return host;
   }
   return null;
 }

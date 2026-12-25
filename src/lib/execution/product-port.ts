@@ -265,9 +265,11 @@ export function createProductPort(options: ProductPortOptions = {}): ProductPort
       scope(async () => {
         const d = ownedDeployment(workspaceId, environmentId, deploymentId);
         for (const output of outputs as Output[]) {
-          const existing = d.outputs.find((o) => o.key === output.key);
-          if (existing && existing.value === output.value) continue;
-          if (existing) Object.assign(existing, output);
+          const at = d.outputs.findIndex((o) => o.key === output.key);
+          const existing = d.outputs[at];
+          // The kind counts: a `url` row and the `text` row that withdraws it share their key and value.
+          if (existing && (["kind", "value", "label", "targetId", "simulated"] as const).every((f) => existing[f] === output[f])) continue;
+          if (existing) d.outputs[at] = { ...output };
           else d.outputs.push({ ...output });
           await emit(d.id, new Date().toISOString(), { type: "output", output });
         }

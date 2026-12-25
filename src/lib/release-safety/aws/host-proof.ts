@@ -1,7 +1,8 @@
 /**
  * Proof that a hostname serves an approved image on AWS, chained through provider evidence:
  *
- *   dns            Route 53 says the host is an alias of this environment's load balancer
+ *   dns            Route 53 says the host is an alias of this environment's load balancer, and lists no other
+ *                  address for it (an AAAA record would send IPv6 visitors somewhere this check never looked)
  *   load_balancer  the load balancer carries this environment's tags and is active
  *   listener       one HTTPS listener on 443, and the serials of the certificates attached to it
  *   rule           evaluating the listener's rules in priority order, the FIRST rule that can match the host and
@@ -9,7 +10,8 @@
  *   target_group   that target group is one the ECS service registers this workload's container in
  *   tasks          the service's running tasks all report the approved digest (ecs-serving.ts)
  *   targets        at least one target is healthy, and every target that is not draining is one of those tasks
- *   https          an independent request reaches that load balancer, with that listener's certificate
+ *   https          an independent request reaches that load balancer, with that listener's certificate, and the
+ *                  hostname resolves to no address outside it
  *
  * The chain is read before AND after the HTTPS request and must be identical, so the request falls inside one
  * unchanged state. `PROOF_STATEMENT` in ../serving.ts is the exact claim, including what is not proven.
@@ -17,9 +19,11 @@
  */
 import { ACMClient, DescribeCertificateCommand } from "@aws-sdk/client-acm";
 import { DescribeListenerCertificatesCommand, DescribeListenersCommand, DescribeRulesCommand, DescribeTargetHealthCommand, ElasticLoadBalancingV2Client, type Action, type Rule } from "@aws-sdk/client-elastic-load-balancing-v2";
+import { ListResourceRecordSetsCommand, Route53Client } from "@aws-sdk/client-route-53";
 import { digest } from "@/lib/controlplane/digest";
 import { findLoadBalancer } from "@/lib/providers/aws/drivers/network/alb-lookup";
-import { route53RecordDriver } from "@/lib/providers/aws/drivers/network/route53-record";
+import { comparableDnsName, route53RecordDriver } from "@/lib/providers/aws/drivers/network/route53-record";
+import { normalizeZoneName } from "@/lib/providers/aws/drivers/network/route53-zone";
 import { paginate } from "@/lib/providers/aws/drivers/shared";
 import type { DnsRecordSpec, LoadBalancerSpec } from "@/lib/resources/specs";
 import { judgeHttps, normalizeSerial, requestOverHttps, resolveAll, type HttpsCheckOptions } from "../https-check";
@@ -93,6 +97,8 @@ class Broken extends Error {
   }
 }
 
+/** Record types that give a client an address, or another name to get one from. */
+const ADDRESS_RECORDS = new Set(["A", "AAAA", "CNAME", "HTTPS", "SVCB"]);
 const NOT_SERVING = new Set(["draining", "unused"]);
 
 async function readChain(ctx: AwsEvidenceContext, input: HostProofInput, timing: EvidenceTiming): Promise<Chain> {
@@ -115,7 +121,17 @@ async function readChain(ctx: AwsEvidenceContext, input: HostProofInput, timing:
     if (alias.presence === "missing") stop("contradicted", "record_missing", "The hosted zone has no such record.");
     if (alias.presence !== "present" || target?.state !== "known") stop("unproven", "record_unreadable", "The hostname's record could not be read.");
     else if (target.value !== lbNode.address) stop("contradicted", "points_elsewhere", "The hostname's record does not point at this environment's load balancer.");
-    ok("alias", `${input.host} is an alias of ${lbNode.address}.`);
+    const { hostedZoneId, aliasTargetDnsName } = (alias.native ?? {}) as { hostedZoneId?: unknown; aliasTargetDnsName?: unknown };
+    if (typeof hostedZoneId !== "string" || typeof aliasTargetDnsName !== "string") throw new Broken({ step, verdict: "unproven", code: "record_unreadable", detail: "The hostname's record could not be read." });
+    const r53 = ctx.session.client(Route53Client);
+    const listed = await read(ctx, "The hostname's records", timing, () => r53.send(new ListResourceRecordSetsCommand({ HostedZoneId: hostedZoneId, StartRecordName: input.host, MaxItems: 100 }), options));
+    const sets = listed.ResourceRecordSets ?? [];
+    const named = sets.filter((r) => normalizeZoneName(r.Name) === input.host);
+    if (listed.IsTruncated && named.length === sets.length) stop("unproven", "too_many_records", "The hostname has more records than can be checked.");
+    if (named.some((r) => ADDRESS_RECORDS.has(r.Type ?? "") && (!r.AliasTarget?.DNSName || comparableDnsName(r.AliasTarget.DNSName) !== comparableDnsName(aliasTargetDnsName)))) {
+      stop("unproven", "another_record", "The hostname has another address record that does not point at this environment's load balancer.");
+    }
+    ok("alias", `${input.host} is an alias of ${lbNode.address} and has no other address record.`);
 
     step = "load_balancer";
     const found = await read(ctx, "The load balancer", timing, () => findLoadBalancer(ctx, elb, lbNode.address, lbNode.externalRef));
@@ -192,7 +208,7 @@ async function readChain(ctx: AwsEvidenceContext, input: HostProofInput, timing:
   }
 }
 
-async function loadBalancerAddresses(name: string, opts: HttpsCheckOptions): Promise<Set<string>> {
+async function addressesOf(name: string, opts: HttpsCheckOptions): Promise<Set<string>> {
   const out = new Set<string>();
   // Each answer is a sample of the load balancer's addresses; ask more than once.
   for (let n = 0; n < 3; n++) for (const a of await (opts.resolve ?? resolveAll)(name).catch(() => [])) out.add(a.address);
@@ -206,10 +222,13 @@ async function proveOnce(ctx: AwsEvidenceContext, input: HostProofInput, opts: H
   if (!before.complete) return { ...base, ...served, verdict: before.links.at(-1)!.verdict, links: before.links };
 
   const seen = await requestOverHttps(input.host, input.path, opts);
+  const hostAddresses = await (opts.resolve ?? resolveAll)(input.host).catch(() => []);
+  const loadBalancerAddresses = await addressesOf(before.complete.loadBalancerName, opts);
   const { link, https } = judgeHttps(seen, {
     host: input.host,
     path: input.path,
-    loadBalancerAddresses: await loadBalancerAddresses(before.complete.loadBalancerName, opts),
+    loadBalancerAddresses,
+    hostAddresses: hostAddresses.map((a) => a.address),
     certificateSerials: before.complete.certificateSerials,
     healthPath: input.healthPath,
     knownResponseDigest: opts.knownResponseDigest?.(input),

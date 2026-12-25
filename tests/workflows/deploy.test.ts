@@ -432,6 +432,15 @@ describe("deploy: verification", () => {
     expect(result.error).toMatch(/inconclusive/);
   });
 
+  scenario("inconclusive application verification with a reason gives that reason as the result", async (h) => {
+    const detail = "web may be running, but Zenith could not verify it: HTTPS is off for app.example.test. To let Zenith confirm it, turn on TLS for that route and deploy again.";
+    h.fake.setResult("verifyApplication", { status: "unknown", checks: 0, failed: 0, detail });
+    const result = await h.run(() => runDeploy(h, deployInput()));
+    expect(result.status).toBe("uncertain");
+    expect(result.error).toBe(`The changes were applied. ${detail}`);
+    expect(finalStatus(h)).toMatchObject({ status: "uncertain", error: `The changes were applied. ${detail}` });
+  });
+
   scenario("a failed observation does not undo a verified deployment", async (h) => {
     h.fake.failOn("observeEnvironment", { type: FAILURE_TYPES.stepFailed, message: "describe failed" });
     const result = await h.run(() => runDeploy(h, deployInput()));

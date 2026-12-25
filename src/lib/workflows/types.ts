@@ -226,6 +226,8 @@ export interface VerifyStepResult {
   failed: number;
   /** public URL verified, when there is one */
   url?: string;
+  /** for a person: why the result is unknown and what would settle it. Absent in histories recorded before it existed. */
+  detail?: string;
   evidenceId?: string;
 }
 

@@ -109,6 +109,8 @@ export interface HttpsExpectation {
   path: string;
   /** addresses the load balancer's own name resolves to */
   loadBalancerAddresses: ReadonlySet<string>;
+  /** every address the hostname resolves to, of either family; a client may use any of them */
+  hostAddresses: readonly string[];
   /** serial numbers of the certificates attached to the listener */
   certificateSerials: ReadonlySet<string>;
   /** the path is one the application declares healthy, so an error there contradicts it; default true */
@@ -134,6 +136,7 @@ export function judgeHttps(seen: HttpsObservation, want: HttpsExpectation): { li
     knownResponse: want.knownResponseDigest === undefined ? "not_configured" : want.knownResponseDigest === seen.bodyDigest ? "matched" : "different",
   };
   if (!want.loadBalancerAddresses.has(address)) return { https, link: link("unproven", "not_the_load_balancer", "The hostname resolved to an address that is not one of the load balancer's.") };
+  if (want.hostAddresses.length === 0 || want.hostAddresses.some((a) => !want.loadBalancerAddresses.has(a))) return { https, link: link("unproven", "another_address", "The hostname also resolves to an address that is not one of the load balancer's.") };
   if (!certificateSerial || !want.certificateSerials.has(certificateSerial)) return { https, link: link("unproven", "not_the_listener_certificate", "The certificate presented is not one attached to the load balancer's listener.") };
   if (status >= 300 && status < 400) {
     let target: URL | undefined;

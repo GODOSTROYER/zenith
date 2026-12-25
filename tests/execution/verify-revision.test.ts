@@ -128,6 +128,15 @@ describe("a second service on a path of the same host", () => {
     const r = await released({ manifest: manifest(), services, verdict: (i) => (i.urlPath === "/api" ? { verdict: "unproven", code: "no_declared_response" } : { verdict: "proven", code: "answered" }) });
     expect(await r.verify()).toMatchObject({ status: "passed", url: `https://${HOST}/` });
     expect(r.body()).toMatchObject({ scope: "https-reachability-only" });
-    expect(r.w.product.outputs.map((o) => o.value)).toEqual([`https://${HOST}/`]);
+    expect(r.w.product.outputs.map((o) => [o.kind, o.value])).toEqual([["url", `https://${HOST}/`], ["text", `https://${HOST}/api`]]);
+  });
+  it("loses every link of the host when a later check of it fails", async () => {
+    const r = await released({ manifest: manifest(), services });
+    await r.verify();
+    const links = r.w.product.outputs.splice(0);
+    expect(links.map((o) => o.kind)).toEqual(["url", "url"]);
+    r.w.prober.responses.set(HOST, { host: HOST, path: "/healthz", outcome: "unreachable", reason: "timeout" });
+    expect(await r.verify()).toMatchObject({ status: "failed" });
+    expect(r.w.product.outputs.map((o) => [o.key, o.kind]).sort()).toEqual(links.map((o) => [o.key, "text"]).sort());
   });
 });

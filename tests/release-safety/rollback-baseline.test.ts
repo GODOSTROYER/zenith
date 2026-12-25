@@ -217,6 +217,8 @@ describe("durable rollback baseline evidence", () => {
       [{ ...probe, summary: { scope: "https-reachability-only", hosts: [{ result: "passed" }] } }],
       [{ ...probe, summary: { proofs: [{ ...entry, result: "unknown" }] } }],
       [{ ...probe, summary: { proofs: [{ ...entry, releaseRunId: "other" }] } }],
+      // Newest first: a later check that did not prove it outweighs an earlier one that did.
+      ...["contradicted", "unknown"].map((result) => [{ ...probe, id: "later", createdAt: "2026-12-17T12:01:45.000Z", summary: { proofs: [{ ...entry, result }] } }, probe]),
     ]) expect(verifyRollbackBaseline({ ...fixture, probeEvidence })).toEqual({ state: "held", reason: "image_unverified", missing: "hostname_proof" });
   });
   it("does not infer image completeness for a two-service manifest", () => {

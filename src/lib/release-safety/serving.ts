@@ -96,7 +96,7 @@ export interface HostProof {
 
 /** The exact claim a `proven` verdict makes. Stored with the evidence so nobody has to infer it. */
 export const PROOF_STATEMENT =
-  "At the recorded time the provider reported that the hostname is an alias of this environment's load balancer, that its HTTPS listener forwards the checked paths only to this service's target group, and that every target eligible for new requests is a running task whose image digest is the approved digest. An independent HTTPS request to the hostname reached an address of that load balancer, received the certificate attached to the listener, and got a successful response. It does not prove which single task answered that request, what other paths or hosts serve, what connections opened before the cutover still reach, or what is served later.";
+  "At the recorded time the provider reported that the hostname is an alias of this environment's load balancer with no other address record, that its HTTPS listener forwards the checked paths only to this service's target group, and that every target eligible for new requests is a running task whose image digest is the approved digest. Every address the hostname resolved to belonged to that load balancer. An independent HTTPS request to the hostname reached one of them, received the certificate attached to the listener, and got a successful response. It does not prove which single task answered that request, what other paths or hosts serve, what connections opened before the cutover still reach, or what is served later.";
 
 export interface ServingProofPort {
   proveServing(ctx: DriverContext, input: HostProofInput): Promise<HostProof>;

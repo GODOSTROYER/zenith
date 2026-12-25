@@ -17,6 +17,15 @@
 7. **Links only for verified addresses.** `primaryHost` has a `url` only from a `url` output. Its one linking caller, the
    Overview header, otherwise shows the address as text marked "not verified".
 8. **Baseline card in plain words**, including which evidence was not recorded.
+9. **The same reason in the result.** `VerifyStepResult.detail` carries the unverified note into the operation's error, which the
+   deployment's page shows. Activities, timers and signals are unchanged, and the recorded histories replay.
+10. **The newest check decides.** Every checked address gets a `url` or a `text` row under one key, and `recordOutputs` replaces
+   the row when its kind changes. The previous release card uses the newest probe only. The Overview header does not offer an
+   address its own check left unproven; the services table still lists it.
+11. **IPv6.** A hostname with an address record, or a resolved address, outside the load balancer is not proven.
+
+Known limits: a restart or scale checks reachability but has no deployment to write rows on, so it does not change a
+deployment's address. An open deployment page keeps the row it has until it next reads the deployment.
 
 ## Exports for other streams
 
@@ -41,17 +50,7 @@
 
    Do the same in `plan` and add `admission.reason` to `blocked`. Imports: `readRollbackAdmission` from
    `@/lib/server/rollback-baseline`, `platformDb` from `@/lib/controlplane/db`. A read that throws must refuse.
-2. **orchestrator** (`src/lib/workflows/` definitions and types have no owner). `verifyApplication` returns a `detail` that says
-   the app may be running and what would let Zenith confirm it. It is on the deployment as a text output and in the evidence
-   (`message`). To put it in the operation's result too, add `detail?: string;` to `VerifyStepResult` in `types.ts` and, in
-   `definitions/deploy.ts`, use it in the `verified.status === "unknown"` halt of `verify_application`:
-
-   ```ts
-   throw run.halt("uncertain", verified.detail ? `The changes were applied. ${redactDetail(verified.detail)}` : "Application verification was inconclusive; the deployment was applied and its health is unknown. Reconcile will observe the environment.");
-   ```
-
-   The same applies in `definitions/capability.ts`. I have not compiled or replay-tested this.
-3. **aws-connect**: `ecr:BatchGetImage` on the observe role would let a platform digest be related to its index digest. Without
+2. **aws-connect**: `ecr:BatchGetImage` on the observe role would let a platform digest be related to its index digest. Without
    it that case stays `unknown`.
 
 ## Decisions for the beta

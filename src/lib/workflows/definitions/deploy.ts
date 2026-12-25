@@ -163,7 +163,7 @@ export async function infrastructureDeployWorkflow(input: DeployWorkflowInput): 
         );
       }
       if (verified.status === "unknown") {
-        throw run.halt("uncertain", "Application verification was inconclusive; the deployment was applied and its health is unknown. Reconcile will observe the environment.");
+        throw run.halt("uncertain", verified.detail ? `The changes were applied. ${verified.detail}` : "Application verification was inconclusive; the deployment was applied and its health is unknown. Reconcile will observe the environment.");
       }
       return verified;
     }, (v) => redactDetail(`${v.checks} check(s) passed${v.url ? ` · ${v.url}` : ""}`));

@@ -160,6 +160,14 @@ for (const kind of KINDS) {
       expect(result.error).toMatch(/inconclusive/);
     });
 
+    scenario("inconclusive verification with a reason gives that reason as the result", async (h) => {
+      const detail = "web may be running, but Zenith could not verify it: no public route leads to it.";
+      h.fake.setResult("verifyApplication", { status: "unknown", checks: 0, failed: 0, detail });
+      const result = await h.run(() => runOperation(h, kind.type, kind.input()));
+      expect(result.status).toBe("uncertain");
+      expect(result.error).toMatch(/was applied \(.*\)\. web may be running, but Zenith could not verify it: no public route leads to it\.$/);
+    });
+
     scenario("cancelling during execution cancels the activity, marks cancelled and releases the lease", async (h) => {
       const held = h.fake.hold("executeCapability");
       const input = kind.input();

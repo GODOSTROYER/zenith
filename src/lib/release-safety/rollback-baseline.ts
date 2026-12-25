@@ -172,9 +172,10 @@ export function verifyRollbackBaseline(input: {
 
   // The hostname served this image, shown after the readback by the same operation. A generic response is not that.
   const readAt = timestamp(run.readback.at);
-  const proof = input.probeEvidence.find(e => e.workspaceId === workspaceId && e.operationId === op.id && e.kind === "http_probe" && e.simulated === false
-    && inRange(e.createdAt, readAt, end) && recordedProofOf(e.summary, run) === "proven");
-  if (!proof) return held("image_unverified", "hostname_proof");
+  // The newest check decides: one that did not prove the hostname outweighs an earlier one that did.
+  const [proof] = input.probeEvidence.filter(e => e.workspaceId === workspaceId && e.operationId === op.id && e.kind === "http_probe" && e.simulated === false)
+    .sort((a, b) => timestamp(b.createdAt) - timestamp(a.createdAt));
+  if (!proof || !inRange(proof.createdAt, readAt, end) || recordedProofOf(proof.summary, run) !== "proven") return held("image_unverified", "hostname_proof");
 
   const config = applied[0].summary.configDigest as string;
   return {

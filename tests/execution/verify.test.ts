@@ -303,7 +303,8 @@ describe("verifyApplication", () => {
     const result = await w.activities.verifyApplication({ operationId: OP });
     expect(result).toMatchObject({ status: "failed", failed: 1, checks: 1 });
     expect(w.prober.calls).toHaveLength(6); // the default number of attempts
-    expect(w.product.outputs).toHaveLength(0); // nothing is published as verified
+    // Nothing is published as verified, and the row replaces a link an earlier check may have published.
+    expect(w.product.outputs).toEqual([expect.objectContaining({ key: "url:app.atlas.zenith.test", kind: "text", label: "Address did not pass the HTTPS check: app.atlas.zenith.test" })]);
 
     const w2 = world();
     w2.prober.responses.set("app.atlas.zenith.test", { host: "app.atlas.zenith.test", path: "/healthz", outcome: "unreachable", reason: "timeout" });

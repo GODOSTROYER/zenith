@@ -194,7 +194,7 @@ describe("listener rules", () => {
 });
 
 describe("judging a response", () => {
-  const want = { host: HOST, path: "/", loadBalancerAddresses: new Set(["1.2.3.4"]), certificateSerials: new Set(["abc"]) };
+  const want = { host: HOST, path: "/", hostAddresses: [LOOPBACK], loadBalancerAddresses: new Set(["1.2.3.4"]), certificateSerials: new Set(["abc"]) };
   const seen: HttpsObservation = { outcome: "responded", address: "1.2.3.4", status: 200, certificateSerial: "abc" };
   it("never proves a refused, unanswered or unidentified response", () => {
     expect(judgeHttps(seen, want).link.verdict).toBe("proven");

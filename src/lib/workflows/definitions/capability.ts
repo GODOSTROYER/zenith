@@ -70,7 +70,12 @@ export async function runCapabilityOperation(run: OperationRun, kind: Capability
         );
       }
       if (verified.status === "unknown") {
-        throw run.halt("uncertain", `The ${kind} was applied (${executed.summary}) but verification was inconclusive; its result is unknown. Reconcile will observe the environment.`);
+        throw run.halt(
+          "uncertain",
+          verified.detail
+            ? `The ${kind} was applied (${executed.summary}). ${verified.detail}`
+            : `The ${kind} was applied (${executed.summary}) but verification was inconclusive; its result is unknown. Reconcile will observe the environment.`
+        );
       }
       return verified;
     },

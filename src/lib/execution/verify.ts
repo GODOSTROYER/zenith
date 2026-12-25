@@ -202,8 +202,13 @@ export function routeTargets(graph: ResourceGraph): RouteTarget[] {
   return out.sort((a, b) => (a.host < b.host ? -1 : a.host > b.host ? 1 : 0));
 }
 
-/** `detail` says, for a person, why the result is unknown and what would settle it. */
-export type ExplainedVerification = VerifyStepResult & { detail?: string };
+/** Every address of a checked host that can be published, each with the stable key of its output row. */
+function publicAddresses(graph: ResourceGraph, host: string): { key: string; url: string; primary: boolean }[] {
+  const routes = graph.nodes.filter((n) => n.kind === "load_balancer").flatMap((n) => (n.spec as Partial<LoadBalancerSpec>).routes ?? []).filter((r) => r.tls && r.host.toLowerCase() === host);
+  const prefixes = [...new Set(routes.map((r) => r.pathPrefix || "/"))];
+  const first = prefixes.includes("/") ? "/" : prefixes[0] ?? "/";
+  return [first, ...prefixes.filter((p) => p !== first)].map((p) => ({ key: p === first ? `url:${host}` : `url:${host}${p}`, url: `https://${host}${p}`, primary: p === first }));
+}
 
 export interface UnverifiedService {
   address: string;
@@ -363,8 +368,7 @@ export function createVerifyActivities(rt: Runtime): VerifyActivities {
         const body = { scope: "no-https-route", ...(detail ? { message: detail } : {}), ...identity, checks: 0, failed: 0, unknown: Math.max(1, unverifiedServices.length), hosts: [], skipped, unverifiedServices };
         const evidence = await rt.evidence(ec.scope, { kind: "http_probe", digest: digest(body), summary: body, simulated: false, key: `app:none:${digest(body).slice(0, 16)}` }, { critical: false });
         await recordOutputs(outputs);
-        const result: ExplainedVerification = { status: "unknown", checks: 0, failed: 0, ...(detail ? { detail } : {}), ...(evidence ? { evidenceId: evidence.id } : {}) };
-        return result;
+        return { status: "unknown", checks: 0, failed: 0, ...(detail ? { detail } : {}), ...(evidence ? { evidenceId: evidence.id } : {}) };
       }
       const allowed = new Set(targets.map((t) => t.host));
       const { probes, proofs } = await withKeepAlive(rt, { detail: "verify application", operation: { workspaceId: ec.workspaceId, operationId: ec.op.id } }, async (signal) => {
@@ -413,25 +417,29 @@ export function createVerifyActivities(rt: Runtime): VerifyActivities {
       const status: VerifyStepResult["status"] = failed > 0 ? "failed" : unknown > 0 || unverifiedServices.some((s) => s.reason === "no_https_route") ? "unknown" : "passed";
       // Without stored evidence there is nothing to show for the claim, so no URL is published then.
       const proven = evidence ? proofs.filter((p) => p.result === "proven") : [];
-      const provenHosts = new Set(proven.map((p) => p.host));
       const held = notes((s) => s.reason === "no_https_route");
       await recordOutputs([
-        ...proven.map((p): Output => ({ key: p.primary ? `url:${p.host}` : `url:${p.url.slice("https://".length)}`, label: `Verified address: ${p.url.slice("https://".length).replace(/\/$/, "")}`, value: p.url, kind: "url", targetId: `dns_record/${p.host}`, simulated: false })),
-        // URL outputs are opened as links, which claims this revision is live. Reachability is diagnostic text.
-        ...rows.filter((r) => r.result === "passed" && !provenHosts.has(r.host)).map((r): Output => ({ key: `url:${r.host}`, label: `Reported HTTPS address (revision unverified): ${r.host}`, value: `https://${r.host}/`, kind: "text", targetId: `dns_record/${r.host}`, simulated: false })),
+        ...rows.flatMap((r) => publicAddresses(desired.graph!, r.host).map(({ key, url, primary }): Output => {
+          const shown = url.slice("https://".length).replace(/\/$/, "");
+          const base = { key, value: url, targetId: `dns_record/${r.host}`, simulated: false };
+          if (proven.some((p) => p.url === url)) return { ...base, label: `Verified address: ${shown}`, kind: "url" };
+          // A url output is opened as a link, which claims this revision is live. Anything else is diagnostic text, written
+          // for every address that was checked so that it replaces a link an earlier check published.
+          const why = r.result !== "passed" ? "Address did not pass the HTTPS check" : primary ? "Reported HTTPS address (revision unverified)" : "Address not verified";
+          return { ...base, label: `${why}: ${shown}`, kind: "text" };
+        })),
         ...held,
       ]);
       // The workflow displays `url` as the result, so it is given only when the whole step passed.
       const url = status === "passed" ? (proven.find((p) => p.primary) ?? proven[0])?.url : undefined;
-      const result: ExplainedVerification = {
+      return {
         status,
         checks: probes.length,
         failed,
         ...(status === "unknown" && held[0] ? { detail: held[0].label } : {}),
         ...(url ? { url } : {}),
         ...(evidence ? { evidenceId: evidence.id } : {}),
-      };
-      return result;
+      } satisfies VerifyStepResult;
     },
 
     async observeEnvironment({ operationId }) {

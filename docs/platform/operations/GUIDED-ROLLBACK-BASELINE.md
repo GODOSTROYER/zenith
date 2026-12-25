@@ -11,14 +11,16 @@ section lists what only that can show.
 An answer over HTTPS does not say which revision gave it, so it never publishes a URL. After a release, each hostname is
 tied to the approved image digest:
 
-1. The Route 53 record is an alias of this environment's load balancer.
+1. The Route 53 record is an alias of this environment's load balancer, and the zone lists no other address record (such as
+   AAAA) for the hostname.
 2. The load balancer is active and has one HTTPS listener on 443 with issued certificates.
 3. The first listener rule that can match the hostname and path forwards to one target group.
 4. The ECS service has one completed deployment, and all its running tasks report the approved digest.
 5. The service registers this container in that target group. At least one target is healthy, and every target that is
    not draining is one of those tasks.
 6. An independent HTTPS request reaches an address of that load balancer, gets a certificate attached to that listener,
-   and gets a success or a redirect that stays on the same hostname.
+   and gets a success or a redirect that stays on the same hostname. Every address the hostname resolves to, IPv4 or IPv6,
+   belongs to that load balancer.
 
 The chain is read before and after the request and must be the same both times. The exact claim, with what it does not
 prove, is stored with the evidence (`PROOF_STATEMENT` in `src/lib/release-safety/serving.ts`).
@@ -33,6 +35,9 @@ prove, is stored with the evidence (`PROOF_STATEMENT` in `src/lib/release-safety
 A web service on a DNS record you manage yourself, with TLS off, or with no public route stays unverified. The deployment
 says that the app may be running, why Zenith could not confirm it, and which setting would let it. The product shows an
 address as a link only when a `url` output exists for exactly that address.
+
+Each check writes one row for every address it covers, so a later check that did not prove an address replaces the link an
+earlier one published, and a later proof replaces the note.
 
 A configured known response is extra evidence: a different one withdraws the proof, a matching one never supplies it.
 
@@ -75,7 +80,7 @@ not a rollback action or a statement about what serves now. For one managed web 
 - the reviewed plan and its successful apply with the same configuration digest;
 - a digest-pinned image with verified readback;
 - the recorded running configuration with every secret version;
-- a hostname proof made by that same operation after the readback.
+- a hostname proof made by that same operation after the readback. The newest check decides.
 
 The card then shows where and when that release was confirmed, how many secrets are recorded at their exact version, and
 the digests. When something is absent it says which evidence was not recorded (`missing`: `runtime_configuration`,

@@ -127,7 +127,7 @@ function observePolicy(ctx: SessionPolicyContext): SessionPolicyDocument {
     { Effect: "Allow", Action: READ_ACTIONS, Resource: "*" },
     {
       Effect: "Allow",
-      Action: ["sns:GetTopicAttributes", "sns:GetSubscriptionAttributes", "sns:ListTagsForResource", "sns:ListSubscriptionsByTopic", "eks:Describe*", "eks:List*", "eks:DescribeCluster", "eks:ListNodegroups", "eks:DescribeNodegroup", "eks:ListTagsForResource"],
+      Action: ["sns:GetTopicAttributes", "sns:GetSubscriptionAttributes", "sns:ListTagsForResource", "sns:ListSubscriptionsByTopic", "eks:Describe*", "eks:List*"],
       Resource: [`arn:${p}:sns:*:${ctx.accountId}:zenith-*`, `arn:${p}:eks:*:${ctx.accountId}:cluster/zenith-*`,
         `arn:${p}:eks:*:${ctx.accountId}:nodegroup/zenith-*/*/*`, `arn:${p}:eks:*:${ctx.accountId}:addon/zenith-*/*/*`],
     },
@@ -142,6 +142,12 @@ function observePolicy(ctx: SessionPolicyContext): SessionPolicyDocument {
       Effect: "Allow",
       Action: ["codebuild:BatchGetProjects", "codebuild:BatchGetBuilds"],
       Resource: `arn:${p}:codebuild:*:${ctx.accountId}:project/zenith-*`,
+    },
+    {
+      // Image manifests: match an image index digest to the platform digest ECS reports.
+      Effect: "Allow",
+      Action: "ecr:BatchGetImage",
+      Resource: `arn:${p}:ecr:*:${ctx.accountId}:repository/zenith-*`,
     },
     {
       Effect: "Allow",

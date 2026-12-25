@@ -85,7 +85,7 @@ export default async function LandingPage() {
     tagline: p.tagline,
   }));
   // Roadmap presentation only: this is not a registered connection/provider.
-  providers.push({ id: "oracle-coming-later", displayName: "Oracle Cloud", availability: "planned", tagline: "Coming later. Oracle connections and operations are not available yet." });
+  providers.push({ id: "oracle-coming-later", displayName: "Oracle Cloud", availability: "planned", tagline: "Coming soon. Oracle connections and operations are not available yet." });
 
   return <>
     <link rel="preload" href="/fonts/instrument-serif-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />

@@ -5,7 +5,7 @@
  * README promises. They do not — cannot — prove the policies work against real
  * AWS; see the README's "verified vs unverified" section.
  */
-import { execFile, spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -170,7 +170,10 @@ it("adds the exact bootstrap version read statement and preserves the reviewed r
     { Sid: "ReadOwnBootstrapRoles", Effect: "Allow", Action: ["iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies"], Resource: ["role/ZenithObserveRole", "role/ZenithDeployRole", "role/ZenithSecretWriterRole"].map(sub) },
     { Sid: "ReadOwnBootstrapPolicies", Effect: "Allow", Action: ["iam:GetPolicy", "iam:GetPolicyVersion"], Resource: ["policy/ZenithObservePolicy", "policy/ZenithDeploy*"].map(sub) },
   ]);
-  properties.PolicyDocument = { ...document, Statement: document.Statement.filter((statement: unknown) => !additions.includes(statement) && !own.includes(statement)) };
+  // Lets Zenith match an image index digest to the platform digest ECS reports; manifests of its own repositories only.
+  const images = document.Statement.filter((statement: unknown) => statement !== null && typeof statement === "object" && "Sid" in statement && statement.Sid === "ReadZenithImages");
+  expect(images).toEqual([{ Sid: "ReadZenithImages", Effect: "Allow", Action: "ecr:BatchGetImage", Resource: { "Fn::Sub": "arn:${AWS::Partition}:ecr:*:${AWS::AccountId}:repository/zenith-*" } }]);
+  properties.PolicyDocument = { ...document, Statement: document.Statement.filter((statement: unknown) => !additions.includes(statement) && !own.includes(statement) && !images.includes(statement)) };
   // Reviewed 9b568108 resource inventory with the exact read-only statement removed.
   // Incoming bootstrap changes include suffix-scoped image pointers and bounded flow-log/IAM policies, and EC2 child
   // creation authorized against tagged parents plus tagged security-group rules, then flow-log tag-on-create, the
@@ -716,14 +719,14 @@ describe("OpenTofu module", () => {
     expect(main).not.toMatch(/"zenith:managed"s*=/);
   });
 
-  const tofuAvailable = spawnSync("tofu", ["version"], { encoding: "utf8" }).status === 0;
-  // Needs the AWS provider from registry.opentofu.org (~60 s the first time).
-  it.skipIf(!process.env.ZENITH_TEST_TOFU || !tofuAvailable)("tofu init + validate + test (mock provider, offline after init)", async () => {
+  // Needs the AWS provider from registry.opentofu.org (~60 s the first time). Once asked for, a missing binary fails.
+  const tofu = process.env.ZENITH_TOFU_BIN || "tofu";
+  it.skipIf(!process.env.ZENITH_TEST_TOFU)("tofu init + validate + test (mock provider, offline after init)", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zenith-tofu-"));
     fs.cpSync(MODULE_DIR, dir, { recursive: true });
     // Provider installation can exceed Vitest's RPC timeout. Awaiting the
     // child keeps this worker responsive while preserving the real gates.
-    const run = async (...args: string[]) => (await execFileAsync("tofu", args, { cwd: dir, encoding: "utf8", timeout: 240_000 })).stdout;
+    const run = async (...args: string[]) => (await execFileAsync(tofu, args, { cwd: dir, encoding: "utf8", timeout: 240_000 })).stdout;
     await run("init", "-backend=false", "-input=false");
     expect(await run("validate")).toContain("valid");
     expect(await run("test")).toMatch(/Success!/);

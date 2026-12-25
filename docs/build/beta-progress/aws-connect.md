@@ -10,7 +10,7 @@
    compares them with `compiler-actions.ts`. Missing actions, excessive access, missing boundaries and unreadable policies
    leave the connection degraded and unable to deploy. `awsDeployReadiness` (pure) and `loadAwsDeployReadiness` in
    `src/lib/connections/aws-readiness.ts` answer "may this connection deploy now"; unknown or older than 7 days is no.
-   Existing stacks need one update with the same parameters (two read-only statements on the observe role).
+   Existing stacks need one update with the same parameters (three read-only statements on the observe role).
    Policy readback is used instead of `iam:SimulatePrincipalPolicy`; the reasons are in `deploy-permissions.ts`.
    The OpenTofu module now renders the name suffix in every resource pattern, as the CloudFormation template does.
 
@@ -30,6 +30,15 @@
 Also: `logs.read` sessions can read the runtime groups `/zenith/zenith-<env>-<name>`, only when the group carries this
 environment's `zenith:environment` tag. Exported: `runtimeLogGroupPrefix`. A group without the tag is refused.
 
+Also: the observe role and the observe session policies can read image manifests (`ecr:BatchGetImage`) in `zenith-*`
+repositories, to match an image index digest to the platform digest ECS reports. Same one-time stack update as item 2.
+
+Also: managed hosting is optional in the target policy. The region and control account are required; the managed account and
+target ID are both or neither. Without them managed targets are refused and customer releases work; one alone is invalid.
+
+Also: project settings and the landing page use "Coming soon" for upcoming clouds. CI's `tofu` job runs `tofu validate` and
+`tofu test` on `deploy/aws/tofu-module` with a mock provider; once asked for, a missing binary fails instead of skipping.
+
 Also: rotating an external ID keeps offering the same new ID until it verifies, so the customer can trust it first.
 
 ## Requests
@@ -43,16 +52,9 @@ Also: rotating an external ID keeps offering the same new ID until it verifies, 
   `const check = await recheckAwsRelease(sql, { workspaceId: ec.workspaceId, projectId: ec.product.project.id, environmentId: ec.environmentId, connectionId: ec.product.environment.connectionId, region: ec.product.environment.region }, storedReviewed, { resourceTypes });`
   `if (!check.ok) throw new StepFailedError(check.message);`
   `resourceTypes` are the plan's OpenTofu types. A missing stored target is refused, so older operations need a new review.
-- **owner of project settings** (`src/app/(product)/p/[slug]/settings/connections.tsx:297`): the provider select says
-  "planned — cannot be connected yet" or "plans and exports only"; disable every `isUpcomingCloudOption(p.id, awsOnly)`
-  provider and label it "Coming soon".
 - **guardrails** (`src/components/panels/environment-create/create-form.tsx:105-106`): use
   `isUpcomingCloudOption(c.provider, awsOnly)` for `outsideBeta` and `"Coming soon"` for its reason, so the same clouds are
   disabled outside the profile.
-- **owner of the landing page** (`src/app/page.tsx:88`, `src/app/_landing/cloud-orbit.tsx:68`): "Planned · later" and "Coming
-  later" should read "Coming soon". Onboarding and the cloud accounts screen already use that label.
-- **owner of CI** (`.github/workflows/ci.yml`, `tofu` job): run `tests/credentials/bootstrap-templates.test.ts` with
-  `ZENITH_TEST_TOFU=1` and the pinned `tofu` on `PATH`. Its `tofu validate` and `tofu test` of `deploy/aws/tofu-module` are skipped everywhere today.
 - **orchestrator**: add `ZENITH_BETA_AWS_REGION`, `ZENITH_BETA_AWS_CONTROL_ACCOUNT_ID`, `ZENITH_BETA_AWS_MANAGED_ACCOUNT_ID` and
   `ZENITH_BETA_AWS_MANAGED_TARGET_ID` with `node scripts/ops/env-inventory.mjs --write`. `tests/ops/env-inventory.test.ts`
   fails until then.
@@ -79,12 +81,12 @@ Also: rotating an external ID keeps offering the same new ID until it verifies, 
 - `tests/platform/deploy-e2e.test.ts` runs the composed deploy over the real broker with a stored trust proof (its Temporal
   part is skipped locally).
 - Templates: `tests/credentials/bootstrap-templates.test.ts` (sizes, statement inventory, OpenTofu copies up to date).
-  `cfn-lint` and `tofu validate` were **not** run in this session.
+  `cfn-lint` was **not** run. `tofu validate` and `tofu test` run only in CI's `tofu` job.
 
 ## Only a live account can prove
 
 - The exact error AWS returns for a refused decoy in each mode, and that a freshly changed trust policy has propagated.
-- That the observe role can read the bootstrap's roles and policies with the two new statements, and that the policies as
+- That the observe role can read the bootstrap's roles and policies with the new statements, and that the policies as
   read allow every call a real deploy makes (service control policies and resource patterns are not evaluated).
 - That AWS accepts the deploy session policy together with the session tags (packed size), and which services send
   `aws:ResourceTag` for each call, including the four log reads (documented by AWS, not tried here).

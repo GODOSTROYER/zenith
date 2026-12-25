@@ -117,8 +117,9 @@ describe("landing chapters over one shared state", () => {
     expect(chapter.textContent).toContain("Your cloud.");
     expect(chapter.querySelectorAll("[data-orbit-card]")).toHaveLength(6);
     expect(chapter.textContent).toContain("AWSPreview");
-    expect(chapter.textContent).toContain("KubernetesPlanned");
-    expect(chapter.textContent).toContain("Oracle CloudPlanned · later");
+    expect(chapter.textContent).toContain("KubernetesComing soon");
+    expect(chapter.textContent).toContain("Oracle CloudComing soon");
+    expect(chapter.textContent).not.toMatch(/planned|later/i);
     expect(chapter.textContent).toContain("Zenith-managedProduct vision");
     expect(chapter.querySelector('img[src="/cloud-logos/aws.svg"]')).not.toBeNull();
     const details = chapter.querySelector("details")!;

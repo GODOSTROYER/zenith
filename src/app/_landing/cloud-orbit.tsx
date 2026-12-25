@@ -65,7 +65,7 @@ export function CloudOrbit({ providers }: { providers: ProviderRow[] }) {
           <div className={styles.core} data-orbit-core><ZenithSymbol /><span>Zenith</span></div>
           {CLOUDS.map((cloud) => {
             const availability = providers.find((provider) => provider.id === cloud.id)?.availability;
-            const status = cloud.id === "oracle" ? "Planned · later" : availability === "preview" ? "Preview" : availability === "available" ? "Available" : "Planned";
+            const status = availability === "preview" ? "Preview" : availability === "available" ? "Available" : "Coming soon";
             return <div className={`${styles.cloud} ${styles[cloud.position]}`} key={cloud.id} data-orbit-card {...card(cloud.id)}>
               <Image className={`${styles.brand} ${cloud.id === "aws" ? styles.awsBrand : ""} ${cloud.id === "oracle" ? styles.oracleBrand : ""}`} src={`/cloud-logos/${cloud.asset}.svg`} width={72} height={40} alt="" unoptimized />
               <strong>{cloud.name}</strong><span className={availability === "preview" ? styles.preview : undefined}>{status}</span>
@@ -76,7 +76,7 @@ export function CloudOrbit({ providers }: { providers: ProviderRow[] }) {
         </figure>
         <details ref={details} className={styles.disclosure}>
           <summary><span>What can I use today?</span><Plus size={18} aria-hidden="true" /></summary>
-          <div className={styles.capabilities}>{current.map((provider) => <p key={provider.id}><strong>{provider.displayName}{provider.availability === "preview" && !provider.displayName.toLowerCase().includes("preview") ? " Preview" : ""}.</strong> {CURRENT[provider.id] ?? provider.tagline}</p>)}<p>Google Cloud, Azure, and Kubernetes are planned. Oracle Cloud is a later possibility. Zenith-managed hosting is a product vision, not an available service. Through Claude Code or Codex, phase-1 deployments run on the simulated sandbox.</p></div>
+          <div className={styles.capabilities}>{current.map((provider) => <p key={provider.id}><strong>{provider.displayName}{provider.availability === "preview" && !provider.displayName.toLowerCase().includes("preview") ? " Preview" : ""}.</strong> {CURRENT[provider.id] ?? provider.tagline}</p>)}<p>Google Cloud, Azure, Kubernetes and Oracle Cloud are coming soon. Zenith-managed hosting is a product vision, not an available service. Through Claude Code or Codex, phase-1 deployments run on the simulated sandbox.</p></div>
         </details>
       </div>
     </section>

@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusDot } from "@/components/ui/status-dot";
 import { TimeAgo } from "@/components/ui/time-ago";
 import { ActionConfirm, ErrorNote, useRunAction } from "@/components/screens/shared";
+import { isUpcomingCloudOption } from "@/lib/view/setup-connections";
 import { useGate } from "./access";
 import { CONN_DOT, unusableReason, type ProviderInfo } from "./shared";
 
@@ -25,6 +26,7 @@ type Pending =
   | { kind: "disconnect"; connection: CloudConnection };
 
 export function ConnectionsSection({
+  awsOnly = false,
   connections,
   providers,
   providerById,
@@ -34,6 +36,8 @@ export function ConnectionsSection({
   projectId,
   refresh,
 }: {
+  /** The AWS private beta: AWS and the local rehearsals are the only choices. */
+  awsOnly?: boolean;
   connections: CloudConnection[];
   providers: ProviderInfo[];
   providerById: Map<string, ProviderInfo>;
@@ -47,7 +51,7 @@ export function ConnectionsSection({
   const gate = useGate();
   const managedGate = gate(role, "connection.createZenith");
   const offerManaged =
-    providerById.has("zenith") && !connections.some((c) => c.provider === "zenith" && !c.revokedAt);
+    !awsOnly && providerById.has("zenith") && !connections.some((c) => c.provider === "zenith" && !c.revokedAt);
   const done = () => {
     setPending(null);
     refresh();
@@ -80,7 +84,9 @@ export function ConnectionsSection({
       )}
 
       <NewConnectionForm
-        providers={providers.filter((p) => p.id !== "zenith")}
+        awsOnly={awsOnly}
+        // Zenith managed has its own card below, so it is listed here only when that card is not offered.
+        providers={providers.filter((p) => awsOnly || p.id !== "zenith")}
         role={role}
         onSubmit={(provider, input) => setPending({ kind: "create", provider, input })}
       />
@@ -233,10 +239,12 @@ function ConnectionCard({
 }
 
 function NewConnectionForm({
+  awsOnly,
   providers,
   role,
   onSubmit,
 }: {
+  awsOnly: boolean;
   providers: ProviderInfo[];
   role: Role | null | undefined;
   onSubmit: (
@@ -246,7 +254,8 @@ function NewConnectionForm({
 }) {
   const gate = useGate();
   const [open, setOpen] = useState(false);
-  const first = providers.find((p) => p.availability === "available") ?? providers[0];
+  const upcoming = (p: ProviderInfo) => p.availability === "planned" || isUpcomingCloudOption(p.id, awsOnly);
+  const first = providers.find((p) => p.availability === "available" && !upcoming(p)) ?? providers.find((p) => !upcoming(p));
   const [providerId, setProviderId] = useState(first?.id ?? "");
   const [label, setLabel] = useState("");
   const [region, setRegion] = useState(first?.regions[0]?.id ?? "");
@@ -289,11 +298,12 @@ function NewConnectionForm({
             }}
             options={providers.map((p) => ({
               value: p.id,
-              label:
-                p.availability === "available"
+              label: upcoming(p)
+                ? `${p.displayName} · Coming soon`
+                : p.availability === "available"
                   ? `${p.displayName} · available`
-                  : `${p.displayName} · ${p.availability}${p.availability === "planned" ? " — cannot be connected yet" : " — plans and exports only"}`,
-              disabled: p.availability === "planned",
+                  : `${p.displayName} · preview — plans and exports only`,
+              disabled: upcoming(p),
             }))}
           />
         </Field>
@@ -322,11 +332,11 @@ function NewConnectionForm({
       </div>
       <div className="mt-4 flex gap-2">
         <Button
-          disabled={!provider || provider.availability === "planned"}
+          disabled={!provider || upcoming(provider)}
           disabledReason={
             !provider
               ? "Pick a provider."
-              : `${provider.displayName} is planned, not implemented — connecting it would do nothing.`
+              : `${provider.displayName} is coming soon. It cannot be connected yet.`
           }
           onClick={() =>
             provider &&

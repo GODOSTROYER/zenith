@@ -1298,6 +1298,11 @@ Resources:
             Effect: Allow
             Action: [codebuild:BatchGetProjects, codebuild:BatchGetBuilds, codebuild:BatchGetBuildBatches]
             Resource: !Sub "arn:${AWS::Partition}:codebuild:*:${AWS::AccountId}:project/zenith-*"
+          # Image manifests: match an image index digest to the platform digest that ECS reports. No layer downloads.
+          - Sid: ReadZenithImages
+            Effect: Allow
+            Action: ecr:BatchGetImage
+            Resource: !Sub "arn:${AWS::Partition}:ecr:*:${AWS::AccountId}:repository/zenith-*"
           # ec2:Describe* includes DescribeInstanceAttribute (user data), which supports resource tags: deny it for
           # any instance Zenith did not create. Applies to both roles; Zenith only operates on zenith:managed instances.
           - Sid: DenyInstanceAttributesOfOtherInstances

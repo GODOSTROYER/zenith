@@ -192,6 +192,7 @@ export default function SettingsPage() {
             action={<SectionLink href={href("cloud-accounts")}>Cloud accounts</SectionLink>}
           />
           <ConnectionsSection
+            awsOnly={boot?.awsPrivateBeta === true}
             connections={connections}
             providers={providers}
             providerById={providerById}

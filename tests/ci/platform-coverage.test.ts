@@ -574,6 +574,15 @@ describe("cross-language Go gates", () => {
     ].join("\n");
     expect(gate("tofu", command).env?.GOTOOLCHAIN).toBe("local");
   });
+
+  it("validates and tests the AWS bootstrap module with the pinned OpenTofu", () => {
+    expect(gate("tofu", "npx vitest run tests/credentials/bootstrap-templates.test.ts").env).toEqual({ ZENITH_TEST_TOFU: "1" });
+    // Asked for, the real run may not skip: only the unset switch skips it.
+    const source = fs.readFileSync(path.join(root, "tests/credentials/bootstrap-templates.test.ts"), "utf8");
+    expect(source).toContain('it.skipIf(!process.env.ZENITH_TEST_TOFU)("tofu init + validate + test');
+    expect(source).toContain('process.env.ZENITH_TOFU_BIN || "tofu"');
+  });
+
   it("executes every accepted product and linked credential case under mandatory native prerequisites", () => {
     const manifest = manifestFor("platform-postgres", root);
     const required = PLAN_PRODUCT_AUTHORITY_POSTGRES_REQUIREMENTS;

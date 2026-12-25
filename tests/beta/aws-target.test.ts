@@ -50,13 +50,35 @@ describe("private-beta AWS target identity", () => {
 
   it.each([
     { label: "missing", value: undefined },
-    { label: "partial", value: { region: policy.region } },
-    { label: "absent managed selector", value: { ...policy, managedTargetId: undefined } },
+    { label: "managed account without a target", value: { ...policy, managedTargetId: undefined } },
+    { label: "managed target without an account", value: { ...policy, managedWorkloadAccountId: undefined } },
+    { label: "blank managed target", value: { ...policy, managedTargetId: "" } },
+    { label: "absent control account", value: { ...policy, controlPlaneAccountId: undefined } },
+    { label: "absent control account without managed hosting", value: { region: policy.region } },
     { label: "same operator accounts", value: { ...policy, managedWorkloadAccountId: policy.controlPlaneAccountId } },
     { label: "unsupported region", value: { ...policy, region: "us-gov-west-1" } },
     { label: "all-zero account", value: { ...policy, managedWorkloadAccountId: "000000000000" } },
   ])("refuses $label configuration", ({ value }) => {
     expect(check({ policy: value })).toEqual({ ok: false, reason: "invalid_policy" });
+    expect(check({ policy: value, reviewed: customer, binding: active(customer) })).toEqual({ ok: false, reason: "invalid_policy" });
+  });
+
+  describe("without managed hosting", () => {
+    const customerOnly = { region: policy.region, controlPlaneAccountId: policy.controlPlaneAccountId } satisfies AwsBetaTargetPolicy;
+
+    it.each([customerOnly, { ...customerOnly, managedWorkloadAccountId: undefined, managedTargetId: undefined }])("accepts a customer-owned target", value => {
+      expect(check({ policy: value, reviewed: customer, binding: active(customer) })).toEqual({ ok: true, target: customer });
+    });
+
+    it("refuses every managed target", () => {
+      expect(check({ policy: customerOnly })).toEqual({ ok: false, reason: "managed_target_not_enabled" });
+    });
+
+    it("still refuses the control account", () => {
+      for (const target of [customer, managed].map(value => ({ ...value, accountId: policy.controlPlaneAccountId }))) {
+        expect(check({ policy: customerOnly, reviewed: target, binding: active(target) })).toEqual({ ok: false, reason: "account_not_allowed" });
+      }
+    });
   });
 
   it("requires the server's complete scope even when the other two inputs agree", () => {

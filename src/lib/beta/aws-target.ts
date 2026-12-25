@@ -13,9 +13,11 @@ const scopeSchema = z.strictObject({
 const policySchema = z.strictObject({
   region,
   controlPlaneAccountId: accountId,
-  managedWorkloadAccountId: accountId,
-  managedTargetId: id,
-});
+  // Managed hosting is optional: both or neither. Without them every managed target is refused.
+  managedWorkloadAccountId: accountId.optional(),
+  managedTargetId: id.optional(),
+}).refine(policy => (policy.managedWorkloadAccountId === undefined) === (policy.managedTargetId === undefined))
+  .refine(policy => policy.managedWorkloadAccountId !== policy.controlPlaneAccountId);
 const targetFields = {
   ...scopeSchema.shape,
   accountId,
@@ -75,9 +77,7 @@ export function validateAwsBetaTarget(input: Readonly<{
   binding?: unknown;
 }>): AwsBetaTargetMatch {
   const policy = policySchema.safeParse(input.policy);
-  if (!policy.success || policy.data.controlPlaneAccountId === policy.data.managedWorkloadAccountId) {
-    return deny("invalid_policy");
-  }
+  if (!policy.success) return deny("invalid_policy");
   const scope = scopeSchema.safeParse(input.scope);
   if (!scope.success) return deny("invalid_scope");
 
@@ -107,7 +107,8 @@ export function validateAwsBetaTarget(input: Readonly<{
     if (reviewed.data.kind !== "zenith-managed" || reviewed.data.managedTargetId !== target.managedTargetId) {
       return deny("binding_mismatch");
     }
-    if (target.accountId !== policy.data.managedWorkloadAccountId || target.managedTargetId !== policy.data.managedTargetId) {
+    if (policy.data.managedWorkloadAccountId === undefined ||
+        target.accountId !== policy.data.managedWorkloadAccountId || target.managedTargetId !== policy.data.managedTargetId) {
       return deny("managed_target_not_enabled");
     }
   } else if (reviewed.data.kind !== "customer-owned" || reviewed.data.connectionId !== target.connectionId) {

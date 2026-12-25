@@ -81,6 +81,13 @@ describe("sessionPolicyFor", () => {
     expect(policy.flatMap((s) => asArray(s.Action))).toContain("ec2:Describe*");
   });
 
+  it("reads image manifests from Zenith's own repositories only", () => {
+    for (const cap of ["infrastructure.observe", "topology.read", "firewall.inspect"]) {
+      const images = statements(sessionPolicyFor(cap, ctx)).filter((s) => asArray(s.Action).some((a) => a.startsWith("ecr:") && !/^ecr:(Describe|List)\*$/.test(a)));
+      expect(images).toEqual([{ Effect: "Allow", Action: "ecr:BatchGetImage", Resource: `arn:aws:ecr:*:${ACCOUNT}:repository/zenith-*` }]);
+    }
+  });
+
   it("logs.read is limited to the environment's log-group prefixes by ARN", () => {
     const policy = sessionPolicyFor("logs.read", ctx)!;
     const main = statements(policy)[0];

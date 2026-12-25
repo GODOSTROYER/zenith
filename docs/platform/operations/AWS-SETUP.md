@@ -286,7 +286,9 @@ exact connection values and the Zenith release's own list of actions. After that
 **Existing stacks need one update.** Update the CloudFormation stack with the current template,
 or apply the current OpenTofu module, with the same parameters. It adds
 `ReadOwnBootstrapRoles` and `ReadOwnBootstrapPolicies` to the observe role: read access to
-Zenith's own roles and policies by exact name. Then select **Verify**.
+Zenith's own roles and policies by exact name. It also adds `ReadZenithImages`:
+`ecr:BatchGetImage` on `zenith-*` repositories, so Zenith can match the image it released to
+the one ECS reports. Then select **Verify**.
 
 ### Each release is bound to one target
 
@@ -294,8 +296,12 @@ In the AWS private beta, a review records the exact account, region, connection 
 binding version it was made for. The version moves when the environment uses another
 connection or region, or when the connection's access is rotated, even if it is rotated
 back. A release whose target no longer matches is refused and must be reviewed again. The
-operator sets the allowed region and Zenith's own accounts with the four
-`ZENITH_BETA_AWS_*` settings; without them every such release is refused.
+operator sets the allowed region (`ZENITH_BETA_AWS_REGION`) and Zenith's control account
+(`ZENITH_BETA_AWS_CONTROL_ACCOUNT_ID`); without both, every such release is refused. The
+control account is never accepted as a customer account. Managed hosting is optional: set
+`ZENITH_BETA_AWS_MANAGED_ACCOUNT_ID` and `ZENITH_BETA_AWS_MANAGED_TARGET_ID` together or
+leave both empty. Empty, only customer-owned AWS can be released to; only one of them set
+refuses every release.
 
 This check is available to the deploy path but not called by it yet.
 

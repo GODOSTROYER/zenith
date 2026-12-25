@@ -48,7 +48,7 @@ never a Verified event and never means anything was provisioned.
   features must keep their simulation labels.
 - AWS Preview plans and exports Terraform. It does not call AWS, validate IAM,
   apply changes or measure live account health.
-- Azure and Oracle are Coming later, not working connections.
+- Google Cloud, Azure and Oracle are Coming soon, not working connections.
 - Prefer concrete, calm explanations over superlatives or defensive marketing.
 
 ## Compatibility boundary

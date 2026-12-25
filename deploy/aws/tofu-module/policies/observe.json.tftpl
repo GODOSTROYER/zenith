@@ -64,6 +64,12 @@
       "Resource": "arn:${partition}:codebuild:*:${account_id}:project/zenith-*"
     },
     {
+      "Sid": "ReadZenithImages",
+      "Effect": "Allow",
+      "Action": "ecr:BatchGetImage",
+      "Resource": "arn:${partition}:ecr:*:${account_id}:repository/zenith-*"
+    },
+    {
       "Sid": "DenyInstanceAttributesOfOtherInstances",
       "Effect": "Deny",
       "Action": "ec2:DescribeInstanceAttribute",

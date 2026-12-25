@@ -1175,6 +1175,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: AWS bootstrap module validates and passes its own tests
+        # Mock AWS provider: no account and no credentials. Uses ZENITH_TOFU_BIN.
+        env:
+          ZENITH_TEST_TOFU: "1"
+        run: npx vitest run tests/credentials/bootstrap-templates.test.ts
+
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.1'

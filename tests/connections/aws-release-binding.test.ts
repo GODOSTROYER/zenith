@@ -122,6 +122,18 @@ describe("a release is bound to one exact AWS target", () => {
     expect(await reviewAwsRelease(sql, scope, { policy: awsBetaTargetPolicy({}) })).toMatchObject({ ok: false, reason: "invalid_policy" });
   });
 
+  it("reviews and rechecks a customer account when managed hosting is not configured", async () => {
+    const settings = { ZENITH_BETA_AWS_REGION: policy.region, ZENITH_BETA_AWS_CONTROL_ACCOUNT_ID: policy.controlPlaneAccountId, ZENITH_BETA_AWS_MANAGED_ACCOUNT_ID: "", ZENITH_BETA_AWS_MANAGED_TARGET_ID: " " };
+    const customerOnly = awsBetaTargetPolicy(settings);
+    const target = await reviewAwsRelease(sql, scope, { policy: customerOnly });
+    expect(target).toMatchObject({ ok: true });
+    if (target.ok) expect(await recheckAwsRelease(sql, scope, stored(target.reviewed), { policy: customerOnly })).toMatchObject({ ok: true });
+    expect(await reviewAwsRelease(sql, scope, { policy: awsBetaTargetPolicy({ ...settings, ZENITH_BETA_AWS_CONTROL_ACCOUNT_ID: ACCOUNT }) })).toMatchObject({ ok: false, reason: "account_not_allowed" });
+    for (const half of [{ ZENITH_BETA_AWS_MANAGED_ACCOUNT_ID: "222222222222" }, { ZENITH_BETA_AWS_MANAGED_TARGET_ID: "operator-target" }]) {
+      expect(await reviewAwsRelease(sql, scope, { policy: awsBetaTargetPolicy({ ...settings, ...half }) })).toMatchObject({ ok: false, reason: "invalid_policy" });
+    }
+  });
+
   it("gives concurrent reviews of one change the same version", async () => {
     await review();
     const moved = { ...scope, connectionId: await connect() };

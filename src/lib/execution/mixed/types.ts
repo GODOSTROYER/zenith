@@ -245,6 +245,7 @@ export type MixedPlanErrorCode =
   | "approval_mismatch"
   | "address_drift"
   | "invalid_state"
+  | "cloud_dispatch_held"
   | "invalid_input";
 
 export class MixedPlanError extends Error {

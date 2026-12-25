@@ -6,7 +6,7 @@ import { environmentPricer } from "@/lib/cost/environment";
 import { diffManifests } from "@/lib/domain/graph";
 import { appendCatalogShape, TEMPLATE_IDS, validCatalogImage } from "@/lib/planning/catalog-graph";
 import { emptyDraftOf, revertDraftNode, v2DraftMetadataChanged } from "@/lib/planning/reviewed-draft";
-import { manifestLossNote, requireEnvironment, requireProject, requireRevision } from "./_shared";
+import { assertWithinCeilings, manifestLossNote, requireEnvironment, requireProject, requireRevision } from "./_shared";
 import { parseEditableManifest } from "./_manifest";
 
 const Scope = z.object({
@@ -71,6 +71,7 @@ async function prepare(ctx: ActionContext, input: Input) {
   const parsed = parseEditableManifest(next);
   if (!parsed.ok) throw new Error("The resulting draft is not valid. Resolve manifest references and settings in Source before trying again.");
   const after = parsed.manifest;
+  assertWithinCeilings(before, after);
   const change = diffManifests(before, after, environmentPricer(env));
   const risk = input.operation === "discard" ? "high" : "medium";
   const loss = manifestLossNote(before, after).trim();

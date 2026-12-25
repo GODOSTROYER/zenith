@@ -200,8 +200,8 @@ defineAction<ApplyBlueprint>({
     if (existing) {
       const next = bp.manifestFactory(existing.slug);
       const loss = manifestLossNote(existing.workingManifest, next);
-      existing.origin = { type: "blueprint", blueprint: bp.id };
       commit(existing, next);
+      existing.origin = { type: "blueprint", blueprint: bp.id };
       return {
         ok: true,
         summary: `Applied the "${bp.name}" blueprint to ${existing.name}: ${manifestSummary(next)}, ${fmtUsd(monthlyCostUsd(next))}/month estimated. Deploy to apply it.${loss}`,
@@ -297,8 +297,8 @@ defineAction<ImportCompose>({
       // secret-looking; the importer has no authority to migrate the store.
       preserveSecretRefs(existing.workingManifest, manifest);
       const loss = manifestLossNote(existing.workingManifest, manifest);
-      existing.origin = origin;
       commit(existing, manifest);
+      existing.origin = origin;
       return {
         ok: true,
         summary: `Imported into ${existing.name}: ${manifestSummary(manifest)} — ${tally}. Deploy to apply it.${loss}`,

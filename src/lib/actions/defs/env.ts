@@ -15,6 +15,7 @@ import { db, q, save } from "@/lib/db/store";
 import {
   EnvironmentClass,
   ManagementMode,
+  emptyManifest,
   id,
   type CloudConnection,
   type Deployment,
@@ -33,7 +34,7 @@ import {
 } from "@/lib/domain/preview-review";
 import { awsPrivateBetaEnabled, providerOperationBlock } from "@/lib/beta/profile";
 import { BETA_LIFETIME_HOURS, environmentLifetime, lifetimeApplies, lifetimeEnd, lifetimeLength, MAX_LIFETIME_HOURS } from "@/lib/env-lifetime/lifetime";
-import { requireConnection, requireEnvironment, requireProject } from "./_shared";
+import { assertWithinCeilings, requireConnection, requireEnvironment, requireProject } from "./_shared";
 
 /* ------------------------------- connections ------------------------------ */
 
@@ -201,6 +202,8 @@ export function buildEnvironment(
     : ensureSandboxConnection(ctx.workspaceId, persist);
   const blocked = providerOperationBlock(conn.provider);
   if (blocked) throw new Error(blocked);
+  // A project that does not exist yet brings its whole draft with it, so the draft ceilings apply here.
+  if (!q.project(project.id)) assertWithinCeilings(emptyManifest(), project.workingManifest);
 
   return {
     connection: conn,

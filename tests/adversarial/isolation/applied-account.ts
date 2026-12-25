@@ -155,7 +155,7 @@ export function applied(t: Tenant): Applied {
     const strict = (xs: unknown): string[] => (xs as string[]).map(text);
     return { Version: "2012-10-17", Statement: (doc.statement as Body[]).map((s) => {
       for (const k of Object.keys(s)) if (!["sid", "effect", "actions", "resources", "principals", "condition"].includes(k)) throw new Error(`policy document field ${k}`);
-      const Principal = s.principals && Object.fromEntries((s.principals as { type: string; identifiers: string[] }[]).map((p) => [p.type, strict(p.identifiers)]));
+      const Principal = s.principals === undefined ? undefined : Object.fromEntries((s.principals as { type: string; identifiers: string[] }[]).map((p) => [p.type, strict(p.identifiers)])) as Record<string, string[]> | undefined;
       const Condition: Record<string, Record<string, unknown>> = {};
       for (const c of (s.condition ?? []) as { test: string; variable: string; values: string[] }[]) (Condition[c.test] ??= {})[c.variable] = strict(c.values);
       return { Effect: (s.effect ?? "Allow") as "Allow" | "Deny", Action: s.actions as string[], ...(s.resources ? { Resource: strict(s.resources) } : {}),

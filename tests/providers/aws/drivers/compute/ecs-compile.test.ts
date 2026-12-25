@@ -255,7 +255,10 @@ describe("aws:ecs_service compile", () => {
       const { fragment } = compileService();
       const role = res(fragment, "aws_iam_role", "container_service_web_exec");
       expect(role.permissions_boundary).toMatch(/:policy\/ZenithAppBoundary$/);
-      expect(JSON.parse(role.assume_role_policy as string).Statement).toEqual([{ Effect: "Allow", Principal: { Service: "ecs-tasks.amazonaws.com" }, Action: "sts:AssumeRole" }]);
+      expect(JSON.parse(role.assume_role_policy as string).Statement).toEqual([{
+        Effect: "Allow", Principal: { Service: "ecs-tasks.amazonaws.com" }, Action: "sts:AssumeRole",
+        Condition: { StringEquals: { "aws:SourceAccount": "${data.aws_caller_identity.container_service_web.account_id}" } },
+      }]);
     });
   });
 
@@ -276,6 +279,31 @@ describe("aws:ecs_service compile", () => {
       expect(sids).toEqual(["RegistryToken", "PullImage", "WriteLogs"]);
       const pull = policies(fragment)[0].statements.find((s) => s.Sid === "PullImage")!;
       expect(pull.Resource).toBe("arn:${data.aws_partition.container_service_web.partition}:ecr:eu-west-1:123456789012:repository/acme/web");
+    });
+
+    it.each([
+      ["another environment's repository", "zenith-env-9-web"],
+      ["an environment whose id extends this one's", "zenith-env-1-eu-web"],
+      ["a repository this environment does not declare", "zenith-env-1-other"],
+      ["a repository below a zenith name", "zenith-env-9/web"],
+    ])("refuses a pinned image from %s", (_what, repository) => {
+      const ref = (host: string) => `${host}/${repository}@sha256:${"c".repeat(64)}`;
+      const compile = (host: string) => {
+        const fx = buildFixture({ artifact: { type: "image", ref: ref(host) }, withSecret: false });
+        return ecsServiceDriver.compile!(fx.byAddress.get("container_service/web")!, mkCompileContext(fx.byAddress, { namePrefix: "zenith-env-1", nodes: () => [...fx.byAddress.values()] }));
+      };
+      expect(() => compile("123456789012.dkr.ecr.eu-west-1.amazonaws.com")).toThrow(/belongs to another Zenith environment/);
+      expect(() => compile("210987654321.dkr.ecr.eu-west-1.amazonaws.com")).toThrow(/belongs to another Zenith environment/);
+    });
+
+    it("accepts a pinned image from a registry of this environment, and only when the graph is known", () => {
+      const ref = `123456789012.dkr.ecr.eu-west-1.amazonaws.com/zenith-env-1-web@sha256:${"c".repeat(64)}`;
+      const fx = buildFixture({ artifact: { type: "image", ref }, withSecret: false });
+      fx.byAddress.set("container_registry/web", { ...buildFixture().byAddress.get("container_registry/web")! });
+      const node = fx.byAddress.get("container_service/web")!;
+      const fragment = ecsServiceDriver.compile!(node, mkCompileContext(fx.byAddress, { namePrefix: "zenith-env-1", nodes: () => [...fx.byAddress.values()] }));
+      expect(policies(fragment)[0].statements.find((s) => s.Sid === "PullImage")!.Resource).toMatch(/:repository\/zenith-env-1-web$/);
+      expect(() => ecsServiceDriver.compile!(node, mkCompileContext(fx.byAddress, { namePrefix: "zenith-env-1" }))).toThrow(/belongs to another Zenith environment/);
     });
 
     it("a built image is read from the image pointer, created once and never overwritten by tofu", () => {

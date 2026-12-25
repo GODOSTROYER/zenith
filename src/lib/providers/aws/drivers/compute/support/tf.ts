@@ -256,16 +256,32 @@ export function policyJson(statements: readonly PolicyStatement[], where: string
 }
 
 /**
- * Trust policy text for a service principal. Given the compile context, the commercial
+ * Services whose documentation says they send `aws:SourceAccount` when they assume a role. Everything else gets no
+ * condition, because a key the service does not send denies the role to it:
+ *  - ecs-tasks: ECS developer guide, "Amazon ECS task IAM role" (create the task IAM role);
+ *  - events: EventBridge user guide, "Cross-service confused deputy prevention";
+ *  - eks: EKS user guide, "Amazon EKS cluster IAM role";
+ *  - codebuild: CodeBuild user guide, "Cross-service confused deputy prevention";
+ *  - vpc-flow-logs: VPC user guide, "IAM role for publishing flow logs to CloudWatch Logs".
+ * Not listed: ec2 (instance profiles) and lambda (execution roles), whose documentation shows neither key.
+ */
+export const SENDS_SOURCE_ACCOUNT: ReadonlySet<string> = new Set(["ecs-tasks.amazonaws.com", "events.amazonaws.com", "eks.amazonaws.com", "codebuild.amazonaws.com", "vpc-flow-logs.amazonaws.com"]);
+
+/**
+ * Trust policy text for a service principal. With `account`, a service in {@link SENDS_SOURCE_ACCOUNT} may assume the
+ * role only on behalf of that account. Given the compile context, the commercial
  * principal is re-rendered for the context's partition (contract-level: commercial
  * regions are unchanged and sovereign runtime registration remains unsupported).
  */
-export function assumeRoleJson(servicePrincipal: string, ctx?: Pick<CompileContext, "awsBootstrap" | "region">): TfText {
+export function assumeRoleJson(servicePrincipal: string, ctx?: Pick<CompileContext, "awsBootstrap" | "region">, account?: TfRef | string): TfText {
   const known = ctx?.awsBootstrap?.partition ?? (ctx?.region ? partitionOfRegion(ctx.region) : "aws");
   const principal = ctx ? principalForPartition(isAwsPartition(known) ? known : "aws", servicePrincipal) : servicePrincipal;
   const doc = {
     Version: "2012-10-17",
-    Statement: [{ Effect: "Allow", Principal: { Service: principal }, Action: "sts:AssumeRole" }],
+    Statement: [{
+      Effect: "Allow", Principal: { Service: principal }, Action: "sts:AssumeRole",
+      ...(account !== undefined && SENDS_SOURCE_ACCOUNT.has(servicePrincipal) ? { Condition: { StringEquals: { "aws:SourceAccount": account } } } : {}),
+    }],
   };
   assertTrustPolicy(doc, "aws.trust_policy");
   return renderJsonText(doc);

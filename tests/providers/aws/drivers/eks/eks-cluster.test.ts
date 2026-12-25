@@ -1,7 +1,7 @@
 /** Structural EKS acceptance. These are compiler tests, not live AWS evidence. */
 import { describe, expect, it } from "vitest";
 import { eksClusterDriver as driver, EKS_LOG_TYPES } from "@/lib/providers/aws/drivers/eks/eks-cluster";
-import { DriverCompileError, refLocalName, securityGroupLabel } from "@/lib/providers/aws/drivers/shared";
+import { DriverCompileError, PUBLIC_HTTPS_RANGES, refLocalName, securityGroupLabel } from "@/lib/providers/aws/drivers/shared";
 import { compileCtx, mkNode, networkNodes } from "../data/_helpers";
 
 const cluster = (spec: Record<string, unknown> = {}) => mkNode("kubernetes_cluster/apps", "kubernetes_cluster", { version: "1.35", ...spec }, { dependsOn: ["subnet/private-a", "subnet/private-b"] });
@@ -64,6 +64,22 @@ describe("EKS secure declarative cluster", () => {
     expect(f.resource!.aws_iam_role.kubernetes_cluster_apps_nodes.permissions_boundary).toContain(":policy/ZenithEksNodeBoundary");
     expect(f.resource!.aws_eks_cluster.kubernetes_cluster_apps.access_config).toEqual([{ authentication_mode: "API", bootstrap_cluster_creator_admin_permissions: false }]);
     for (const role of Object.values(f.resource!.aws_iam_role)) expect(String(role.assume_role_policy)).not.toMatch(/\*/);
+  });
+  it("lets EKS assume the cluster role only for this account; EC2 sends no account for the node role", () => {
+    const roles = compile().resource!.aws_iam_role;
+    const condition = (label: string) => JSON.parse(String(roles[label].assume_role_policy)).Statement[0].Condition;
+    expect(condition("kubernetes_cluster_apps_cluster")).toEqual({ StringEquals: { "aws:SourceAccount": "${data.aws_caller_identity.kubernetes_cluster_apps.account_id}" } });
+    expect(condition("kubernetes_cluster_apps_nodes")).toBeUndefined();
+  });
+  it("nodes leave the group only on TCP 443 to public addresses, and wait for every rule", () => {
+    const f = compile(); const label = securityGroupLabel(cluster().address);
+    const rules = f.resource!.aws_vpc_security_group_egress_rule as Record<string, Record<string, unknown>>;
+    const byAddress = Object.values(rules).filter((r) => r.cidr_ipv4 !== undefined);
+    expect(byAddress.map((r) => r.cidr_ipv4).sort()).toEqual([...PUBLIC_HTTPS_RANGES].sort());
+    for (const r of byAddress) expect(r).toMatchObject({ ip_protocol: "tcp", from_port: 443, to_port: 443 });
+    expect(JSON.stringify(rules)).not.toContain("0.0.0.0/0");
+    expect(rules[`${label}_self`]).toMatchObject({ referenced_security_group_id: `\${aws_security_group.${label}.id}`, ip_protocol: "-1" });
+    expect(f.resource!.aws_eks_node_group.kubernetes_cluster_apps.depends_on).toContain(`aws_vpc_security_group_egress_rule.${label}_https`);
   });
   it("uses the shared security-group labels and publishes the same ID to control plane/nodes", () => {
     const n = cluster(); const f = compile(); const label = securityGroupLabel(n.address);

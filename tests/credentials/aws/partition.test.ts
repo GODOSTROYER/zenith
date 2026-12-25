@@ -126,6 +126,11 @@ describe("compiler trust policies", () => {
     expect(trustPrincipalFor(identity, { node: workload("container_service"), region: "cn-north-1" }, "container_service/web")).toBe("ecs-tasks.amazonaws.com");
     expect(trustPrincipalFor(identity, { node: workload("function") }, "function/fn")).toBe("lambda.amazonaws.com");
   });
+  it("ties the services that send the caller's account to it, and leaves the others unconditioned", () => {
+    const conditionOf = (principal: string) => JSON.parse(assumeRoleJson(principal, { region: "us-east-1" }, "111122223333").text).Statement[0].Condition as unknown;
+    for (const service of ["ecs-tasks", "events", "codebuild", "eks", "vpc-flow-logs"]) expect(conditionOf(`${service}.amazonaws.com`), service).toEqual({ StringEquals: { "aws:SourceAccount": "111122223333" } });
+    for (const service of ["ec2", "lambda"]) expect(conditionOf(`${service}.amazonaws.com`), service).toBeUndefined();
+  });
   it("refuses a principal outside the reviewed table", () => {
     expect(() => assumeRoleJson("evil.example.com", { region: "us-east-1" })).toThrow(AwsPartitionError);
   });

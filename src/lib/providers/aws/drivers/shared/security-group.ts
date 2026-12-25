@@ -26,11 +26,11 @@
  * baseline below. AWS creates a VPC security group with an allow-all egress
  * rule; the provider removes it on create when no `egress` is configured.
  *
- *   load_balancer, postgres, mysql, redis, kubernetes_cluster / native EKS
+ *   load_balancer, postgres, mysql, redis
  *       no baseline egress. The load balancer's egress to its targets is added
  *       by the firewall rule for each (LB → workload); datastores never initiate.
- *       EKS adds its explicit self and HTTPS rules in its own driver.
- *   container_service, scheduled_job, compute_instance
+ *   container_service, scheduled_job, compute_instance, kubernetes_cluster / native EKS
+ *       (EKS asks for it in its own driver and adds rules between its own members)
  *       tcp/443 to PUBLIC addresses only (ECR, CloudWatch, Secrets Manager, STS
  *       and other AWS APIs through NAT, plus outbound HTTPS). A security group
  *       has no deny rule, so this is the internet minus the private, shared and

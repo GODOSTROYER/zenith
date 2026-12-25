@@ -48,10 +48,12 @@
 import type { CompileContext } from "@/lib/drivers/types";
 import type { ResourceNode } from "@/lib/resources/types";
 import type { ContainerServiceSpec, EnvEntry, IdentitySpec, ScheduledJobSpec } from "@/lib/resources/specs";
+import { NAME_PREFIX } from "@/lib/credentials/aws/naming";
 import { addSecurityGroup, cloudName, nodeName, securityGroupLabel, subnetsOf, tfLabel } from "@/lib/providers/aws/drivers/shared";
 import { dependencies, requireOne } from "./support/refs";
 import { fargateSize, type FargateSize } from "./support/fargate";
-import { ecrCoordinates, parseImageRef } from "./support/image";
+import { repositoryNameFor } from "./ecr-repository";
+import { ecrCoordinates, parseImageRef, type EcrImage } from "./support/image";
 import {
   ComputeCompileError,
   Frag,
@@ -147,6 +149,19 @@ interface ImageSource {
   pullFrom?: TfRef | TfCat;
 }
 
+/**
+ * `zenith-*` repositories hold what Zenith built for one environment. A pinned image may name one only when it is
+ * a registry of this graph, matched by its exact name, account and region: environment ids can extend one another,
+ * so a shared prefix proves nothing.
+ */
+function assertOwnRepository(node: ResourceNode, ctx: CompileContext, ecr: EcrImage): void {
+  if (!ecr.repository.startsWith(NAME_PREFIX)) return;
+  const own = (ctx.nodes?.() ?? []).some((n) => n.kind === "container_registry" && n.provider === "aws" && n.ownership === "managed" && repositoryNameFor(ctx, n.address) === ecr.repository);
+  const account = ctx.awsBootstrap?.accountId;
+  if (own && ecr.region === ctx.region && (account === undefined || account === ecr.account)) return;
+  throw new ComputeCompileError("invalid_reference", `${node.address} uses an image from the repository "${ecr.repository}", which belongs to another Zenith environment. Deploy this service from its source, or copy the image to a repository of your own.`);
+}
+
 function emitImage(b: Frag, node: ResourceNode, ctx: CompileContext, label: string, spec: WorkloadSpec, env: Env): ImageSource {
   const artifact = spec.artifact;
   if (!artifact) throw new ComputeCompileError("invalid_spec", "the workload has no artifact.");
@@ -154,6 +169,7 @@ function emitImage(b: Frag, node: ResourceNode, ctx: CompileContext, label: stri
   if (artifact.type === "image") {
     const parsed = parseImageRef(artifact.ref);
     const ecr = ecrCoordinates(parsed);
+    if (ecr) assertOwnRepository(node, ctx, ecr);
     return { image: parsed.ref, ...(ecr ? { pullFrom: cat("arn:", env.partition, ":ecr:", ecr.region, ":", ecr.account, `:repository/${ecr.repository}`) } : {}) };
   }
   // built: the registry node supplies the repository; the image pointer supplies the deployed reference
@@ -230,7 +246,7 @@ export function emitTask(b: Frag, node: ResourceNode, ctx: CompileContext, spec:
   const execName = `${cloudName(ctx.namePrefix, name, 64 - "-exec".length)}-exec`;
   const execRole = b.resource("aws_iam_role", `${label}_exec`, {
     name: execName,
-    assume_role_policy: assumeRoleJson("ecs-tasks.amazonaws.com", ctx),
+    assume_role_policy: assumeRoleJson("ecs-tasks.amazonaws.com", ctx, env.account),
     permissions_boundary: boundaryArn(env, "app", ctx),
     tags: tagsFor(ctx, node, execName),
   });

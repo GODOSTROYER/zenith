@@ -17,7 +17,7 @@
  * and `tofu validate`; nothing has run against a real AWS account.
  */
 import { DescribeRepositoriesCommand, ECRClient, GetLifecyclePolicyCommand, ListTagsForResourceCommand, type Repository } from "@aws-sdk/client-ecr";
-import type { DiscoveredResource, ResourceDriver } from "@/lib/drivers/types";
+import type { CompileContext, DiscoveredResource, ResourceDriver } from "@/lib/drivers/types";
 import type { Observation, ResourceNode } from "@/lib/resources/types";
 import type { ContainerRegistrySpec } from "@/lib/resources/specs";
 import type { AwsSession } from "@/lib/credentials/types";
@@ -54,7 +54,7 @@ const ecrCompile: NonNullable<ResourceDriver<AwsSession>["compile"]> = (node, ct
     const spec = specOf<ContainerRegistrySpec>(node);
     const label = tfLabel(node.address);
     const b = new Frag(node.address);
-    const name = cloudName(ctx.namePrefix, nodeName(node.address), 256);
+    const name = repositoryNameFor(ctx, node.address);
     const repo = b.resource("aws_ecr_repository", label, {
       name,
       image_tag_mutability: spec.immutableTags ? "IMMUTABLE" : "MUTABLE",
@@ -83,6 +83,9 @@ function expected(node: ResourceNode): Record<string, unknown> {
 }
 
 /* --------------------------------- observe -------------------------------- */
+
+/** The repository name of the container_registry at `address`. */
+export const repositoryNameFor = (ctx: Pick<CompileContext, "namePrefix">, address: string): string => cloudName(ctx.namePrefix, nodeName(address), 256);
 
 /** `arn:…:repository/acme/api` → `acme/api`; a bare name is returned as-is when it is a valid repository name. */
 export function repositoryNameOf(externalId: string): string | undefined {

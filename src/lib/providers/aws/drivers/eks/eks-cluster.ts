@@ -11,7 +11,8 @@
  * Runtime reports EKS managed-group health, not Kubernetes node readiness or
  * endpoint reachability. Launch-template disks/IMDS and add-ons are not read.
  * Evidence is mocked SDK contracts only; no live AWS acceptance was performed.
- * Private subnets need NAT or suitable AWS VPC endpoints for node bootstrap.
+ * Private subnets need NAT for node bootstrap: nodes reach AWS APIs and registries on
+ * public addresses only, so an interface endpoint needs its own rule to its group.
  * Native manifests may name generated subnet addresses in config.subnets;
  * hand-built graphs can instead carry direct subnet dependencies.
  */
@@ -57,14 +58,14 @@ export type EksClusterSpec = z.input<typeof EKS_CLUSTER_SCHEMA>;
 export const EKS_LOG_TYPES = ["api", "audit", "authenticator", "controllerManager", "scheduler"] as const;
 
 /**
- * The shared helper owns the rule-free group. EKS adds its explicit self-only
- * traffic and outbound HTTPS rules without introducing inline or public ingress.
+ * The shared helper owns the group and its outbound HTTPS to public addresses. EKS
+ * adds its explicit self-only traffic without introducing inline or public ingress.
  */
 function addClusterSecurityGroup(b: FragmentBuilder, node: ResourceNode, ctx: CompileContext, network: string): string[] {
   const label = securityGroupLabel(node.address);
   // Native config.subnets need not appear in dependsOn. The validated network
   // is a local topology view; the caller's node and its graph remain untouched.
-  const sg = addSecurityGroup(b, { ...node, dependsOn: [...node.dependsOn, network] }, ctx, { egress: "none" });
+  const sg = addSecurityGroup(b, { ...node, dependsOn: [...node.dependsOn, network] }, ctx, { egress: "https_public" });
   const group = refExpr(`${sg}.id`);
   const tags = resourceTags(ctx.tags, node.address);
   // Self-only traffic covers kubelet, DNS, webhooks and pod-to-pod networking.
@@ -75,10 +76,8 @@ function addClusterSecurityGroup(b: FragmentBuilder, node: ResourceNode, ctx: Co
   const egress = b.resource("aws_vpc_security_group_egress_rule", `${label}_self`, {
     security_group_id: group, referenced_security_group_id: group, ip_protocol: "-1", tags,
   });
-  const https = b.resource("aws_vpc_security_group_egress_rule", `${label}_https`, {
-    security_group_id: group, ip_protocol: "tcp", from_port: 443, to_port: 443, cidr_ipv4: "0.0.0.0/0",
-    description: "HTTPS for private nodes to AWS APIs and registries through NAT", tags,
-  });
+  // Created last of the public blocks (see addSecurityGroup), so waiting for it waits for all of them.
+  const https = `aws_vpc_security_group_egress_rule.${label}_https`;
   return [ingress, egress, https];
 }
 
@@ -144,8 +143,10 @@ export function compileEksCluster(node: ResourceNode, ctx: CompileContext): Tofu
     lifecycle: { prevent_destroy: true },
   });
   b.resource("aws_cloudwatch_log_group", label, { name: `/aws/eks/${name}/cluster`, retention_in_days: 30, tags });
+  // EKS documents aws:SourceAccount for the cluster role; EC2 documents no such key for instance roles.
   const trustPolicyText = (principal: string): string => {
-    const doc = { Version: "2012-10-17", Statement: [{ Effect: "Allow", Principal: { Service: principal }, Action: "sts:AssumeRole" }] };
+    const condition = principal === "eks.amazonaws.com" ? { Condition: { StringEquals: { "aws:SourceAccount": refExpr(account) } } } : {};
+    const doc = { Version: "2012-10-17", Statement: [{ Effect: "Allow", Principal: { Service: principal }, Action: "sts:AssumeRole", ...condition }] };
     assertTrustPolicy(doc, node.address);
     return JSON.stringify(doc);
   };

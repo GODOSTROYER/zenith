@@ -79,6 +79,18 @@ describe("role trust", () => {
       expect(services).toEqual(expect.arrayContaining([(st.Principal as { Service: string | string[] }).Service].flat()));
     }
   });
+  it("a role for a service that names its caller's account serves only that account", () => {
+    const seen = new Set<string>();
+    for (const target of [world.a, world.otherAccount]) for (const role of target.roles) for (const st of role.trust) {
+      const service = String((st.Principal as { Service: string }).Service);
+      if (!["ecs-tasks.amazonaws.com", "events.amazonaws.com"].includes(service)) continue;
+      seen.add(service);
+      const from = (account: string) => assumeRole({ type: "Service", service }, role, "sts:AssumeRole", contextFor(role, target.tenant, { "aws:SourceAccount": account })).allowed;
+      expect(from(target.tenant.accountId), role.arn).toBe(true);
+      expect(from(target.tenant.accountId === ONE ? tenants.otherAccount.accountId : ONE), role.arn).toBe(false);
+    }
+    expect(seen).toContain("ecs-tasks.amazonaws.com");
+  });
   it("a build role serves only its own project, in its own account", () => {
     const build = world.a.roles.find((r) => r.arn.endsWith("-web-build"))!;
     const codebuild = { type: "Service" as const, service: "codebuild.amazonaws.com" };

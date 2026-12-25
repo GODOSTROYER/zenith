@@ -154,7 +154,8 @@ describe.skipIf(process.env.ZENITH_ACCEPTANCE_INSTALLATION_PRIVATE !== '1')('POS
         'ZENITH_TEMPORAL_TLS_KEY_FILE=/run/zenith-temporal/client.key', 'ZENITH_TEMPORAL_TLS_SERVER_NAME=temporal']) expect(worker).toContain(line);
       expect(worker).toContain('ZENITH_WORKER_RECONCILE_SCHEDULE_MODE=provision');
       expect(fs.readFileSync(path.join(privateDir, 'worker.env'), 'utf8')).not.toContain('ZENITH_TEMPORAL_TLS_CERT_FILE=');
-      expect(fs.readFileSync(path.join(privateDir, 'worker.env'), 'utf8')).not.toContain('ZENITH_WORKER_RECONCILE_SCHEDULE_MODE=');
+      expect(fs.readFileSync(path.join(privateDir, 'worker.env'), 'utf8')).toContain('ZENITH_WORKER_RECONCILE_SCHEDULE_MODE=provision');
+      expect(fs.readFileSync(path.join(privateDir, 'api.env'), 'utf8')).not.toContain('ZENITH_WORKER_RECONCILE_SCHEDULE_MODE=');
       expect(fs.existsSync(path.join(privateDir, 'temporal-tls'))).toBe(false);
       const directory = path.join(temp, 'joined-disposable-worker');
       const peer = prepareJoin(path.join(fixtureDir, 'keyring.json'), directory);
@@ -281,7 +282,9 @@ describe.skipIf(process.env.ZENITH_ACCEPTANCE_INSTALLATION_PRIVATE !== '1')('POS
   describe('isolated default composition', () => {
     it('separates scratch volumes, uses live worker readiness and an explicit migrator', () => {
       const config = load(fs.readFileSync(path.join(repository, 'deploy/self-hosted/compose.yml'), 'utf8')) as Composition;
-      expect(Object.keys(config.services)).toEqual(['api', 'execution-worker', 'platform-migrate']);
+      expect(Object.keys(config.services)).toEqual(['api', 'execution-worker', 'platform-migrate', 'temporal-provision']);
+      expect(config.services['temporal-provision'].profiles).toEqual(['maintenance']);
+      expect(config.services['temporal-provision'].image).toMatch(/@sha256:[a-f0-9]{64}$/);
       expect(config.services.api.volumes).toContain('api-data:/data');
       expect(config.services.api.tmpfs).toContain('/app/.next/cache:rw,noexec,nosuid,size=512m,uid=1001,gid=1001,mode=1770');
       expect(config.volumes['api-cache']).toBeUndefined();

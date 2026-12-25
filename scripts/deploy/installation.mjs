@@ -6,10 +6,14 @@ import { spawnSync } from 'node:child_process';
 import { load } from 'js-yaml';
 import { z } from 'zod';
 import { stagedComposition, stagingArguments } from './private-staging.mjs';
+import { assertPrivate, hash, json, privateLocation, refuse, replaceFile, root, writeJson } from './private-files.mjs';
+import { TEMPORAL_CLIENT_FILES, TEMPORAL_TLS_PATHS, assertCredentials, credentialBinds, credentialDirectories, githubEnvironment, loadCredentials, readInputCredentials,
+  usesClientCertificate, validateGithubApp, writeCredentials } from './credentials.mjs';
+export { assertPrivate, privateLocation, writeJson };
 
-/** @typedef {{mode:'production'|'disposable', apiPort:number, images:{api:string,worker:string,migration:string}, environment:Record<string,string>}} InstallationInput */
+/** @typedef {import('./credentials.mjs').GithubAppInput} GithubAppInput */
+/** @typedef {{mode:'production'|'disposable', apiPort:number, images:{api:string,worker:string,migration:string}, environment:Record<string,string>, githubApp?:GithubAppInput, temporalNetwork?:string}} InstallationInput */
 /** @typedef {InstallationInput & {schemaVersion:2,installationId:string,projectName:string,workerId?:string,source:{head:string,contentSha256:string,dirty:boolean}}} PreparedInstallation */
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const compose = path.join(root, 'deploy/self-hosted/compose.yml');
 const overlay = path.join(root, 'deploy/self-hosted/compose.disposable.yml');
 const fields = new Set([
@@ -18,15 +22,16 @@ const fields = new Set([
   'NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS', 'NEXT_PUBLIC_SITE_URL', 'SUPABASE_SERVICE_ROLE_KEY',
   'SUPABASE_DB_URL', 'ZENITH_PLATFORM_DB_URL', 'ZENITH_PLATFORM_MIGRATION_URL',
   'ZENITH_TEMPORAL_ADDRESS', 'ZENITH_TEMPORAL_NAMESPACE', 'ZENITH_TEMPORAL_TLS',
-  'ZENITH_TEMPORAL_API_KEY', 'ZENITH_AGENT_OAUTH_ISSUER', 'ZENITH_AGENT_OAUTH_JWKS',
+  'ZENITH_TEMPORAL_API_KEY', 'ZENITH_TEMPORAL_TLS_CA_FILE', 'ZENITH_TEMPORAL_TLS_CERT_FILE', 'ZENITH_TEMPORAL_TLS_KEY_FILE', 'ZENITH_TEMPORAL_TLS_SERVER_NAME',
+  'ZENITH_CLOUD_DISPATCH', 'ZENITH_AGENT_CONTROL', 'ZENITH_WORKER_RECONCILE_SCHEDULE_MODE', 'ZENITH_AGENT_OAUTH_ISSUER', 'ZENITH_AGENT_OAUTH_JWKS',
   'ZENITH_AGENT_OAUTH_CLIENT_CLAIM', 'ZENITH_AGENT_OAUTH_SUBJECT_CLAIM', 'ZENITH_PLUGIN_TRUSTED_PUBLISHERS',
 ]);
-const generated = new Set(['ZENITH_SECRET_KEY', 'ZENITH_PLAN_ARTIFACT_KEY', 'ZENITH_CONTROL_SIGNING_JWK', 'ZENITH_OIDC_SIGNING_JWK',
+/** Deliberate switches with exact values. An absent switch renders its safe default (environmentsFor). */
+const switches = Object.freeze({ ZENITH_CLOUD_DISPATCH: ['off', 'on'], ZENITH_AGENT_CONTROL: ['0', '1'], ZENITH_WORKER_RECONCILE_SCHEDULE_MODE: ['provision', 'observe'] });
+export const generated = new Set(['ZENITH_SECRET_KEY', 'ZENITH_PLAN_ARTIFACT_KEY', 'ZENITH_CONTROL_SIGNING_JWK', 'ZENITH_OIDC_SIGNING_JWK',
   // Written only by rotateKeys: the new dedicated roots and every purpose's decrypt-only or verify-only history.
   'ZENITH_TEMPORAL_PAYLOAD_KEY', 'ZENITH_RUNNER_RESULT_KEY', 'ZENITH_VAULT_PREVIOUS_SECRET_KEYS', 'ZENITH_TEMPORAL_PREVIOUS_SECRET_KEYS',
   'ZENITH_PLAN_ARTIFACT_PREVIOUS_KEYS', 'ZENITH_RUNNER_RESULT_PREVIOUS_KEYS', 'ZENITH_CONTROL_EXTRA_PUBLIC_JWKS', 'ZENITH_OIDC_EXTRA_PUBLIC_JWKS']);
-const hash = (/** @type {string|Buffer} */ value) => createHash('sha256').update(value).digest('hex');
-const refuse = (/** @type {string} */ id) => { throw new Error(`installation:${id}`); };
 const loopback = (/** @type {string} */ host) => ['localhost', '127.0.0.1', '[::1]'].includes(host);
 
 /** Only trusted field identifiers enter errors. Credential values never do.
@@ -147,12 +152,28 @@ function assertPrivateBetaInput(mode, env) {
     refuse('ZENITH_WAITLIST_ADMIN_IDS');
 }
 
+const temporalCredentials = Object.freeze(['ZENITH_TEMPORAL_API_KEY', ...Object.keys(TEMPORAL_TLS_PATHS), 'ZENITH_TEMPORAL_TLS_SERVER_NAME']);
+/** Exactly one of an API key over TLS, or a CA with a client certificate and key.
+ * @param {Record<string,string>} env @param {boolean} prepared */
+function assertTemporalAuthentication(env, prepared) {
+  const tls = Object.entries(TEMPORAL_TLS_PATHS), supplied = tls.some(([field]) => env[field] !== undefined);
+  if (!supplied) {
+    if (text(env.ZENITH_TEMPORAL_API_KEY, 'ZENITH_TEMPORAL_API_KEY').length < 20) refuse('ZENITH_TEMPORAL_API_KEY');
+  } else {
+    if (env.ZENITH_TEMPORAL_API_KEY !== undefined) refuse('temporal-authentication');
+    // An input names host files; the prepared configuration holds only the fixed container paths.
+    for (const [field, target] of tls) if (prepared ? env[field] !== target : !path.isAbsolute(text(env[field], field))) refuse(field);
+  }
+  const name = env.ZENITH_TEMPORAL_TLS_SERVER_NAME;
+  if (name !== undefined && (name.length > 253 || !/^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(name))) refuse('ZENITH_TEMPORAL_TLS_SERVER_NAME');
+}
+
 /** Structural preflight only: no assertion of network, identity or tool readiness.
  * @param {InstallationInput|PreparedInstallation} input @param {boolean} prepared @returns {InstallationInput|PreparedInstallation} */
 export function validateInput(input, prepared = false) {
   if (prepared) assertPreparedVersion(input);
   if (!input || typeof input !== 'object' || Array.isArray(input) || !['production', 'disposable'].includes(input.mode)) refuse('mode');
-  const allowed = new Set(['mode', 'apiPort', 'images', 'environment', ...(prepared ? ['schemaVersion', 'installationId', 'projectName', 'source', 'workerId'] : [])]);
+  const allowed = new Set(['mode', 'apiPort', 'images', 'environment', 'githubApp', 'temporalNetwork', ...(prepared ? ['schemaVersion', 'installationId', 'projectName', 'source', 'workerId'] : [])]);
   if (Object.keys(input).some(key => !allowed.has(key))) refuse('unknown-installation-field');
   if (!Number.isInteger(input.apiPort) || input.apiPort < 1024 || input.apiPort > 65535) refuse('apiPort');
   if (!input.images || typeof input.images !== 'object' || Array.isArray(input.images)) refuse('images');
@@ -168,6 +189,10 @@ export function validateInput(input, prepared = false) {
     else refuse('unknown-environment-field');
   }
   assertPrivateBetaInput(input.mode, env);
+  for (const [field, values] of Object.entries(switches)) if (env[field] !== undefined && !values.includes(env[field])) refuse(field);
+  if (input.mode !== 'production' && (input.githubApp !== undefined || input.temporalNetwork !== undefined)) refuse('production-only-field');
+  validateGithubApp(input.githubApp, prepared);
+  if (input.temporalNetwork !== undefined && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(input.temporalNetwork)) refuse('temporalNetwork');
   if (env.ZENITH_PLUGIN_TRUSTED_PUBLISHERS !== undefined) trustedPublishers(env.ZENITH_PLUGIN_TRUSTED_PUBLISHERS);
   const site = webUrl(env.NEXT_PUBLIC_SITE_URL, 'NEXT_PUBLIC_SITE_URL', input.mode === 'production');
   if (site.pathname !== '/' || site.origin !== env.NEXT_PUBLIC_SITE_URL) refuse('NEXT_PUBLIC_SITE_URL');
@@ -200,10 +225,10 @@ export function validateInput(input, prepared = false) {
     if (!address.port || address.pathname !== '/' || address.username || address.password || address.search || address.hash) refuse('ZENITH_TEMPORAL_ADDRESS');
     if (input.mode === 'production') {
       if (loopback(address.hostname) || env.ZENITH_TEMPORAL_TLS !== 'true') refuse('ZENITH_TEMPORAL_TLS');
-      if (text(env.ZENITH_TEMPORAL_API_KEY, 'ZENITH_TEMPORAL_API_KEY').length < 20) refuse('ZENITH_TEMPORAL_API_KEY');
+      assertTemporalAuthentication(env, prepared);
     } else if (address.host !== 'temporal:7233' || env.ZENITH_TEMPORAL_TLS !== 'true'
-      || env.ZENITH_TEMPORAL_API_KEY) refuse('disposable-engine-binding');
-  } else if (['ZENITH_TEMPORAL_ADDRESS', 'ZENITH_TEMPORAL_NAMESPACE', 'ZENITH_TEMPORAL_TLS', 'ZENITH_TEMPORAL_API_KEY'].some(key => env[key])) {
+      || temporalCredentials.some(key => env[key])) refuse('disposable-engine-binding');
+  } else if (['ZENITH_TEMPORAL_ADDRESS', 'ZENITH_TEMPORAL_NAMESPACE', 'ZENITH_TEMPORAL_TLS', ...temporalCredentials].some(key => env[key])) {
     refuse('disposable-engine-overrides');
   }
   if (env.ZENITH_AGENT_OAUTH_ISSUER || env.ZENITH_AGENT_OAUTH_JWKS) {
@@ -242,6 +267,7 @@ function localMigrationUrl(product) {
 export function installationEnvironment(input) {
   validateInput(input);
   const environment = { ...input.environment, ZENITH_PLATFORM_DB_URL: input.environment.SUPABASE_DB_URL };
+  if (usesClientCertificate(input)) Object.assign(environment, TEMPORAL_TLS_PATHS);
   if (input.mode === 'disposable') Object.assign(environment, {
     ZENITH_PLATFORM_MIGRATION_URL: localMigrationUrl(new URL(environment.SUPABASE_DB_URL)),
     ZENITH_TEMPORAL_ADDRESS: 'temporal:7233', ZENITH_TEMPORAL_NAMESPACE: 'zenith-disposable', ZENITH_TEMPORAL_TLS: 'true',
@@ -266,38 +292,13 @@ export function sourceBinding() {
   }
   return { head: run(['rev-parse', 'HEAD']).trim(), contentSha256: digest.digest('hex'), dirty: Boolean(run(['status', '--porcelain']).trim()) };
 }
-/** @param {string} location */
-export function privateLocation(location) {
-  const resolved = path.resolve(location);
-  if (!/^[A-Za-z0-9_./-]+$/.test(resolved) || resolved === root || resolved.startsWith(`${root}${path.sep}`)) refuse('private-directory-outside-source');
-  // Check every existing component, including inputs and reopened installations.
-  // A lexical outside-source path may otherwise alias a file inside COPY's context.
-  for (let component = resolved; component !== path.dirname(component); component = path.dirname(component)) {
-    try {
-      if (fs.lstatSync(component).isSymbolicLink()) refuse('private-path-symlink');
-    } catch (error) {
-      if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')) throw error;
-    }
-  }
-  return resolved;
-}
-/** @param {string} location @param {boolean} directory */
-export function assertPrivate(location, directory = false) {
-  const stat = fs.lstatSync(location);
-  if (stat.isSymbolicLink() || (directory ? !stat.isDirectory() : !stat.isFile())
-    || (stat.mode & 0o077) !== 0 || stat.uid !== process.getuid?.()) refuse('private-permissions');
-}
-/** @param {string} location @param {unknown} value */
-export function writeJson(location, value) { fs.writeFileSync(location, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: 'wx' }); }
 /** Raw Compose env_file syntax. Keys trusted, values single-line; $ stays literal.
- * @param {string} location @param {Record<string,string>} env */
-function writeEnv(location, env) { fs.writeFileSync(location, Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n') + '\n', { mode: 0o600, flag: 'wx' }); }
+ * @param {Record<string,string>} env */
+const envFile = env => Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n') + '\n';
 
 export const TEMPORAL_TLS_FILES = Object.freeze(['ca.crt', 'server.crt', 'server.key', 'client.crt', 'client.key']);
 /** Paths inside the API/worker containers; compose.disposable.yml mounts them read-only. */
-const disposableTemporalClient = Object.freeze({ ZENITH_TEMPORAL_TLS_CA_FILE: '/run/zenith-temporal/ca.crt',
-  ZENITH_TEMPORAL_TLS_CERT_FILE: '/run/zenith-temporal/client.crt', ZENITH_TEMPORAL_TLS_KEY_FILE: '/run/zenith-temporal/client.key',
-  ZENITH_TEMPORAL_TLS_SERVER_NAME: 'temporal' });
+const disposableTemporalClient = Object.freeze({ ...TEMPORAL_TLS_PATHS, ZENITH_TEMPORAL_TLS_SERVER_NAME: 'temporal' });
 /** One private CA per disposable installation; its key is discarded once both leaves exist.
  * shortcut: files are 0600 for the preparing user, which Docker Desktop shares with container
  * users; a native Linux engine needs the files owned by the container uids instead.
@@ -319,7 +320,6 @@ function issueTemporalTls(dir) {
   if (fs.readdirSync(tls).sort().join() !== [...TEMPORAL_TLS_FILES].sort().join()) refuse('temporal-tls');
   for (const name of TEMPORAL_TLS_FILES) fs.chmodSync(path.join(tls, name), 0o600);
 }
-const TEMPORAL_CLIENT_FILES = Object.freeze(['ca.crt', 'client.crt', 'client.key']);
 /** @param {string} dir @param {readonly string[]} names */
 function assertTemporalTls(dir, names) {
   assertPrivate(path.join(dir, 'temporal-tls'), true);
@@ -329,20 +329,27 @@ function assertTemporalTls(dir, names) {
 /** @param {PreparedInstallation} config @param {string} dir @returns {Record<string,Record<string,string>>} */
 export function environmentsFor(config, dir) {
   const { ZENITH_PLATFORM_MIGRATION_URL: migrationUrl, ZENITH_PLAN_ARTIFACT_KEY: artifactKey, ZENITH_PLAN_ARTIFACT_PREVIOUS_KEYS: artifactPrevious, ZENITH_PLUGIN_TRUSTED_PUBLISHERS: publishers,
-    ZENITH_WAITLIST_ADMIN_IDS: admins, ZENITH_WAITLIST_GATE_ENABLED: _gate, ...runtime } = config.environment;
+    ZENITH_WAITLIST_ADMIN_IDS: admins, ZENITH_WAITLIST_GATE_ENABLED: _gate, ZENITH_WORKER_RECONCILE_SCHEDULE_MODE: scheduleMode, ...runtime } = config.environment;
   // Browser admission settings belong only to the web process. The profile
   // and hosted intent remain in the shared environment used by both tiers.
   const admission = runtime.ZENITH_BETA_PROFILE === 'aws-private'
     ? { ZENITH_WAITLIST_GATE_ENABLED: '1', ZENITH_WAITLIST_ADMIN_IDS: admins } : {};
   const common = { ...runtime, NODE_ENV: 'production', ZENITH_STORE: 'postgres', ZENITH_HOSTED_STORE: 'postgres', ZENITH_PLATFORM_DB: 'postgres', ZENITH_PLATFORM_DB_MAX: '5',
-    ZENITH_AGENT_CONTROL: '1', ZENITH_AGENT_ORIGIN: runtime.NEXT_PUBLIC_SITE_URL, ZENITH_OIDC_ISSUER: `${runtime.NEXT_PUBLIC_SITE_URL}/api/oidc`,
+    // Production starts with cloud dispatch and the agent surface off. The disposable acceptance stack exercises linked agents.
+    ZENITH_CLOUD_DISPATCH: runtime.ZENITH_CLOUD_DISPATCH ?? 'off', ZENITH_AGENT_CONTROL: runtime.ZENITH_AGENT_CONTROL ?? (config.mode === 'production' ? '0' : '1'),
+    ZENITH_AGENT_ORIGIN: runtime.NEXT_PUBLIC_SITE_URL, ZENITH_OIDC_ISSUER: `${runtime.NEXT_PUBLIC_SITE_URL}/api/oidc`,
     ...(config.mode === 'disposable' ? disposableTemporalClient : {}) };
   return {
     // Plugin publisher trust is a web-app setting; the worker never registers plugins.
-    'api.env': { ...common, ...admission, PORT: '3400', HOSTNAME: '0.0.0.0', ZENITH_DATA: '/data', ...(publishers ? { ZENITH_PLUGIN_TRUSTED_PUBLISHERS: publishers } : {}) },
-    'worker.env': { ...common, ZENITH_PLAN_ARTIFACT_KEY: artifactKey, ...(artifactPrevious ? { ZENITH_PLAN_ARTIFACT_PREVIOUS_KEYS: artifactPrevious } : {}), ZENITH_DATA: '/var/lib/zenith', HOME: '/var/lib/zenith', ZENITH_WORKER_PLAN_DIR: '/var/lib/zenith/plans', ZENITH_WORKER_HEALTH_PORT: '9464', ZENITH_WORKER_TASK_QUEUE: 'zenith-execution',
-      // A disposable installation owns its whole engine and namespace; production keeps the operator's observe default.
-      ...(config.mode === 'disposable' ? { ZENITH_WORKER_RECONCILE_SCHEDULE_MODE: 'provision' } : {}) },
+    'api.env': { ...common, ...admission, ...githubEnvironment(config, 'api'), ZENITH_PLATFORM_ORIGIN: runtime.NEXT_PUBLIC_SITE_URL, PORT: '3400', HOSTNAME: '0.0.0.0', ZENITH_DATA: '/data', ...(publishers ? { ZENITH_PLUGIN_TRUSTED_PUBLISHERS: publishers } : {}) },
+    'worker.env': { ...common, ZENITH_PLAN_ARTIFACT_KEY: artifactKey, ...(artifactPrevious ? { ZENITH_PLAN_ARTIFACT_PREVIOUS_KEYS: artifactPrevious } : {}), ZENITH_DATA: '/var/lib/zenith', HOME: '/var/lib/zenith', ZENITH_WORKER_PLAN_DIR: '/var/lib/zenith/plans', ZENITH_WORKER_HEALTH_PORT: '9464', ZENITH_WORKER_TASK_QUEUE: 'zenith-execution', ...githubEnvironment(config, 'worker'),
+      // The worker is ready only with its schedules present. Provisioning creates a missing schedule, adopts an exact one and keeps an operator pause.
+      ZENITH_WORKER_RECONCILE_SCHEDULE_MODE: scheduleMode ?? 'provision' },
+    // Temporal CLI settings for the one-shot temporal-provision service.
+    'temporal.env': { TEMPORAL_ADDRESS: common.ZENITH_TEMPORAL_ADDRESS, TEMPORAL_NAMESPACE: common.ZENITH_TEMPORAL_NAMESPACE, TEMPORAL_TLS: 'true',
+      ...(common.ZENITH_TEMPORAL_API_KEY ? { TEMPORAL_API_KEY: common.ZENITH_TEMPORAL_API_KEY } : {}),
+      ...(common.ZENITH_TEMPORAL_TLS_CERT_FILE ? { TEMPORAL_TLS_SERVER_CA_CERT_PATH: common.ZENITH_TEMPORAL_TLS_CA_FILE, TEMPORAL_TLS_CLIENT_CERT_PATH: common.ZENITH_TEMPORAL_TLS_CERT_FILE, TEMPORAL_TLS_CLIENT_KEY_PATH: common.ZENITH_TEMPORAL_TLS_KEY_FILE } : {}),
+      ...(common.ZENITH_TEMPORAL_TLS_SERVER_NAME ? { TEMPORAL_TLS_SERVER_NAME: common.ZENITH_TEMPORAL_TLS_SERVER_NAME } : {}) },
     'migration.env': { NODE_ENV: 'production', ZENITH_PLATFORM_DB: 'postgres', ZENITH_PLATFORM_DB_URL: migrationUrl, ZENITH_PLATFORM_DB_MAX: '1' },
     'compose.env': { ZENITH_INSTALLATION_ID: config.installationId, ZENITH_PRIVATE_DIR: dir, ZENITH_API_PORT: String(config.apiPort), ZENITH_API_IMAGE: config.images.api, ZENITH_WORKER_IMAGE: config.images.worker, ZENITH_MIGRATION_IMAGE: config.images.migration },
   };
@@ -353,7 +360,7 @@ export function prepare(input, directory) {
   validateInput(input);
   const dir = privateLocation(directory);
   if (fs.existsSync(dir)) refuse('private-directory-already-exists');
-  const environment = installationEnvironment(input);
+  const environment = installationEnvironment(input), credentials = readInputCredentials(input);
   const id = randomBytes(12).toString('hex');
   environment.ZENITH_SECRET_KEY = randomBytes(32).toString('hex');
   environment.ZENITH_PLAN_ARTIFACT_KEY = randomBytes(32).toString('hex');
@@ -362,25 +369,52 @@ export function prepare(input, directory) {
   environment.ZENITH_CONTROL_SIGNING_JWK = JSON.stringify({ ...control.privateKey.export({ format: 'jwk' }), kid: `control-${id}`, alg: 'EdDSA' });
   environment.ZENITH_OIDC_SIGNING_JWK = JSON.stringify({ ...oidc.privateKey.export({ format: 'jwk' }), kid: `oidc-${id}`, alg: 'RS256' });
   /** @type {PreparedInstallation} */
-  const result = { ...input, environment, schemaVersion: 2, installationId: id, projectName: `zenith-${id}`, source: sourceBinding() };
+  const result = { ...input, ...(input.githubApp ? { githubApp: preparedGithubApp(input.githubApp) } : {}), environment, schemaVersion: 2, installationId: id, projectName: `zenith-${id}`, source: sourceBinding() };
   validateInput(result, true);
   fs.mkdirSync(dir, { mode: 0o700, recursive: true });
   assertPrivate(dir, true);
   if (result.mode === 'disposable') issueTemporalTls(dir);
-  writeJson(path.join(dir, 'installation.json'), result);
-  writeJson(path.join(dir, 'keyring.json'), result);
-  for (const [name, env] of Object.entries(environmentsFor(result, dir))) writeEnv(path.join(dir, name), env);
-  writeJson(path.join(dir, 'plan.json'), planFor(result));
+  writeInstallation(dir, result, credentials, { sequence: 1, kind: 'install' });
   return result;
 }
+/** @param {GithubAppInput} app */
+export const preparedGithubApp = app => ({ appId: app.appId, clientId: app.clientId });
 
-/** Replace a private file in one rename, never through a partly written file.
- * @param {string} location @param {string} content */
-function replaceFile(location, content) {
-  const next = `${location}.next`;
-  fs.rmSync(next, { force: true });
-  fs.writeFileSync(next, content, { mode: 0o600, flag: 'wx' });
-  fs.renameSync(next, location);
+/** The newest committed product migration. Operators apply these to Supabase; the platform migrator does not. */
+export function latestSupabaseMigration() {
+  return fs.readdirSync(path.join(root, 'supabase/migrations')).filter(name => /^\d{4}_[a-z0-9_]+\.sql$/.test(name)).sort().at(-1) ?? refuse('source-binding');
+}
+/** @typedef {{schemaVersion?:1, sequence:number, kind:'install'|'upgrade'|'rollback', createdAt?:string, supabaseMigration?:string, databaseBackupReference?:string,
+ *   irreversibleMigrations?:number[], configurationSha256?:string, renderedSha256?:Record<string,string>}} Release */
+
+/** Every file derived from one configuration. @param {PreparedInstallation} config @param {string} dir @returns {Record<string,string>} */
+function renderedFiles(config, dir) {
+  return { ...Object.fromEntries(Object.entries(environmentsFor(config, dir)).map(([name, env]) => [name, envFile(env)])),
+    ...(config.workerId ? { 'worker.compose.json': json(joinComposition(config, dir)) } : {}),
+    ...(config.mode === 'production' && !config.workerId ? { 'compose.yml': fs.readFileSync(compose, 'utf8'), ...(hasBinds(config) ? { [PRIVATE_BINDS_FILE]: json(privateBinds(config, dir)) } : {}) } : {}) };
+}
+/** Write a complete installation. `release.json` records the digest of each derived file, so a later installer version
+ * recognises what an earlier one rendered. installation.json is last: an interrupted write leaves drift that is refused.
+ * @param {string} dir @param {PreparedInstallation} config @param {Map<string, Buffer>} credentials @param {Release} release */
+export function writeInstallation(dir, config, credentials, release) {
+  writeCredentials(config, dir, credentials);
+  const files = renderedFiles(config, dir), content = json(config);
+  for (const name of ['worker.compose.json', 'compose.yml', PRIVATE_BINDS_FILE]) if (!files[name]) fs.rmSync(path.join(dir, name), { force: true });
+  for (const [name, value] of Object.entries(files)) replaceFile(path.join(dir, name), value);
+  if (!config.workerId) replaceFile(path.join(dir, 'keyring.json'), content);
+  replaceFile(path.join(dir, 'plan.json'), json(planFor(config)));
+  replaceFile(path.join(dir, 'release.json'), json({ supabaseMigration: latestSupabaseMigration(), irreversibleMigrations: [], ...release, schemaVersion: 1, createdAt: new Date().toISOString(),
+    configurationSha256: hash(JSON.stringify(config)), renderedSha256: Object.fromEntries(Object.entries(files).map(([name, value]) => [name, hash(value)])) }));
+  replaceFile(path.join(dir, 'installation.json'), content);
+}
+/** @param {string} dir @returns {Release|undefined} */
+export function readRelease(dir) {
+  const file = path.join(dir, 'release.json');
+  if (!fs.existsSync(file)) return undefined;
+  assertPrivate(file);
+  const release = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (release?.schemaVersion !== 1 || !Number.isInteger(release.sequence)) refuse('release-record');
+  return release;
 }
 
 /** The result sealing key the registry derives from a control signing JWK (src/lib/keycustody/registry.ts derivedResultKey).
@@ -403,6 +437,7 @@ export function rotateKeys(directory) {
   const dir = privateLocation(directory);
   const config = readPrepared(dir);
   if (config.workerId) refuse('worker-identity');
+  if (fs.existsSync(path.join(dir, 'operation.json'))) refuse('operation-interrupted');
   const old = config.environment;
   /** @param {string} name @returns {unknown[]} */
   const history = (name) => old[name] ? JSON.parse(old[name]) : [];
@@ -434,12 +469,7 @@ export function rotateKeys(directory) {
   /** @type {PreparedInstallation} */
   const result = { ...config, environment };
   validateInput(result, true);
-  const json = `${JSON.stringify(result, null, 2)}\n`;
-  for (const [name, env] of Object.entries(environmentsFor(result, dir))) replaceFile(path.join(dir, name), Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
-  replaceFile(path.join(dir, 'keyring.json'), json);
-  replaceFile(path.join(dir, 'plan.json'), `${JSON.stringify(planFor(result), null, 2)}\n`);
-  // Last: readPrepared trusts installation.json, so an interrupted rotation leaves drift it refuses, never a silent mix.
-  replaceFile(path.join(dir, 'installation.json'), json);
+  writeInstallation(dir, result, loadCredentials(config, dir), readRelease(dir) ?? { sequence: 1, kind: 'install' });
   return result;
 }
 
@@ -468,10 +498,7 @@ export function prepareJoin(keyringFile, directory) {
     for (const name of TEMPORAL_CLIENT_FILES) fs.copyFileSync(path.join(path.dirname(file), 'temporal-tls', name), path.join(dir, 'temporal-tls', name), fs.constants.COPYFILE_EXCL);
     for (const name of TEMPORAL_CLIENT_FILES) fs.chmodSync(path.join(dir, 'temporal-tls', name), 0o600);
   }
-  writeJson(path.join(dir, 'installation.json'), config);
-  for (const [name, env] of Object.entries(environmentsFor(config, dir))) writeEnv(path.join(dir, name), env);
-  writeJson(path.join(dir, 'worker.compose.json'), joinComposition(config, dir));
-  writeJson(path.join(dir, 'plan.json'), planFor(config));
+  writeInstallation(dir, config, loadCredentials(parent, path.dirname(file)), readRelease(path.dirname(file)) ?? { sequence: 1, kind: 'install' });
   return config;
 }
 
@@ -485,11 +512,12 @@ export function joinComposition(config, directory) {
     image: config.images.worker, user: '10001:10001', read_only: true, init: true,
     restart: 'unless-stopped', cap_drop: ['ALL'], security_opt: ['no-new-privileges:true'], labels,
     env_file: [{ path: path.join(privateLocation(directory), 'worker.env'), format: 'raw' }],
-    volumes: [`${volume}:/var/lib/zenith`, ...(config.mode === 'disposable' ? TEMPORAL_CLIENT_FILES.map(name => `${path.join(privateLocation(directory), 'temporal-tls', name)}:/run/zenith-temporal/${name}:ro`) : [])], networks: ['installation'],
+    volumes: [`${volume}:/var/lib/zenith`, ...(config.mode === 'disposable' ? TEMPORAL_CLIENT_FILES.map(name => `${path.join(privateLocation(directory), 'temporal-tls', name)}:/run/zenith-temporal/${name}:ro`) : credentialBinds(config, privateLocation(directory))['execution-worker'])],
+    networks: ['installation', ...(config.temporalNetwork ? ['temporal'] : [])],
     tmpfs: ['/tmp:rw,nosuid,size=256m,uid=10001,gid=10001,mode=1770'],
     cpus: 1, mem_limit: '1g', pids_limit: 512, stop_grace_period: '11m',
     healthcheck: { test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:9464/readyz',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval: '15s', timeout: '5s', start_period: '60s', retries: 8 },
-  } }, networks: { installation: { external: true, name: `${config.projectName}_installation` } }, volumes: { [volume]: { labels } } };
+  } }, networks: { installation: { external: true, name: `${config.projectName}_installation` }, ...(config.temporalNetwork ? { temporal: { external: true, name: config.temporalNetwork } } : {}) }, volumes: { [volume]: { labels } } };
 }
 
 /** @param {PreparedInstallation} config */
@@ -503,6 +531,8 @@ export function planFor(config) {
     images: { api: config.images.api, worker: config.images.worker, migration: config.images.migration }, externalSupabaseRequired: true, fullyLocal: false, apiStartupApprovalRequired: true,
     networkValidated: false, productionReady: false,
     pendingAcceptance: ['image-build-and-baked-public-auth', 'supabase-migrations-and-sign-in', 'pooler-and-platform-tls', 'temporal-auth-and-recovery', 'api-browser-and-mcp-live', 'customer-agent-registration-and-real-execution', 'multiworker-concurrency-and-backup-restore'],
+    cloudDispatch: config.environment.ZENITH_CLOUD_DISPATCH ?? 'off', agentAccess: environmentsFor(config, '/')['api.env'].ZENITH_AGENT_CONTROL === '1' ? 'on' : 'off',
+    temporalAuthentication: config.mode === 'disposable' || usesClientCertificate(config) ? 'client-certificate' : 'api-key', githubApp: config.githubApp ? 'configured' : 'not-configured',
     mcpOAuthConfigured: Boolean(config.environment.ZENITH_AGENT_OAUTH_ISSUER),
   };
 }
@@ -517,16 +547,15 @@ export function readPrepared(directory) {
   if (!/^[a-f0-9]{24}$/.test(config.installationId) || config.projectName !== `zenith-${config.installationId}`) refuse('installation-identity');
   validateInput(config, true);
   if (config.mode === 'disposable') assertTemporalTls(dir, config.workerId ? TEMPORAL_CLIENT_FILES : TEMPORAL_TLS_FILES);
-  for (const [name, env] of Object.entries(environmentsFor(config, dir))) {
+  assertCredentials(config, dir);
+  const release = readRelease(dir), recorded = release?.configurationSha256 === hash(JSON.stringify(config)) ? release.renderedSha256 ?? {} : {};
+  for (const [name, expected] of Object.entries(renderedFiles(config, dir))) {
     const file = path.join(dir, name);
+    // Releases before compose.yml was recorded have no copy and run the committed composition.
+    if (name === 'compose.yml' && !release) continue;
     assertPrivate(file);
-    const expected = Object.entries(env).map(([key, value]) => `${key}=${value}`).join('\n') + '\n';
-    if (fs.readFileSync(file, 'utf8') !== expected) refuse('effective-configuration-drift');
-  }
-  if (config.workerId) {
-    const file = path.join(dir, 'worker.compose.json');
-    assertPrivate(file);
-    if (fs.readFileSync(file, 'utf8') !== `${JSON.stringify(joinComposition(config, dir), null, 2)}\n`) refuse('effective-configuration-drift');
+    const content = fs.readFileSync(file, 'utf8');
+    if (content !== expected && hash(content) !== recorded[name]) refuse('effective-configuration-drift');
   }
   const linuxBinds = path.join(dir, LINUX_BINDS_FILE);
   if (fs.existsSync(linuxBinds)) {
@@ -541,46 +570,60 @@ export function composeArgs(config, directory) {
   const linuxBinds = path.join(privateLocation(directory), LINUX_BINDS_FILE);
   const staged = fs.existsSync(linuxBinds) ? ['-f', linuxBinds] : [];
   if (config.workerId) return ['compose', '--project-name', config.projectName, '--env-file', path.join(privateLocation(directory), 'compose.env'), '-f', path.join(privateLocation(directory), 'worker.compose.json'), ...staged];
-  return ['compose', '--project-name', config.projectName, '--env-file', path.join(privateLocation(directory), 'compose.env'), '-f', compose,
-    ...(config.mode === 'disposable' ? ['-f', overlay] : []), ...staged];
+  const dir = privateLocation(directory), recorded = path.join(dir, 'compose.yml');
+  return ['compose', '--project-name', config.projectName, '--env-file', path.join(dir, 'compose.env'), '-f', config.mode === 'production' && fs.existsSync(recorded) ? recorded : compose,
+    ...(config.mode === 'production' && hasBinds(config) ? ['-f', path.join(dir, PRIVATE_BINDS_FILE)] : []), ...(config.mode === 'disposable' ? ['-f', overlay] : []), ...staged];
 }
 
+export const PRIVATE_BINDS_FILE = 'private-binds.compose.json';
+/** @param {PreparedInstallation} config */
+const hasBinds = config => Boolean(Object.keys(credentialDirectories(config)).length || config.temporalNetwork);
+/** Production credential mounts and the optional existing Temporal network, as a Compose override.
+ * @param {PreparedInstallation} config @param {string} dir */
+function privateBinds(config, dir) {
+  const services = Object.fromEntries(Object.entries(credentialBinds(config, dir)).map(([name, volumes]) => [name, { ...(volumes.length ? { volumes } : {}), ...(config.temporalNetwork ? { networks: ['temporal'] } : {}) }]));
+  return { services, ...(config.temporalNetwork ? { networks: { temporal: { external: true, name: config.temporalNetwork } } } : {}) };
+}
 export const LINUX_BINDS_FILE = 'linux-private-binds.compose.json';
-/** Disposable mode on native Linux. Compose bind mounts keep the host owner and mode, so a container
+/** Private binds on native Linux. Compose bind mounts keep the host owner and mode, so a container
  * user other than the operator cannot read a 0600 private file (Docker Desktop maps ownership).
  * The override remaps each private bind target to a 0400 copy owned by its consuming uid; Compose
- * merges service volumes by target path. Empty for production mode and other platforms.
+ * merges service volumes by target path. Empty without private binds and on other platforms.
  * @param {PreparedInstallation} config @param {string} directory */
 export function linuxPrivateBinds(config, directory, platform = process.platform) {
   const dir = privateLocation(directory), stageRoot = path.join(dir, 'staged');
-  if (config.mode !== 'disposable') return { document: { services: {} }, copies: [] };
   /** @type {Record<string, { user?: string, volumes?: unknown[] }>} */
   let services;
   if (config.workerId) services = joinComposition(config, dir).services;
-  else {
+  else if (config.mode === 'production') {
+    const users = { api: '1001:1001', 'execution-worker': '10001:10001', 'temporal-provision': '1001:1001' };
+    services = Object.fromEntries(Object.entries(credentialBinds(config, dir)).map(([name, volumes]) => [name, { user: users[/** @type {keyof typeof users} */ (name)], volumes }]));
+  } else {
     const base = load(fs.readFileSync(compose, 'utf8')), engines = load(fs.readFileSync(overlay, 'utf8'));
     services = Object.fromEntries(Object.entries(engines.services).filter(([, service]) => service.volumes).map(([name, service]) => [name, {
       user: service.user ?? base.services[name]?.user,
       volumes: service.volumes.map(mount => mount.replace('${ZENITH_PRIVATE_DIR:?prepare private configuration}', dir)) }]));
   }
-  const staged = stagedComposition({ services }, { privateRoot: dir, stageRoot, platform });
+  const staged = stagedComposition({ services }, { privateRoot: dir, stageRoot, platform,
+    directories: Object.fromEntries(Object.entries(credentialDirectories(config)).map(([name, files]) => [path.join(dir, name), files])) });
   const document = { services: Object.fromEntries(Object.entries(staged.document.services).flatMap(([name, service]) => {
     const volumes = (service.volumes ?? []).filter(mount => typeof mount === 'string' && mount.startsWith(stageRoot + path.sep));
     return volumes.length ? [[name, { volumes }]] : [];
   })) };
   return { document, copies: staged.copies };
 }
-/** Write the per-uid copies and the Compose override (native Linux, disposable mode only).
+/** Write the per-uid copies and the Compose override (native Linux only).
  * @param {PreparedInstallation} config @param {string} directory */
 export function stageLinuxBinds(config, directory) {
   const { document, copies } = linuxPrivateBinds(config, directory);
-  if (!copies.length) return { schemaVersion: 1, kind: 'linux-private-binds', staged: 0 };
-  const dir = privateLocation(directory), stageRoot = path.join(dir, 'staged');
+  const dir = privateLocation(directory);
+  if (!copies.length) { fs.rmSync(path.join(dir, LINUX_BINDS_FILE), { force: true }); return { schemaVersion: 1, kind: 'linux-private-binds', staged: 0 }; }
+  const stageRoot = path.join(dir, 'staged');
   fs.mkdirSync(stageRoot, { mode: 0o700, recursive: true }); assertPrivate(stageRoot, true);
-  const image = load(fs.readFileSync(overlay, 'utf8')).services.temporal.image;
+  const image = config.mode === 'production' ? config.workerId ? config.images.worker : config.images.api : load(fs.readFileSync(overlay, 'utf8')).services.temporal.image;
   const result = spawnSync('docker', stagingArguments(copies, { stageRoot, image, labels: { 'io.zenith.installation': config.installationId } }), { stdio: 'ignore', timeout: 300_000 });
   if (result.status !== 0) refuse('linux-private-binds');
-  fs.writeFileSync(path.join(dir, LINUX_BINDS_FILE), `${JSON.stringify(document, null, 2)}\n`, { mode: 0o600 });
+  replaceFile(path.join(dir, LINUX_BINDS_FILE), json(document));
   return { schemaVersion: 1, kind: 'linux-private-binds', staged: copies.length };
 }
 /** Compose interpolation must use validated private settings, not shell overrides.

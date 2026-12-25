@@ -1181,3 +1181,6 @@ Follow [GITHUB-ANALYSIS.md](GITHUB-ANALYSIS.md) for App configuration, rollout o
 
 Schema 68 (`api_keys`) is a plain expand: it creates `platform.api_keys` (RLS on; the emitted Supabase SQL gives `service_role` select/insert/update only, never delete) and changes no existing table. It was written as 64 on `fix/api-keys` and renumbered to 68 so it follows PR #74's 64–67; its SQL text and checksum did not change. It is included in the cumulative `0029_platform_core.sql`. Apply it with the same `npm run migrate:platform` run as 64–67; it needs no drain of its own.
 
+## GitHub import records (schema 69)
+
+Schema 69 (`github_import_records`) is a plain expand: four new tables and no change to an existing one. `github_import_reviews` keeps what static inspection found at the exact commit a service will build, `github_import_acknowledgements` who accepted its unknowns, `github_binding_checks` when a repository connection was last confirmed with GitHub, and `github_install_requests` that an organization owner still has to approve the GitHub App. The current cumulative Supabase file is `0037_platform_core.sql`; `0029_platform_core.sql` stays as published. Apply it before rolling out this release; the importer refuses to run on an older schema.

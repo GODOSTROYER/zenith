@@ -50,7 +50,8 @@ describe("service catalog and typed boundaries", () => {
    const s:Service={id:"s",name:"api",kind:"web",port:4321,size:"small",replicas:1,env:[],ownership:"managed",source:{type:"git",repo:"org/api",ref:"main",dockerfile:"web/Dockerfile",contextDir:"web"}};
    const d=serviceConfigDraft(s);
    expect(serviceConfigInput(s,d)).toEqual({serviceId:"s"});
-   const update=serviceConfigInput(s,{...d,ref:"release"});
-   expect(sourceResetWarning(s,update)).toBeTruthy();
+   // Another branch keeps the recipe (system.updateService); another repository can't.
+   expect(sourceResetWarning(s,serviceConfigInput(s,{...d,ref:"release"}))).toBeUndefined();
+   expect(sourceResetWarning(s,serviceConfigInput(s,{...d,repo:"org/other"}))).toContain("web/Dockerfile");
  });
 });

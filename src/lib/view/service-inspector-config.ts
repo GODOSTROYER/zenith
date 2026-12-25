@@ -9,12 +9,12 @@
  *   issues     why Done cannot plan what is on screen, one sentence each
  *   sections   which parts of the tab a node shows
  *
- * Known backend quirk: `system.updateService` rebuilds a git source from
- * `repo` + `ref` only, so `dockerfile`, `contextDir` and `contextDigest` are
- * dropped whenever the repository or branch changes. The input cannot carry
- * them; `sourceResetWarning` says so before Done.
+ * `system.updateService` keeps `dockerfile` and `contextDir` when only the
+ * branch changes, and drops them with the repository they belong to;
+ * `sourceResetWarning` says so before Done.
  */
 import type { Resource, Service } from "@/lib/domain/types";
+import { repositoryIdentity } from "./github-build-draft";
 import { checkHealthPathDraft } from "./service-flows-health";
 
 /* ------------------------------- service ---------------------------------- */
@@ -145,17 +145,16 @@ export function issueFor(issues: readonly ConfigIssue[], field: ConfigIssue["fie
 }
 
 /**
- * The quirk, in the user's words: what a repository or branch change will
- * reset. Undefined when nothing would be lost.
+ * What changing the repository will drop, in the user's words. Undefined when
+ * nothing would be lost: another branch keeps the Dockerfile and build folder.
  */
 export function sourceResetWarning(s: Service, input: Record<string, unknown>): string | undefined {
-  if (s.source.type !== "git" || input.repo === undefined) return undefined;
+  if (s.source.type !== "git" || typeof input.repo !== "string" || repositoryIdentity(input.repo) === repositoryIdentity(s.source.repo)) return undefined;
   const lost: string[] = [];
   if (s.source.dockerfile) lost.push(`the Dockerfile path (${s.source.dockerfile})`);
   if (s.source.contextDir) lost.push(`the build folder (${s.source.contextDir})`);
-  if (!lost.length && !s.source.contextDigest) return undefined;
-  if (!lost.length) return "Changing the repository or branch clears the inspected build details. Zenith inspects the source again on the next deploy.";
-  return `Changing the repository or branch resets ${lost.join(" and ")} to the default. Zenith can't keep ${lost.length > 1 ? "them" : "it"} through this edit yet.`;
+  if (!lost.length) return undefined;
+  return `Changing the repository drops ${lost.join(" and ")}. Import the new repository from GitHub instead.`;
 }
 
 export interface ServiceConfigSections {

@@ -185,7 +185,7 @@ function ClearHead(props: IncidentCardProps) {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <StatusBadge variant="pill" tone={state.clear ? "ok" : "neutral"}>
+        <StatusBadge variant="pill" tone={state.clear ? "ok" : "idle"}>
           {state.label}
         </StatusBadge>
       </div>

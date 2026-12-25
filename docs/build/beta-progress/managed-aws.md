@@ -37,7 +37,7 @@ network rules, endpoint policies and the resolver firewall hold from inside a ta
 4. **isolation, `src/lib/execution/build-isolation.ts`:** add a provider key for `MANAGED_AWS_BUILD_PROFILE` (`src/lib/managed-aws/build/launch.ts`); admission rejects its attestation until then.
 5. **logs:** read managed environments with `op.step("logs.read", …)` and `target.names.appLogGroup`.
 6. **UI (`create-form.tsx`, `step-provider.tsx`, `connection-admin.tsx`, `cloud-accounts-screen.tsx`):** keep "Coming soon" unless a server component passes `managedAwsAvailability() === "available"`. No surface was changed here, so all still show "Coming soon".
-7. **Orchestrator, migration number:** 69 collides with aws-connect's 69; the registry needs contiguous numbers. Renumber one, then run `npx tsx scripts/platform/emit-sql.ts`. Supabase `0038` is unused.
+7. **Orchestrator, migration number:** 69 collides with aws-connect's 69; the registry needs contiguous numbers. Renumber one, then run `npx tsx scripts/platform/emit-sql.ts`. Supabase `0038` is unused. Then add the final row and a note to the migration table in `docs/platform/operations/DEPLOYING.md`; `tests/docs/operator-docs.test.ts` fails until it is there. The migration is a plain expand: two new tables, no change to an existing one.
 8. **Orchestrator:** run `node scripts/ops/env-inventory.mjs --write`; `tests/ops/env-inventory.test.ts` fails until the six new names are listed.
 9. **Orchestrator, worker schedule:** call `sweepBuildTasks` for environments with a build in the last hour.
 

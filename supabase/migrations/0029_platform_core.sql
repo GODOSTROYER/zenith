@@ -5678,12 +5678,12 @@ create table if not exists platform.managed_aws_hosts (
   foreign key (workspace_id, environment_id) references platform.managed_aws_bindings (workspace_id, environment_id),
   check ((state = 'released') = (released_at is not null))
 );
-create unique index if not exists managed_aws_hosts_one_per_environment on platform.managed_aws_hosts (environment_id) where state = 'claimed';
+create unique index if not exists managed_aws_hosts_one_per_environment on platform.managed_aws_hosts (workspace_id, environment_id) where state = 'claimed';
 alter table platform.managed_aws_bindings enable row level security;
 alter table platform.managed_aws_hosts enable row level security;
 
 insert into platform.schema_migrations (version, name, checksum)
-values (69, 'managed_aws', 'f6e3132a12e2b0cc16e1a16a17b6227f3be19773c0f8816b8fe6c4d4b2e164bd')
+values (69, 'managed_aws', '30e311dcc3334830a4e2fea7273667c592f38a2afa91b9dd5e582930eaa78cbf')
 on conflict (version) do nothing;
 
 -- ============================ hardening (Supabase roles) ============================

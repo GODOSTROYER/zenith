@@ -1,5 +1,7 @@
 # Guided AWS: release evidence and rollback
 
+Written against branch `claude/beta-evidence`, guide input at `2c16e5c27d117888236ab627e6daa439f2a22c84`. Source documentation only; deployment and recovery acceptance remain separately recorded.
+
 What Zenith records about a release, what it needs before it calls a revision live, and when it goes back to an earlier
 one. Everything here is proven with mocked AWS clients and a local TLS server. No live AWS run has been made; the last
 section lists what only that can show.

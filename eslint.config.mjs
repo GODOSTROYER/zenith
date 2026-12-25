@@ -2,7 +2,7 @@ import { relative, resolve } from "path";
 import { createRequire } from "node:module";
 import { statSync } from "node:fs";
 
-// Next 16.5.1 uses only globSync(string, { onlyDirectories: true }) from
+// Next 16.5.3 uses only globSync(string, { onlyDirectories: true }) from
 // fast-glob, in get-root-dirs. Its scoped npm alias removes the unpatched
 // micromatch/braces chain. Adapt that call before the Next flat configs load
 // the unchanged rules: retain literal roots, include directory symlinks and

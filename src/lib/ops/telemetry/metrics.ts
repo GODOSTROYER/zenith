@@ -1,7 +1,7 @@
 /**
  * A small, dependency-free metrics registry that speaks both wire formats the
  * observability stack needs (PROD-OPS-02): Prometheus text exposition and
- * OpenTelemetry OTLP/HTTP JSON. No `@opentelemetry/*` package is installed, so
+ * OpenTelemetry OTLP/HTTP JSON. It uses no `@opentelemetry/*` package, so
  * the data model here is the OTel one (cumulative sums, gauges, explicit-bucket
  * histograms with the same attribute names) and `otlp.ts` serializes it.
  *

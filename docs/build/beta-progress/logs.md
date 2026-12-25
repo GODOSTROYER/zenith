@@ -13,9 +13,9 @@
    Not yet, refused, throttled, revoked, not recorded and failed are separate states, each with a next step. Lines carry the
    revision that was live when they were written. Screens and routes: `/api/environments/:id/dashboard-observability`,
    `/api/logs/:envId/:serviceId`, `/api/health/:envId`.
-3. **Build logs (in progress).** `src/lib/observability/build-logs.ts` copies the recorded CodeBuild run's stream into the
-   deployment journal, with the position stored on every line. Server side and its tests are written; the client hook, docs and
-   browser checks are next. The typecheck of items 2 to 4 has not finished locally.
+3. **Build logs.** `src/lib/observability/build-logs.ts` copies the recorded CodeBuild run's stream into the deployment journal,
+   with the position stored on every line. `GET /api/deployments/:id/logs` and the deployment event stream bring it up to date;
+   `refreshBuildLogs(scope)` does the same for any other caller and never throws. Limits: `docs/beta-deployment-journal.md`.
 4. **Metrics.** CPU, memory, request rate, p95 latency and error rate from CloudWatch, or a reason. A gap is a gap, not zero.
 
 ## Changed outside the ownership table (no other stream owns these)
@@ -27,6 +27,16 @@
 
 ## Requests
 
+- **Deploys screens**, `src/components/deploy/run/deployment-log-panel.tsx`: replace the `useJson` call with
+  `const { snapshot, lines, note, error, loading, refresh, loadOlder } = useDeploymentLog(deploymentId, view)` from
+  `@/lib/client/project-views-deployment-log`, pass `lines` to `LogViewer` without `maxLines={DEPLOYMENT_LOG_LIMIT}`, show a
+  "Load older lines" button when `loadOlder` is set, and replace the fixed sentence "Full provider build output … aren't
+  collected in this view" (no longer true for CodeBuild) with `{note}`.
+- **Deploys screens**, `src/components/deploy/success-panel.tsx`: `/api/health/:envId` now has `unavailable` and leaves out
+  `latencyMs` when it was not measured. Line 25: `latencyMs?: number`. Line 212: replace `` · ${h.latencyMs}ms `` with
+  `` ${h.latencyMs === undefined ? "" : ` · ${h.latencyMs}ms`} ``. Show `health.unavailable.message` when it is set.
+- **Workflow owners** (optional), the build wait in `src/lib/execution/images.ts`: call `refreshBuildLogs` between polls. Without it
+  output is copied when someone opens the deployment, which works for as long as CloudWatch keeps the log (30 days).
 - **aws-connect**, `src/lib/credentials/aws/session-policy.ts`, `logGroupPrefixes`: add `` `/zenith/${name}-` `` to the returned
   list. The compiler names groups `/zenith/zenith-<env>-<service>`; the list has only `/zenith/<env>/`. My reads pass their own
   exact-group policy, so only the agent and MCP log tools need this.
@@ -38,9 +48,18 @@
 - `tests/api/live-signals.test.ts`: the real routes over PGlite with mocked CloudWatch, ECS and load balancer clients: scoping,
   every state, paging, caps, caching per person, and a denial per route for another workspace.
 - `tests/observability/log-text.test.ts`: redaction, including secrets split across events, terminal escapes and key blocks.
-  Redaction lowers the chance that a printed secret is shown again; it is not a guarantee.
+- `tests/observability/build-log-text.test.ts`, `tests/api/build-logs.test.ts`, `tests/db/build-log-journal.test.ts`: a restart
+  after any line, collectors racing, secrets split at every position, head and tail limits, every state, workspace denial.
+- `tests/client/deployment-log-hook.test.tsx`: the hook for Deploys screens.
+- Redaction lowers the chance that a printed secret is shown again; it is not a guarantee.
 
 ## Only a live run can prove
 
-That the observe role and the derived session policies allow these exact reads, real ECS and CloudWatch response shapes and
+That CodeBuild names the stream after the build's UUID in `/aws/codebuild/<project>` and ends lines as documented, that the
+observe role and the derived session policies allow these exact reads, real ECS and CloudWatch response shapes and
 delays, and account quotas.
+
+## Known limits
+
+- Alert rules do not evaluate real AWS health yet. They say "not checked".
+- Only CodeBuild output is collected.

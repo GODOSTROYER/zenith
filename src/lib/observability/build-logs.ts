@@ -203,18 +203,13 @@ export function refreshBuildLogs(req: BuildLogRequest): Promise<ProviderOutput> 
   const key = JSON.stringify([req.workspaceId, req.principal.kind, req.principal.id, req.environment.id, req.environment.connectionId, req.deployment.id]);
   const hit = passes.get(key);
   if (hit && (hit.final || hit.until > Date.now())) return hit.value;
-  const entry: Running = { until: Infinity, value: (async (): Promise<ProviderOutput> => {
-    let answer: ProviderOutput;
-    try { answer = await collectBuildLogs(await liveDeps(), req); }
-    catch (error) {
-      const code = codeOf(error);
-      // A server without the platform store never launched a provider build.
-      answer = code === "platform_unavailable" ? { state: "not-collected" } : { state: "unavailable", reason: signalUnavailable("build", code, PROVIDER) };
-    }
-    entry.until = Date.now() + AGAIN_MS;
-    entry.final = answer.state === "collected";
-    return answer;
-  })() };
+  const value = liveDeps().then((deps) => collectBuildLogs(deps, req)).catch((error: unknown): ProviderOutput => {
+    const code = codeOf(error);
+    // A server without the platform store never launched a provider build.
+    return code === "platform_unavailable" ? { state: "not-collected" } : { state: "unavailable", reason: signalUnavailable("build", code, PROVIDER) };
+  });
+  const entry: Running = { until: Infinity, value };
+  void value.then((answer) => { entry.until = Date.now() + AGAIN_MS; entry.final = answer.state === "collected"; });
   for (const k of passes.keys()) { if (passes.size < PASSES_MAX) break; passes.delete(k); }
   passes.set(key, entry);
   return entry.value;

@@ -1,9 +1,17 @@
 import { digest } from "@/lib/controlplane/digest";
-import { q } from "@/lib/db/store";
+import { isPostgres, q } from "@/lib/db/store";
 import type { ActionContext, ActionResult } from "@/lib/actions/core";
 import type { Environment, Project } from "@/lib/domain/types";
 
 export const staleReview = "The draft, serving revision, or deployment target changed after review. Refresh and review the current plan before deploying.";
+
+/**
+ * The environment's most recent deployment, on the shared store only. A review
+ * token names one reservation for ever, so once that deployment has ended the
+ * next review of the same draft must get a token of its own. The local store
+ * keeps its receipt per draft and has an explicit retry instead.
+ */
+const latestDeployment = (env: Environment) => isPostgres() ? { latest: q.deploymentsOf(env.id)[0]?.id ?? null } : {};
 
 /** Compare the same snapshot before/after async planning and at the write boundary. No credentials or raw manifests leave the server. */
 export function reviewToken(project: Project, env: Environment, draftDigest = digest(project.workingManifest)): string {
@@ -16,7 +24,14 @@ export function reviewToken(project: Project, env: Environment, draftDigest = di
       id: c.id, workspace: c.workspaceId, provider: c.provider, region: c.region, status: c.status,
       platform: c.platformConnectionId, revokedAt: c.revokedAt,
     } : { id: env.connectionId },
+    ...latestDeployment(env),
   });
+}
+
+/** One rollback per target revision and state of the environment, so a second click is the same request. */
+export function rollbackToken(project: Project, env: Environment, revisionId: string): string {
+  return digest({ v: 1, kind: "rollback", workspace: project.workspaceId, project: project.id, environment: env.id,
+    from: env.deployedRevisionId ?? null, to: revisionId, ...latestDeployment(env) });
 }
 
 /** A deterministic reservation belongs to the review, not a tab, click or server process. */

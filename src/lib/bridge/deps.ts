@@ -6,6 +6,7 @@
  * integration follow-up; this does not claim live session re-verification.
  */
 import type { ActionContext } from "@/lib/actions/core";
+import type { DeploymentReservation } from "@/lib/beta/profile";
 import type { Broker } from "@/lib/capabilities/platform";
 import type { BrowserSessionProof } from "@/lib/capabilities/types";
 import type { Sql } from "@/lib/controlplane/types";
@@ -15,7 +16,8 @@ import type { DestroyWorkflowInput } from "@/lib/workflows/definitions/destroy";
 import { executionPlaneReadiness, type ExecutionReadiness } from "@/lib/bridge/readiness";
 
 export interface WorkflowGateway {
-  startDeploy(input: DeployWorkflowInput): Promise<unknown>;
+  /** `reservation` proves the durable reservation of a reviewed deployment; the private beta starts nothing without it. */
+  startDeploy(input: DeployWorkflowInput, reservation?: DeploymentReservation): Promise<unknown>;
   startDestroy?(input: DestroyWorkflowInput): Promise<unknown>;
   /** `workspaceId` selects the durable intent path; without it only the legacy direct signal is possible. */
   signalApproval(operationId: string, workspaceId?: string): Promise<{ delivered: true } | { delivered: false; reason: "not_found" | "pending" }>;
@@ -46,7 +48,7 @@ export interface BridgeDeps {
 const defaults: BridgeDeps = {
   broker: async () => (await import("@/lib/capabilities/platform")).platformBroker(),
   workflows: {
-    startDeploy: async (input) => (await import("./workflow-start")).startDeploymentWorkflow(input),
+    startDeploy: async (input, reservation) => (await import("./workflow-start")).startDeploymentWorkflow(input, reservation),
     startDestroy: async (input) => (await import("./workflow-start")).startDestroyWorkflow(input),
     // Durable first: the intent commits before any Temporal call, so a crash or outage cannot lose the request.
     signalApproval: async (id, workspaceId) => {

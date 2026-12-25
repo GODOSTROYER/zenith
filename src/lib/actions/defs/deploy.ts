@@ -771,7 +771,9 @@ defineAction<RollbackInput>({
         "Rollback runs as a normal deployment, with its own steps and logs.",
         env.policies.approvalRequired
           ? `${env.name} requires approval, and a rollback is a deployment: it will wait at "awaiting approval" until an admin approves it.`
-          : `${env.name} applies without an approval step, so this starts immediately.`,
+          : reservesDeployments(env) && heldNotice()
+            ? `${env.name} applies without an approval step.`
+            : `${env.name} applies without an approval step, so this starts immediately.`,
       ],
       costDeltaUsd: cs.totalCostDeltaUsd,
       risk: "high",

@@ -63,7 +63,6 @@ const active = async (env = "fixture-env") => (await db`select active_deployment
 const state = async () => (await db`select state, outcome, reason from public.reviewed_deployment_outbox order by created_at`).map(r => ({ ...r }));
 /** The lease lapses, as it does after the process holding it is killed. */
 const holderDies = () => db`update public.reviewed_deployment_outbox set lease_until = clock_timestamp() - interval '1 second' where lease_until is not null`;
-const due = () => db`update public.reviewed_deployment_outbox set next_attempt_at = clock_timestamp()`;
 const count = async () => (await db`select count(*)::int as total from public.reviewed_deployment_outbox`)[0].total;
 async function fixture() {
   await db.unsafe(`update public.reviewed_deployment_limits set max_workspaces=3, max_running_environments=5, max_running_environments_per_workspace=2,

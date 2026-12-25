@@ -1,0 +1,415 @@
+/**
+ * A reviewed Deploy click on the shared store, end to end in one process: the real
+ * actions, the real migrations and a real broker over SQL (PGlite). The workflow
+ * gateway and the start evidence are fakes, so "started" here never means Temporal.
+ * Real PostgreSQL, PostgREST, Temporal and killed processes: reviewed-dispatch.live.test.ts.
+ */
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ActionContext, ActionResult } from "@/lib/actions/core";
+import type { DeployWorkflowInput } from "@/lib/workflows/types";
+import { tempDataDir } from "../_support/data-dir";
+import { productSqlClient } from "../_support/product-sql-client";
+
+tempDataDir("zenith-reviewed-dispatch-");
+vi.stubEnv("ZENITH_STORE", "postgres");
+/** Manifests, for the blocking read. There is no server here; the event read only hints at a number the insert corrects. */
+const stored: Record<string, unknown>[] = [];
+vi.mock("@/lib/db/pg/sync-rest", async (original) => ({ ...(await original<typeof import("@/lib/db/pg/sync-rest")>()), restSync: (call: { table: string; path: string }) => ({ rows: call.table === "revision_manifests" ? stored.filter((row) => call.path.includes(String(row.revision_id))) : [] }) }));
+const { runAction } = await import("@/lib/actions/core");
+await import("@/lib/actions/defs");
+const { loadSnapshot, resetPgClient } = await import("@/lib/db/postgres-store");
+const { runWithSnapshot } = await import("@/lib/db/request-snapshot");
+const { db, flushPendingAsync, q } = await import("@/lib/db/store");
+const { setBridgeDepsForTests } = await import("@/lib/bridge/deps");
+const { runReviewedDispatch, setReviewedDispatchDepsForTests } = await import("@/lib/bridge/reviewed-dispatch");
+const { deliverPlanApproval } = await import("@/lib/bridge/lifecycle");
+const { repairUnboundDeployments } = await import("@/lib/bridge/deploy");
+const { deploymentReservation, readReviewedDeployments } = await import("@/lib/db/pg/reviewed-deployment");
+const { reviewToken } = await import("@/lib/actions/defs/reviewed-deploy");
+const { createBroker, setPlatformBrokerForTests } = await import("@/lib/capabilities/platform");
+const { productRoleResolver, productScopeResolver } = await import("@/lib/capabilities/product-adapters");
+const { allowDecision, closeSharedPgliteAfterAll, makeHarness, requireApproval, scriptedEngine } = await import("../capabilities/support");
+closeSharedPgliteAfterAll();
+
+const sqlFile = (file: string) => readFileSync(new URL(`../../supabase/migrations/${file}`, import.meta.url), "utf8");
+let pg: PGlite;
+let h: Awaited<ReturnType<typeof makeHarness>>;
+let ws: string;
+let evidence: "never_sent" | "unconfirmed" | "acknowledged";
+const client = productSqlClient(async (text, params) => (await pg.query<Record<string, unknown>>(text, params)).rows);
+const gateway = {
+  startDeploy: vi.fn<(input: DeployWorkflowInput, reservation?: unknown) => Promise<unknown>>(),
+  signalApproval: vi.fn(async () => ({ delivered: true as const })),
+  cancelOperation: vi.fn(async () => ({ delivered: true as const })),
+};
+const projectId = "portfolio", environmentId = "beta";
+const actor = (id: string): ActionContext => ({ workspaceId: ws, projectId, environmentId, actor: { type: "user", id, name: id } });
+/** One request: its own snapshot, then the write-back every mutating route awaits. */
+const request = async <T>(id: string, body: () => Promise<T>): Promise<T> =>
+  runWithSnapshot(await loadSnapshot(client, { id, email: "" }), async () => { const out = await body(); await flushPendingAsync(); return out; });
+const act = (action: string, input: unknown = {}, id = "editor"): Promise<ActionResult> =>
+  request(id, async () => (await runAction(action, actor(id), input, { mode: "execute" })).result!);
+const tokenNow = () => request("editor", async () => reviewToken(q.project(projectId)!, q.environment(environmentId)!));
+const click = async (token?: string) => act("deploy.apply", { reviewedToken: token ?? (await tokenNow()) });
+const rows = async <T = Record<string, unknown>>(text: string, params: unknown[] = []) => (await pg.query<T>(text, params)).rows;
+const reservations = async () => (await readReviewedDeployments({ workspaceId: ws })).reservations;
+const only = async () => { const all = await reservations(); expect(all).toHaveLength(1); return all[0]; };
+const environment = async () => (await rows<{ active_deployment_id: string | null; deployed_revision_id: string | null }>("select active_deployment_id, deployed_revision_id from public.environments where id=$1", [environmentId]))[0];
+const deployment = async (id: string) => (await rows<{ status: string; data: Record<string, unknown> }>("select status, data from public.deployments where id=$1", [id]))[0];
+const operations = async () => (await h.store.listOperations(ws)).items;
+const lapse = () => pg.exec("update public.reviewed_deployment_outbox set lease_until = clock_timestamp() - interval '1 second' where lease_until is not null; update public.reviewed_deployment_outbox set next_attempt_at = clock_timestamp()");
+/** The product row of the worker's own final write, as the execution worker projects it. */
+const workerFinishes = async (operationId: string, outcome: "succeeded" | "failed") => {
+  await h.broker.completeExecution({ workspaceId: ws, operationId, outcome });
+};
+const aged = (operationId: string) => h.db!.query("update platform.operations set finished_at = clock_timestamp() - interval '5 minutes' where id = $1", [operationId]);
+/** Run a pass that stops for ever at `point`, as a killed process does. Resolves once it got there. */
+async function stopsAt(arm: (reached: () => Promise<never>) => void, body: () => Promise<unknown> = () => runReviewedDispatch()): Promise<void> {
+  const arrived = Promise.withResolvers<void>();
+  arm(() => { arrived.resolve(); return new Promise<never>(() => undefined); });
+  void body();
+  await arrived.promise;
+}
+
+beforeAll(async () => {
+  pg = new PGlite();
+  await pg.exec("create role service_role nologin; create role anon nologin; create role authenticated nologin;");
+  for (const file of ["0001_system_of_record.sql", "0027_product_flush_atomic.sql", "0032_reviewed_deployment_outbox.sql", "0034_reviewed_deployment_lifecycle.sql"]) await pg.exec(sqlFile(file));
+});
+afterAll(async () => { resetPgClient(); await pg.close(); vi.unstubAllEnvs(); });
+
+let count = 0;
+beforeEach(async () => {
+  vi.stubEnv("ZENITH_BETA_PROFILE", "aws-private");
+  vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://product.invalid");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture");
+  vi.stubGlobal("fetch", async () => new Response("[]", { status: 200 })); // the audit log only
+  resetPgClient(client);
+  ws = `ws-${++count}-${Date.now()}`;
+  evidence = "acknowledged";
+  gateway.startDeploy.mockReset().mockResolvedValue({ started: true });
+  gateway.cancelOperation.mockClear();
+  h = await makeHarness({ kind: "pglite", engine: scriptedEngine("reviewed-v1", () => allowDecision()) });
+  h.broker = createBroker({ ...h.deps, scopes: productScopeResolver(), roles: productRoleResolver() });
+  setPlatformBrokerForTests(h.broker);
+  setBridgeDepsForTests({
+    workflows: gateway, readiness: async () => ({ provider: "aws", ready: true, checks: [], checkedAt: new Date().toISOString() }),
+    platformConnection: async () => ({ status: "verified" as const }),
+    browserSession: async (c) => ({ method: "browser_session", subject: c.actor.id, verifiedAtMs: Date.now() }),
+  });
+  setReviewedDispatchDepsForTests({
+    findOperation: async (workspaceId, key) => (await h.db!.query<{ id: string }>("select id from platform.operations where workspace_id=$1 and idempotency_key=$2", [workspaceId, key]))[0]?.id,
+    startEvidence: async () => ({ state: evidence }),
+  });
+  const manifest = { version: 1, services: [{ id: "web", name: "web", kind: "web", source: { type: "image", image: "example.local/web:1" }, size: "small", replicas: 1, port: 3000, ownership: "managed", env: [] }], resources: [], routes: [], bindings: [] };
+  await pg.exec(`truncate public.workspaces, public.members, public.connections, public.projects, public.environments, public.revisions, public.revision_manifests,
+    public.deployments, public.deployment_events, public.reviewed_deployment_outbox, public.workspace_versions cascade;
+    update public.reviewed_deployment_limits set max_builds=1, max_running_environments=5, max_active_deployments=5;`);
+  await rows("insert into public.workspaces (id, workspace_id, slug, name) values ($1,$1,'demo','Demo')", [ws]);
+  for (const [id, role] of [["editor", "editor"], ["admin", "admin"], ["viewer", "viewer"]]) await rows("insert into public.members (id, workspace_id, email, role, data) values ($1,$2,$3,$4,$5)", [id, ws, `${id}@example.test`, role, JSON.stringify({ name: id })]);
+  await rows("insert into public.connections (id, workspace_id, provider, status, data) values ('linked-aws',$1,'aws','healthy',$2)", [ws, JSON.stringify({ platformConnectionId: "platform-link", label: "AWS", region: "us-east-1", grantedPermissions: [] })]);
+  await rows("insert into public.projects (id, workspace_id, slug, name, data) values ($1,$2,'portfolio','Portfolio',$3)", [projectId, ws, JSON.stringify({ workingManifest: manifest, origin: { type: "blank" } })]);
+  await rows("insert into public.environments (id, workspace_id, project_id, class, connection_id, data) values ($1,$2,$3,'staging','linked-aws',$4)", [environmentId, ws, projectId,
+    JSON.stringify({ name: "Beta", managementMode: "zenith_managed", policies: { approvalRequired: false, allowStatefulDeletion: false }, region: "us-east-1", baseDomain: "example.test" })]);
+});
+afterEach(() => { setBridgeDepsForTests(null); setReviewedDispatchDepsForTests(null); setPlatformBrokerForTests(null); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+const requireProductApproval = () => pg.exec(`update public.environments set data = jsonb_set(data, '{policies,approvalRequired}', 'true')`);
+
+describe("one reviewed click", () => {
+  it("reserves, starts once with its reservation, and frees the environment when the operation ends", async () => {
+    const token = await tokenNow();
+    const result = await click(token);
+    expect(result).toMatchObject({ ok: true, summary: "Deploying revision 1 to Beta.", data: { status: "dispatched", revisionNumber: 1 } });
+    const row = await only();
+    expect(row).toMatchObject({ state: "dispatched", requestedBy: "editor", operationId: expect.any(String) });
+    expect(gateway.startDeploy).toHaveBeenCalledExactlyOnceWith(
+      { operationId: row.operationId, workspaceId: ws, projectId, environmentId, revisionId: row.revisionId, deploymentId: row.deploymentId, connectionId: "linked-aws", preApproved: true, build: false },
+      { workspaceId: ws, projectId, environmentId, deploymentId: row.deploymentId, revisionId: row.revisionId });
+    const record = await deployment(row.deploymentId);
+    expect(record.data).toMatchObject({ operationId: row.operationId, workflowStartedAt: expect.any(String), changeSummary: "2 added" });
+    expect(record.data).not.toHaveProperty("guidedReviewHeld");
+
+    // The same click again, from a page that never got the answer.
+    expect(await click(token)).toMatchObject({ ok: true, data: { deploymentId: row.deploymentId, resumed: true } });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+    expect(await operations()).toHaveLength(1);
+
+    await workerFinishes(row.operationId!, "succeeded");
+    await lapse(); await runReviewedDispatch();
+    expect((await only()).state).toBe("dispatched"); // the worker still has time to write its own record
+    await aged(row.operationId!); await lapse();
+    expect(await runReviewedDispatch()).toMatchObject({ settled: 1 });
+    expect(await only()).toMatchObject({ state: "settled", outcome: "succeeded", reason: "operation_succeeded" });
+    expect(await environment()).toEqual({ active_deployment_id: null, deployed_revision_id: row.revisionId });
+    expect((await deployment(row.deploymentId)).status).toBe("succeeded");
+    expect(await tokenNow()).not.toBe(token);
+  });
+
+  it("two people racing one draft get one reservation and one start", async () => {
+    const token = await tokenNow();
+    const results = await Promise.all([click(token), click(token), act("deploy.apply", { reviewedToken: token }, "admin")]);
+    expect(results.filter((r) => r.ok).length).toBeGreaterThanOrEqual(1);
+    await lapse(); await runReviewedDispatch();
+    expect((await only()).state).toBe("dispatched");
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a reservation on hold while cloud dispatch is off, says so, and lets it be cancelled", async () => {
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off");
+    const plan = await request("editor", async () => (await runAction("deploy.plan", actor("editor"), {}, { mode: "plan" })).plan!);
+    expect(plan.blocked).toBeUndefined();
+    expect(plan.warnings.join(" ")).toMatch(/on hold.*nothing starts/i);
+    const held = await click(plan.reviewedDeployment!.token);
+    expect(held).toMatchObject({ ok: true, data: { status: "held" } });
+    expect(held.summary).toMatch(/on hold. Nothing has started/);
+    const row = await only();
+    expect(await runReviewedDispatch()).toMatchObject({ claimed: 0 });
+    expect(await operations()).toHaveLength(0);
+    expect((await deployment(row.deploymentId)).data.guidedReviewHeld).toBe(true);
+
+    expect((await act("deploy.cancel", { deploymentId: row.deploymentId }, "viewer")).ok).toBe(false);
+    expect(await act("deploy.cancel", { deploymentId: row.deploymentId })).toMatchObject({ ok: true, data: { status: "cancelled" } });
+    expect(await environment()).toEqual({ active_deployment_id: null, deployed_revision_id: null });
+    expect((await deployment(row.deploymentId)).status).toBe("cancelled");
+
+    // The same draft can be reviewed and deployed again, as a new deployment.
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+    expect(await click()).toMatchObject({ ok: true, data: { status: "dispatched", revisionNumber: 2 } });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts a held reservation once dispatch is turned on, without another click", async () => {
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off");
+    await click();
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+    expect(await runReviewedDispatch()).toMatchObject({ claimed: 1, dispatched: 1 });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an exhausted quota or a stale review without writing anything", async () => {
+    await pg.exec("update public.reviewed_deployment_limits set max_running_environments=0");
+    const before = await rows("select (select count(*)::int from public.revisions) r, (select count(*)::int from public.deployments) d, (select version::int from public.environments) v");
+    expect(await click()).toMatchObject({ ok: false, error: expect.stringMatching(/up to 0 environment/) });
+    await pg.exec("update public.reviewed_deployment_limits set max_running_environments=5");
+    const token = await tokenNow();
+    await pg.exec(`update public.projects set version=version+1, data=jsonb_set(data,'{workingManifest,services,0,port}','8080')`);
+    expect(await click(token)).toMatchObject({ ok: false, error: expect.stringMatching(/changed after review/) });
+    expect(await rows("select (select count(*)::int from public.revisions) r, (select count(*)::int from public.deployments) d, (select version::int from public.environments) v")).toEqual(before);
+    expect(await reservations()).toHaveLength(0);
+  });
+});
+
+describe("approval", () => {
+  it("waits for the environment's approval, then starts from the approval click", async () => {
+    await requireProductApproval();
+    const parked = await click();
+    expect(parked).toMatchObject({ ok: true, data: { status: "awaiting_approval" } });
+    const row = await only();
+    expect(await deployment(row.deploymentId)).toMatchObject({ status: "awaiting_approval" });
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
+    expect((await act("deploy.approve", { deploymentId: row.deploymentId })).ok).toBe(false); // an editor is not an admin
+    expect(await act("deploy.approve", { deploymentId: row.deploymentId }, "admin")).toMatchObject({ ok: true, data: { status: "dispatched" } });
+    expect(await only()).toMatchObject({ state: "dispatched", approvedBy: "admin" });
+    expect((await deployment(row.deploymentId)).status).toBe("planning");
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts a deployment that was approved on the platform page", async () => {
+    h.setEngine(scriptedEngine("reviewed-v1", () => requireApproval(1, "admin")));
+    await click();
+    const row = await only();
+    const op = (await h.store.getOperation(ws, row.operationId!))!;
+    const approver = { kind: "user" as const, id: "admin", name: "admin" };
+    const delivered = await request("admin", async () => {
+      const outcome = await h.broker.approve({ workspaceId: ws, operationId: op.id, proposalDigest: op.proposalDigest, approver, session: { method: "browser_session", subject: "admin", verifiedAtMs: Date.now() } });
+      return deliverPlanApproval(outcome.operation, approver);
+    });
+    expect(delivered).toEqual({ delivered: true });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the environment when an approver rejects the operation", async () => {
+    h.setEngine(scriptedEngine("reviewed-v1", () => requireApproval(1, "admin")));
+    await click();
+    const row = await only();
+    const op = (await h.store.getOperation(ws, row.operationId!))!;
+    await request("admin", () => h.broker.reject({ workspaceId: ws, operationId: op.id, proposalDigest: op.proposalDigest, approver: { kind: "user", id: "admin", name: "admin" }, session: { method: "browser_session", subject: "admin", verifiedAtMs: Date.now() } }));
+    await lapse(); await runReviewedDispatch();
+    expect(await only()).toMatchObject({ state: "released", reason: "operation_rejected" });
+    expect((await environment()).active_deployment_id).toBeNull();
+  });
+});
+
+describe("a process that stops", () => {
+  it("before the claim: the next pass starts the reservation", async () => {
+    const { holdReviewedAwsDeployment } = await import("@/lib/db/pg/reviewed-deployment");
+    const token = await tokenNow();
+    await request("editor", () => holdReviewedAwsDeployment(actor("editor"), token, 0));
+    expect(await runReviewedDispatch()).toMatchObject({ dispatched: 1 });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+
+  it("after the proposal and before it was recorded: the same operation is found, not a second one", async () => {
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); await click(); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+    const propose = h.broker.propose.bind(h.broker);
+    await stopsAt((reached) => { vi.spyOn(h.broker, "propose").mockImplementationOnce(async (...args) => { await propose(...args); return reached(); }); });
+    expect((await only()).operationId).toBeNull();
+    expect(await runReviewedDispatch()).toMatchObject({ claimed: 0 }); // the lease still stands
+    await lapse();
+    expect(await runReviewedDispatch()).toMatchObject({ dispatched: 1 });
+    expect(await operations()).toHaveLength(1);
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+
+  it("after authorizing and before claiming the operation: the start happens once, later", async () => {
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); await click(); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+    await stopsAt((reached) => { vi.spyOn(h.broker, "beginExecution").mockImplementationOnce(() => reached()); });
+    expect(await only()).toMatchObject({ state: "claimed", startAuthorized: true });
+    await lapse();
+    expect(await runReviewedDispatch()).toMatchObject({ dispatched: 1 });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+
+  it("after the start was accepted: the reservation follows the retained start and sends nothing", async () => {
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); await click(); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+    await stopsAt((reached) => { gateway.startDeploy.mockImplementationOnce(() => reached()); });
+    await lapse(); evidence = "unconfirmed";
+    expect(await runReviewedDispatch()).toMatchObject({ uncertain: 1 });
+    const row = await only();
+    expect((await environment()).active_deployment_id).toBe(row.deploymentId);
+    await lapse(); evidence = "acknowledged"; // the relay read the original start back
+    expect(await runReviewedDispatch()).toMatchObject({ dispatched: 1 });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+    expect((await deployment(row.deploymentId)).data).toMatchObject({ workflowStartedAt: expect.any(String) });
+  });
+
+  it("before settling: the ledger's outcome is recorded by the next pass", async () => {
+    await click();
+    const row = await only();
+    await workerFinishes(row.operationId!, "failed"); await aged(row.operationId!); await lapse();
+    const getOperation = h.store.getOperation.bind(h.store);
+    await stopsAt((reached) => { vi.spyOn(h.store, "getOperation").mockImplementationOnce(() => reached()).mockImplementation(getOperation); });
+    await lapse();
+    expect(await runReviewedDispatch()).toMatchObject({ settled: 1 });
+    expect(await only()).toMatchObject({ state: "settled", outcome: "failed" });
+    expect(await environment()).toEqual({ active_deployment_id: null, deployed_revision_id: null });
+  });
+});
+
+describe("a start nobody can confirm", () => {
+  const loseTheAnswer = async () => {
+    gateway.startDeploy.mockRejectedValueOnce(new Error("CANARY connection reset"));
+    evidence = "unconfirmed";
+    const result = await click();
+    expect(result).toMatchObject({ ok: false, data: { status: "uncertain" } });
+    expect(JSON.stringify(result)).not.toContain("CANARY");
+    return only();
+  };
+
+  it("is read back, never sent again, and holds the environment", async () => {
+    const row = await loseTheAnswer();
+    for (let i = 0; i < 3; i++) { await lapse(); await runReviewedDispatch(); }
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+    expect((await environment()).active_deployment_id).toBe(row.deploymentId);
+    expect(await click()).toMatchObject({ ok: false, error: expect.stringMatching(/Another deployment is active/) });
+    expect((await only()).state).toBe("uncertain");
+  });
+
+  it("is closed by itself only when no attempt was ever recorded", async () => {
+    await loseTheAnswer();
+    await lapse(); evidence = "never_sent";
+    expect(await runReviewedDispatch()).toMatchObject({ settled: 1 });
+    expect(await only()).toMatchObject({ outcome: "failed", reason: "start_never_sent" });
+    expect((await environment()).active_deployment_id).toBeNull();
+  });
+});
+
+describe("what a reservation does not survive", () => {
+  it("the requester losing access, or the target changing, before the start", async () => {
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); await click(); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+    await pg.exec("update public.members set role='viewer' where id='editor'");
+    await runReviewedDispatch();
+    expect(await only()).toMatchObject({ state: "released", reason: "authority_revoked" });
+    await pg.exec("update public.members set role='editor' where id='editor'");
+
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); await click(); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+    await pg.exec("update public.connections set data = jsonb_set(data, '{platformConnectionId}', '\"another-account\"')");
+    await runReviewedDispatch();
+    expect((await reservations())[0]).toMatchObject({ state: "released", reason: "target_changed" });
+    expect((await operations()).map((op) => op.status)).toEqual(["cancelled"]);
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
+    expect((await environment()).active_deployment_id).toBeNull();
+  });
+
+  it("a cancellation that lands while a consumer is about to start", async () => {
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); await click(); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+    const row = await only();
+    const propose = h.broker.propose.bind(h.broker);
+    vi.spyOn(h.broker, "propose").mockImplementationOnce(async (...args) => {
+      const proposed = await propose(...args);
+      expect(await act("deploy.cancel", { deploymentId: row.deploymentId })).toMatchObject({ ok: true });
+      return proposed;
+    });
+    await runReviewedDispatch();
+    expect(await only()).toMatchObject({ state: "cancelled", reason: "cancelled_by_member" });
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
+    // The operation nobody will start is closed too, so nobody is asked to approve it.
+    expect((await operations()).map((op) => op.status)).toEqual(["cancelled"]);
+  });
+
+  it("another workspace: it can neither read, cancel nor approve the reservation", async () => {
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); await click(); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+    const row = await only();
+    await rows("insert into public.workspaces (id, workspace_id, slug, name) values ('other-ws','other-ws','other','Other')");
+    await rows("insert into public.members (id, workspace_id, email, role) values ('stranger','other-ws','s@example.test','admin')");
+    const foreign: ActionContext = { workspaceId: "other-ws", actor: { type: "user", id: "stranger", name: "stranger" } };
+    for (const action of ["deploy.cancel", "deploy.approve"]) {
+      const result = await request("stranger", async () => (await runAction(action, foreign, { deploymentId: row.deploymentId }, { mode: "execute" })).result!);
+      expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/does not exist/) });
+    }
+    expect((await readReviewedDeployments({ workspaceId: "other-ws" })).reservations).toEqual([]);
+    expect(await deploymentReservation({ workspaceId: "other-ws", deploymentId: row.deploymentId })).toBeUndefined();
+    expect((await only()).state).toBe("held");
+  });
+});
+
+describe("rollback", () => {
+  it("reserves the earlier revision once and starts it as a rollback", async () => {
+    await click();
+    const first = await only();
+    await workerFinishes(first.operationId!, "succeeded"); await aged(first.operationId!); await lapse(); await runReviewedDispatch();
+    await pg.exec(`update public.projects set version=version+1, data=jsonb_set(data,'{workingManifest,services,0,port}','8080')`);
+    await click();
+    const second = (await reservations())[0];
+    await workerFinishes(second.operationId!, "succeeded"); await aged(second.operationId!); await lapse(); await runReviewedDispatch();
+    stored.push(...await rows("select * from public.revision_manifests"));
+    const [a, b] = await Promise.all([act("deploy.rollback", { toRevisionId: first.revisionId }), act("deploy.rollback", { toRevisionId: first.revisionId })]);
+    expect([a, b].find((r) => r.ok) ?? [a, b]).toMatchObject({ ok: true });
+    const [back] = await reservations();
+    expect(back).toMatchObject({ kind: "rollback", revisionId: first.revisionId, previousRevisionId: second.revisionId, state: "dispatched" });
+    expect(await reservations()).toHaveLength(3);
+    expect((await operations()).filter((op) => op.capability === "deployment.rollback")).toHaveLength(1);
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("the ordinary pipeline outside the beta", () => {
+  it("repairs a proposal whose process stopped before the record learned its operation", async () => {
+    vi.stubEnv("ZENITH_BETA_PROFILE", "off");
+    const propose = h.broker.propose.bind(h.broker);
+    await stopsAt((reached) => { vi.spyOn(h.broker, "propose").mockImplementationOnce(async (...args) => { await propose(...args); return reached(); }); },
+      () => act("deploy.apply"));
+    const [orphan] = await rows<{ id: string; data: Record<string, unknown> }>("select id, data from public.deployments");
+    expect(orphan.data).not.toHaveProperty("operationId");
+    const find = async (workspaceId: string, deploymentId: string) => (await operations()).find((op) => op.workspaceId === workspaceId && (op.proposal.input as { deploymentId?: string }).deploymentId === deploymentId)?.id;
+    expect(await request("editor", () => repairUnboundDeployments(find))).toBe(0); // still young: its request may be running
+    const later = Date.now() + 11 * 60_000;
+    expect(await request("editor", () => repairUnboundDeployments(find, later))).toBe(1);
+    expect((await deployment(orphan.id)).data).toMatchObject({ operationId: (await operations())[0].id, workflowStartedAt: expect.any(String) });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+    expect(await request("editor", async () => db().deployments.length)).toBe(1);
+  });
+});

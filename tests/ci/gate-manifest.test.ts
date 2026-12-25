@@ -510,6 +510,20 @@ describe("canonical gate manifest", () => {
     expect(manifestFor(lane, root, "captured.json").command).toContain("--outputFile.json=captured.json");
   });
 
+  it("requires every scenario of the build egress guard by name, with its opt-in set", () => {
+    const file = "tests/execution/build-guard-container.test.ts";
+    const manifest = manifestFor("build-guard", root);
+    expect(manifest.files).toEqual([file]);
+    expect(manifest.env).toEqual({ ZENITH_TEST_BUILD_GUARD: "1" });
+    expect(manifest.requirements.map((required) => required.test)).toEqual(declaredLiteralTests(file));
+    for (const required of manifest.requirements) expect(required).toMatchObject({ file, suite: "build egress guard in a local container (not AWS evidence)" });
+    // one skipped scenario is a failure, not a pass
+    const report = (first: string) => ({ success: true, testResults: [{ name: path.join(root, file), status: "passed", assertionResults: manifest.requirements.map((required, i) => ({
+      ancestorTitles: [required.suite], title: required.test, fullName: `${required.suite} ${required.test}`, status: i === 0 ? first : "passed" })) }] });
+    expect(reportFailures(manifest.requirements, report("passed"), root)).toEqual([]);
+    expect(reportFailures(manifest.requirements, report("pending"), root)).not.toEqual([]);
+  });
+
   it("keeps real local codec/destroy replay required with their engine flag enabled", () => {
     const manifest = manifestFor("workflows", root);
     expect(manifest.env.ZENITH_TEST_TEMPORAL).toBe("1");

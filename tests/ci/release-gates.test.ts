@@ -904,6 +904,15 @@ describe("canonical execution and evidence in CI", () => {
   });
 });
 
+describe("the build-guard job", () => {
+  it("reads the source and nothing else: no secret, no privilege of its own, no setup beyond Node", () => {
+    const job = jobOf("build-guard");
+    expect(job.steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["persist-credentials"]).toBe(false);
+    expect(JSON.stringify(job)).not.toMatch(/secrets\.|github\.token|sudo |id-token/);
+    expect(job.steps.map(cmd).filter(Boolean)).toEqual([INSTALL, gateRun("build-guard"), gateValidate("build-guard")]);
+  });
+});
+
 describe("the policy job", () => {
   const policy = (): Job => jobOf("policy");
 

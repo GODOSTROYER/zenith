@@ -6228,6 +6228,16 @@ export function workflowHistoryReplayStatus(root = process.cwd(), committedInven
   return { required: present || committed, reason: present || committed ? "Recorded fixture set present or committed; replay is mandatory and integrity/coverage must pass" : "not run (needs replay:record fixtures from the Mac Temporal verifier)" };
 }
 
+const BUILD_GUARD_SCENARIOS = [
+  "control: without the guard, repository code reaches every one of these destinations",
+  "Dockerfile build: RUN steps reach only TCP 443 on the allowlisted public address, and TCP 80 on a distribution mirror",
+  "Dockerfile build: `RUN apt-get update` works with the image's own plain-HTTP sources, through the pins and with Debian's signatures checked",
+  "Dockerfile build: the daemon refuses host networking and cannot fetch metadata or private addresses for ADD",
+  "static-site build: npm scripts run unprivileged behind the same guard, and only real files are published",
+  "static-site build: an output directory that is itself a link is refused",
+  "aborts before repository code runs when a chain cannot be placed first",
+];
+
 export const GATE_LANES = {
   "drv2-drift-repair": {
     files: ["tests/acceptance/drift-repair.operated.test.ts"],
@@ -6278,6 +6288,10 @@ export const GATE_LANES = {
   adversarial: {
     files: ["tests/adversarial"], env: {}, report: ".data-ci-lane/adversarial.json", tools: { node: "22.23.3" },
     prerequisites: ["Node 22.23.3", "Local protocol/adversarial fixtures; real Windows ACL and Linux systemd stay in their native lanes"],
+  },
+  "build-guard": {
+    files: ["tests/execution/build-guard-container.test.ts"], env: { ZENITH_TEST_BUILD_GUARD: "1" }, report: ".data-ci-lane/build-guard.json", tools: { node: "22.23.3" },
+    prerequisites: ["Node 22.23.3 and curl", "A Linux Docker daemon that allows privileged containers", "Digest-pinned docker:29-dind and public.ecr.aws Node images, and Debian's signed package indexes over HTTPS", "Local containers only; not evidence about CodeBuild"],
   },
   recovery: {
     files: ["tests/ops/recovery-rehearsal.test.ts"], env: { ZENITH_TEST_RECOVERY_REQUIRED: "1", ZENITH_TEST_TEMPORAL: "1" }, report: ".data-ci-lane/recovery.json",
@@ -6666,6 +6680,9 @@ export function requirementsFor(lane, root) {
     case "adversarial":
       requirements = testFiles(root, "tests/adversarial").map(file => ({ file }));
       break;
+    case "build-guard":
+      requirements = BUILD_GUARD_SCENARIOS.map(test => ({ file: "tests/execution/build-guard-container.test.ts", suite: "build egress guard in a local container (not AWS evidence)", test }));
+      break;
     case "recovery":
       requirements = ["backup", "clean-host restore", "temporal"].map(suite => ({ file: "tests/ops/recovery-rehearsal.test.ts", suite, backend: "postgres" }));
       break;
@@ -6803,7 +6820,7 @@ export function main(args) {
     console.log(JSON.stringify(result, null, 2));
     return 0;
   } catch {
-    console.error("usage: node scripts/ci/gate-manifest.mjs [fresh|core|postgres|policy|tofu|workflows|workflow-history-replay|reconciliation|workflow-intents|platform-postgres|wave5-contract|adversarial|recovery|linux-guest|packaged-worker|external-acceptance]");
+    console.error("usage: node scripts/ci/gate-manifest.mjs [fresh|core|postgres|policy|tofu|workflows|workflow-history-replay|reconciliation|workflow-intents|platform-postgres|wave5-contract|adversarial|build-guard|recovery|linux-guest|packaged-worker|external-acceptance]");
     return 2;
   }
 }

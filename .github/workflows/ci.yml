@@ -2276,3 +2276,32 @@ jobs:
           path: .data-ci-lane/adversarial-evidence.json
           if-no-files-found: error
           retention-days: 14
+
+  # Runs the generated build commands in a local privileged container: the build's egress rules on a real kernel.
+  # It needs the runner's own Docker and public images only, so it gets no secret and keeps the workflow's read-only token.
+  build-guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      ZENITH_DATA: ${{ github.workspace }}/.data-ci-build-guard
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.23.3'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node scripts/ci/run-gate.mjs build-guard --run
+      - name: Validate every required contract
+        if: always()
+        run: node scripts/ci/run-gate.mjs build-guard --validate .data-ci-lane/build-guard.json --require-execution
+      - name: Preserve sanitized gate evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canonical-build-guard-evidence-${{ github.sha }}
+          path: .data-ci-lane/build-guard-evidence.json
+          if-no-files-found: error
+          retention-days: 14

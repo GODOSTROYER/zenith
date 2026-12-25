@@ -115,9 +115,55 @@ describe("Zenith's own access to the customer accounts", () => {
     expect(logs(world.sameAccount)).toEqual([]);
   });
 
-  it.each(["service.restart", "service.scale", "database.snapshot"])("a %s session cannot act on another workspace in the same account", (capability) => {
-    const { deploy } = bootstrapRoles(tenants.a);
-    expect(reach({ ...deploy, session: session(capability, tenants.a) }, world.sameAccount)).toEqual([]);
+  /** Two environments of one workspace share an account, and the id of one extends the id of the other. */
+  describe.each([["a", "sibling"], ["sibling", "a"], ["a", "sameAccount"]] as [Name, Name][])("a session for %s, next to %s in the same account", (own, other) => {
+    const as = (role: "observe" | "deploy", capability: string): Principal => ({ ...bootstrapRoles(tenants[own])[role], session: session(capability, tenants[own]) });
+    const actionsOn = (who: Principal, x: Applied, area: string) => [...new Set(probes(x).filter((p) => p.area === area && decide(who, x, p).allowed).map((p) => `${p.action} ${p.resource}`))];
+
+    it("logs.read reads every log group of its own environment and none of the other's", () => {
+      const reader = as("observe", "logs.read");
+      // network flow records are not a service's logs, and logs.read does not cover them
+      const groups = Object.values(world[own].all("aws_cloudwatch_log_group")).map((g) => String(g.arn)).filter((g) => !g.endsWith("/vpc-flow-logs"));
+      expect(groups.some((g) => g.includes(":log-group:/zenith/zenith-"))).toBe(true);
+      expect(groups.some((g) => g.includes(":log-group:/aws/codebuild/"))).toBe(true);
+      const read = actionsOn(reader, world[own], "logs");
+      for (const g of groups) expect(read.filter((line) => line.includes(` ${g}`)).map((line) => line.split(" ")[0]), g).toEqual(expect.arrayContaining(["logs:FilterLogEvents", "logs:GetLogEvents"]));
+      expect(reach(reader, world[other]).filter((line) => line.startsWith("logs:"))).toEqual([]);
+    });
+
+    it.each(["service.restart", "service.scale"])("%s updates each of its own services and nothing of the other's", (capability) => {
+      const who = as("deploy", capability);
+      const services = Object.values(world[own].all("aws_ecs_service")).map((s) => String(s.arn));
+      expect(services.length).toBeGreaterThan(0);
+      expect(actionsOn(who, world[own], "running services").sort()).toEqual(services.map((s) => `ecs:UpdateService ${s}`).sort());
+      expect(reach(who, world[other])).toEqual([]);
+      const cluster = (x: Applied) => Object.values(x.all("aws_ecs_cluster")).map((c) => decide(who, x, { area: "running services", action: "ecs:DescribeClusters", resource: String(c.arn), resourceAccount: x.tenant.accountId }).allowed);
+      expect(new Set(cluster(world[own]))).toEqual(new Set([true]));
+      expect(new Set(cluster(world[other]))).toEqual(new Set([false]));
+    });
+
+    it("database.snapshot copies its own database under its own tag, and neither reads nor retags the other's", () => {
+      const who = as("deploy", "database.snapshot");
+      const requested = { "aws:RequestTag/zenith:managed": "true", "aws:RequestTag/zenith:environment": tenants[own].environmentId };
+      const may = (x: Applied, action: string, kind: "db" | "snapshot", context: Record<string, string | null> = {}) => Object.values(x.all("aws_db_instance")).map((b) =>
+        decide(who, x, { area: "database", action, resource: kind === "db" ? String(b.arn) : `${String(b.arn).replace(":db:", ":snapshot:")}-zenith-0123456789ab`, resourceAccount: x.tenant.accountId, context: { ...requested, ...context } }).allowed);
+      const fresh = { "aws:ResourceTag/zenith:environment": null, "aws:ResourceTag/zenith:managed": null, "aws:ResourceTag/zenith:workspace": null };
+      expect(may(world[own], "rds:CreateDBSnapshot", "db")).toEqual([true]);
+      expect(may(world[own], "rds:CreateDBSnapshot", "snapshot", fresh)).toEqual([true]);
+      expect(may(world[own], "rds:AddTagsToResource", "snapshot", fresh)).toEqual([true]);
+      expect(may(world[own], "rds:CreateDBSnapshot", "snapshot", { ...fresh, "aws:RequestTag/zenith:environment": tenants[other].environmentId })).toEqual([false]);
+      expect(may(world[other], "rds:CreateDBSnapshot", "db")).toEqual([false]);
+      expect(may(world[other], "rds:AddTagsToResource", "snapshot")).toEqual([false]);
+      expect(reach(who, world[other])).toEqual([]);
+    });
+
+    it.each(["infrastructure.apply", "deployment.deploy"])("%s changes nothing that is tagged for the other", (capability) => {
+      const who = as("deploy", capability);
+      const changes = (x: Applied) => reach(who, x).filter((line) => !/ may \w[\w-]*:(Describe|List|Get|BatchGet)/.test(line));
+      expect(changes(world[own]).length).toBeGreaterThan(20);
+      // S3 sends no resource tag to IAM, so the bucket name patterns of the deploy role are the control there.
+      expect(changes(world[other]).filter((line) => !/ may s3:/.test(line))).toEqual([]);
+    });
   });
 });
 

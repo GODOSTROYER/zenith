@@ -46,7 +46,7 @@ export function validateSessionPolicy(policy: unknown): string {
   }
   const narrowedByDeny = statements.some((s) => {
     const deny = s as Record<string, unknown> | null;
-    return deny?.Effect === "Deny" && toArray(deny.Action).length > 0 && toArray(deny.Resource).length > 0;
+    return deny?.Effect === "Deny" && toArray(deny.Action ?? deny.NotAction).length > 0 && toArray(deny.Resource).length > 0;
   });
   for (const [i, raw] of statements.entries()) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -73,7 +73,7 @@ export function validateSessionPolicy(policy: unknown): string {
         );
       }
     }
-    for (const a of actions) {
+    for (const a of [...actions, ...toArray(s.NotAction)]) {
       if (typeof a !== "string" || !/^(?:\*|[A-Za-z0-9-]+:[A-Za-z0-9*?]+|\*:\*)$/.test(a)) {
         throw new SessionPolicyError(`Statement ${i}: invalid Action.`);
       }

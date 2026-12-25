@@ -12,11 +12,10 @@
  * so a resource that breaks the convention is simply outside Zenith's reach —
  * which is the safe failure.
  *
- * Caveat (documented, not fixable in IAM): name patterns end in a `-` or `/`
- * delimiter, so environment ids that are hyphen-delimited prefixes of one
- * another (`prod` and `prod-eu`) overlap in name-based patterns. Fixed-width
- * ids (UUIDs) cannot overlap. The tag condition (`zenith:environment`, exact
- * match) is the precise boundary where the service supports it.
+ * A name pattern ending in `-` is never the boundary on its own: `zenith-prod-*`
+ * also matches the names of an environment `prod-eu`. Session policies pair every
+ * such pattern with an exact `zenith:environment` tag condition. `/` is a safe
+ * delimiter, because no environment id contains one.
  */
 
 import { isBootstrapNameSuffix, isSupportedAwsConnectionRegion } from "../../aws-bootstrap-input";

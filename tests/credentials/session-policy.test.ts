@@ -4,6 +4,7 @@ import {
   SESSION_POLICY_MAX_CHARS,
   SessionPolicyError,
   logGroupPrefixes,
+  runtimeLogGroupPrefix,
   sessionPolicyFor,
   sessionPolicyNeedsEnvironment,
   validateSessionPolicy,
@@ -88,13 +89,16 @@ describe("sessionPolicyFor", () => {
     }
   });
 
-  it("logs.read is limited to the environment's log-group prefixes by ARN", () => {
+  it("logs.read is limited to the environment's log-group prefixes by ARN, and by tag wherever the name alone is ambiguous", () => {
     const policy = sessionPolicyFor("logs.read", ctx)!;
-    const main = statements(policy)[0];
-    expect(asArray(main.Action)).toEqual(["logs:FilterLogEvents", "logs:GetLogEvents", "logs:StartQuery", "logs:DescribeLogStreams"]);
-    expect(main.Resource).toEqual(logGroupPrefixes("env-prod1").map((p) => `arn:aws:logs:ap-south-1:${ACCOUNT}:log-group:${p}*`));
-    expect(JSON.stringify(main.Resource)).toContain("/zenith/env-prod1/");
-    expect(JSON.stringify(main.Resource)).toContain("/aws/ecs/zenith-env-prod1-");
+    const [folder, named] = statements(policy);
+    for (const s of [folder, named]) expect(asArray(s.Action)).toEqual(["logs:FilterLogEvents", "logs:GetLogEvents", "logs:StartQuery", "logs:DescribeLogStreams"]);
+    const arn = (p: string) => `arn:aws:logs:ap-south-1:${ACCOUNT}:log-group:${p}*`;
+    expect(folder).toMatchObject({ Resource: arn("/zenith/env-prod1/") });
+    expect(folder.Condition).toBeUndefined();
+    expect(named.Resource).toEqual([...logGroupPrefixes("env-prod1").slice(1), runtimeLogGroupPrefix("env-prod1")].map(arn));
+    expect(JSON.stringify(named.Resource)).toContain("/aws/codebuild/zenith-env-prod1-");
+    expect(named.Condition).toEqual({ StringEquals: { "aws:ResourceTag/zenith:environment": "env-prod1" } });
     // the only "*" resource is the query-result statement, which IAM cannot scope
     const wildcard = statements(policy).filter((s) => s.Resource === "*");
     expect(wildcard).toHaveLength(1);
@@ -123,24 +127,23 @@ describe("sessionPolicyFor", () => {
     }
   });
 
-  it("service.restart/scale confine UpdateService to one environment's cluster and require the environment tag", () => {
+  it("service.restart/scale confine UpdateService to one environment's clusters and require the environment tag", () => {
     for (const cap of ["service.restart", "service.scale"]) {
-      const s = statements(sessionPolicyFor(cap, ctx))[0];
+      const [s, clusters] = statements(sessionPolicyFor(cap, ctx));
+      expect(clusters).toMatchObject({ Action: "ecs:DescribeClusters", Resource: `arn:aws:ecs:ap-south-1:${ACCOUNT}:cluster/zenith-env-prod1-*`, Condition: s.Condition });
       expect(asArray(s.Action)).toEqual(["ecs:UpdateService", "ecs:DescribeServices"]);
-      expect(s.Resource).toBe(`arn:aws:ecs:ap-south-1:${ACCOUNT}:service/zenith-env-prod1/*`);
+      expect(s.Resource).toBe(`arn:aws:ecs:ap-south-1:${ACCOUNT}:service/zenith-env-prod1-*/*`);
       expect(s.Condition).toEqual({ StringEquals: { "aws:ResourceTag/zenith:environment": "env-prod1" } });
     }
   });
 
-  it("database.snapshot only touches zenith-<env>-* instances, clusters and snapshots", () => {
-    const s = statements(sessionPolicyFor("database.snapshot", ctx))[0];
-    expect(asArray(s.Resource)).toEqual([
-      `arn:aws:rds:ap-south-1:${ACCOUNT}:db:zenith-env-prod1-*`,
-      `arn:aws:rds:ap-south-1:${ACCOUNT}:cluster:zenith-env-prod1-*`,
-      `arn:aws:rds:ap-south-1:${ACCOUNT}:snapshot:zenith-env-prod1-*`,
-      `arn:aws:rds:ap-south-1:${ACCOUNT}:cluster-snapshot:zenith-env-prod1-*`,
-    ]);
-    expect(asArray(s.Action)).not.toContain("rds:DeleteDBInstance");
+  it("database.snapshot only touches this environment's zenith-<env>-* instances, clusters and snapshots", () => {
+    const [source, snapshot, read] = statements(sessionPolicyFor("database.snapshot", ctx));
+    const arn = (kind: string) => `arn:aws:rds:ap-south-1:${ACCOUNT}:${kind}:zenith-env-prod1-*`;
+    expect(source).toMatchObject({ Action: ["rds:CreateDBSnapshot", "rds:CreateDBClusterSnapshot"], Resource: ["db", "cluster"].map(arn), Condition: { StringEquals: { "aws:ResourceTag/zenith:environment": "env-prod1" } } });
+    expect(snapshot).toMatchObject({ Resource: ["snapshot", "cluster-snapshot"].map(arn), Condition: { StringEquals: { "aws:RequestTag/zenith:environment": "env-prod1" }, StringEqualsIfExists: { "aws:ResourceTag/zenith:environment": "env-prod1" } } });
+    expect(asArray(snapshot.Action)).toEqual(["rds:CreateDBSnapshot", "rds:CreateDBClusterSnapshot", "rds:AddTagsToResource"]);
+    expect(asArray(read.Action).every((a) => a.startsWith("rds:Describe"))).toBe(true);
   });
 
   it("environment-scoped capabilities fail closed without (or with an unsafe) environment id", () => {
@@ -220,11 +223,12 @@ describe("validateSessionPolicy", () => {
   });
 });
 
-/** Just enough IAM evaluation for the guard: action patterns, Resource "*", StringNotEquals and Null. Anything else throws. */
+/** Just enough IAM evaluation for the guard: Action and NotAction patterns, Resource "*", StringNotEquals and Null. Anything else throws. */
 function allows(policy: ReturnType<typeof sessionPolicyFor>, action: string, keys: Record<string, string> = {}): boolean {
   const matching = statements(policy).filter((s) => {
     expect(s.Resource).toBe("*");
-    const hit = asArray(s.Action as string | string[]).some((a) => new RegExp(`^${a.replace(/[*]/g, ".*")}$`, "i").test(action));
+    const named = asArray(s.NotAction ?? s.Action).some((a) => new RegExp(`^${a.replace(/[*]/g, ".*")}$`, "i").test(action));
+    const hit = s.NotAction === undefined ? named : !named;
     return hit && Object.entries((s.Condition ?? {}) as Record<string, Record<string, string>>).every(([op, tests]) => Object.entries(tests).every(([key, want]) => {
       if (op === "Null") return want === String(!(key in keys));
       if (op === "StringNotEquals") return keys[key] !== want; // AWS: a missing key also satisfies a negated operator
@@ -274,5 +278,7 @@ describe("apply and deploy sessions stay inside their environment", () => {
     expect(() => validateSessionPolicy({ Version: "2012-10-17", Statement: [all, { ...deny, Condition: { StringNotEquals: { [RESOURCE]: "e" } } }] })).not.toThrow();
     expect(() => validateSessionPolicy({ Version: "2012-10-17", Statement: [all] })).toThrow(/narrows nothing/);
     expect(() => validateSessionPolicy({ Version: "2012-10-17", Statement: [all, { Effect: "Deny", Resource: "*" }] })).toThrow(SessionPolicyError);
+    expect(() => validateSessionPolicy({ Version: "2012-10-17", Statement: [all, { Effect: "Deny", NotAction: ["ec2:Describe*"], Resource: "*" }] })).not.toThrow();
+    expect(() => validateSessionPolicy({ Version: "2012-10-17", Statement: [all, { Effect: "Deny", NotAction: ["not an action"], Resource: "*" }] })).toThrow(/invalid Action/);
   });
 });

@@ -38,6 +38,7 @@ and limits in [DEPLOYING.md](DEPLOYING.md#status-what-actually-runs-on-this-bran
 | [GUIDED-ROLLBACK-BASELINE.md](GUIDED-ROLLBACK-BASELINE.md) | Whoever reads release history | Read-only previous release evidence matched across the product and platform ledgers |
 | [LOCAL-DEPLOYMENT-REHEARSAL.md](LOCAL-DEPLOYMENT-REHEARSAL.md) | Reviewers of the local deployment queue | Local rehearsal of the deployment queue from the review checkout |
 | [REVIEW-BRANCH-HANDOFF.md](REVIEW-BRANCH-HANDOFF.md) | Whoever picks up the review branch | Private beta handoff: scope, status and what is not ready for customer deployments |
+| [SUPABASE-BETA.md](SUPABASE-BETA.md) | Operator setting up the beta's Supabase project | Migration order, hook, callbacks, operator account, invitations and verification |
 | [DEPLOYING.md](DEPLOYING.md) | Whoever runs the install | Topology, every environment variable per component, the platform database and its migrations, signing keys, Temporal (local, Cloud, self-hosted), the execution worker, what must never run on Vercel, first-install order |
 | [RECOVERY.md](RECOVERY.md) | Whoever is on call | What state lives where and how to back it up, disaster recovery order, what happens to an operation when something crashes (`uncertain`, the reconciler, the reaper), leases and fence tokens, key rotation, migrating the schema forward, and what was rehearsed |
 | [AWS-SETUP.md](AWS-SETUP.md) | The owner of a customer AWS account | What connecting an account creates, what Zenith can and cannot do in it, how narrow a session is, and how to revoke. Commands live in [`deploy/aws/README.md`](../../../deploy/aws/README.md) |
@@ -70,6 +71,7 @@ and limits in [DEPLOYING.md](DEPLOYING.md#status-what-actually-runs-on-this-bran
 | [RESTORE-RUNBOOK.md](RESTORE-RUNBOOK.md) | Whoever restores the control store | Clean-host backup/restore, recovery epochs, held work, measured RPO/RTO and required PostgreSQL/Temporal rehearsal |
 | [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) | Whoever produces or admits a release | Lockfile custody, bundled-parent evidence, SBOM, provenance, offline signatures and unverified release gates |
 | [SLO.md](SLO.md) | Whoever owns service and recovery objectives | Provisional (unapproved) availability, latency, capacity, RPO and RTO targets, error budgets and burn-rate alerts, the restore-rehearsal reporting hook, the capacity test and the operator report |
+| [TEMPORAL-SERVER.md](TEMPORAL-SERVER.md) | Whoever runs the beta host | The dedicated single-node Temporal server: install, access checks, backup, restore, certificate replacement, upgrade and image publishing |
 | [CAPABILITY-MATRIX.md](../CAPABILITY-MATRIX.md) | Anyone deciding what to trust | **Generated.** Provider by native type by operation, with the evidence level each driver declares, the observability sources and the capability catalog |
 
 The committed matrix reflects the registry and is checked by

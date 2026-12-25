@@ -16,6 +16,8 @@ const kube = vi.hoisted(() => ({ sessions: [] as ProviderSession[], read: vi.fn(
 vi.mock("@/lib/providers/kubernetes/client", () => ({ createK8sClient: (session: ProviderSession) => { kube.sessions.push(session); return { core: { readNamespacedServiceAccount: kube.read } }; } }));
 const { openPlatformDb, repos } = await import("@/lib/controlplane/db");
 const { platformCredentialBroker } = await import("@/lib/platform/credentials");
+const { recordAwsCheck } = await import("@/lib/connections/aws-checks");
+const { AWS_TRUST_CHECK_VERSION } = await import("@/lib/credentials/aws");
 const { generateSigningJwk, LocalJwkSigner } = await import("@/lib/credentials/signing");
 const { putSecretAsync } = await import("@/lib/secrets");
 const { awsConfig, grant: credentialGrant, FAKE_CREDS, FAKE_SECRETS } = await import("../credentials/helpers");
@@ -118,6 +120,7 @@ describe("credential purpose routing", () => {
   it.each(["oidc_web_identity", "aws_assume_role"] as const)("delegates AWS secret.write to its distinct scoped writer role in %s mode", async (mode) => {
     const config = awsConfig({ mode, externalId: "zenith-purpose-external-id", secretWriterRoleArn: "arn:aws:iam::123456789012:role/ZenithSecretWriter" });
     const c = await verified(config);
+    await recordAwsCheck(db, { workspaceId: ws, connectionId: c.id, config, kind: "trust", outcome: "passed", checkVersion: AWS_TRUST_CHECK_VERSION });
     const target = `arn:aws:secretsmanager:${config.region}:${config.accountId}:secret:zenith/env1/DB_PASSWORD-AbCdEf`;
     const other = `arn:aws:secretsmanager:${config.region}:${config.accountId}:secret:zenith/env1/API_KEY-AbCdEf`;
     const sts = new STSClient({ region: config.region, credentials: { accessKeyId: "synthetic-worker-key", secretAccessKey: secret } });

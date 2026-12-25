@@ -7,7 +7,8 @@ const mock = vi.hoisted(() => ({ data: undefined as unknown }));
 vi.mock("@/lib/client/api", () => ({ useJson: () => ({ data: mock.data, loading: false }) }));
 
 const recorded = { state: "recorded" as const, revisionNumber: 7, imageDigest: `sha256:${"a".repeat(64)}`,
-  appliedPlanConfigurationDigest: "b".repeat(64), baselineDigest: "c".repeat(64) };
+  appliedPlanConfigurationDigest: "b".repeat(64), runtimeConfigurationDigest: "d".repeat(64), pinnedSecretVersions: 1,
+  provenHosts: ["app.example.test"], provenAt: "2026-12-17T12:01:30.000Z", baselineDigest: "c".repeat(64) };
 const deployment = { id: "deployment", revisionId: "r1" } as Deployment;
 
 describe("rollback evidence card", () => {

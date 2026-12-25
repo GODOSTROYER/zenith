@@ -26,16 +26,18 @@ import { TimeAgo } from "@/components/ui/time-ago";
 import { useExternalValue } from "@/components/ui/use-external-value";
 import type { RevisionMeta } from "@/components/screens/project-data";
 import { ErrorNote, envTone } from "@/components/screens/shared";
+import type { SignalUnavailable } from "@/lib/view/project-views-signals";
 import { useGate } from "../access";
 import { CONN_DOT, unusableReason, type ProviderInfo } from "../shared";
 import type { Pending } from "./index";
 import { CloneForm, MoveForm, RenameForm } from "./environment-forms";
 
-/** `/api/health/:envId` — synthetic for every provider, and says so. */
+/** `/api/health/:envId`: simulated for the Sandbox, otherwise real or `unavailable`. */
 interface HealthPayload {
   simulated: boolean;
   provider: { id: string; displayName: string };
-  generatedBy: string;
+  generatedBy: string | null;
+  unavailable?: SignalUnavailable | null;
   services: Record<string, { status: "ok" | "degraded"; reason: string }>;
 }
 
@@ -464,13 +466,11 @@ function DeployedState({
                 <Chip tone={ok === services.length ? "ok" : "warn"}>
                   {ok}/{services.length} services ok
                 </Chip>
-                <Chip tone="info" title={health.data?.generatedBy}>
-                  simulated
-                </Chip>
+                {health.data?.simulated && <Chip tone="info" title={health.data.generatedBy ?? undefined}>simulated</Chip>}
               </>
             ) : (
               <span className="text-[12.5px] text-ink-mute">
-                The deployed revision has no managed services to report health for.
+                {health.data?.unavailable ? `${health.data.unavailable.message} ${health.data.unavailable.fix}` : "The deployed revision has no managed services to report health for."}
               </span>
             )}
           </div>

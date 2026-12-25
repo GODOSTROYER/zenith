@@ -192,6 +192,7 @@ export const WORKFLOW_TYPES = {
   criticalMaintenance: "criticalMaintenanceWorkflow",
   codingAgentRun: "codingAgentRunWorkflow",
   mixedParent: "mixedParentWorkflow",
+  smoke: "smokeWorkflow",
 } as const;
 
 /* ------------------------------- activities ------------------------------- */
@@ -294,4 +295,4 @@ export type WorkerActivities = ExecutionActivities & ReconcileActivities;
 export type RegisteredWorkerActivities = WorkerActivities & import("./definitions/reconcileSweep").ReconcileSweepActivities
   & import("./definitions/criticalMaintenance").CriticalMaintenanceActivities
   & import("./definitions/codingAgent").CodingAgentActivities
-  & import("./definitions/mixedParent").MixedActivities;
+  & import("./definitions/mixedParent").MixedActivities & import("./definitions/smoke").SmokeActivities;

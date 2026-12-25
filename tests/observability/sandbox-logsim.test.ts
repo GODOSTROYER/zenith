@@ -8,7 +8,7 @@
  * in application code that opens the store.
  */
 import { beforeAll, describe, expect, it } from "vitest";
-import type { Deployment, Environment, Manifest, Revision } from "@/lib/domain/types";
+import type { CloudConnection, Deployment, Environment, Manifest, Revision } from "@/lib/domain/types";
 import { tempDataDir } from "../_support/data-dir";
 import { ENV, graph, node, scope } from "./_fixtures";
 
@@ -49,12 +49,14 @@ const deployment = (revisionId: string, minutesAgo: number) =>
 const environment = (deployedRevisionId: string) =>
   ({ id: ENV, projectId: "p1", name: "sandbox", class: "sandbox", connectionId: "c1", region: "local", deployedRevisionId, policies: { approvalRequired: false, allowStatefulDeletion: false }, baseDomain: "test", createdAt: ago(500) }) as unknown as Environment;
 
+const connections = [{ id: "c1", workspaceId: "ws1", provider: "sandbox", label: "Sandbox", status: "connected", createdAt: ago(500) } as unknown as CloudConnection];
+
 const api = node("service/api", "container_service", "sandbox", { origin: ["svc-api"] });
 const g = graph([api]);
 
 describe("sandbox source over the real logsim", () => {
   beforeAll(() => {
-    resetDb({ environments: [environment("rev1")], revisions: [revision("rev1", 1)], deployments: [deployment("rev1", 20)] });
+    resetDb({ connections: [...connections], environments: [environment("rev1")], revisions: [revision("rev1", 1)], deployments: [deployment("rev1", 20)] });
   });
 
   it("returns generated log lines, simulated, newest first, within the requested range", async () => {
@@ -85,7 +87,7 @@ describe("sandbox source over the real logsim", () => {
     const [healthy] = await resourceHealth(scope(), g, { sandbox: source });
     expect(healthy).toMatchObject({ address: "service/api", health: "healthy", simulated: true, counts: { desired: 2, ready: 2, unhealthy: 0 } });
 
-    resetDb({ environments: [environment("rev2")], revisions: [revision("rev1", 1), revision("rev2", 2, "degrade")], deployments: [deployment("rev1", 40), deployment("rev2", 10)] });
+    resetDb({ connections: [...connections], environments: [environment("rev2")], revisions: [revision("rev1", 1), revision("rev2", 2, "degrade")], deployments: [deployment("rev1", 40), deployment("rev2", 10)] });
     const [degraded] = await resourceHealth(scope(), g, { sandbox: source });
     expect(degraded).toMatchObject({ health: "degraded", simulated: true, counts: { desired: 2, ready: 1, unhealthy: 1 }, signals: ["replicas_not_ready:1"] });
   });

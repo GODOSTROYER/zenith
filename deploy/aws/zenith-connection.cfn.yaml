@@ -1371,6 +1371,21 @@ Resources:
               - !Ref EksClusterBoundary
               - !Ref EksNodeBoundary
               - !Ref WorkloadBoundary
+          # Lets Zenith check, before a deploy, that these roles trust only this
+          # connection and can do what a deploy needs. Reads only; exact names.
+          - Sid: ReadOwnBootstrapRoles
+            Effect: Allow
+            Action: [iam:GetRole, iam:GetRolePolicy, iam:ListRolePolicies, iam:ListAttachedRolePolicies]
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/ZenithObserveRole${NameSuffix}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/ZenithDeployRole${NameSuffix}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/ZenithSecretWriterRole${NameSuffix}"
+          - Sid: ReadOwnBootstrapPolicies
+            Effect: Allow
+            Action: [iam:GetPolicy, iam:GetPolicyVersion]
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/ZenithObservePolicy${NameSuffix}"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/ZenithDeploy*${NameSuffix}"
           - Sid: ReadTofuState
             Effect: Allow
             Action: [s3:GetObject, s3:GetObjectVersion, s3:ListBucket, s3:ListBucketVersions]

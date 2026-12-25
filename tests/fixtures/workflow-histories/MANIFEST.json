@@ -22,6 +22,7 @@
     "reconcile-observe-only.json": "9079b35fde7665afb8f3d052216cd86a6662c1972471538a3ba618a7069cb73a",
     "reconcile-sweep.json": "f4914ab58bfe2fed58918d1af5885bef9bbc3ca73b5a72b16fbaa3844e3fb9a4",
     "remediation.json": "7befdbd3292c9972b6a1102843a54121e6c8482a5b75dd2e298def5d17bc11cc",
+    "smoke.json": "0ec2f26505f90e1776f9765c2b1df0417207c138586163573347be59e1516c9b",
     "teardown-review.json": "6ff7b0b1596a9a8688d798e2902de64fc3d6564830195d398b9c19db8a689896"
   }
 }

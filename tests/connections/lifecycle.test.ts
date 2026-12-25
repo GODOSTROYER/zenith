@@ -19,7 +19,7 @@ const { setBridgeDepsForTests } = await import("@/lib/bridge/deps");
 const { platformCredentialBroker } = await import("@/lib/platform/credentials");
 const { generateSigningJwk, LocalJwkSigner } = await import("@/lib/credentials/signing");
 const { executionRoute } = await import("@/lib/bridge/deploy");
-const { grant } = await import("../credentials/helpers");
+const { grant, deployPermissionsPassed } = await import("../credentials/helpers");
 await import("@/lib/actions/defs");
 
 const ws = ctx.workspaceId;
@@ -89,7 +89,7 @@ beforeEach(() => {
   setBridgeDepsForTests({
     connectionSql: async () => sql,
     providerBroker: async (handle, candidate) => platformCredentialBroker(handle, { oidc: { signer, issuer: "https://zenith.test/api/oidc" }, fetchImpl, ...(candidate ? { verifyCandidate: candidate } : {}) }),
-    credentialBroker: async (resolve) => ({ verifyConnection: async (id) => { awsSeen.push((await resolve(id))?.config); return { ok: true, detail: "Assumed the observe role in account 123456789012." }; } }),
+    credentialBroker: async (resolve) => ({ verifyConnection: async (id, opts) => { awsSeen.push((await resolve(id))?.config); return { ok: true, detail: "Assumed the observe role in account 123456789012.", ...(opts.role === "deploy" ? { permissions: deployPermissionsPassed } : {}) }; } }),
     readiness: async (provider) => ({ provider: provider as "gcp", ready: true, checks: [], checkedAt: new Date().toISOString() }),
     platformConnection: async (workspaceId, id) => repos.connections.get(sql, workspaceId, id),
   });
@@ -416,7 +416,9 @@ describe("rotate without downtime", () => {
     expect(foreign.ok).toBe(false); expect(foreign.error).toContain("account 123456789012");
     const r = await exec("connection.rotate", { connectionId: id, patch: { deployRoleArn: "arn:aws:iam::123456789012:role/ZenithDeployV2" } });
     expect(r.ok, r.error).toBe(true);
-    expect(awsSeen).toEqual([expect.objectContaining({ deployRoleArn: "arn:aws:iam::123456789012:role/ZenithDeployV2", accountId: AWS.accountId })]);
+    // Observe and deploy role, both on the candidate config.
+    const candidate = expect.objectContaining({ deployRoleArn: "arn:aws:iam::123456789012:role/ZenithDeployV2", accountId: AWS.accountId });
+    expect(awsSeen).toEqual([candidate, candidate]);
     expect((await repos.connections.get(sql, ws, id))!.config).toMatchObject({ deployRoleArn: AWS.deployRoleArn });
   });
 

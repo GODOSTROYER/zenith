@@ -41,6 +41,8 @@ export interface LogLine {
 }
 
 export interface LogsimModule {
+  /** false for every environment that is not on the Sandbox; nothing below answers for those */
+  simulatesEnvironment: (environmentId: string) => boolean;
   getServiceLogs?: (environmentId: string, serviceId: string, afterSeq: number) => LogLine[];
   /** health for every managed service in an environment, keyed by service id */
   environmentHealth?: (environmentId: string) => Record<string, unknown>;

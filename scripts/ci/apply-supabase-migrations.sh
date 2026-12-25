@@ -115,7 +115,11 @@ MIGRATIONS=(
   "0031_revoked_sessions.sql"
   "0032_reviewed_deployment_outbox.sql"
   "0033_waitlist_open_access.sql"
+<<<<<<< HEAD
   "0035_environment_lifetime_and_inventory.sql"
+=======
+  "0039_waitlist_access_by_email.sql"
+>>>>>>> origin/claude/stoic-thompson-dqakcz
 )
 
 if [ -z "${SUPABASE_DB_URL:-}" ]; then
@@ -509,7 +513,9 @@ begin
     'public.zenith_waitlist_history(integer)',
     'public.zenith_waitlist_history_detail(text,integer,integer)',
     'public.zenith_waitlist_list_filtered(text,bigint,integer,text)',
-    'public.zenith_waitlist_rate_limit(text,integer,integer)'
+    'public.zenith_waitlist_rate_limit(text,integer,integer)',
+    'public.zenith_waitlist_set_access(text,text,text,text)',
+    'public.zenith_waitlist_access_events(integer)'
   ] loop
     routine := to_regprocedure(signature);
     if routine is null then

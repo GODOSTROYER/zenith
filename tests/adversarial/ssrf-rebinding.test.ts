@@ -324,6 +324,8 @@ const REVIEWED: Record<string, Review> = {
   "src/lib/alerts/deliver.ts": "guarded",
   "src/lib/alerts/webhook-policy.ts": "guarded",
   "src/lib/execution/prober.ts": "guarded",
+  // Release proof for a tenant hostname: the safe prober's rules, and the socket is opened only to a public address.
+  "src/lib/release-safety/https-check.ts": "guarded",
   "src/lib/portability/connect.ts": "guarded",
   "src/lib/portability/net.ts": "guarded",
   // Tenant Kubernetes API server: resolves the name only to classify every answer (OPS-08 F3).

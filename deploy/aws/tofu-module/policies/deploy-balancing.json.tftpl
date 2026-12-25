@@ -116,7 +116,7 @@
         "ssm:RemoveTagsFromResource",
         "ssm:ListTagsForResource"
       ],
-      "Resource": "arn:${partition}:ssm:*:${account_id}:parameter/zenith/image-pointer/*"
+      "Resource": "arn:${partition}:ssm:*:${account_id}:parameter/zenith${name_suffix}/image-pointer/*"
     },
     {
       "Sid": "ElastiCacheCreateTaggedUsers",

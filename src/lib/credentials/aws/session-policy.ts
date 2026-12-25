@@ -10,7 +10,9 @@
  *  - `infrastructure.observe`, `topology.read`, `firewall.inspect`,
  *    `metrics.read`: read-only describe/list/get. Most Describe/List APIs do
  *    not support resource-level scoping, so these are action-scoped over `*`.
- *  - `logs.read`: log-group ARN prefixes for ONE environment. The query-result
+ *  - `logs.read`: log-group ARN prefixes for ONE environment. The runtime
+ *    groups (`/zenith/zenith-<env>-<name>`) must also carry this environment's
+ *    tag, because `app` is a name prefix of `app-2`. The query-result
  *    calls (`GetQueryResults`, `StopQuery`, `DescribeQueries`) accept only
  *    `Resource: "*"` in IAM; query ids are unguessable and only the caller that
  *    started a query has one, which is the accepted residual.
@@ -22,11 +24,20 @@
  *    policy bounds the blast radius to one environment's services.
  *  - `database.snapshot`: create/tag snapshots named `zenith-<env>-*` of DBs
  *    and clusters named `zenith-<env>-*`.
- *  - `infrastructure.apply`/`destroy`, `deployment.*`, `drift.repair` and every
- *    other capability: NO session policy. Tofu applies touch too many services
- *    to enumerate in 2,048 characters; the deploy role (tag/name-conditioned,
- *    permission-boundary-enforced) is the control. `sessionPolicyFor` returns
- *    `undefined` for them and the broker passes no `Policy`.
+ *  - `infrastructure.apply`/`destroy`, `deployment.deploy`/`rollback` and
+ *    `drift.repair`: an environment guard. Tofu applies use about 250 actions,
+ *    far more than 2,048 characters can list, so the guard allows what the
+ *    role allows and denies two things: changing, deleting or retagging a
+ *    resource tagged for ANOTHER environment, and creating or tagging anything
+ *    as another environment. What it does not do:
+ *      - reduce which actions the session may use; the deploy role (tag- and
+ *        name-conditioned, permission-boundary-enforced) stays that control;
+ *      - protect resources without a `zenith:environment` tag, or services
+ *        that do not send `aws:ResourceTag` to IAM (S3 buckets, for example);
+ *      - block create or attach calls whose parent (a VPC, a cluster) belongs
+ *        to another environment, because environments may share a network.
+ *  - every other capability: NO session policy. `sessionPolicyFor` returns
+ *    `undefined` and the broker passes no `Policy`.
  *
  * Every policy is ≤ 2,048 compact characters (AWS limit) — asserted in tests.
  * Naming/tag conventions come from `./naming`.
@@ -167,14 +178,21 @@ export function logGroupPrefixes(environmentId: string): string[] {
   return [`/zenith/${environmentId}/`, `/aws/ecs/${name}-`, `/aws/lambda/${name}-`, `/aws/codebuild/${name}-`];
 }
 
+/** Runtime log groups (`cloudwatch-log-group.ts`). A name prefix only: always pair it with the environment tag. */
+export const runtimeLogGroupPrefix = (environmentId: string): string => `/zenith/${environmentName(environmentId)}-`;
+
+const LOG_READS = ["logs:FilterLogEvents", "logs:GetLogEvents", "logs:StartQuery", "logs:DescribeLogStreams"];
+
 function logsPolicy(ctx: SessionPolicyContext): SessionPolicyDocument {
   const env = requireEnvironment(ctx, "logs.read");
-  const p = partitionOf(ctx);
+  const groups = (prefix: string) => `arn:${partitionOf(ctx)}:logs:${ctx.region}:${ctx.accountId}:log-group:${prefix}*`;
   return doc([
+    { Effect: "Allow", Action: LOG_READS, Resource: logGroupPrefixes(env).map(groups) },
     {
       Effect: "Allow",
-      Action: ["logs:FilterLogEvents", "logs:GetLogEvents", "logs:StartQuery", "logs:DescribeLogStreams"],
-      Resource: logGroupPrefixes(env).map((prefix) => `arn:${p}:logs:${ctx.region}:${ctx.accountId}:log-group:${prefix}*`),
+      Action: LOG_READS,
+      Resource: groups(runtimeLogGroupPrefix(env)),
+      Condition: { StringEquals: { [`aws:ResourceTag/${TAG_ENVIRONMENT}`]: env } },
     },
     { Effect: "Allow", Action: ["logs:GetQueryResults", "logs:StopQuery", "logs:DescribeQueries"], Resource: "*" },
   ]);
@@ -223,8 +241,47 @@ function snapshotPolicy(ctx: SessionPolicyContext): SessionPolicyDocument {
   ]);
 }
 
+/**
+ * Calls that change, delete or retag the resource they name. Each is evaluated against that resource (not a parent it
+ * refers to), so denying them for another environment's tag cannot block work on this environment's own resources.
+ */
+const CHANGE_ACTIONS = [
+  "acm:*Tags*", "acm:Delete*", "acm:Update*",
+  "cloudfront:Delete*", "cloudfront:*agResource", "cloudfront:Update*",
+  "codebuild:Delete*", "codebuild:StopBuild", "codebuild:Update*",
+  "ec2:*Tags", "ec2:Delete*", "ec2:ModifyInstance*", "ec2:ModifySubnet*", "ec2:ModifyVolume*", "ec2:ModifyVpcAttribute", "ec2:StopInstances", "ec2:TerminateInstances",
+  "ecr:Delete*", "ecr:PutImage*", "ecr:PutLifecycle*", "ecr:SetRepositoryPolicy", "ecr:*agResource",
+  "ecs:Delete*", "ecs:PutCluster*", "ecs:StopTask", "ecs:*agResource", "ecs:Update*",
+  "eks:Delete*", "eks:*agResource", "eks:Update*",
+  "elasticache:*Tags*", "elasticache:Delete*", "elasticache:Modify*",
+  "elasticloadbalancing:*Tags", "elasticloadbalancing:Delete*", "elasticloadbalancing:Modify*", "elasticloadbalancing:Set*",
+  "events:Delete*", "events:DisableRule", "events:Put*", "events:Remove*", "events:*agResource",
+  "iam:Attach*", "iam:Delete*", "iam:Detach*", "iam:Put*", "iam:Tag*", "iam:Untag*", "iam:Update*",
+  "kms:Disable*", "kms:Schedule*", "kms:*agResource", "kms:Update*",
+  "lambda:Delete*", "lambda:Put*", "lambda:*agResource", "lambda:Update*",
+  "logs:Delete*", "logs:PutRetention*", "logs:*agResource",
+  "rds:*Tags*", "rds:Delete*", "rds:Modify*", "rds:Reboot*", "rds:Stop*",
+  "secretsmanager:Delete*", "secretsmanager:Put*", "secretsmanager:*agResource", "secretsmanager:Update*",
+  "sns:Delete*", "sns:Set*", "sns:*agResource",
+  "sqs:Delete*", "sqs:Set*", "sqs:*agQueue",
+  "ssm:*Tags*", "ssm:Delete*", "ssm:Put*",
+];
+
+function environmentGuard(ctx: SessionPolicyContext, capabilityName: string): SessionPolicyDocument {
+  const env = requireEnvironment(ctx, capabilityName);
+  // A negated operator also matches when the key is absent, so `Null: false` limits each Deny to requests that carry it.
+  const otherEnvironment = (key: string) => ({ StringNotEquals: { [key]: env }, Null: { [key]: "false" } });
+  return doc([
+    { Effect: "Allow", Action: "*", Resource: "*" },
+    { Effect: "Deny", Action: CHANGE_ACTIONS, Resource: "*", Condition: otherEnvironment(`aws:ResourceTag/${TAG_ENVIRONMENT}`) },
+    { Effect: "Deny", Action: "*", Resource: "*", Condition: otherEnvironment(`aws:RequestTag/${TAG_ENVIRONMENT}`) },
+  ]);
+}
+
+const GUARDED = ["infrastructure.apply", "infrastructure.destroy", "deployment.deploy", "deployment.rollback", "drift.repair"];
+
 /** Capabilities that need `ctx.environmentId`. */
-const ENVIRONMENT_SCOPED = new Set(["logs.read", "service.restart", "service.scale", "database.snapshot"]);
+const ENVIRONMENT_SCOPED = new Set(["logs.read", "service.restart", "service.scale", "database.snapshot", ...GUARDED]);
 
 export const sessionPolicyNeedsEnvironment = (capabilityName: string): boolean => ENVIRONMENT_SCOPED.has(capabilityName);
 
@@ -249,6 +306,12 @@ export function sessionPolicyFor(capabilityName: string, ctx: SessionPolicyConte
       return ecsServicePolicy(ctx, capabilityName);
     case "database.snapshot":
       return snapshotPolicy(ctx);
+    case "infrastructure.apply":
+    case "infrastructure.destroy":
+    case "deployment.deploy":
+    case "deployment.rollback":
+    case "drift.repair":
+      return environmentGuard(ctx, capabilityName);
     default:
       return undefined;
   }

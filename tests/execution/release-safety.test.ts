@@ -102,6 +102,18 @@ describe("forward release through the pipeline", () => {
     expect(run.readback?.status).toBe("unsupported");
   });
 
+  it("a readback that throws is recorded as unreadable, not as an adapter that cannot read", async () => {
+    const svc = service();
+    const w = world(svc);
+    w.product.setManifest(manifest("expand"));
+    w.workloads.readServing = async () => { throw new Error("connection reset"); };
+    const lease = await ready(w);
+    await w.activities.deployWorkloads({ operationId: OP, lease, images: [image()] });
+    await w.activities.runMigrations({ operationId: OP, lease });
+    const [run] = await runs(svc);
+    expect(run).toMatchObject({ state: "cut_over_unverified", readback: { status: "unreadable" } });
+  });
+
   it("a readback that names another digest fails the step and the release", async () => {
     const svc = service();
     const w = world(svc);

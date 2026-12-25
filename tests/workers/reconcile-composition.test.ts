@@ -32,6 +32,7 @@ import { createCriticalMaintenanceActivities } from "@/lib/workflows/critical-ac
 import { createProductionCodingAgentActivities } from "@/lib/coding-agent/activities";
 import { createMixedActivities } from "@/lib/workflows/mixed-activities";
 import type { ReconcileSweepResult } from "@/lib/workflows/definitions/reconcileSweep";
+import { createSmokeActivities } from "@/lib/workflows/smoke-activities";
 import type { RegisteredWorkerActivities } from "@/lib/workflows/types";
 import type { ReconcileSweepRuntime } from "@/lib/workflows/reconcile-schedule";
 import { approveAs, closeSharedPgliteAfterAll, makeHarness as brokerHarness, proposeOk, requestFor, systemPrincipal } from "../capabilities/support";
@@ -231,7 +232,7 @@ describe("actual default activity composition: PostgreSQL and owned durable Temp
         void run.finally(() => sweep?.settle()).catch(() => undefined);
         return run;
       };
-      const activities: RegisteredWorkerActivities = { ...createActivities({ db, workerIdentity: cfg.identity, planDir: path.join(root, "plans"), ports: { heartbeat: detail => Context.current().heartbeat(detail), activitySignal: () => Context.current().cancellationSignal } }), ...runtime.activities, sweepReconcilePass, ...createCriticalMaintenanceActivities(db), ...createProductionCodingAgentActivities(db), ...createMixedActivities({ db }) };
+      const activities: RegisteredWorkerActivities = { ...createActivities({ db, workerIdentity: cfg.identity, planDir: path.join(root, "plans"), ports: { heartbeat: detail => Context.current().heartbeat(detail), activitySignal: () => Context.current().cancellationSignal } }), ...runtime.activities, sweepReconcilePass, ...createCriticalMaintenanceActivities(db), ...createProductionCodingAgentActivities(db), ...createMixedActivities({ db }), ...createSmokeActivities(cfg.identity) };
       worker = await Worker.create({ ...workerOptions({ config: cfg, connection, activities, workflows: { workflowBundle: { codePath: bundle }, origin: "prebuilt-bundle" } }), dataConverter: converter() });
       const pollingStartedAt = Date.now();
       running = worker.run();

@@ -12,13 +12,14 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 work="$(mktemp -d)"
 export ZENITH_TEMPORAL_PROJECT="zenith-temporal-rehearsal-$$" ZENITH_TEMPORAL_PRIVATE_DIR="$work/private"
+export ZENITH_TEMPORAL_NAMESPACE=zenith-beta ZENITH_TEMPORAL_RETENTION=168h
 id="$ZENITH_TEMPORAL_PROJECT" t="$root/deploy/temporal/temporal.sh" certs="$root/deploy/temporal/certs.sh"
 step() { echo "== $(date -u +%T) $*"; }
 cleanup() {
   local code=$?
   if [ "$code" != 0 ]; then docker logs --tail 15 "$id-worker" 2>&1 || true; docker logs --tail 15 "$id-temporal-1" 2>&1 || true; fi
   docker rm --force "$id-worker" "$id-store" >/dev/null 2>&1 || true
-  docker compose --file "$root/deploy/temporal/compose.yml" --profile maintenance down --volumes --timeout 20 >/dev/null 2>&1 || true
+  docker compose --file "$root/deploy/temporal/compose.yml" --profile maintenance down --volumes --timeout 20 >/dev/null 2>&1 || { echo "cleanup failed; remove the containers and volumes named $id" >&2; code=1; }
   docker network rm "$id-store" >/dev/null 2>&1 || true
   docker volume rm "$id-worker" >/dev/null 2>&1 || true
   rm -r "$work"
@@ -79,6 +80,16 @@ held() { "$t" check "$image" --hold-seconds "$1" --timeout-seconds 120 > "$work/
   until docker exec "$id-postgres-1" psql -U temporal -d temporal_visibility -tAc "select 1 from executions_visibility where workflow_type_name='smokeWorkflow' and status=1" | grep -q 1; do sleep 1; done; }
 finished() { wait "$job" || { cat "$work/held"; return 1; }; tail -n 1 "$work/held"; }
 
+step "an extra namespace is noticed"
+docker run --rm --network "$id-clients" --user 1000:1000 --volume "$ZENITH_TEMPORAL_PRIVATE_DIR/clients/operator:/c:ro" --entrypoint temporal \
+  "$(sed -n 's/^  image: \(temporalio.admin-tools:.*\)/\1/p' "$root/deploy/temporal/compose.yml")" operator namespace create --namespace extra --retention 24h \
+  --address temporal:7233 --tls-ca-path /c/ca.crt --tls-cert-path /c/client.crt --tls-key-path /c/client.key --tls-server-name temporal
+sleep 12; "$t" check "$image" > "$work/extra" && { echo "the check missed an extra namespace" >&2; exit 1; }
+grep 'failed   wrong namespace refused' "$work/extra"
+docker run --rm --network "$id-clients" --user 1000:1000 --volume "$ZENITH_TEMPORAL_PRIVATE_DIR/clients/operator:/c:ro" --entrypoint temporal \
+  "$(sed -n 's/^  image: \(temporalio.admin-tools:.*\)/\1/p' "$root/deploy/temporal/compose.yml")" operator namespace delete --namespace extra --yes \
+  --address temporal:7233 --tls-ca-path /c/ca.crt --tls-cert-path /c/client.crt --tls-key-path /c/client.key --tls-server-name temporal
+
 step "a waiting job survives a restart of the server, its database and the worker"
 held 20; docker restart --time 20 "$id-temporal-1" "$id-postgres-1" "$id-worker" >/dev/null; finished
 
@@ -104,6 +115,7 @@ served() { # wait until the server presents a certificate from the current CA
     [ "$SECONDS" -lt "$until" ] || { echo "the server did not reload its certificate" >&2; return 1; }; sleep 5
   done
 }
+started="$(docker inspect --format '{{.State.StartedAt}}' "$id-temporal-1")"
 "$certs" ca-begin; sleep 65; docker restart "$id-worker" >/dev/null; ready 90
 "$certs" ca-switch; served
 echo "old certificate during the overlap: $(old)"; [ "$(old)" = accepted ]
@@ -113,4 +125,4 @@ docker restart "$id-worker" >/dev/null; ready 90
 until="$((SECONDS + 90))"; until [ "$(old)" = refused ]; do [ "$SECONDS" -lt "$until" ] || { echo "the old certificate is still accepted" >&2; exit 1; }; sleep 5; done
 echo "old certificate after the replacement: refused"
 "$t" check "$image"; "$certs" status
-[ "$(docker inspect --format '{{.RestartCount}}' "$id-temporal-1")" = 0 ] && echo "the server was not restarted during the replacement"
+[ "$(docker inspect --format '{{.State.StartedAt}}' "$id-temporal-1")" = "$started" ]; echo "the server was not restarted during the replacement"

@@ -7,10 +7,10 @@ const HEADERS = { "cache-control": "no-store", "x-content-type-options": "nosnif
 export function jsonResponse(body: unknown, init: { status?: number } = {}): NextResponse {
   return NextResponse.json(body, { status: init.status ?? 200, headers: HEADERS });
 }
-/** Exact content type, 2 KiB cap, strict object; anything else is invalid input. */
-export async function readSmallJson(req: NextRequest): Promise<Record<string, unknown>> {
+/** Exact content type, 2 KiB cap, no query beyond the named keys, strict object; anything else is invalid input. */
+export async function readSmallJson(req: NextRequest, query: readonly string[] = []): Promise<Record<string, unknown>> {
   if (req.headers.get("content-type")?.split(";")[0].trim() !== "application/json") throw new GithubSourceError("invalid");
-  if (req.nextUrl.searchParams.size) throw new GithubSourceError("invalid");
+  if (JSON.stringify([...req.nextUrl.searchParams.keys()]) !== JSON.stringify(query)) throw new GithubSourceError("invalid");
   const text = await req.text();
   if (text.length > 2048) throw new GithubSourceError("invalid");
   let value: unknown;
@@ -22,14 +22,14 @@ export function onlyKeys(value: Record<string, unknown>, allowed: readonly strin
   if (Object.keys(value).some(key => !allowed.includes(key))) throw new GithubSourceError("invalid");
 }
 
-const FAILURE_STATUS = { not_found: 404, no_access: 403, rate_limited: 429, too_large: 413 } as const;
+const FAILURE_STATUS = { not_found: 404, no_access: 403, rate_limited: 429, too_large: 413, empty: 409 } as const;
 /**
  * The HTTP answer for a readable GitHub provider failure (404 not found, 403 no access, 429 rate
  * limited with Retry-After, 413 too large); anything else goes through the shared opaque mapping.
  * Only the server-composed text is sent: never a provider body, header value or credential.
  */
 /** Machine-readable `error.code` for the Source page classifier (`source-errors.ts`). */
-export const GITHUB_FAILURE_CODE = { not_found: "repo_not_found", no_access: "repo_private", rate_limited: "rate_limited", too_large: "repo_too_large" } as const;
+export const GITHUB_FAILURE_CODE = { not_found: "repo_not_found", no_access: "repo_private", rate_limited: "rate_limited", too_large: "repo_too_large", empty: "repo_empty" } as const;
 export function githubErrorResponse(error: unknown): NextResponse {
   if (error instanceof GithubSourceError && error.failure && error.detail) {
     const { reason, retryAfterSeconds } = error.failure;

@@ -687,7 +687,7 @@ current aggregate emitter output, including additive cleanup writer barrier migr
 function, then verifies every row, the count and highest version. A new migration
 requires a regenerated inventory; changing a literal count alone does not pass.
 
-Registered migrations: **70**; highest version: **70**.
+Registered migrations: **71**; highest version: **71**.
 
 <!-- platform-migrations:start -->
 | Version | Name | SQL SHA-256 |
@@ -762,6 +762,7 @@ Registered migrations: **70**; highest version: **70**.
 | 68 | `api_keys` | `4c78ea2e0cba320b0432aeac4dc5c52b2189ab5898ed4b961161b4c5dcc53faf` |
 | 69 | `aws_connection_checks` | `47846426fb5f4a2260459f3abf84e839f85d0d1682ddd2fade42bb5b83201d4a` |
 | 70 | `aws_environment_bindings` | `e2789be434fd7a28c6f1dbf0a1736eadeb7264cd5bfda3086cd7e8aabcbbf742` |
+| 71 | `github_import_records` | `98dbdd46579563c6870fb4b4414a77a0aa173ec3fd499c907ab7e7f5ca8cba83` |
 <!-- platform-migrations:end -->
 
 For the actual target, `npm run migrate:platform -- --status` calls the canonical

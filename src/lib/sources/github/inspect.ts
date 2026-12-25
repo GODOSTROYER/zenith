@@ -16,6 +16,8 @@ import { createHash } from "node:crypto";
 import type { Sql } from "@/lib/controlplane/types";
 import { analyzeRepository, snapshotFromGithub, type BuildPlan, type Confidence } from "@/lib/analysis";
 import { summarizeForSource, type SourcePlan } from "@/lib/analysis/summary";
+import type { ImportFindings } from "@/lib/view/setup-import-review";
+import { buildableDockerfiles, importFindings, suggestContext, withChosenDockerfile, type ContextSuggestion } from "./findings";
 import { githubApiHeaders, githubSnapshotFailure, withPublicGithubCredential } from "./public-api";
 import { withGithubRetry, isGithubRateLimited, githubRetryAfterMs, type GithubRetryOptions } from "./retry";
 import { createGithubImmutableSourceAccess, type GithubImmutableSourceDeps } from "./runtime";
@@ -32,6 +34,13 @@ export interface SourceInspectionRequest {
   /** Optional monorepo subdirectory (repository-relative, no traversal). */
   root?: string;
   contextDir?: string;
+  /** The Dockerfile a person chose, instead of the one detected for `root`. */
+  dockerfile?: string;
+  /**
+   * Import detail: choose the only app when no folder was named, suggest the build folder when none was, and
+   * return `importFindings`. Off by default, so existing callers keep the exact folder they asked for.
+   */
+  detail?: boolean;
   accessKind?: "public" | "installed";
   signal?: AbortSignal;
 }
@@ -60,6 +69,12 @@ export interface SourceInspection {
   unknowns: string[];
   /** Input for the existing source/bundle interface. Present only for a Dockerfile build. */
   buildSource?: { repo: string; ref: string; dockerfile: string; contextDir: string; contextDigest: string };
+  /** Every Dockerfile a person can choose, in path order (test-only ones left out). */
+  dockerfiles?: string[];
+  /** With `detail`: which folder the Dockerfile is written for, and why. */
+  suggestedContext?: ContextSuggestion;
+  /** With `detail` and something buildable: what an import shows and records. */
+  importFindings?: ImportFindings;
   /** Always "static_only": nothing from the repository was executed here. */
   execution: "static_only";
   /** Browser-safe deploy plan (names only, never env values); see `@/lib/analysis/summary`. */
@@ -150,24 +165,47 @@ export function createGithubSourceInspector(deps: GithubImmutableSourceDeps & { 
   return async function inspect(input: SourceInspectionRequest): Promise<SourceInspection> {
     const location = repository(input.owner, input.repo);
     const root = normalizeInspectionRoot(input.root);
-    const contextDir = normalizeInspectionRoot(input.contextDir);
+    const chosenDockerfile = input.dockerfile === undefined ? undefined : normalizeInspectionRoot(input.dockerfile);
+    if (chosenDockerfile !== undefined && (!chosenDockerfile || chosenDockerfile !== input.dockerfile)) throw new GithubSourceError("invalid");
+    let contextDir = normalizeInspectionRoot(input.contextDir);
     const signal = AbortSignal.any([...(input.signal ? [input.signal] : []), AbortSignal.timeout(60_000)]);
     return access({ ...location, workspaceId: input.workspaceId, environmentId: input.environmentId, ref: input.ref, signal, accessKind: input.accessKind }, async (identity, token) => {
       // The commit SHA, not the moving ref, is fetched: analysis describes exactly what a build would get.
       const snapshot = await snapshotFromGithub({ owner: identity.owner, repo: identity.repo, ref: identity.commitSha, token, fetchImpl: deps.fetchImpl, timeoutMs: 45_000, signal, retry: deps.retry })
         .catch(error => { throw githubSnapshotFailure(error, { repository: `${identity.owner}/${identity.repo}`, ref: input.ref }) ?? error; });
       const analysis = analyzeRepository(snapshot);
+      const dockerfiles = buildableDockerfiles(snapshot);
+      if (chosenDockerfile !== undefined && !dockerfiles.includes(chosenDockerfile)) throw new GithubSourceError("refused", `${chosenDockerfile} is not a Dockerfile at commit ${identity.commitSha.slice(0, 7)}. Choose another one, then check again.`);
       const inside = (dir: string) => root === "" || dir === root || dir.startsWith(`${root}/`);
       const candidates: BuildCandidate[] = analysis.builds.filter(plan => inside(plan.value.root)).map(plan => ({
         root: plan.value.root, strategy: plan.value.strategy, ...(plan.value.dockerfile ? { dockerfile: plan.value.dockerfile } : {}),
         ...(plan.value.language ? { language: plan.value.language } : {}), needsDockerfile: plan.value.needsDockerfile, confidence: plan.confidence, note: plan.value.note,
       }));
       const unknowns = [...analysis.unknowns];
-      const selected = candidates.find(c => c.root === root);
+      const named = input.root !== undefined && input.root !== "";
+      let selected = candidates.find(c => c.root === root);
+      // Nothing was named and there is only one app: that app is the answer, wherever it lives.
+      if (input.detail && !named && !selected && candidates.length === 1) selected = candidates[0];
+      if (chosenDockerfile !== undefined && (named || selected || candidates.length === 0))
+        selected = { root, confidence: "high", note: `${chosenDockerfile} was chosen for this app.`, ...selected, strategy: "dockerfile", dockerfile: chosenDockerfile, needsDockerfile: false };
       if (root !== "" && !selected) unknowns.push(`No build plan was detected at ${root}.`);
       if (selected && selected.strategy === "buildpack") unknowns.push("Buildpack builds need a Dockerfile before an isolated build can run; none is generated or executed here.");
       const dockerfile = selected?.strategy === "dockerfile" ? selected.dockerfile : undefined;
       let proof: { contextDir: string; contextDigest: string } | undefined;
+      let suggestedContext: ContextSuggestion | undefined;
+      let findings: ImportFindings | undefined;
+      if (dockerfile && selected && input.detail) {
+        suggestedContext = suggestContext(snapshot, selected.root, dockerfile);
+        if (input.contextDir === undefined) contextDir = suggestedContext.dir;
+        const detected = analysis.builds.find(b => b.value.root === selected!.root)?.value.dockerfile;
+        // Another Dockerfile means another port and command: read the app again as that file builds it.
+        const view = detected === dockerfile ? { analysis, restore: (path: string) => path } : (() => {
+          const swapped = withChosenDockerfile(snapshot, selected!.root, dockerfile);
+          return { analysis: analyzeRepository(swapped.snapshot), restore: swapped.restore };
+        })();
+        findings = importFindings(view.analysis, selected.root,
+          contextDir !== suggestedContext.dir ? { basis: "chosen", evidence: [] } : { basis: suggestedContext.basis, evidence: suggestedContext.evidence }, view.restore);
+      }
       if (dockerfile) {
         const tree = treeReader(deps, location, identity.commitSha, token, signal);
         const contextTree = await tree(contextDir, "tree");
@@ -182,9 +220,10 @@ export function createGithubSourceInspector(deps: GithubImmutableSourceDeps & { 
         candidates, ...(selected ? { selected } : {}), monorepo: Boolean(analysis.monorepo) || analysis.builds.length > 1,
         truncated: analysis.truncated, unknowns,
         ...(dockerfile ? { buildSource: { repo: `${identity.owner}/${identity.repo}`, ref: identity.commitSha, dockerfile, ...proof! } } : {}),
+        ...(input.detail ? { dockerfiles, ...(suggestedContext ? { suggestedContext } : {}), ...(findings ? { importFindings: findings } : {}) } : {}),
         execution: "static_only" as const,
         // An absent or empty root is the whole repository (multi-app repos then ask for an app); "." is the root app.
-        plan: summarizeForSource(analysis, { root: input.root === undefined || input.root === "" ? undefined : root }),
+        plan: summarizeForSource(analysis, { root: named ? root : undefined }),
       };
     });
   };

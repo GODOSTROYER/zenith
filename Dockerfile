@@ -57,7 +57,7 @@ ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
 
 # next build type-checks the complete source graph, which exceeds Node's default heap.
 # Build stage only: the runner stage does not inherit this.
-ENV NODE_OPTIONS=--max-old-space-size=5120
+ENV NODE_OPTIONS=--max-old-space-size=8192
 # Compile with the public brand/font assets included in the build context.
 RUN mkdir -p public && npm run build
 

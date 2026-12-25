@@ -6,18 +6,29 @@ import { atlas, route } from "./fixtures";
 describe("primaryHost", () => {
   const m = atlas();
   it("reads the route bound with http", () => {
-    expect(primaryHost(m, "web")).toEqual({ host: "atlas.zenith.app", url: "https://atlas.zenith.app", source: "route", simulated: false });
+    expect(primaryHost(m, "web")).toEqual({ host: "atlas.zenith.app", source: "route", simulated: false });
     expect(primaryHost(m, "api")?.host).toBe("api.atlas.app");
     expect(primaryHost(m, "worker")).toBeNull();
   });
   it("puts custom domains before managed ones and keeps a path prefix", () => {
     const two = { ...m, routes: [...m.routes, route("r2", "www.atlas.app", { managedDns: false, pathPrefix: "/app", tls: false })], bindings: [...m.bindings, { id: "b9", from: "r2", to: "web", capability: "http" as const }] };
     expect(routesFor(two, "web").map((r) => r.id)).toEqual(["r2", "r-web"]);
-    expect(primaryHost(two, "web")).toMatchObject({ host: "www.atlas.app/app", url: "http://www.atlas.app/app" });
+    expect(primaryHost(two, "web")).toEqual({ host: "www.atlas.app/app", source: "route", simulated: false });
   });
   it("prefers what the provider reported, with its simulated flag", () => {
     const outputs: Output[] = [{ key: "u", label: "URL", value: "https://web--prod.atlas.zenith.test", kind: "url", targetId: "web", simulated: true }];
     expect(primaryHost(m, "web", outputs)).toEqual({ host: "web--prod.atlas.zenith.test", url: "https://web--prod.atlas.zenith.test", source: "output", simulated: true });
+  });
+  it("carries a link only for a url output: a route, a hostname or a reported address has none", () => {
+    const out = (o: Partial<Output>): Output[] => [{ key: "u", label: "l", value: "https://atlas.zenith.app/", kind: "url", targetId: "dns_record/atlas.zenith.app", simulated: false, ...o }];
+    // The verifier names the hostname, not the service.
+    expect(primaryHost(m, "web", out({}))).toEqual({ host: "atlas.zenith.app", url: "https://atlas.zenith.app/", source: "output", simulated: false });
+    expect(primaryHost(m, "web", out({ kind: "text" }))).not.toHaveProperty("url");
+    expect(primaryHost(m, "web", out({ kind: "hostname", value: "atlas.zenith.app", targetId: "web" }))).toEqual({ host: "atlas.zenith.app", source: "output", simulated: false });
+    // Proof of one hostname, or of one path under it, says nothing about another.
+    expect(primaryHost(m, "api", out({}))).not.toHaveProperty("url");
+    expect(primaryHost(m, "web", out({ value: "https://atlas.zenith.app/admin" }))).not.toHaveProperty("url");
+    expect(primaryHost(m, "web", out({ value: "http://atlas.zenith.app/" }))).not.toHaveProperty("url");
   });
 });
 

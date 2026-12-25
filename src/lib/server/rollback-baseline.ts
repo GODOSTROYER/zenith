@@ -74,7 +74,8 @@ export async function readRollbackAdmission(db: Sql, input: { workspaceId: strin
   if (input.provider !== "aws") return { ok: true };
   const { workspaceId, environmentId, revisionId } = input;
   const safety = new ReleaseSafetyService({ store: createPlatformReleaseStore(db), verifiers: [] });
-  for (const serviceAddress of input.services) {
+  const jobsFirst = [...input.services].sort((a, b) => Number(b.startsWith("scheduled_job/")) - Number(a.startsWith("scheduled_job/")));
+  for (const serviceAddress of jobsFirst) {
     const scope = { workspaceId, environmentId, serviceAddress };
     const restore = await safety.lastServedForRevision(workspaceId, environmentId, serviceAddress, revisionId);
     // The worker reads the newest probe of the operation; judge by the same one.

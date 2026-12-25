@@ -120,7 +120,9 @@ export async function decideRollbacks(rt: Runtime, ec: ExecContext, graph: Resou
   const safety = rt.d.releaseSafety;
   const restorer = restorePortOf(rt.d.workloads);
   if (!safety || !restorer || !isRollbackOperation(ec)) return targets;
-  const services = graph.nodes.filter((n) => n.ownership === "managed" && (n.kind === "container_service" || n.kind === "scheduled_job"));
+  const services = graph.nodes.filter((n) => n.ownership === "managed" && (n.kind === "container_service" || n.kind === "scheduled_job"))
+    // A scheduled job always refuses; say that rather than the first other reason.
+    .sort((a, b) => Number(b.kind === "scheduled_job") - Number(a.kind === "scheduled_job"));
   if (services.length === 0) return targets;
   const refuse = (service: string, reason: string): never => {
     throw new StepFailedError(`${service} was not rolled back: ${reason}`);

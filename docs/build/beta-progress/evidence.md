@@ -13,6 +13,10 @@
    `decideRollbacks` runs it in `deployWorkloads` before secret delivery and rollout. The AWS restore pins every secret version,
    and the result is read back, compared and proven on the same hostname.
 5. **Baseline card data and document.** The card needs the recorded configuration, secret versions and hostname proof.
+6. **Rollback decided before the infrastructure apply.** `applyInfrastructure` calls `decideRollbacks` before any write.
+7. **Links only for verified addresses.** `primaryHost` has a `url` only from a `url` output. Its one linking caller, the
+   Overview header, otherwise shows the address as text marked "not verified".
+8. **Baseline card in plain words**, including which evidence was not recorded.
 
 ## Exports for other streams
 
@@ -37,34 +41,36 @@
 
    Do the same in `plan` and add `admission.reason` to `blocked`. Imports: `readRollbackAdmission` from
    `@/lib/server/rollback-baseline`, `platformDb` from `@/lib/controlplane/db`. A read that throws must refuse.
-2. **orchestrator** (`src/lib/execution/apply.ts` has no owner). The infrastructure apply runs before `deployWorkloads`, so the
-   full decision must also run there. In `applyInfrastructure`, after the `isDirectZenith` line:
-   `await decideRollbacks(rt, ec, requireExecutable(rt, ec).graph, new AbortController().signal);`
-   with `import { decideRollbacks } from "./release-safety";`. Until then a refusal comes after the apply step.
+2. **orchestrator** (`src/lib/workflows/` definitions and types have no owner). `verifyApplication` returns a `detail` that says
+   the app may be running and what would let Zenith confirm it. It is on the deployment as a text output and in the evidence
+   (`message`). To put it in the operation's result too, add `detail?: string;` to `VerifyStepResult` in `types.ts` and, in
+   `definitions/deploy.ts`, use it in the `verified.status === "unknown"` halt of `verify_application`:
+
+   ```ts
+   throw run.halt("uncertain", verified.detail ? `The changes were applied. ${redactDetail(verified.detail)}` : "Application verification was inconclusive; the deployment was applied and its health is unknown. Reconcile will observe the environment.");
+   ```
+
+   The same applies in `definitions/capability.ts`. I have not compiled or replay-tested this.
 3. **aws-connect**: `ecr:BatchGetImage` on the observe role would let a platform digest be related to its index digest. Without
    it that case stays `unknown`.
-4. **Owner of `src/lib/view/host.ts`**: `primaryHost` builds an address from the route. Show it as a link only when a
-   `kind: "url"` output exists for that host.
-5. **Owner of the previous release card**: `held` results may carry `missing`; show it. `recorded` results now have
-   `provenHosts`, `provenAt`, `runtimeConfigurationDigest` and `pinnedSecretVersions`.
 
-## Open questions
+## Decisions for the beta
 
-- A web service with managed DNS off, TLS off or no route ends its deployments as `unknown`. Restart and scale do too. Is that
-  the wanted result for a customer-managed DNS record?
-- An environment with a scheduled job cannot be rolled back on AWS: ECS scheduled jobs have no serving readback, so there is no
-  known-good record to restore.
+- Customer-managed DNS, TLS off or no public route: unverified, with the note above.
+- A scheduled job in the environment, or a release with no recorded configuration: rollback refused, with its own reason.
 
 ## What was proven and how
 
 Mocked AWS clients (a hand-written model of the documented behaviour), a local HTTPS server with a private certificate
-authority, PGlite for the stores. **No live AWS run.** Local run at `3691122e`: 2756 tests passed and 145 skipped in the
-execution, release-safety, platform, docs and deploys suites, and a typecheck of those paths. The skipped tests include the
-workflow tests that need the Temporal CLI and the journey that needs OpenTofu.
+authority, PGlite for the stores. **No live AWS run.** At `20d2be4f` the changed suites (execution apply, journey, repair and
+release safety, the deploy end-to-end, release-safety, view and deploys screens) pass, 558 with 15 skipped, and the changed paths
+typecheck. A refused rollback is shown to run no infrastructure apply, open no deploy session and write no apply evidence.
 
-CI has not completed on the latest commit: its run was cancelled. On `2c16e5c2` four jobs failed (`generated`, `verify-unit (2)`,
-`build`, `docker`) for two causes fixed in `3691122e`: the rollback guide's source header and the card test's fixture. In that run
-`workflows`, `platform-postgres` and `verify-unit (3)` were cancelled before a result.
+The card, the Overview address and the unverified note were checked in Chromium against a seeded local server at 1440 and 390
+pixels, light and dark: no page errors, no overflow, no link to an unverified address. The baseline responses and the note were
+fixtures, so that shows the rendering only.
+
+CI: see the branch. No complete run has finished on this branch yet; earlier runs were cancelled by later pushes.
 
 ## What only a live run can prove
 

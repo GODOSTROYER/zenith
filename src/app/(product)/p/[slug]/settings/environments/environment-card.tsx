@@ -11,6 +11,7 @@ import type { Role } from "@/lib/actions/core";
 import type { CloudConnection, Deployment, Environment } from "@/lib/domain/types";
 import { canReviewSandboxPreview, MAX_PREVIEW_REVIEW_HOURS, storedPreviewReviewAt } from "@/lib/domain/preview-review";
 import { PreviewLifetime } from "@/components/shell/preview-lifetime";
+import { ExpiryControl } from "@/components/env-lifetime/expiry-control";
 import { fmtUsd } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -206,9 +207,15 @@ export function EnvironmentCard({
 
       <div className="mt-6 border-t border-line pt-4">
         <h3 className="text-[13px] font-medium text-ink-mute">Lifetime</h3>
-        <p className="mt-1 text-[13px] text-ink">
-          <PreviewLifetime environment={env} connection={connection} />
-        </p>
+        {env.expiresAt ? (
+          <div className="mt-1">
+            <ExpiryControl env={env} gate={gate(role, "env.setExpiry")} onChange={(expiresInHours) => onPending({ kind: "expiry", env, expiresInHours })} />
+          </div>
+        ) : (
+          <p className="mt-1 text-[13px] text-ink">
+            <PreviewLifetime environment={env} connection={connection} />
+          </p>
+        )}
         {eligibleForReview && (
           <div className="mt-3">
             <Field

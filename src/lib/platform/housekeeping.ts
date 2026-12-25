@@ -17,6 +17,7 @@ import { reconcileOperations } from "@/lib/controlplane/operations";
 import { NONCE_WINDOW_MS } from "@/lib/controlplane/db/repos/nonces";
 import type { Lease, Sql } from "@/lib/controlplane/types";
 import { sweepMixedRunDeadlines } from "@/lib/execution/mixed-orchestration/sweep";
+import type { LifetimeSweep } from "@/lib/env-lifetime/sweep";
 
 export const HOUSEKEEPING_LEASE_SCOPE = "system:platform-housekeeping";
 export const HOUSEKEEPING_LIMIT = 100;
@@ -29,10 +30,27 @@ export interface HousekeepingResult {
   expired: number;
 }
 
-export async function housekeepingPass(db: Sql, options: { limit?: number } = {}): Promise<HousekeepingResult> {
+/**
+ * Environment lifetimes live in the product database, outside the control-store transaction, and their SQL is idempotent
+ * on its own. They run after the control-store work commits; a failure is thrown so the job's health shows it.
+ */
+async function lifetimePass(limit: number): Promise<LifetimeSweep | undefined> {
+  const { lifetimeHousekeeping } = await import("@/lib/env-lifetime/sweep");
+  return lifetimeHousekeeping(limit);
+}
+
+export async function housekeepingPass(db: Sql, options: { limit?: number; lifetimes?: typeof lifetimePass } = {}): Promise<HousekeepingResult> {
   const limit = options.limit ?? HOUSEKEEPING_LIMIT;
   if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
     throw new Error("Housekeeping limit must be an integer from 1 to 1000.");
+  const result = await controlStorePass(db, limit);
+  if (!result.ran) return result;
+  try { await (options.lifetimes ?? lifetimePass)(limit); }
+  catch { throw new Error("Environment lifetimes could not be checked; check product database connectivity and migration 0035."); }
+  return result;
+}
+
+async function controlStorePass(db: Sql, limit: number): Promise<HousekeepingResult> {
   let lease: Lease | null = null;
   try {
     lease = await repos.leases.acquire(db, {

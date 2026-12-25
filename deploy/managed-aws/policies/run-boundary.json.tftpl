@@ -1,0 +1,9 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": "ecr:GetAuthorizationToken", "Resource": "*" },
+    { "Effect": "Allow", "Action": ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"], "Resource": "arn:aws:ecr:${region}:${account_id}:repository/zenith-managed/$${aws:PrincipalTag/zenith:key}" },
+    { "Effect": "Allow", "Action": ["logs:CreateLogStream", "logs:PutLogEvents"], "Resource": "arn:aws:logs:${region}:${account_id}:log-group:/zenith-managed/$${aws:PrincipalTag/zenith:key}/app:*" },
+    { "Effect": "Allow", "Action": "secretsmanager:GetSecretValue", "Resource": "arn:aws:secretsmanager:${region}:${account_id}:secret:zenith-managed/$${aws:PrincipalTag/zenith:key}/*" }
+  ]
+}

@@ -74,6 +74,8 @@ const EXPECTED_TABLES = [
   "aws_environment_bindings",
   // Schema 71: what an import will build and who accepted its unknowns.
   "github_import_reviews", "github_import_acknowledgements", "github_binding_checks", "github_install_requests",
+  // Schema 72: Zenith Managed AWS bindings and host names.
+  "managed_aws_bindings", "managed_aws_hosts",
   // Platform schemas 37 to 41 (wave 4).
   "actual_spend_snapshots", "ops_maintenance", "ops_maintenance_history", "tenant_quotas", "key_custody_keys", "key_rewrap_jobs", "mixed_parent_plans", "mixed_child_plans", "mixed_child_receipts", "mixed_addresses", "mixed_runs", "mixed_run_events", "mixed_output_preauthorizations",
 ];
@@ -329,7 +331,7 @@ describe.each(lanes)("migrator [$name]", (lane) => {
         // This is the actual N-1 writer whose conflict target migration 64 removes.
         await db.query("insert into platform.github_source_bindings(workspace_id,app_id,installation_id,repository_id,owner,repo,version,bound_by) values($1,'42',7,101,'acme','school',1,'admin') on conflict(workspace_id) do update set version=platform.github_source_bindings.version", [workspaceId]);
         process.env.ZENITH_ALLOW_CONTRACT_MIGRATIONS = "64,66,67";
-        expect((await migratePlatformDb(db)).applied).toEqual([64, 65, 66, 67, 68, 69, 70, 71]);
+        expect((await migratePlatformDb(db)).applied).toEqual([64, 65, 66, 67, 68, 69, 70, 71, 72]);
         expect(await db.query("select * from platform.schema_migrations where version<=63 order by version")).toEqual(ledger);
         expect(await db.query("select workspace_id,repository_id,owner,repo,version,name_current from platform.github_source_bindings where workspace_id=$1", [workspaceId]))
           .toEqual([{ workspace_id: workspaceId, repository_id: 101, owner: "acme", repo: "school", version: 1, name_current: true }]);
@@ -357,7 +359,7 @@ describe.each(lanes)("migrator [$name]", (lane) => {
       const retained = await read();
       const expected = retained.map(({ row }) => ({ row: { ...row, ...Object.fromEntries(["source", "limits", "usage", "checkpoint", "result"].map(key => [key, typeof row[key] === "string" ? JSON.parse(row[key] as string) : row[key]])) } }));
       process.env.ZENITH_ALLOW_CONTRACT_MIGRATIONS = "66,67";
-      expect((await migratePlatformDb(db)).applied).toEqual([66, 67, 68, 69, 70, 71]);
+      expect((await migratePlatformDb(db)).applied).toEqual([66, 67, 68, 69, 70, 71, 72]);
       expect(await read()).toEqual(expected);
       const ledger = await db.query("select * from platform.schema_migrations order by version");
       await db.exec(renderSupabaseMigration());
@@ -410,7 +412,7 @@ describe.each(lanes)("migrator [$name]", (lane) => {
         expect(await db.query("select * from platform.schema_migrations order by version")).toEqual(ledger);
         await db.query(`update platform.coding_agent_runs set ${column}=$2::text::jsonb where id=$1`, [id, JSON.stringify(JSON.stringify(payload[column as keyof typeof payload]))]);
       }
-      expect((await migratePlatformDb(db)).applied).toEqual([66, 67, 68, 69, 70, 71]);
+      expect((await migratePlatformDb(db)).applied).toEqual([66, 67, 68, 69, 70, 71, 72]);
     });
   }, 60_000);
 

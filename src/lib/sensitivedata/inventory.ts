@@ -302,6 +302,8 @@ export const TABLES: Readonly<Record<string, TableSink>> = {
     columns: { config_digest: digestOnly(), detail: plain("fixed check vocabulary, role names and IAM action names") } },
   "platform.aws_environment_bindings": { owner: "connections/aws-release-binding", classification: "operational", retention: operational("one current row per environment"), purpose: "the exact AWS account, region and connection an environment deploys to, with a version that advances on change",
     columns: {} },
+  "platform.managed_aws_bindings": { owner: "managed-aws/bindings", classification: "operational", retention: operational("one row per environment, kept after release so a version is never reused"), purpose: "which environment may use the Zenith-operated AWS account, and at which version", columns: {} },
+  "platform.managed_aws_hosts": { owner: "managed-aws/bindings", classification: "operational", retention: operational("released host names are kept so another environment cannot take them over"), purpose: "unique app host names on the managed load balancer", columns: {} },
   "platform.plugin_grants": { owner: "plugins", classification: "credential-derived", retention: expiring("revocable, expiring grants"), purpose: "plugin grants; the token is shown once and stored as a hash",
     columns: { token_hash: digestOnly("sha-256 of the token"), credential_id: plain("credential id"), scopes: plain("scope names"), project_ids: plain("ids"), environment_ids: plain("ids") } },
   "platform.plugin_events": { owner: "plugins", classification: "operational", retention: ledger(OPS07), purpose: "plugin audit events", columns: { detail: plain("fixed event details") } },

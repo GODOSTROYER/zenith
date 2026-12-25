@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
-import { chown, mkdtemp, rm } from "node:fs/promises";
+import { chown, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -69,6 +69,18 @@ const step = (args, { dispatch = "on", kill, loseAck } = {}) => new Promise((res
     resolve(JSON.parse(line.slice(7)));
   });
 });
+
+/** Start a pass that suspends itself at `point`. Resolves once it is suspended; `resume` lets it go on and returns its result. */
+const suspended = async (args, point) => {
+  const child = spawn(process.execPath, ["--import", "tsx", "scripts/reviewed-deployment-live-step.ts", ...args, `--stop=${point}`], { cwd: repository, stdio: ["ignore", "pipe", "pipe"],
+    env: { ...environment, ZENITH_CLOUD_DISPATCH: "on" } });
+  let out = ""; child.stdout.on("data", (chunk) => { out += chunk; }); child.stderr.resume();
+  const ended = new Promise((resolve) => child.once("close", resolve));
+  for (let i = 0; !/^\d+ \(.*\) T/.test(await readFile(`/proc/${child.pid}/stat`, "utf8")); i++) { assert(i < 240, `did not suspend at ${point}`); await wait(250); }
+  return async () => { child.kill("SIGCONT"); await ended; return JSON.parse(out.split("\n").findLast((l) => l.startsWith("RESULT ")).slice(7)); };
+};
+const pauseDispatch = (mode) => db`insert into platform.ops_maintenance (id, mode, reason, version, updated_by) values ('global', ${mode}, 'rehearsal', 1, 'rehearsal')
+  on conflict (id) do update set mode = excluded.mode, version = platform.ops_maintenance.version + 1`;
 
 let started = false, db, temporal;
 const reservation = async () => { const rows = await db`select * from public.reviewed_deployment_outbox order by created_at desc`; assert.equal(rows.length, 1, "exactly one reservation"); return rows[0]; };
@@ -230,6 +242,54 @@ scenario("killed before settling: the next pass records the ledger's outcome and
   await lapse();
   assert.equal((await step(["pass"])).settled, 1);
   assert.deepEqual({ state: (await reservation()).state, outcome: (await reservation()).outcome, active: await active() }, { state: "settled", outcome: "succeeded", active: null });
+});
+
+/** A consumer is suspended after its start was authorized; its lease lapses and a second consumer defers the start. */
+const outlivedLease = async () => {
+  await ready();
+  const resume = await suspended(["pass"], "after:advance_reviewed_deployment:authorize");
+  await pauseDispatch("dispatch_paused"); await lapse();
+  assert.equal((await step(["pass"])).waiting, 1);
+  await pauseDispatch("off");
+  return resume;
+};
+scenario("review: a consumer that outlived its lease cannot start a cancelled deployment", async () => {
+  const resume = await outlivedLease();
+  const row = await reservation();
+  // The member cancels; that process stops between the reservation and the ledger, which `closeLeftovers` repeats later.
+  assert.equal((await db`select public.zenith_control_reviewed_deployment(${db.json({ command: "cancel", workspaceId: "live-w", deploymentId: row.deployment_id, actorId: "editor" })}) as r`)[0].r.outcome, "cancelled");
+  assert.equal(await active(), null);
+  await resume();
+  const open = await openWorkflows();
+  assert.deepEqual({ workflows: open.length, environment: await active(), reservation: (await reservation()).state }, { workflows: 0, environment: null, reservation: "cancelled" });
+});
+scenario("review: a cancellation after a late start does not report that nothing started", async () => {
+  const resume = await outlivedLease();
+  await resume();
+  const open = await openWorkflows();
+  const answer = await step(["cancel", (await reservation()).deployment_id]);
+  assert(!(open.length === 1 && answer.ok), JSON.stringify({ open, answer, environment: await active() }));
+});
+scenario("review: a late start leaves a reservation that still converges", async () => {
+  const resume = await outlivedLease();
+  await resume();
+  const { operation_id } = await reservation();
+  const [{ status }] = await operations();
+  if (status === "running") { await step(["finish", operation_id, "succeeded"]); await db`update platform.operations set finished_at = clock_timestamp() - interval '5 minutes' where id=${operation_id}`; }
+  const passes = [];
+  for (let i = 0; i < 3; i++) { await lapse(); passes.push(await step(["pass"])); }
+  assert.deepEqual({ state: (await reservation()).state, active: await active() }, { state: "settled", active: null }, JSON.stringify(passes));
+});
+scenario("review: one unreadable interrupted deployment does not stop the repair of the others", async () => {
+  await db`insert into public.members (id, workspace_id, email, role) values ('gone','live-w','gone@example.test','editor')`;
+  await db`insert into public.revisions (id, workspace_id, project_id, number, created_at) values ('r-1','live-w','live-p',1,now())`;
+  const add = (id, by, age) => db`insert into public.deployments (id, workspace_id, project_id, environment_id, revision_id, status, created_at, data) values (${id},'live-w','live-p','live-env','r-1','planning',now() - ${age}::interval,
+    ${db.json({ executor: "workflow", steps: [], outputs: [], changeSummary: "x", estCostDeltaUsd: 0, actor: { type: "user", id: by, name: by } })})`;
+  await add("d-gone", "gone", "30 minutes"); await add("d-editor", "editor", "20 minutes");
+  await step(["propose-unbound", "d-gone", "gone", "r-1"]);
+  await db`delete from public.members where id='gone'`;
+  const outcome = await step(["pass"]).then(JSON.stringify, (e) => e.message.slice(-600));
+  assert.equal((await db`select status from public.deployments where id='d-editor'`)[0].status, "failed", outcome);
 });
 
 const failures = [];

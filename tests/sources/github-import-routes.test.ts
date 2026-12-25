@@ -230,7 +230,7 @@ describe("another workspace", () => {
 describe("waiting for an organization owner", () => {
   it("keeps the wait after a verified request, shows it, and lets an admin stop waiting", async () => {
     const begun = await call(routes.discovery.POST, "discovery", { body: {} });
-    const installState = new URL((begun.body as { installUrl: string }).installUrl).searchParams.get("state")!, cookie = begun.headers.get("set-cookie")!.split(";")[0];
+    const installState = new URL((begun.body as unknown as { installUrl: string }).installUrl).searchParams.get("state")!, cookie = begun.headers.get("set-cookie")!.split(";")[0];
     const wrong = await call(routes.callback.GET, `callback?setup_action=request&state=${"x".repeat(43)}`, { cookie });
     expect(wrong.status).toBe(403);
     expect((await call(routes.binding.GET, "binding")).body).not.toHaveProperty("pendingApproval");

@@ -25,7 +25,7 @@ interface Row { workspace_id: string; binding_id: string; app_id: string; instal
 function verdict(access: GithubInstallationAccess, repositoryId: number): { outcome: "connected" | "unconfirmed" } | { outcome: "revoked"; reason: "installation_deleted" | "installation_suspended" | "repositories_removed" } {
   if (access.state === "deleted") return { outcome: "revoked", reason: "installation_deleted" };
   if (access.state === "suspended") return { outcome: "revoked", reason: "installation_suspended" };
-  if (access.state === "unknown") return { outcome: "unconfirmed" };
+  if (!("repositoryIds" in access)) return { outcome: "unconfirmed" };
   if (access.repositoryIds.has(repositoryId)) return { outcome: "connected" };
   return access.complete ? { outcome: "revoked", reason: "repositories_removed" } : { outcome: "unconfirmed" };
 }

@@ -2,7 +2,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "no
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-// @ts-expect-error The recorder is a plain Node script without type declarations.
 import { STEPS, judge, parse, privateFile, record } from "../../scripts/acceptance/github-app-acceptance.mjs";
 
 /** The recorder against a scripted Zenith. This proves the recorder's judgement, not a live GitHub App. */
@@ -29,7 +28,7 @@ function zenith(over: { leak?: boolean; unconfirmed?: boolean; echo?: boolean } 
     if (route === "project-source") return json({ version: 1, source: at("imported") ? { ref: "main" } : null });
     return json({ services: at("imported") ? [{ serviceId: "svc", commitSha: COMMIT, dockerfile: "apps/web/Dockerfile", status: "inspected", questions: [{ text: "SECRET_NAME" }], ...(at("confirmed") && !over.unconfirmed ? { acknowledged: { actorId: "x" } } : {}), access: { state: revoked ? "revoked" : "connected" } }] : [] });
   });
-  return { fetchImpl, ready: async (s: { id: string }) => { step = s.id; } };
+  return { fetchImpl: fetchImpl as unknown as typeof fetch, ready: async (s: { id: string }) => { step = s.id; } };
 }
 
 describe("GitHub App acceptance recorder", () => {

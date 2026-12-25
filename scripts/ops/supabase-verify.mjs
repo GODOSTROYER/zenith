@@ -192,6 +192,7 @@ export async function verify(sql, expected = expectedMigrations()) {
   return results;
 }
 
+/** @param {Record<string, string | undefined>} env @param {{ log(line: string): void, error(line: string): void }} [out] */
 export async function main(env = process.env, out = console) {
   let sql;
   try { sql = connect(env.SUPABASE_DB_URL); }

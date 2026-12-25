@@ -3,17 +3,19 @@
  * Prove, against a running dashboard, that an invited account can create a
  * workspace and an uninvited one can neither create nor read one.
  *
- * Sessions are supplied at run time as the Cookie header of two signed-in test
- * accounts, only through the environment, and are never printed:
+ * Sessions are supplied at run time: for each of two signed-in test accounts, a
+ * file holding that browser's Cookie header value on one line. Keep the files
+ * private and delete them afterwards. They are never printed.
  *
- *   ZENITH_CHECK_URL=https://zenith.example.com \
- *   ZENITH_CHECK_INVITED_COOKIE='...' ZENITH_CHECK_UNINVITED_COOKIE='...' \
- *   node scripts/ops/admission-check.mjs
+ *   node scripts/ops/admission-check.mjs --url https://zenith.example.com \
+ *     --invited invited.cookie --uninvited uninvited.cookie
  *
  * It CREATES one workspace for the invited account, named "admission-check ...".
  * Exit: 0 all passed, 1 a check failed, 2 bad configuration, 3 nothing failed
  * but a check was not run.
  */
+import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -84,21 +86,31 @@ export async function check(config, fetcher = fetch) {
   return results;
 }
 
-export function readConfig(env) {
-  const raw = env.ZENITH_CHECK_URL?.trim();
+const USAGE = "Usage: node scripts/ops/admission-check.mjs --url <dashboard> --invited <cookie file> --uninvited <cookie file>";
+
+export function readConfig(argv, read = (file) => readFileSync(file, "utf8")) {
+  let values;
+  try { ({ values } = parseArgs({ args: argv, options: { url: { type: "string" }, invited: { type: "string" }, uninvited: { type: "string" } } })); }
+  catch { throw new Error(USAGE); }
   let url;
-  try { url = new URL(raw); } catch { throw new Error("Set ZENITH_CHECK_URL to the dashboard's address."); }
+  try { url = new URL(values.url); } catch { throw new Error(USAGE); }
   if (url.protocol !== "https:" && !(url.protocol === "http:" && LOOPBACK.has(url.hostname)))
-    throw new Error("ZENITH_CHECK_URL must be https (http only on this machine).");
-  const invited = env.ZENITH_CHECK_INVITED_COOKIE?.trim(), uninvited = env.ZENITH_CHECK_UNINVITED_COOKIE?.trim();
-  if (!invited || !uninvited) throw new Error("Set ZENITH_CHECK_INVITED_COOKIE and ZENITH_CHECK_UNINVITED_COOKIE.");
+    throw new Error("--url must be https (http only on this machine).");
+  const cookie = (label) => {
+    let text;
+    try { text = read(values[label]).trim().replace(/^cookie:\s*/i, ""); } catch { throw new Error(`Cannot read the --${label} cookie file. ${USAGE}`); }
+    if (!text || /[\r\n]/.test(text)) throw new Error(`The --${label} file must hold one Cookie header value on one line.`);
+    return text;
+  };
+  const invited = cookie("invited"), uninvited = cookie("uninvited");
   if (invited === uninvited) throw new Error("The two sessions must belong to two different accounts.");
   return { origin: url.origin, invited, uninvited };
 }
 
-export async function main(env = process.env, out = console, fetcher = fetch) {
+/** @param {string[]} argv @param {{ log(line: string): void, error(line: string): void }} [out] @param {typeof fetch} [fetcher] */
+export async function main(argv = process.argv.slice(2), out = console, fetcher = fetch) {
   let config;
-  try { config = readConfig(env); }
+  try { config = readConfig(argv); }
   catch (error) { out.error(error.message); return 2; }
   const results = await check(config, fetcher);
   for (const result of results) out.log(`${result.status === "not_run" ? "NOT RUN" : result.status.toUpperCase()}  ${result.title}: ${result.detail}`);

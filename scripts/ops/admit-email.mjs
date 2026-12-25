@@ -17,6 +17,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const USAGE = "Usage: node scripts/ops/admit-email.mjs --email <address> --operator <Auth user ID> [--revoke] [--request-id <uuid>]";
 
+/** @param {string[]} argv @param {Record<string, string | undefined>} env @param {{ log(line: string): void, error(line: string): void }} [out] */
 export async function main(argv = process.argv.slice(2), env = process.env, out = console) {
   let values;
   try {

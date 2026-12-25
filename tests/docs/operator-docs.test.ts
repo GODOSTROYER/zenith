@@ -67,6 +67,7 @@ const SOURCE_SNAPSHOTS: Record<string, { branch: string; commit: string }> = {
   "LOCAL-DEPLOYMENT-REHEARSAL.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
   "OPTION-B-SELF-SERVICE-BETA.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
   "REVIEW-BRANCH-HANDOFF.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
+  "SUPABASE-BETA.md": { branch: "claude/beta-admission", commit: "4e2ba23" },
   "COMPUTE-CATALOG.md": { branch: "prepan", commit: "8d35cff37e30322795d2897f219184e434996b1c" },
 };
 

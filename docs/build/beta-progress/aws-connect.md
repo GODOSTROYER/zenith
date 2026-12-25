@@ -55,9 +55,6 @@ Also: rotating an external ID keeps offering the same new ID until it verifies, 
 - **guardrails** (`src/components/panels/environment-create/create-form.tsx:105-106`): use
   `isUpcomingCloudOption(c.provider, awsOnly)` for `outsideBeta` and `"Coming soon"` for its reason, so the same clouds are
   disabled outside the profile.
-- **orchestrator**: add `ZENITH_BETA_AWS_REGION`, `ZENITH_BETA_AWS_CONTROL_ACCOUNT_ID`, `ZENITH_BETA_AWS_MANAGED_ACCOUNT_ID` and
-  `ZENITH_BETA_AWS_MANAGED_TARGET_ID` with `node scripts/ops/env-inventory.mjs --write`. `tests/ops/env-inventory.test.ts`
-  fails until then.
 
 ## Notes for the integrator
 

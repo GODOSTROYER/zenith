@@ -63,10 +63,11 @@ const SOURCE_SNAPSHOTS: Record<string, { branch: string; commit: string }> = {
   "AWS-HOSTING-PREFLIGHT.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
   "BETA-CANARY.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
   "BETA-RELEASE-RECEIPT.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
-  "GUIDED-ROLLBACK-BASELINE.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
+  "GUIDED-ROLLBACK-BASELINE.md": { branch: "claude/beta-evidence", commit: "2c16e5c27d117888236ab627e6daa439f2a22c84" },
   "LOCAL-DEPLOYMENT-REHEARSAL.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
   "OPTION-B-SELF-SERVICE-BETA.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
   "REVIEW-BRANCH-HANDOFF.md": { branch: "review/zenith-dashboard-stubs", commit: "821f5873a07ecdc36fe4aaa06065d52058af3367" },
+  "SUPABASE-BETA.md": { branch: "claude/beta-admission", commit: "4e2ba23" },
   "COMPUTE-CATALOG.md": { branch: "prepan", commit: "8d35cff37e30322795d2897f219184e434996b1c" },
   "TEMPORAL-SERVER.md": { branch: "claude/beta-temporal", commit: "a497f91" },
 };

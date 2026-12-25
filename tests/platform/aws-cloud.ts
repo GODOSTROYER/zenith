@@ -21,7 +21,8 @@ export const SESSION_CANARY = "temporary-session-contract-canary";
 const A = "123456789012";
 const r = "us-east-1";
 const vpcId = "vpc-0abc1234def567890";
-export function mockAwsCloud(graph: ResourceGraph, ws: string, env: string, image: string) {
+const certArn = `arn:aws:acm:${r}:${A}:certificate/00000000-0000-0000-0000-000000000001`;
+export function mockAwsCloud(graph: ResourceGraph, ws: string, env: string, image: string, certificateSerial?: string) {
   const ec2 = mockClient(EC2.EC2Client), ecs = mockClient(ECS.ECSClient), rds = mockClient(RDS.RDSClient);
   const iam = mockClient(IAM.IAMClient), logs = mockClient(Logs.CloudWatchLogsClient), sts = mockClient(STS.STSClient);
   const ecr = mockClient(ECR.ECRClient), cb = mockClient(CB.CodeBuildClient), elb = mockClient(ELB.ElasticLoadBalancingV2Client);
@@ -71,6 +72,7 @@ export function mockAwsCloud(graph: ResourceGraph, ws: string, env: string, imag
   alb.rules[L80] = [];
   alb.lb.SecurityGroups = [sg(node("load_balancer").address)!];
   alb.install(elb);
+  elb.on(ELB.DescribeListenerCertificatesCommand).callsFake(() => ({ Certificates: [{ CertificateArn: certArn, IsDefault: true }] }));
   const svc = node("container_service"), pg = node("postgres"), role = node("identity"), log = node("log_group");
   const serviceArn = `arn:aws:ecs:${r}:${A}:service/zenith-${env}/web`;
   const taskArn = `arn:aws:ecs:${r}:${A}:task-definition/zenith-${env}-web:1`;
@@ -80,9 +82,12 @@ export function mockAwsCloud(graph: ResourceGraph, ws: string, env: string, imag
     const resources = [{ arn: serviceArn, n: svc }, { arn: roleArn, n: role }, { arn: logArn, n: log }];
     return { ResourceTagMappingList: resources.filter(({ n }) => (input.TagFilters ?? []).every((f) => !f.Values || f.Values.includes(tags(n.address)[f.Key as keyof ReturnType<typeof tags>]))).map(({ arn, n }) => ({ ResourceARN: arn, Tags: awsTags(n.address) })) };
   });
-  ecs.on(ECS.DescribeServicesCommand).resolves({ services: [{ serviceArn, serviceName: "web", clusterArn: `arn:aws:ecs:${r}:${A}:cluster/zenith-${env}`, taskDefinition: taskArn, status: "ACTIVE", desiredCount: 2, runningCount: 2, pendingCount: 0, launchType: "FARGATE", tags: lowerTags(svc.address), networkConfiguration: { awsvpcConfiguration: { assignPublicIp: "DISABLED", subnets: subnets.filter((s) => !s.MapPublicIpOnLaunch).map((s) => s.SubnetId), securityGroups: [sg(svc.address)!] } }, loadBalancers: [{ targetGroupArn: TG_WEB, containerName: "web", containerPort: 3000 }], deployments: [{ status: "PRIMARY", rolloutState: "COMPLETED", desiredCount: 2, runningCount: 2, pendingCount: 0 }] }] });
+  ecs.on(ECS.DescribeServicesCommand).resolves({ services: [{ serviceArn, serviceName: "web", clusterArn: `arn:aws:ecs:${r}:${A}:cluster/zenith-${env}`, taskDefinition: taskArn, status: "ACTIVE", desiredCount: 2, runningCount: 2, pendingCount: 0, launchType: "FARGATE", tags: lowerTags(svc.address), networkConfiguration: { awsvpcConfiguration: { assignPublicIp: "DISABLED", subnets: subnets.filter((s) => !s.MapPublicIpOnLaunch).map((s) => s.SubnetId), securityGroups: [sg(svc.address)!] } }, loadBalancers: [{ targetGroupArn: TG_WEB, containerName: "web", containerPort: 3000 }], deployments: [{ id: "ecs-svc/1", taskDefinition: taskArn, status: "PRIMARY", rolloutState: "COMPLETED", desiredCount: 2, runningCount: 2, pendingCount: 0 }] }] });
   ecs.on(ECS.DescribeTaskDefinitionCommand).resolves({ taskDefinition: { taskDefinitionArn: taskArn, cpu: "512", memory: "1024", taskRoleArn: roleArn, executionRoleArn: roleArn, networkMode: "awsvpc", containerDefinitions: [{ name: "web", image, essential: true, portMappings: [{ containerPort: 3000 }], logConfiguration: { logDriver: "awslogs", options: { "awslogs-group": logName } } }] } });
-  ecs.on(ECS.ListTasksCommand).resolves({ taskArns: [] });
+  const digest = /@(sha256:[0-9a-f]{64})$/.exec(image)?.[1];
+  const tasks: ECS.Task[] = alb.health[TG_WEB].map((t, i) => ({ taskArn: `arn:aws:ecs:${r}:${A}:task/zenith-${env}/${i}`, taskDefinitionArn: taskArn, lastStatus: "RUNNING", desiredStatus: "RUNNING", startedBy: "ecs-svc/1", createdAt: new Date(), containers: [{ name: "web", imageDigest: digest }], attachments: [{ type: "ElasticNetworkInterface", details: [{ name: "privateIPv4Address", value: t.Target!.Id }] }] }));
+  ecs.on(ECS.ListTasksCommand).callsFake((input: ECS.ListTasksCommandInput) => ({ taskArns: input.desiredStatus === "STOPPED" ? [] : tasks.map((t) => t.taskArn!) }));
+  ecs.on(ECS.DescribeTasksCommand).callsFake((input: ECS.DescribeTasksCommandInput) => ({ tasks: tasks.filter((t) => input.tasks?.includes(t.taskArn!)) }));
   rds.on(RDS.DescribeDBInstancesCommand).resolves({ DBInstances: [{ DBInstanceIdentifier: `zenith-${env}-db`, DBInstanceArn: `arn:aws:rds:${r}:${A}:db:zenith-${env}-db`, DBInstanceStatus: "available", Engine: "postgres", EngineVersion: "16.3", DBInstanceClass: "db.t4g.small", MultiAZ: false, StorageEncrypted: true, PubliclyAccessible: false, DeletionProtection: true, BackupRetentionPeriod: 7, IAMDatabaseAuthenticationEnabled: true, StorageType: "gp3", MasterUserSecret: { SecretArn: `arn:aws:secretsmanager:${r}:${A}:secret:rds/master-000000`, SecretStatus: "active" }, TagList: awsTags(pg.address) }] });
   const roleValue = { RoleName: `zenith-${env}-web-role`, RoleId: "fixture", Arn: roleArn, Path: "/", CreateDate: new Date(), Tags: awsTags(role.address), PermissionsBoundary: { PermissionsBoundaryArn: awsBoundaryArn("app", "aws", A), PermissionsBoundaryType: "PermissionsBoundaryPolicy" as const }, AssumeRolePolicyDocument: JSON.stringify({ Version: "2012-10-17", Statement: [{ Effect: "Allow", Principal: { Service: "ecs-tasks.amazonaws.com" }, Action: "sts:AssumeRole" }] }) };
   const setIdentityBoundary = (boundaryArn: string) => {
@@ -102,9 +107,8 @@ export function mockAwsCloud(graph: ResourceGraph, ws: string, env: string, imag
   dns.on(DNS.ListHostedZonesByNameCommand).resolves({ HostedZones: [{ Id: "/hostedzone/Z123TEST", Name: "atlas.zenith.test.", CallerReference: "fixture", Config: { PrivateZone: false } }], IsTruncated: false, MaxItems: 100, DNSName: "atlas.zenith.test." });
   dns.on(DNS.GetHostedZoneCommand).resolves({ HostedZone: { Id: "/hostedzone/Z123TEST", Name: "atlas.zenith.test.", CallerReference: "fixture", Config: { PrivateZone: false } }, DelegationSet: { NameServers: ["ns-1.awsdns.test"] } });
   dns.on(DNS.ListResourceRecordSetsCommand).resolves({ ResourceRecordSets: [{ Name: "app.atlas.zenith.test.", Type: "A", AliasTarget: { DNSName: `${alb.lb.DNSName}.`, HostedZoneId: alb.lb.CanonicalHostedZoneId!, EvaluateTargetHealth: true } }], IsTruncated: false, MaxItems: 100 });
-  const certArn = `arn:aws:acm:${r}:${A}:certificate/00000000-0000-0000-0000-000000000001`;
   acm.on(ACM.ListCertificatesCommand).resolves({ CertificateSummaryList: [{ CertificateArn: certArn, DomainName: "app.atlas.zenith.test", Status: "ISSUED" }] });
-  acm.on(ACM.DescribeCertificateCommand).resolves({ Certificate: { CertificateArn: certArn, DomainName: "app.atlas.zenith.test", Status: "ISSUED", Type: "AMAZON_ISSUED", InUseBy: [LB_ARN], NotAfter: new Date(Date.now() + 365 * 86400_000), DomainValidationOptions: [{ DomainName: "app.atlas.zenith.test", ValidationMethod: "DNS", ValidationStatus: "SUCCESS" }] } });
+  acm.on(ACM.DescribeCertificateCommand).resolves({ Certificate: { CertificateArn: certArn, DomainName: "app.atlas.zenith.test", Status: "ISSUED", Type: "AMAZON_ISSUED", Serial: certificateSerial, InUseBy: [LB_ARN], NotAfter: new Date(Date.now() + 365 * 86400_000), DomainValidationOptions: [{ DomainName: "app.atlas.zenith.test", ValidationMethod: "DNS", ValidationStatus: "SUCCESS" }] } });
   acm.on(ACM.ListTagsForCertificateCommand).resolves({ Tags: awsTags(node("tls_certificate").address) });
   return { ec2, ecs, rds, iam, logs, sts, ecr, cb, elb, dns, acm, alb, setIdentityBoundary, restore: () => mocks.forEach((m) => m.restore()) };
 }

@@ -298,6 +298,10 @@ export const TABLES: Readonly<Record<string, TableSink>> = {
     columns: { manifest_digest: digestOnly(), manifest: plain("signed manifest; env must not carry credentials (manifest schema refuses secret-named keys)"), provenance: plain("publisher id, key id, digests"), approved_tools: plain("tool names"), approved_scopes: plain("scope names") } },
   "platform.api_keys": { owner: "api-keys (fix/api-keys)", classification: "credential-derived", retention: operational("revoked and expired keys are kept as the key's audit history"), purpose: "self-serve workspace API keys; the token is shown once and stored as a hash",
     columns: { secret_hash: digestOnly("sha-256 of the token; the token is shown once") } },
+  "platform.aws_connection_checks": { owner: "connections/aws-checks", classification: "operational", retention: operational("latest result per connection config and check kind"), purpose: "whether an AWS connection's trust is exclusive and its deploy role sufficient, per exact config",
+    columns: { config_digest: digestOnly(), policy_version: plain("template or policy version identifier"), detail: plain("fixed check vocabulary, role names and IAM action names") } },
+  "platform.aws_environment_bindings": { owner: "connections/aws-release-binding", classification: "operational", retention: operational("one current row per environment"), purpose: "the exact AWS account, region and connection an environment deploys to, with a version that advances on change",
+    columns: { account_id: plain("customer AWS account id"), authority_digest: digestOnly() } },
   "platform.plugin_grants": { owner: "plugins", classification: "credential-derived", retention: expiring("revocable, expiring grants"), purpose: "plugin grants; the token is shown once and stored as a hash",
     columns: { token_hash: digestOnly("sha-256 of the token"), credential_id: plain("credential id"), scopes: plain("scope names"), project_ids: plain("ids"), environment_ids: plain("ids") } },
   "platform.plugin_events": { owner: "plugins", classification: "operational", retention: ledger(OPS07), purpose: "plugin audit events", columns: { detail: plain("fixed event details") } },
@@ -354,6 +358,7 @@ export const TABLES: Readonly<Record<string, TableSink>> = {
   "public.waitlist_settings": { owner: "waitlist", classification: "operational", retention: customer("one row; overwritten on each change"), purpose: "global waitlist switch and the operator id that last changed it", columns: {} },
   "public.waitlist_rate_limits": { owner: "waitlist", classification: "operational", retention: expiring("window expiry"), purpose: "intake rate limits keyed by an HMAC (never the raw address)", columns: {} },
   "public.waitlist_admission_previews": { owner: "waitlist", classification: "operational", retention: expiring("preview expiry"), purpose: "admission previews", columns: {} },
+  "public.waitlist_access_events": { owner: "waitlist", classification: "personal-data", retention: ledger(OPS07), purpose: "operator admissions and revocations by email, with the operator id", columns: { entry: tenant("the queue entry admitted or removed: email and answers, behind row level security, readable by the server key only", "design", "personal-data") } },
 
   /* ---------------------------------- hosted.* ---------------------------------- */
   "hosted.schema_migrations": { owner: "hosted", classification: "operational", retention: ledger("migration ledger"), purpose: "hosted migration ledger", columns: {} },

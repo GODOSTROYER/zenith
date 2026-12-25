@@ -5,7 +5,7 @@
  * and resource with its status, instances and estimated monthly cost, the
  * latest deployment and the latest cleared notice.
  *
- * Real: the deployed revision, status (simulated health), replicas, the
+ * Real: the deployed revision, status (generated only on the Sandbox), replicas, the
  * deployed cost breakdown, alerts, the latest deployment and its phases.
  * Stubs: `metrics.current` / `metrics.series` (the stat strip only).
  */

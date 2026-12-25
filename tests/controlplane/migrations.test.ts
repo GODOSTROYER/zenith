@@ -68,8 +68,10 @@ const EXPECTED_TABLES = [
   "github_discovery_sessions", "github_project_sources", "coding_agent_workers", "coding_agent_workspace_limits",
   // Schema 68 (fix/api-keys): self-serve workspace API keys.
   "api_keys",
-  // Schema 69 (beta import): what an import will build and who accepted its unknowns.
-  "github_import_reviews", "github_import_acknowledgements", "github_binding_checks", "github_install_requests",
+  // Schema 69: per-config AWS connection proofs.
+  "aws_connection_checks",
+  // Schema 70: the exact AWS target each environment is bound to.
+  "aws_environment_bindings",
   // Platform schemas 37 to 41 (wave 4).
   "actual_spend_snapshots", "ops_maintenance", "ops_maintenance_history", "tenant_quotas", "key_custody_keys", "key_rewrap_jobs", "mixed_parent_plans", "mixed_child_plans", "mixed_child_receipts", "mixed_addresses", "mixed_runs", "mixed_run_events", "mixed_output_preauthorizations",
 ];
@@ -257,12 +259,10 @@ describe("migration set", () => {
     const committed = fs.readFileSync(path.join(process.cwd(), EMITTED_RELATIVE_PATH), "utf8");
     expect(committed).toBe(renderSupabaseMigration());
     expect(EMITTED_RELATIVE_PATH).toBe(`supabase/migrations/${EMITTED_FILE}`);
-    expect(EMITTED_FILE).toBe("0037_platform_core.sql");
+    expect(EMITTED_FILE).toBe("0029_platform_core.sql");
     // the previous cumulative snapshot (schema 63) stays byte-identical
     expect(createHash("sha256").update(fs.readFileSync(path.join(process.cwd(), "supabase/migrations/0026_platform_core.sql"))).digest("hex"))
       .toBe("bc03f5c17f91220a9ebce35afe56b140af2d6fec190ec11badcc5eb9042d1e84");
-    expect(createHash("sha256").update(fs.readFileSync(path.join(process.cwd(), "supabase/migrations/0029_platform_core.sql"))).digest("hex"))
-      .toBe("14bb0652e6b1a58ed7ee0ee2f4beb56f38c5029420188948ed79ab9d51eec5d8");
     // and it carries this build's checksum for every migration (so the TS migrator recognises it)
     for (const m of PLATFORM_MIGRATIONS) expect(committed).toContain(migrationChecksum(m));
     expect(committed).toContain("enable row level security");
@@ -327,7 +327,7 @@ describe.each(lanes)("migrator [$name]", (lane) => {
         // This is the actual N-1 writer whose conflict target migration 64 removes.
         await db.query("insert into platform.github_source_bindings(workspace_id,app_id,installation_id,repository_id,owner,repo,version,bound_by) values($1,'42',7,101,'acme','school',1,'admin') on conflict(workspace_id) do update set version=platform.github_source_bindings.version", [workspaceId]);
         process.env.ZENITH_ALLOW_CONTRACT_MIGRATIONS = "64,66,67";
-        expect((await migratePlatformDb(db)).applied).toEqual([64, 65, 66, 67, 68, 69]);
+        expect((await migratePlatformDb(db)).applied).toEqual([64, 65, 66, 67, 68, 69, 70]);
         expect(await db.query("select * from platform.schema_migrations where version<=63 order by version")).toEqual(ledger);
         expect(await db.query("select workspace_id,repository_id,owner,repo,version,name_current from platform.github_source_bindings where workspace_id=$1", [workspaceId]))
           .toEqual([{ workspace_id: workspaceId, repository_id: 101, owner: "acme", repo: "school", version: 1, name_current: true }]);
@@ -355,7 +355,7 @@ describe.each(lanes)("migrator [$name]", (lane) => {
       const retained = await read();
       const expected = retained.map(({ row }) => ({ row: { ...row, ...Object.fromEntries(["source", "limits", "usage", "checkpoint", "result"].map(key => [key, typeof row[key] === "string" ? JSON.parse(row[key] as string) : row[key]])) } }));
       process.env.ZENITH_ALLOW_CONTRACT_MIGRATIONS = "66,67";
-      expect((await migratePlatformDb(db)).applied).toEqual([66, 67, 68, 69]);
+      expect((await migratePlatformDb(db)).applied).toEqual([66, 67, 68, 69, 70]);
       expect(await read()).toEqual(expected);
       const ledger = await db.query("select * from platform.schema_migrations order by version");
       await db.exec(renderSupabaseMigration());
@@ -408,7 +408,7 @@ describe.each(lanes)("migrator [$name]", (lane) => {
         expect(await db.query("select * from platform.schema_migrations order by version")).toEqual(ledger);
         await db.query(`update platform.coding_agent_runs set ${column}=$2::text::jsonb where id=$1`, [id, JSON.stringify(JSON.stringify(payload[column as keyof typeof payload]))]);
       }
-      expect((await migratePlatformDb(db)).applied).toEqual([66, 67, 68, 69]);
+      expect((await migratePlatformDb(db)).applied).toEqual([66, 67, 68, 69, 70]);
     });
   }, 60_000);
 

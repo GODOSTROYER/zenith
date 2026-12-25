@@ -25,7 +25,7 @@ export function useDashboardMetrics(envId?: string, serviceId?: string, range: D
   const data = !read.error && payload && payload.environmentId === envId && payload.serviceId === (serviceId ?? null) &&
     payload.range === range && (!revisionId || payload.revisionId === revisionId) ? payload : undefined;
   const state = errorState(read.error) ?? data?.state;
-  return { data, state, note: observationNote(state), loading: !!envId && !data && !read.error, refresh: read.refresh };
+  return { data, state, note: observationNote(state, data), loading: !!envId && !data && !read.error, refresh: read.refresh };
 }
 
 export function useDashboardMetric(envId?: string, serviceId?: string, range: DashboardRange = "1h", revisionId?: string) {
@@ -51,5 +51,5 @@ export function useDashboardLogs(envId: string | undefined, filter: {
   const data = !read.error && payload && payload.environmentId === envId && payload.query === params.toString() &&
     (!filter.revisionId || payload.revisionId === filter.revisionId) ? payload : undefined;
   const state = errorState(read.error) ?? data?.state;
-  return { data, state, note: observationNote(state), loading: !!envId && !data && !read.error, refresh: read.refresh };
+  return { data, state, note: observationNote(state, data), loading: !!envId && !data && !read.error, refresh: read.refresh };
 }

@@ -85,7 +85,7 @@ export const GET = route<{ id: string }>(async (req, { id }) => {
      */
     simulated: true,
     generatedBy:
-      "Zenith's alert evaluator, over the log simulator's health and the price table's estimates",
+      "Zenith's alert evaluator, over simulated Sandbox health and the price table's estimates. Health rules do not evaluate on other providers.",
     evaluatedAt: new Date().toISOString(),
     evaluationIntervalMs: EVALUATION_INTERVAL_MS,
     delivery: deliveryNote(channels.filter((c) => c.enabled).length),

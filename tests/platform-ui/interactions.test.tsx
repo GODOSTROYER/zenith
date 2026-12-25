@@ -185,7 +185,7 @@ describe("AWS action wiring", () => {
     expect(button(el, "Verify connection").disabled).toBe(false); click(button(el, "Verify connection")); await flush();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(request(1).path).toBe("/platform/connections/aws/action"); expect(request(1).body.actionId).toBe("connection.verifyAws"); expect(request(1).body.input).toEqual({ connectionId: "conn_real_id" });
-    expect(request(1).headers.has("authorization")).toBe(false); expect(text(el)).toContain("does not test deploy permissions or worker health");
+    expect(request(1).headers.has("authorization")).toBe(false); expect(text(el)).toContain("the deploy role has the permissions a deploy needs. Worker health is not tested.");
   });
   it("blocks verification when the form no longer matches the saved identifiers", async () => {
     fetchMock.mockResolvedValueOnce(jsonReply({ result: { ok: true, data: { connectionId: "conn_real_id", subject: "zenith:ws:ws_1:conn:conn_real_id", issuerHost: "issuer.test" } } }));

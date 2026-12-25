@@ -17,7 +17,7 @@ import { Callout, type CalloutTone } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { StatusDot, type DotStatus } from "@/components/ui/status-dot";
 import { browserMutation, mutationError } from "../_lib/browser-api";
-import { CreateAzureInput, CreateGcpInput, CreateRunnerInput, CreateZenithInput, LIFECYCLE_PROVIDERS, type LifecycleProvider } from "@/lib/connections/schemas";
+import { CreateRunnerInput, CreateZenithInput, LIFECYCLE_PROVIDERS, type LifecycleProvider } from "@/lib/connections/schemas";
 
 interface Answer { ok: boolean; summary: string; error?: string; data: Record<string, unknown> | null }
 interface Notice { tone: CalloutTone; title: string; lines: string[] }
@@ -27,8 +27,13 @@ const STATUS_LABEL: Record<string, string> = { pending_verification: "Not verifi
 const STATUS_DOT: Record<string, DotStatus> = { pending_verification: "info", verified: "ok", failed: "err", revoked: "idle" };
 const ROTATION_LABEL: Record<string, string> = { staged: "Staged", verified: "Verified, ready to promote", failed: "Failed verification" };
 
+/** The clouds this build does not offer for new connections, in or out of the private beta. Existing ones stay manageable. */
+const UPCOMING_CLOUDS = ["gcp", "azure", "oci"] as const;
+type OfferedProvider = Exclude<LifecycleProvider, (typeof UPCOMING_CLOUDS)[number]>;
+const OFFERED = LIFECYCLE_PROVIDERS.filter((p): p is OfferedProvider => !(UPCOMING_CLOUDS as readonly string[]).includes(p));
+
 type Field = { key: string; label: string; placeholder: string; optional?: boolean };
-const CREATE_FIELDS: Record<LifecycleProvider, Field[]> = {
+const CREATE_FIELDS: Record<OfferedProvider, Field[]> = {
   zenith: [{ key: "label", label: "Label", placeholder: "Optional", optional: true }],
   aws: [
     { key: "accountId", label: "AWS account id", placeholder: "123456789012" },
@@ -41,28 +46,6 @@ const CREATE_FIELDS: Record<LifecycleProvider, Field[]> = {
   kubernetes: [
     { key: "server", label: "Kubernetes API origin", placeholder: "https://cluster.example.com" },
     { key: "namespaces", label: "Namespaces (comma separated)", placeholder: "application, jobs" },
-    { key: "label", label: "Label", placeholder: "Optional", optional: true },
-  ],
-  gcp: [
-    { key: "projectId", label: "Project id", placeholder: "my-project-123" },
-    { key: "region", label: "Region", placeholder: "us-central1" },
-    { key: "workloadIdentityProvider", label: "Workload identity provider", placeholder: "projects/123456789/locations/global/workloadIdentityPools/zenith/providers/zenith" },
-    { key: "observeServiceAccount", label: "Observe service account", placeholder: "zenith-observe@my-project-123.iam.gserviceaccount.com" },
-    { key: "deployServiceAccount", label: "Deploy service account", placeholder: "zenith-deploy@my-project-123.iam.gserviceaccount.com" },
-    { key: "label", label: "Label", placeholder: "Optional", optional: true },
-  ],
-  azure: [
-    { key: "tenantId", label: "Tenant id", placeholder: "00000000-0000-0000-0000-000000000000" },
-    { key: "clientId", label: "Application (client) id", placeholder: "00000000-0000-0000-0000-000000000000" },
-    { key: "subscriptionId", label: "Subscription id", placeholder: "00000000-0000-0000-0000-000000000000" },
-    { key: "region", label: "Region", placeholder: "eastus" },
-    { key: "cloud", label: "Azure cloud", placeholder: "public (default), usgov or china", optional: true },
-    { key: "label", label: "Label", placeholder: "Optional", optional: true },
-  ],
-  oci: [
-    { key: "tenancyOcid", label: "Tenancy OCID", placeholder: "ocid1.tenancy.oc1..aaaa" },
-    { key: "compartmentOcid", label: "Compartment OCID", placeholder: "ocid1.compartment.oc1..aaaa" },
-    { key: "region", label: "Region", placeholder: "us-ashburn-1" },
     { key: "label", label: "Label", placeholder: "Optional", optional: true },
   ],
 };
@@ -118,8 +101,7 @@ export function ConnectionAdmin({ workspaceId, viewerRole, initial, awsOnly = fa
       <h2 id="beta-connect-title" className="text-[14px] font-medium">Connect AWS</h2>
       <p className="text-[12.5px] text-ink-mute">A workspace admin connects an AWS account, then verifies the connection. This does not deploy anything.</p>
       {admin ? <Link href="/platform/connections/aws" className="text-signal-text underline">Set up an AWS connection</Link> : <p className="text-[12.5px] text-ink-mute">Ask your workspace admin to set up AWS.</p>}
-      <div className="mt-3 flex items-center gap-2"><span className="text-[13px] text-ink-mute">Other hosting options</span><Chip tone="neutral">Coming soon</Chip></div>
-      <div className="flex flex-wrap gap-2" aria-label="Unavailable in the AWS private beta">{LIFECYCLE_PROVIDERS.filter(p => p !== "aws").map(p => <Button key={p} size="sm" variant="quiet" disabled>{PROVIDER_LABEL[p]}</Button>)}</div>
+      <UpcomingProviders providers={LIFECYCLE_PROVIDERS.filter((p) => p !== "aws")} />
     </section> : <CreatePanel admin={admin} busy={busy} call={call} />}
   </div>;
 }
@@ -228,27 +210,32 @@ function RevokePanel({ c, base, busy, call, onDone }: { c: ConnectionView; base:
   </div>;
 }
 
+function UpcomingProviders({ providers }: { providers: readonly LifecycleProvider[] }) {
+  return <div className="mt-3 space-y-2">
+    <div className="flex items-center gap-2"><span className="text-[13px] text-ink-mute">Other hosting options</span><Chip tone="neutral">Coming soon</Chip></div>
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Not available yet">{providers.map((p) => <Button key={p} size="sm" variant="quiet" disabled>{PROVIDER_LABEL[p]}</Button>)}</div>
+  </div>;
+}
+
 function CreatePanel({ admin, busy, call }: { admin: boolean; busy: string | undefined; call: Call }) {
-  const [provider, setProvider] = useState<LifecycleProvider>("gcp");
-  const [mode, setMode] = useState<"native" | "runner">("native");
+  const [provider, setProvider] = useState<OfferedProvider>("aws");
   const [custody, setCustody] = useState("local_only");
   const [values, setValues] = useState<Record<string, string>>({});
-  const runner = provider !== "zenith" && (mode === "runner" || provider === "oci" || provider === "aws" || provider === "kubernetes");
+  const runner = provider !== "zenith";
   const fields: Field[] = [...CREATE_FIELDS[provider], ...(runner ? [{ key: "runnerId", label: "Registered runner id", placeholder: "Register the customer runner first" }] : [])];
   const missing = fields.some((f) => !f.optional && !(values[f.key] ?? "").trim());
   const raw = Object.fromEntries(fields.map((f) => [f.key, (values[f.key] ?? "").trim()]).filter(([, v]) => v !== ""));
   if (provider === "kubernetes" && typeof raw.namespaces === "string") Object.assign(raw, { namespaces: raw.namespaces.split(/[\s,]+/).filter(Boolean) });
-  const parsed = provider === "zenith" ? CreateZenithInput.safeParse(raw) : runner ? CreateRunnerInput.safeParse({ provider, mode: "runner", runnerCustody: custody, ...raw }) : (provider === "gcp" ? CreateGcpInput : CreateAzureInput).safeParse(raw);
+  const parsed = provider === "zenith" ? CreateZenithInput.safeParse(raw) : CreateRunnerInput.safeParse({ provider, mode: "runner", runnerCustody: custody, ...raw });
   const invalid = !missing && !parsed.success;
   const body = parsed.success ? (runner ? parsed.data : { provider, ...parsed.data }) : undefined;
   return <div className="rounded-ctl border border-line bg-bg1 p-4">
     <h2 className="text-[14px] font-medium">Connect a cloud</h2>
     <p className="mt-1 text-[12.5px] text-ink-mute">Saving records identifiers only and runs no cloud call. Register a runner before selecting it here, then verify its readiness. Zenith managed needs no cloud account: it stores and grants nothing of yours, then verify confirms the platform is configured. For hosted trust use <Link href="/platform/connections/aws" className="text-signal-text underline">Connect AWS</Link>, or Settings, Connections for Kubernetes.</p>
     <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Provider">
-      {LIFECYCLE_PROVIDERS.map((p) => <Button key={p} size="sm" aria-pressed={provider === p} variant={provider === p ? "primary" : "quiet"} disabled={!!busy} onClick={() => { setProvider(p); setValues({}); }}>{PROVIDER_LABEL[p]}</Button>)}
+      {OFFERED.map((p) => <Button key={p} size="sm" aria-pressed={provider === p} variant={provider === p ? "primary" : "quiet"} disabled={!!busy} onClick={() => { setProvider(p); setValues({}); }}>{PROVIDER_LABEL[p]}</Button>)}
     </div>
-    {(provider === "gcp" || provider === "azure") && <fieldset className="mt-3 space-y-2 text-[12.5px]" disabled={!!busy}><legend>Connection mode</legend>{(["native", "runner"] as const).map(m => <label key={m} className="mr-4 inline-flex items-center gap-2"><input type="radio" name="connection-mode" checked={mode === m} onChange={() => { setMode(m); setValues({}); }} />{m === "runner" ? "Customer runner" : "Workload identity federation"}</label>)}</fieldset>}
-    {runner && <p className="mt-3 text-[12.5px] text-ink-mute">Customer runner mode. No cloud credentials are uploaded. GCP, Azure and Kubernetes provider transports remain unavailable; a readiness pass does not enable them.</p>}
+    {runner && <p className="mt-3 text-[12.5px] text-ink-mute">Customer runner mode. No cloud credentials are uploaded. The Kubernetes provider transport remains unavailable; a readiness pass does not enable it.</p>}
     <div className="mt-3 grid gap-3 sm:grid-cols-2">
       {fields.map((f) => <label key={f.key} className="block space-y-1 text-[12.5px]">{f.label}<Input disabled={!admin || !!busy} aria-required={!f.optional} value={values[f.key] ?? ""} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} placeholder={f.placeholder} /></label>)}
       {runner && <label className="block space-y-1 text-[12.5px]">Runner credential custody<select disabled={!admin || !!busy} value={custody} onChange={e => setCustody(e.target.value)} className="block w-full rounded-ctl border border-line bg-bg1 px-3 py-2 text-ink"><option value="local_only">Local only</option><option value="federated">Federated</option></select></label>}
@@ -262,5 +249,6 @@ function CreatePanel({ admin, busy, call }: { admin: boolean; busy: string | und
             lines: lines(a.summary, a.error, trust?.subject ? `Trust this exact subject: ${trust.subject}` : undefined, ...asStrings(trust?.steps)) };
         }).then((ok) => { if (ok) setValues({}); })}>Save connection</Button>
     </div>
+    <UpcomingProviders providers={UPCOMING_CLOUDS} />
   </div>;
 }

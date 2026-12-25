@@ -19,6 +19,7 @@ import { Context } from "@temporalio/activity";
 import { FAILURE_TYPES, RECONCILE_WORKFLOW_ID, WORKFLOW_ID, WORKFLOW_TYPES, type PlanSummary } from "@/lib/workflows/types";
 import { cancelOperation, signalApproval, startDeploy } from "@/lib/workflows/client";
 import type { CodingAgentActivities, CodingAgentStepResult } from "@/lib/workflows/definitions/codingAgent";
+import { createSmokeActivities } from "@/lib/workflows/smoke-activities";
 import type { CriticalMaintenanceActivities } from "@/lib/workflows/definitions/criticalMaintenance";
 import type { DestroyActivities } from "@/lib/workflows/definitions/destroy";
 import type { MixedActivities } from "@/lib/workflows/definitions/mixedParent";
@@ -350,6 +351,17 @@ export const WORKFLOW_HISTORY_SCENARIOS: readonly HistoryScenario[] = [
       return h.run(async () => {
         return [await startAndWait(h, WORKFLOW_TYPES.criticalMaintenance, uniqueId("maint"), { contract: "zenith.critical-maintenance.v1" })];
       });
+    },
+  },
+  {
+    id: "smoke",
+    workflowType: WORKFLOW_TYPES.smoke,
+    covers: "operator smoke job: durable wait, then the probe that touches nothing",
+    outcome: { result: { contract: "zenith.smoke.v1", nonce: "0123456789abcdef0123456789abcdef", worker: "fixture-worker" } },
+    activityCounts: { smokeProbe: 1 },
+    run: (h) => {
+      install(h, createSmokeActivities("fixture-worker"));
+      return h.run(async () => [await startAndWait(h, WORKFLOW_TYPES.smoke, uniqueId("smoke"), { contract: "zenith.smoke.v1", nonce: "0123456789abcdef0123456789abcdef", holdSeconds: 1 })]);
     },
   },
   {

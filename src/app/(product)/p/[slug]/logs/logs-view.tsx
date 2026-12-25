@@ -19,7 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cx } from "@/lib/format";
 import { useRunningSystem } from "@/lib/client/project-views-running";
 import { useDashboardLogs } from "@/lib/client/dashboard-observability";
-import { FIXTURE_LABEL, type DashboardLog } from "@/lib/view/dashboard-observability";
+import { AWS_LABEL, FIXTURE_LABEL, type DashboardLog } from "@/lib/view/dashboard-observability";
 import { serviceKindOf } from "@/lib/view/service-kind";
 import {
   ALL_SERVICES,
@@ -100,8 +100,8 @@ export function LogsView() {
       meta={[
         url.since ? `From ${utcTime(url.since)} UTC` : "Recent activity",
         envName,
-        feed.data?.source === "local_fixture" ? <Chip key="log-source" tone="info">{FIXTURE_LABEL}</Chip> : null,
-
+        feed.data?.source === "local_fixture" ? <Chip key="log-source" tone="info">{FIXTURE_LABEL}</Chip>
+          : feed.data?.source === "aws" ? AWS_LABEL : null,
       ]}
       actions={
         sys.deployed && revisions.length > 0 ? (
@@ -240,14 +240,20 @@ export function LogsView() {
               <TableSkeleton label="Reading scoped logs" />
             ) : visible.length === 0 ? (
               <EmptyState
-                title={feed.state === "missing" ? "No matching log lines" : "Logs unavailable"}
-                body={feed.note}
-                action={cursor ? <Button onClick={() => movePage(null)}>Newest lines</Button>
+                title={feed.data?.nextCursor ? "Nothing in the part searched so far"
+                  : feed.state !== "missing" ? "Logs unavailable"
+                  : feed.data?.source === "aws" && url.level !== "warn" && !cursor && !url.since ? "No logs yet" : "No matching log lines"}
+                body={feed.data?.nextCursor ? "Zenith reads a limited stretch of log at a time. Older lines may still match." : feed.note}
+                action={feed.data?.nextCursor ? <Button onClick={() => movePage(feed.data?.nextCursor ?? null)}>Search older lines</Button>
+                  : cursor ? <Button onClick={() => movePage(null)}>Newest lines</Button>
                   : feed.state === "failed" ? <Button onClick={feed.refresh}>Try again</Button>
                   : url.level === "warn" ? <Button onClick={() => setUrl({ level: "all" })}>Show all events</Button> : undefined}
               />
             ) : (
               <>
+                {feed.data?.failed?.map((f) => (
+                  <Callout key={f.serviceId} tone="warn" className="mb-3">{byId.get(f.serviceId)?.name ?? f.serviceId}: {f.reason.message} {f.reason.fix}</Callout>
+                ))}
                 {feed.state === "stale" && <Callout tone="info" className="mb-3">These fixture lines are historical. No recent logs are shown.</Callout>}
                 <LogTable lines={visible} services={byId} selected={entry?.id} onOpen={(id) => setUrl({ entry: id })} />
                 {(cursor || feed.data?.nextCursor) && <div className="mt-3 flex gap-2">
@@ -282,7 +288,10 @@ export function LogsView() {
           : detail.data && !entry && detail.data.state === "fresh" ? "No matching entry in this environment and revision." : detail.note}
         lines={visible}
         services={byId}
-        revisionNumber={liveRevision?.number}
+        source={detail.data?.source ?? null}
+        revision={entry?.revisionId === undefined || entry.revisionId === liveRevision?.id
+          ? liveRevision && `Revision ${liveRevision.number}`
+          : entry.revisionId === null ? `Not certain: two revisions may have been running` : `Revision ${revisions.find((r) => r.id === entry.revisionId)?.number ?? "unknown"}`}
         deploymentHref={entry && liveDeployment ? href("deploys/" + liveDeployment.id) : undefined}
         onOpen={(id) => setUrl({ entry: id })}
         onClose={() => setUrl({ entry: undefined })}

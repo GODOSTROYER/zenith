@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import path from "node:path";
 import { ApiError } from "@/lib/server/errors";
-import type { WaitlistAdmissionHistory, WaitlistAdmissionHistoryDetail, WaitlistAdmissionPreview, WaitlistAdmissionResult, WaitlistAdmissionSelection, WaitlistEntry, WaitlistPage, WaitlistRepository, WaitlistSettings, WaitlistStatus, WaitlistSubmission } from "./types";
-import { waitlistHistoryDetailSchema, waitlistHistorySchema, waitlistListSchema, waitlistPreviewIdSchema, waitlistPreviewSchema, waitlistSubmissionSchema } from "./validation";
+import type { WaitlistAccessAction, WaitlistAccessChange, WaitlistAccessEvent, WaitlistAdmissionHistory, WaitlistAdmissionHistoryDetail, WaitlistAdmissionPreview, WaitlistAdmissionResult, WaitlistAdmissionSelection, WaitlistEntry, WaitlistPage, WaitlistRepository, WaitlistSettings, WaitlistStatus, WaitlistSubmission } from "./types";
+import { waitlistHistoryDetailSchema, waitlistHistorySchema, waitlistEmailSchema, waitlistListSchema, waitlistPreviewIdSchema, waitlistPreviewSchema, waitlistSubmissionSchema } from "./validation";
 import { WaitlistPreviewExpiredError } from "./errors";
 
 type Row = {
@@ -87,6 +87,11 @@ export class FileWaitlistRepository implements WaitlistRepository {
       CREATE TABLE IF NOT EXISTS waitlist_settings (
         singleton INTEGER PRIMARY KEY CHECK(singleton=1), open INTEGER NOT NULL CHECK(open IN (0,1)),
         updated_at TEXT NOT NULL, updated_by TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS waitlist_access_events (
+        request_id TEXT PRIMARY KEY, action TEXT NOT NULL CHECK(action IN ('admit','revoke')),
+        email TEXT NOT NULL, actor_id TEXT NOT NULL, changed INTEGER NOT NULL CHECK(changed IN (0,1)),
+        entry_json TEXT, created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS waitlist_rate_expiry ON waitlist_rate_limits(expires_at);
     `);
@@ -282,6 +287,54 @@ export class FileWaitlistRepository implements WaitlistRepository {
       batch: batch(row), entries,
       nextOffset: offset + entries.length < row.admitted_count ? offset + entries.length : null,
     };
+  }
+
+  async setAccess(action: WaitlistAccessAction, email: string, actorId: string, requestId: string): Promise<WaitlistAccessChange> {
+    const parsed = waitlistEmailSchema.safeParse(email);
+    if (!["admit", "revoke"].includes(action) || !parsed.success
+      || !actorId.trim() || actorId.length > 200 || !requestId.trim() || requestId.length > 128)
+      throw new ApiError("Invalid waitlist access request.", 400);
+    const target = parsed.data;
+    return this.transaction(() => {
+      const previous = this.sql.prepare("SELECT * FROM waitlist_access_events WHERE request_id=?").get(requestId) as
+        { action: WaitlistAccessAction; email: string; actor_id: string; changed: number; created_at: string } | undefined;
+      if (previous) {
+        if (previous.action !== action || previous.email !== target || previous.actor_id !== actorId)
+          throw new ApiError("This request ID was already used for another change.", 409);
+        return { action, email: target, changed: previous.changed === 1, replayed: true, createdAt: previous.created_at };
+      }
+      const now = new Date(this.clock()).toISOString();
+      const find = () => this.sql.prepare("SELECT * FROM waitlist_entries WHERE email=?").get(target) as Row | undefined;
+      let changed: boolean;
+      let subject: Row | undefined;
+      if (action === "admit") {
+        this.sql.prepare(`INSERT INTO waitlist_entries(id,email,name,occupation,features_json,use_case,created_at)
+          VALUES(?,?,'','','[]','',?) ON CONFLICT(email) DO NOTHING`).run(randomUUID(), target, now);
+        changed = this.sql.prepare(`UPDATE waitlist_entries SET status='admitted',admitted_at=?,admitted_by=?
+          WHERE email=? AND status<>'admitted'`).run(now, actorId, target).changes === 1;
+        subject = find();
+      } else {
+        // Removed, not returned to the queue, so a later batch approval cannot admit the address again.
+        subject = find();
+        if (subject?.status !== "admitted") subject = undefined;
+        changed = subject !== undefined;
+        if (changed) this.sql.prepare("DELETE FROM waitlist_entries WHERE email=?").run(target);
+      }
+      this.sql.prepare(`INSERT INTO waitlist_access_events(request_id,action,email,actor_id,changed,entry_json,created_at)
+        VALUES(?,?,?,?,?,?,?)`).run(requestId, action, target, actorId, changed ? 1 : 0,
+        subject ? JSON.stringify(entry(subject)) : null, now);
+      return { action, email: target, changed, replayed: false, createdAt: now };
+    });
+  }
+
+  async accessEvents(options: { limit: number }): Promise<WaitlistAccessEvent[]> {
+    const limit = Math.min(Math.max(Math.trunc(options.limit) || 50, 1), 100);
+    const rows = this.sql.prepare("SELECT * FROM waitlist_access_events ORDER BY rowid DESC LIMIT ?").all(limit) as
+      Array<{ request_id: string; action: WaitlistAccessAction; email: string; actor_id: string; changed: number; created_at: string }>;
+    return rows.map((row) => ({
+      requestId: row.request_id, action: row.action, email: row.email, actorId: row.actor_id,
+      changed: row.changed === 1, createdAt: row.created_at,
+    }));
   }
 
   async admitted(email: string): Promise<boolean> {

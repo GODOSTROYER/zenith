@@ -7,7 +7,7 @@ import { Drawer } from "@/components/ui/drawer";
 import { KeyValueList, KeyValueRow } from "@/components/ui/key-value";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cx } from "@/lib/format";
-import { FIXTURE_LABEL, type DashboardLog } from "@/lib/view/dashboard-observability";
+import { AWS_LABEL, FIXTURE_LABEL, type DashboardLog, type DashboardLogsResponse } from "@/lib/view/dashboard-observability";
 import { levelLabel, utcTime } from "@/lib/view/project-views-logs";
 import { LEVEL_INK, ServiceLabel, type LogService } from "./log-parts";
 
@@ -18,13 +18,15 @@ export interface LogEntryDrawerProps {
   note: string;
   lines: DashboardLog[];
   services: Map<string, LogService>;
-  revisionNumber: number | undefined;
+  source: DashboardLogsResponse["source"];
+  /** the revision that wrote it, in words */
+  revision: string | undefined;
   deploymentHref: string | undefined;
   onOpen: (id: string) => void;
   onClose: () => void;
 }
 
-export function LogEntryDrawer({ open, entry, loading, note, lines, services, revisionNumber, deploymentHref, onOpen, onClose }: LogEntryDrawerProps) {
+export function LogEntryDrawer({ open, entry, loading, note, lines, services, source, revision, deploymentHref, onOpen, onClose }: LogEntryDrawerProps) {
   const i = entry ? lines.findIndex((line) => line.id === entry.id) : -1;
   const around = i < 0 ? [] : lines.slice(Math.max(0, i - 3), i + 4);
   return (
@@ -32,7 +34,7 @@ export function LogEntryDrawer({ open, entry, loading, note, lines, services, re
       open={open}
       onClose={onClose}
       title="Log entry"
-      description={entry ? FIXTURE_LABEL + " · " + utcTime(entry.ts) + " UTC" : undefined}
+      description={entry ? (source === "aws" ? AWS_LABEL : FIXTURE_LABEL) + " · " + utcTime(entry.ts) + " UTC" : undefined}
       footer={deploymentHref ? (
         <Link href={deploymentHref} className="inline-flex items-center gap-2 text-[14px] font-semibold text-signal-text hover:underline">
           View deployment <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -45,10 +47,11 @@ export function LogEntryDrawer({ open, entry, loading, note, lines, services, re
           <KeyValueRow label="Time" value={entry.ts.slice(0, 10) + " " + utcTime(entry.ts) + " UTC"} mono />
           <KeyValueRow label="Level" value={levelLabel(entry.level)} />
           <KeyValueRow label="Service" value={<ServiceLabel service={services.get(entry.serviceId)} fallback={entry.serviceId} />} />
-          <KeyValueRow label="Revision" value={revisionNumber === undefined ? "Unknown" : "Revision " + revisionNumber} />
+          <KeyValueRow label="Revision" value={revision ?? "Unknown"} />
+          {entry.task && <KeyValueRow label="Task" value={entry.task} mono />}
         </KeyValueList>
         <h3 className="mt-6 mb-2 text-[13px] font-semibold text-ink">Message</h3>
-        <p className="rounded-ctl bg-inset px-3 py-2.5 font-mono text-[13px] break-words text-ink">{entry.message}</p>
+        <p className="rounded-ctl bg-inset px-3 py-2.5 font-mono text-[13px] break-words whitespace-pre-wrap text-ink">{entry.message}</p>
         {around.length > 1 && <>
           <h3 className="mt-6 mb-2 text-[13px] font-semibold text-ink">Lines around it</h3>
           <ol className="divide-y divide-line rounded-ctl border border-line" aria-label="Lines around this entry">

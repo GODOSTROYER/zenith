@@ -54,7 +54,10 @@
 - `tests/client/deployment-log-hook.test.tsx`, `tests/redesign/deploys/{deployment-log-panel,success-panel-health}.test.tsx`.
 - Browser, 80 full-page captures: logs, metrics, alerts, overview and Observe at 1440 and 390, light and dark, for the Sandbox, a
   real server answer without a platform store, and AWS data and AWS refusals mocked at the network. No overflow, no script or
-  link from log text, no page error. The Deploys log panel: check pending.
+  link from log text, no page error.
+- Browser, 24 captures of the Deploys log panel at 1440 and 390, light and dark: included output with older lines, no output yet,
+  no access to logs, a failed read, and the Sandbox's own answer. All but the last are mocked at the network. No overflow, no
+  script or link from log text, no page error. In light the Sandbox answer was caught while still loading.
 - Redaction lowers the chance that a printed secret is shown again; it is not a guarantee.
 
 ## Only a live run can prove

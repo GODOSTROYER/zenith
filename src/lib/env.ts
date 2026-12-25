@@ -67,6 +67,12 @@ const Schema = z.object({
    * refused by the store itself, saying so.
    */
   ZENITH_STORE: z.enum(["file", "postgres"]).prefault("file"),
+  /**
+   * Cloud-dispatch switch. Under ZENITH_BETA_PROFILE=aws-private only an explicit
+   * "on" lets cloud writes start; otherwise only "off" holds them. Decided in
+   * `src/lib/beta/profile.ts`; declared here so a typo fails at boot.
+   */
+  ZENITH_CLOUD_DISPATCH: z.string().trim().pipe(z.enum(["on", "off"])).optional(),
   /** LocalStack's edge endpoint. */
   ZENITH_LOCALSTACK_ENDPOINT: z.string().url().prefault("http://localhost:4566"),
   /** Model id for the Navigator's optional language front-end. */
@@ -214,6 +220,7 @@ const RAW_KEYS = [
   "ZENITH_DATA",
   "ZENITH_FAST",
   "ZENITH_STORE",
+  "ZENITH_CLOUD_DISPATCH",
   "ZENITH_LOCALSTACK_ENDPOINT",
   "ZENITH_LLM_MODEL",
   "ZENITH_LOG_LEVEL",

@@ -13,6 +13,7 @@
  * `executeCapability`. A start that cannot be confirmed is reported as such and
  * never repeated; the claim and its retained intent are what recovery reads.
  */
+import { CloudDispatchHeldError, cloudStartBlock } from "@/lib/beta/profile";
 import { BrokerError, isBrokerError, notFound } from "@/lib/capabilities/errors";
 import type { Broker } from "@/lib/capabilities/platform";
 import type { Principal } from "@/lib/controlplane/types";
@@ -64,6 +65,8 @@ export async function startPortabilityOperation(
   if (!["approved", "queued", "running"].includes(op.status)) {
     throw new BrokerError("invalid_state", `This operation is ${op.status}; only an approved operation can be started.`, "Propose it again if it is still wanted.", { status: op.status });
   }
+  const held = op.status === "running" ? undefined : cloudStartBlock({ kind: "dayTwo", capability: op.capability });
+  if (held) throw new BrokerError("invalid_state", held.message, "The operation stays approved; start it once cloud dispatch is open.", { status: op.status, reason: "cloud_dispatch_held" });
   const availability = await starter.available();
   if (!availability.available) {
     throw new BrokerError("invalid_state", "The workflow engine is not reachable, so nothing was started and no approval was consumed.", "Try again later; this call did not claim the operation.", { reason: availability.reason });
@@ -83,7 +86,10 @@ export async function startPortabilityOperation(
   try {
     const started = await starter.start({ operationId: op.id, workspaceId: op.workspaceId, environmentId: op.environmentId, capability: op.capability });
     return { operationId: op.id, status: "running", startedNow, workflow: { id: started.workflowId, runId: started.runId } };
-  } catch {
+  } catch (error) {
+    if (error instanceof CloudDispatchHeldError) {
+      throw new BrokerError("invalid_state", error.message, "The operation is claimed but no workflow was started. Inspect the operation.", { operationStatus: startedNow ? "running" : op.status, reason: error.code });
+    }
     throw new BrokerError(
       "invalid_state",
       "The operation is claimed but its workflow start could not be confirmed.",

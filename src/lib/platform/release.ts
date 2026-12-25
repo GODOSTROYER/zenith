@@ -22,16 +22,17 @@ import type { ManagedSubstratePort } from "@/lib/providers/zenith/managed-port";
 import { createZenithBuildPort, createKubernetesBuildPort } from "@/lib/providers/kubernetes/build";
 import { createZenithWorkloadsPort, createZenithMigrationsPort } from "./release-zenith";
 import { createKubernetesWorkloadsPort, createKubernetesMigrationsPort } from "./release-k8s";
-import type { ServingReadback } from "@/lib/release-safety/serving";
+import { servingProofOf, type ServingProofPort, type ServingReadback } from "@/lib/release-safety/serving";
+import { proveAwsHost, type HostProofOptions } from "@/lib/release-safety/aws/host-proof";
 import { readEcsServing } from "@/lib/release-safety/aws/ecs-serving";
 import { readEffectiveRelease } from "@/lib/release-safety/aws/effective-release";
 import type { EvidenceTiming } from "@/lib/release-safety/aws/support";
 
 /** Dispatch on the environment's driver context, then each adapter verifies its broker session. */
-export function createReleasePorts(options: { db?: Sql; azure?: AzureBuildOptions; managed?: ManagedSubstratePort } = {}): { build: BuildPort; workloads: WorkloadsPort; migrations: MigrationsPort } {
+export function createReleasePorts(options: { db?: Sql; azure?: AzureBuildOptions; managed?: ManagedSubstratePort; aws?: AwsWorkloadsOptions } = {}): { build: BuildPort; workloads: WorkloadsPort & ServingProofPort; migrations: MigrationsPort } {
   const azure = { ...options.azure, launches: options.azure?.launches ?? (options.db ? createAzureReleaseLaunchJournal(options.db) : undefined) };
   const ports = {
-    aws: { build: createAwsBuildPort(options.db), workloads: createAwsWorkloadsPort(), migrations: createAwsMigrationsPort() },
+    aws: { build: createAwsBuildPort(options.db), workloads: createAwsWorkloadsPort(options.aws), migrations: createAwsMigrationsPort() },
     gcp: { build: createGcpBuildPort(), workloads: createGcpWorkloadsPort(), migrations: createGcpMigrationsPort() },
     azure: { build: createAzureBuildPort(azure), workloads: createAzureWorkloadsPort(), migrations: createAzureMigrationsPort(azure.launches) },
     kubernetes: { build: createKubernetesBuildPort(), workloads: createKubernetesWorkloadsPort(), migrations: createKubernetesMigrationsPort() },
@@ -54,6 +55,14 @@ export function createReleasePorts(options: { db?: Sql; azure?: AzureBuildOption
       readServing: async (ctx, node) => {
         const read = select(ctx).workloads.readServing;
         return read ? read(ctx, node) : { supported: false, detail: "This provider's release adapter cannot read the serving digest." };
+      },
+      proveServing: async (ctx, input) => {
+        const prover = servingProofOf(select(ctx).workloads);
+        if (prover) return prover.proveServing(ctx, input);
+        return {
+          host: input.host, path: input.path, urlPath: input.urlPath, verdict: "unproven", attempts: 0, checkedAt: ctx.now().toISOString(),
+          links: [{ step: "load_balancer", verdict: "unproven", code: "not_supported", detail: "This provider's release adapter cannot tie a hostname to the image it serves." }],
+        };
       },
       progressive: {
         support: async (ctx, node) => {
@@ -115,9 +124,11 @@ export function createAwsBuildPort(db?: Sql): BuildPort {
 export interface AwsWorkloadsOptions {
   /** pacing of the evidence reads; tests replace the pauses */
   timing?: EvidenceTiming;
+  /** the independent HTTPS request; tests use a local server and certificate authority */
+  https?: HostProofOptions;
 }
 
-export type AwsWorkloadsPort = Omit<WorkloadsPort, "readServing"> & { readServing(ctx: DriverContext, service: ResourceNode): Promise<ServingReadback> };
+export type AwsWorkloadsPort = Omit<WorkloadsPort, "readServing"> & { readServing(ctx: DriverContext, service: ResourceNode): Promise<ServingReadback> } & ServingProofPort;
 
 export function createAwsWorkloadsPort(options: AwsWorkloadsOptions = {}): AwsWorkloadsPort {
   return {
@@ -147,6 +158,7 @@ export function createAwsWorkloadsPort(options: AwsWorkloadsOptions = {}): AwsWo
       const tasks = `${serving.tasks.length} running task${serving.tasks.length === 1 ? "" : "s"}`;
       return { supported: true, steady: true, digest: serving.digest, effective, detail: `${tasks} of one completed deployment report this digest${serving.rolledBack ? "; ECS rolled a failed deployment back to it" : ""}` };
     },
+    proveServing: async (ctx, input) => proveAwsHost(awsContext(ctx), input, options.https, options.timing),
   };
 }
 

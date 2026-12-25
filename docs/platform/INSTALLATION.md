@@ -254,7 +254,7 @@ upgrade stays. One previous release is kept, so a second `rollback` returns to t
   data. Back the directory up again.
 - **Extra worker on this host**: `prepare --join "$ZENITH_DIR/keyring.json" <new directory>`, then
   `stage-linux-binds <new directory>`, then Compose `up` as below for that directory. After an upgrade, rollback or key
-  rotation, remove it and join again.
+  rotation, remove it with Compose `rm --stop --force` for its directory, delete that directory, and join again.
 - **Stop, logs, start**: use the exact project through this helper.
 
 ```sh
@@ -262,8 +262,11 @@ zenith_compose() { node -e 'const r=require("node:child_process").spawnSync("doc
 zenith_compose "$ZENITH_DIR" ps
 zenith_compose "$ZENITH_DIR" logs --tail 100 api execution-worker
 zenith_compose "$ZENITH_DIR" stop
-zenith_compose <joined worker directory> up --detach --wait
+zenith_compose <joined worker directory> up --detach
+zenith_compose <joined worker directory> ps        # repeat until healthy
 ```
+
+A starting worker can exit once while Temporal registers it. Docker restarts it, and it is healthy within about a minute.
 
 Never add `--volumes` to `down` on a production installation, and never run a global Docker prune on this host.
 `$ZENITH_DIR/receipts` holds one record per start, upgrade and rollback, without secrets.

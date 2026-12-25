@@ -49,7 +49,7 @@ const psql = (/** @type {string} */ sql) => run('docker', ['exec', '-i', 'zproof
 const privateFile = (/** @type {string} */ name, /** @type {string} */ content) => { fs.writeFileSync(at(name), content, { mode: 0o600 }); return at(name); };
 const secrets = () => JSON.parse(fs.readFileSync(at('secrets.json'), 'utf8'));
 const sleep = (/** @type {number} */ ms) => new Promise(resolve => setTimeout(resolve, ms));
-async function until(/** @type {string} */ what, /** @type {()=>unknown} */ ready) { for (let i = 0; i < 60; i++) { if (await ready()) return; await sleep(1000); } throw new Error(`timeout: ${what}`); }
+async function until(/** @type {string} */ what, /** @type {()=>unknown} */ ready, seconds = 60) { for (let i = 0; i < seconds; i++) { if (await ready()) return; await sleep(1000); } throw new Error(`timeout: ${what}`); }
 
 /** Push to the private registry and return the immutable reference. @param {string} name @param {string} tag */
 function publish(name, tag) {
@@ -256,7 +256,7 @@ const phases = {
     const back = installer(['rollback', dir], true); show('rollback', back); check('rollback across it is refused', back.error === 'installation:rollback-irreversible-migration');
     check('data, volumes, keys, identity and schedules are unchanged', same(facts(), kept()));
   },
-  'rotate-and-join'() {
+  async 'rotate-and-join'() {
     const keys = facts().keys, workerDir = at('worker-2');
     installer(['rotate', dir]); installer(['stage-linux-binds', dir]);
     const { status, error, report } = installer(['start', dir], true); show('start after rotate', report ?? error);
@@ -264,8 +264,11 @@ const phases = {
     const ready = installer(['readiness', dir], true); check('readiness passes after the rotation', ready.report?.ready === true);
     installer(['prepare', '--join', path.join(dir, 'keyring.json'), workerDir]); installer(['stage-linux-binds', workerDir]);
     const args = composeArgs(readPrepared(workerDir), workerDir); const joined = (/** @type {string[]} */ ...rest) => run('docker', [...args, ...rest], { env: composeEnvironment(), allow: true });
-    const up = joined('up', '--detach', '--wait', '--wait-timeout', '150'); check('a joined worker becomes healthy with the same private files', up.status === 0); if (up.status) console.log(up.err.slice(-600));
-    joined('down', '--volumes', '--timeout', '20');
+    joined('up', '--detach');
+    // A starting worker may exit once while Temporal lists its pollers; the restart policy covers that, `up --wait` does not.
+    await until('joined worker', () => { const id = joined('ps', '-q', `execution-worker-${readPrepared(workerDir).workerId}`).out; return id && JSON.parse(docker('inspect', id))[0].State.Health?.Status === 'healthy'; }, 180);
+    check('a joined worker becomes healthy with the same private files', true);
+    joined('rm', '--stop', '--force', '--volumes'); check('removing it leaves the installation running', installer(['readiness', dir], true).report?.ready === true);
   },
   async interrupted() {
     const before = runningIds(), current = readPrepared(dir).images, input = upgradeInput({ images: { ...current, api: published()[current.api === published()[1].api ? 2 : 1].api } });

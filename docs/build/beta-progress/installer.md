@@ -54,6 +54,9 @@ deliveries; public certificates; arm64; a host reboot; draining a worker that ha
   login redirect and the callback. This stream did not run that lane.
 - Temporal stream: a self-hosted server should publish a stable Docker network name for `temporalNetwork`, a server certificate
   whose name matches `ZENITH_TEMPORAL_TLS_SERVER_NAME`, and an existing namespace.
+- Temporal stream (`workers/**`): a starting worker sometimes exits once with category `reconcile-pollers`, because Temporal has not
+  listed its pollers yet, and is healthy after Docker restarts it. Seen when joining a second worker. The installer tolerates two
+  restarts; a longer wait in `awaitReconcilePollers` would avoid the exit.
 
 ## Open questions
 

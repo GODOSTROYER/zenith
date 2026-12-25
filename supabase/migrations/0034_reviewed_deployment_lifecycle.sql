@@ -177,6 +177,7 @@ as $$
     'costDeltaUsd', o.cost_delta_usd, 'projectedMonthlyUsd', o.projected_monthly_usd,
     'startAuthorized', o.start_authorized_at is not null, 'waitReason', o.wait_reason,
     'outcome', o.outcome, 'reason', o.reason, 'endedBy', o.ended_by, 'operationClosed', o.operation_closed_at is not null,
+    'deploymentStatus', (select d.status from public.deployments d where d.id = o.deployment_id),
     'createdAt', o.created_at, 'endedAt', o.ended_at);
 $$;
 
@@ -190,6 +191,24 @@ as $$
     values (w, 1, jsonb_build_array(p), clock_timestamp())
     on conflict (workspace_id) do update
       set version = v.version + 1, touched_projects = excluded.touched_projects, updated_at = excluded.updated_at;
+$$;
+
+-- Move an unfinished deployment between `planning` and `awaiting_approval`, with its event.
+create or replace function public.zenith_mark_reviewed_deployment(o public.reviewed_deployment_outbox, next_status text)
+returns void
+language plpgsql
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  update public.deployments d set status = next_status, version = d.version + 1, updated_at = clock_timestamp()
+    where d.id = o.deployment_id and d.status in ('planning', 'awaiting_approval') and d.status <> next_status;
+  if not found then return; end if;
+  insert into public.deployment_events (deployment_id, seq, workspace_id, ts, body)
+    select o.deployment_id, coalesce(max(seq), -1) + 1, o.workspace_id, clock_timestamp(), jsonb_build_object('type', 'status', 'status', next_status)
+      from public.deployment_events where deployment_id = o.deployment_id
+    on conflict do nothing;
+  perform public.zenith_touch_project(o.workspace_id, o.project_id);
+end;
 $$;
 
 -- End one reservation: the receipt, the deployment record and the environment
@@ -547,6 +566,7 @@ begin
     end if;
     update public.reviewed_deployment_outbox set start_authorized_at = coalesce(start_authorized_at, moment), wait_reason = null, updated_at = moment
       where deployment_id = o.deployment_id;
+    perform public.zenith_mark_reviewed_deployment(o, 'planning');
     return jsonb_build_object('outcome', 'authorized');
 
   elsif step = 'dispatched' then
@@ -589,6 +609,9 @@ begin
           start_authorized_at = case when state = 'claimed' then null else start_authorized_at end,
           wait_reason = left(coalesce(why, wait_reason), 200), lease_holder = null, lease_until = null, next_attempt_at = retry_at, updated_at = moment
       where deployment_id = o.deployment_id;
+    if o.state = 'claimed' then
+      perform public.zenith_mark_reviewed_deployment(o, case when why = 'awaiting_approval' then 'awaiting_approval' else 'planning' end);
+    end if;
     if o.wait_reason is distinct from why then perform public.zenith_touch_project(o.workspace_id, o.project_id); end if;
     return jsonb_build_object('outcome', 'waiting');
 
@@ -602,6 +625,11 @@ begin
   elsif step = 'release' then
     if why is null or o.state <> 'claimed' or (o.start_authorized_at is not null and not not_started) then
       return jsonb_build_object('outcome', 'refused', 'reason', 'start_authorized');
+    end if;
+    -- The platform operation was cancelled before it ran: that is a cancellation, not a refusal.
+    if p_request->>'result' = 'cancelled' then
+      perform public.zenith_finish_reviewed_deployment(o, 'cancelled', null, why, 'dispatcher', null);
+      return jsonb_build_object('outcome', 'cancelled');
     end if;
     perform public.zenith_finish_reviewed_deployment(o, 'released', null, why, 'dispatcher', message);
     return jsonb_build_object('outcome', 'released');
@@ -752,6 +780,7 @@ $$;
 
 revoke all on function public.zenith_reviewed_deployment_quota(public.reviewed_deployment_limits, text, text, boolean, text) from public, anon, authenticated, service_role;
 revoke all on function public.zenith_reviewed_deployment_view(public.reviewed_deployment_outbox) from public, anon, authenticated, service_role;
+revoke all on function public.zenith_mark_reviewed_deployment(public.reviewed_deployment_outbox, text) from public, anon, authenticated, service_role;
 revoke all on function public.zenith_touch_project(text, text) from public, anon, authenticated, service_role;
 revoke all on function public.zenith_finish_reviewed_deployment(public.reviewed_deployment_outbox, text, text, text, text, text) from public, anon, authenticated, service_role;
 

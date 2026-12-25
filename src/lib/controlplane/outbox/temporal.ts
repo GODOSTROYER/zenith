@@ -35,6 +35,10 @@ export interface TemporalHandlerDeps {
   recovery?: StartRecoveryDeps;
 }
 
+/** A retained reviewed deployment is sent only with its reservation, read from the store now and never from the intent. */
+const storedReservation: NonNullable<StartRecoveryDeps["reservation"]> = async (args) =>
+  (await import("@/lib/db/pg/reviewed-deployment")).deploymentReservation(args);
+
 /** Best effort: the product projection is re-derivable, so its failure never un-delivers the start. */
 async function projectStart(sql: Sql, intent: Pick<DurableIntent, "workspaceId" | "operationId">): Promise<boolean> {
   const retained = await startIntents.get(sql, intent.workspaceId, intent.operationId);
@@ -99,7 +103,7 @@ export function createTemporalIntentHandlers(deps: TemporalHandlerDeps): IntentH
       }
     },
     async workflow_start(intent: DurableIntent): Promise<DeliveryResult> {
-      const outcome = await recoverWorkflowStartIntent(deps.sql as never, intent.workspaceId, intent.operationId, deps.recovery);
+      const outcome = await recoverWorkflowStartIntent(deps.sql as never, intent.workspaceId, intent.operationId, { reservation: storedReservation, ...deps.recovery });
       if (outcome !== "acknowledged") return outcome === "refused" ? { status: "refused" } : { status: "retry", code: "start_unconfirmed" };
       await projectStart(deps.sql, intent).catch(() => undefined);
       return { status: "delivered" };

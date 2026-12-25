@@ -20,6 +20,7 @@ import { bridgeDeps } from "@/lib/bridge/deps";
 import { failDeployment, finishUnstartedDeployment, noteUnconfirmedDeployment, setProjectedStatus } from "@/lib/bridge/projection";
 
 export function bridgeFailure(error: unknown): ActionResult {
+  if (error instanceof CloudDispatchHeldError) return { ok: false, summary: "Workflow was not started.", error: error.message };
   return { ok: false, summary: "The platform operation could not proceed.", error: isBrokerError(error) ? `${error.message}${error.fix ? ` Fix: ${error.fix}` : ""}` : "The platform service is unavailable. Restore it and retry from the web app." };
 }
 
@@ -166,7 +167,7 @@ async function start(ctx: ActionContext, d: Deployment, record: StartRecord = pr
     // The actual client validates payloads before connecting or dispatching.
     // Other gateway errors, including non-timeout failures, prove no absence.
     const ambiguous = startAttempted && !(error instanceof InvalidWorkflowInputError || error instanceof CloudDispatchHeldError);
-    const message = error instanceof CloudDispatchHeldError ? error.message : ambiguous
+    const message = ambiguous
       ? "Workflow start could not be confirmed; it may already be running. Inspect the platform operation before retrying or proposing another change."
       : bridgeFailure(error).error!;
     let failedSettled = false;

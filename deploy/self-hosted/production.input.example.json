@@ -6,17 +6,37 @@
     "worker": "<immutable execution worker repository@sha256:digest>",
     "migration": "<immutable migration repository@sha256:digest>"
   },
+  "databaseCaFile": "</absolute/private/path/prod-ca-2021.crt downloaded from the Supabase project database settings>",
+  "temporalNetwork": "<existing Docker network of a self-hosted Temporal; remove this field otherwise>",
+  "githubApp": {
+    "appId": "<numeric GitHub App ID; remove githubApp to run without the App>",
+    "clientId": "<GitHub App client ID>",
+    "privateKeyFile": "</absolute/private/path/app-key.pem>",
+    "clientSecretFile": "</absolute/private/path/client-secret>",
+    "webhookSecretFile": "</absolute/private/path/webhook-secret>"
+  },
   "environment": {
     "NEXT_PUBLIC_SITE_URL": "<exact HTTPS Zenith origin>",
     "SUPABASE_URL": "<real HTTPS Supabase origin>",
     "NEXT_PUBLIC_SUPABASE_URL": "<same real HTTPS Supabase origin>",
     "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "<public Supabase publishable key>",
+    "NEXT_PUBLIC_SUPABASE_OAUTH_PROVIDERS": "<comma-separated enabled sign-in providers, for example google,github; same value as the image build argument>",
     "SUPABASE_SERVICE_ROLE_KEY": "<private Supabase service role key>",
     "SUPABASE_DB_URL": "<postgresql transaction pooler URI, port 6543, sslmode=verify-full>",
     "ZENITH_PLATFORM_MIGRATION_URL": "<same Supabase project direct db.<ref>.supabase.co:5432 user postgres or session *.pooler.supabase.com:5432 user postgres.<ref>, sslmode=verify-full>",
-    "ZENITH_TEMPORAL_ADDRESS": "<authenticated managed Temporal host:7233>",
+    "ZENITH_BETA_PROFILE": "aws-private",
+    "ZENITH_HOSTED_MODE": "1",
+    "ZENITH_WAITLIST_GATE_ENABLED": "1",
+    "ZENITH_WAITLIST_ADMIN_IDS": "<comma-separated lowercase Supabase user UUIDs of the operators>",
+    "ZENITH_CLOUD_DISPATCH": "off",
+    "ZENITH_AGENT_CONTROL": "0",
+    "ZENITH_WORKER_RECONCILE_SCHEDULE_MODE": "provision",
+    "ZENITH_TEMPORAL_ADDRESS": "<Temporal frontend host:7233>",
     "ZENITH_TEMPORAL_NAMESPACE": "<existing dedicated namespace>",
     "ZENITH_TEMPORAL_TLS": "true",
-    "ZENITH_TEMPORAL_API_KEY": "<private Temporal API key>"
+    "ZENITH_TEMPORAL_TLS_CA_FILE": "</absolute/private/path/ca.crt; for an API key, remove the four TLS_ fields and set ZENITH_TEMPORAL_API_KEY>",
+    "ZENITH_TEMPORAL_TLS_CERT_FILE": "</absolute/private/path/client.crt>",
+    "ZENITH_TEMPORAL_TLS_KEY_FILE": "</absolute/private/path/client.key>",
+    "ZENITH_TEMPORAL_TLS_SERVER_NAME": "<DNS name in the Temporal server certificate>"
   }
 }

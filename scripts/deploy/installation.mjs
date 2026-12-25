@@ -395,10 +395,12 @@ function renderedFiles(config, dir) {
 }
 /** Write a complete installation. `release.json` records the digest of each derived file, so a later installer version
  * recognises what an earlier one rendered. installation.json is last: an interrupted write leaves drift that is refused.
- * @param {string} dir @param {PreparedInstallation} config @param {Map<string, Buffer>} credentials @param {Release} release */
-export function writeInstallation(dir, config, credentials, release) {
+ * @param {string} dir @param {PreparedInstallation} config @param {Map<string, Buffer>} credentials @param {Release} release
+ * @param {string} [composition] the compose.yml recorded with this release; the committed one otherwise */
+export function writeInstallation(dir, config, credentials, release, composition) {
   writeCredentials(config, dir, credentials);
   const files = renderedFiles(config, dir), content = json(config);
+  if (composition && files['compose.yml']) files['compose.yml'] = fs.readFileSync(composition, 'utf8');
   for (const name of ['worker.compose.json', 'compose.yml', PRIVATE_BINDS_FILE]) if (!files[name]) fs.rmSync(path.join(dir, name), { force: true });
   for (const [name, value] of Object.entries(files)) replaceFile(path.join(dir, name), value);
   if (!config.workerId) replaceFile(path.join(dir, 'keyring.json'), content);
@@ -613,16 +615,15 @@ export function linuxPrivateBinds(config, directory, platform = process.platform
   return { document, copies: staged.copies };
 }
 /** Write the per-uid copies and the Compose override (native Linux only).
- * @param {PreparedInstallation} config @param {string} directory */
-export function stageLinuxBinds(config, directory) {
+ * @param {PreparedInstallation} config @param {string} directory @param {(args:string[])=>number|null} run */
+export function stageLinuxBinds(config, directory, run = args => spawnSync('docker', args, { stdio: 'ignore', timeout: 300_000 }).status) {
   const { document, copies } = linuxPrivateBinds(config, directory);
   const dir = privateLocation(directory);
   if (!copies.length) { fs.rmSync(path.join(dir, LINUX_BINDS_FILE), { force: true }); return { schemaVersion: 1, kind: 'linux-private-binds', staged: 0 }; }
   const stageRoot = path.join(dir, 'staged');
   fs.mkdirSync(stageRoot, { mode: 0o700, recursive: true }); assertPrivate(stageRoot, true);
   const image = config.mode === 'production' ? config.workerId ? config.images.worker : config.images.api : load(fs.readFileSync(overlay, 'utf8')).services.temporal.image;
-  const result = spawnSync('docker', stagingArguments(copies, { stageRoot, image, labels: { 'io.zenith.installation': config.installationId } }), { stdio: 'ignore', timeout: 300_000 });
-  if (result.status !== 0) refuse('linux-private-binds');
+  if (run(stagingArguments(copies, { stageRoot, image, labels: { 'io.zenith.installation': config.installationId } })) !== 0) refuse('linux-private-binds');
   replaceFile(path.join(dir, LINUX_BINDS_FILE), json(document));
   return { schemaVersion: 1, kind: 'linux-private-binds', staged: copies.length };
 }
@@ -645,15 +646,27 @@ export function checkCompose(config, directory) {
 export async function probeReadiness(config, fetcher = fetch) {
   const origin = config.environment.NEXT_PUBLIC_SITE_URL;
   /** @type {Record<string,string>} */ const checks = {};
-  const probe = async (/** @type {string} */ id, /** @type {string} */ endpoint, /** @type {(response:Response)=>Promise<boolean>} */ accept) => {
+  const probe = async (/** @type {string} */ id, /** @type {string} */ endpoint, /** @type {(response:Response)=>Promise<boolean>} */ accept, /** @type {RequestRedirect} */ redirect = 'error') => {
     try {
-      const response = await fetcher(`${origin}${endpoint}`, { redirect: 'error', signal: AbortSignal.timeout(5000), headers: { accept: 'application/json' } });
+      const response = await fetcher(`${origin}${endpoint}`, { redirect, signal: AbortSignal.timeout(5000), headers: { accept: 'application/json' } });
       checks[id] = await accept(response) ? 'passed' : 'failed';
     } catch { checks[id] = 'failed'; }
   };
   await probe('api-configured', '/api/me', async r => r.ok && (await r.json()).configured === true);
   await probe('browser-login-http', '/login', async r => r.ok && (r.headers.get('content-type') ?? '').includes('text/html'));
-  await probe('mcp-bearer-boundary', '/api/agent/v3/mcp', async r => r.status === 401 && (r.headers.get('www-authenticate') ?? '').includes(`Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/api/agent/v3/mcp"`));
+  // A redirect that leaves the configured origin breaks sign-in behind a proxy even when every page loads.
+  const toLogin = async (/** @type {Response} */ r) => {
+    if (r.status < 300 || r.status > 399) return false;
+    const target = new URL(r.headers.get('location') ?? '', `${origin}/`);
+    return target.origin === origin && target.pathname === '/login';
+  };
+  await probe('origin-readyz', '/api/readyz', async r => r.ok && (await r.json()).status === 'ready');
+  await probe('login-redirect', '/overview', toLogin, 'manual');
+  await probe('auth-callback', '/auth/callback?error=access_denied', toLogin, 'manual');
+  if (environmentsFor(config, '/')['api.env'].ZENITH_AGENT_CONTROL !== '1') {
+    await probe('mcp-bearer-boundary', '/api/agent/v3/mcp', async r => r.status >= 400);
+    if (checks['mcp-bearer-boundary'] === 'passed') checks['mcp-bearer-boundary'] = 'not-enabled';
+  } else await probe('mcp-bearer-boundary', '/api/agent/v3/mcp', async r => r.status === 401 && (r.headers.get('www-authenticate') ?? '').includes(`Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/api/agent/v3/mcp"`));
   if (config.environment.ZENITH_AGENT_OAUTH_ISSUER) {
     await probe('mcp-oauth-metadata', '/api/agent/v3/mcp?metadata=oauth-protected-resource', async r => {
       if (!r.ok) return false;
@@ -662,44 +675,49 @@ export async function probeReadiness(config, fetcher = fetch) {
     });
   } else checks['mcp-oauth-metadata'] = 'not-configured';
   return { schemaVersion: 1, kind: 'http-readiness-only', configurationSha256: hash(JSON.stringify(config)), checks,
-    ready: Object.values(checks).every(status => status === 'passed' || status === 'not-configured'),
+    ready: Object.values(checks).every(status => status === 'passed' || status === 'not-configured' || status === 'not-enabled'),
     authenticatedAcceptance: false, browserInteractiveAcceptance: false, productionReady: false };
 }
 
 /** @param {string[]} args */
 async function main(args) {
-  if (args[0] === 'prepare' && args[1] === '--join') {
-    if (args.length !== 4) refuse('usage');
-    process.stdout.write(`${JSON.stringify(planFor(prepareJoin(args[2], args[3])))}\n`);
-    return;
-  }
   const [command, directory, inputFile] = args;
-  if (!directory || args.length > 3) refuse('usage');
-  if (command === 'prepare') {
+  const print = (/** @type {unknown} */ value) => { process.stdout.write(`${JSON.stringify(value)}\n`); };
+  const readInput = () => {
     if (!inputFile) refuse('input-file');
-    privateLocation(inputFile);
-    assertPrivate(inputFile);
-    const config = prepare(JSON.parse(fs.readFileSync(inputFile, 'utf8')), directory);
-    process.stdout.write(`${JSON.stringify(planFor(config))}\n`);
-    return;
+    privateLocation(inputFile); assertPrivate(inputFile);
+    return JSON.parse(fs.readFileSync(inputFile, 'utf8'));
+  };
+  if (command === 'host-check') return print((await import('./host-check.mjs')).hostCheck(args.slice(1)));
+  if (command === 'caddy') return print((await import('./caddy.mjs')).caddyCommand(args.slice(1)));
+  if (command === 'prepare' && directory === '--join') {
+    if (args.length !== 4) refuse('usage');
+    return print(planFor(prepareJoin(args[2], args[3])));
   }
-  if (command === 'rotate') {
-    if (inputFile) refuse('usage');
-    process.stdout.write(`${JSON.stringify(planFor(rotateKeys(directory)))}\n`);
+  if (!directory || args.length > 3) refuse('usage');
+  if (command === 'prepare') return print(planFor(prepare(readInput(), directory)));
+  if (command === 'upgrade') return print(await (await import('./operations.mjs')).upgrade(directory, readInput()));
+  if (inputFile) refuse('usage');
+  if (command === 'rotate') return print(planFor(rotateKeys(directory)));
+  if (command === 'rollback') return print(await (await import('./operations.mjs')).rollback(directory));
+  if (command === 'start') return print(await (await import('./operations.mjs')).startInstallation(directory));
+  if (command === 'readiness') {
+    const result = await (await import('./operations.mjs')).installationReadiness(directory);
+    print(result);
+    if (!result.ready) process.exitCode = 1;
     return;
   }
   const config = readPrepared(directory);
-  if (command === 'preflight') process.stdout.write(`${JSON.stringify(planFor(config))}\n`);
-  else if (command === 'compose-check') process.stdout.write(`${JSON.stringify(checkCompose(config, directory))}\n`);
-  else if (command === 'stage-linux-binds') process.stdout.write(`${JSON.stringify(stageLinuxBinds(config, directory))}\n`);
-  else if (command === 'readiness') {
-    const result = await probeReadiness(config);
-    process.stdout.write(`${JSON.stringify(result)}\n`);
-    if (!result.ready) process.exitCode = 1;
-  } else refuse('usage');
+  if (command === 'preflight') print(planFor(config));
+  else if (command === 'compose-check') print(checkCompose(config, directory));
+  else if (command === 'compose-args') print(composeArgs(config, directory));
+  else if (command === 'stage-linux-binds') print(stageLinuxBinds(config, directory));
+  else refuse('usage');
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2)).catch(error => {
+    // An operation report holds only fixed identifiers, release numbers and image digests.
+    if (error?.report) process.stdout.write(`${JSON.stringify(error.report)}\n`);
     // Filesystem, JSON and provider failures may contain credentials or paths.
     const id = error instanceof Error && /^installation:[A-Za-z0-9._-]+$/.test(error.message) ? error.message : 'installation:preparation-failed';
     process.stderr.write(`${id}\n`);

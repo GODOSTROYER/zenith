@@ -12,7 +12,7 @@ type Input = Parameters<typeof prepare>[0];
 const secret = () => randomBytes(32).toString('hex');
 const image = (name: string) => `zenith-unit/${name}@sha256:${secret()}`;
 const ref = 'abcdefghijklmnopqrst';
-let temp: string, tls: { ca: string; cert: string; key: string }, github: NonNullable<Input['githubApp']>;
+let temp: string, tls: { ca: string; cert: string; key: string }, github: Required<NonNullable<Input['githubApp']>>;
 const privateFile = (name: string, content: string) => { const file = path.join(temp, name); fs.writeFileSync(file, content, { mode: 0o600 }); return file; };
 
 function input(change: (value: Input) => void = () => undefined): Input {
@@ -105,7 +105,7 @@ describe('GitHub App custody', () => {
     expect(fs.readdirSync(path.join(dir, 'github/webhook'))).toEqual(['webhook-secret']);
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'installation.json'), 'utf8')).githubApp).toEqual({ appId: '123456', clientId: github.clientId });
     const { document, copies } = linuxPrivateBinds(config, dir, 'linux');
-    const targets = (service: string) => document.services[service].volumes.map((mount: string) => mount.split(':')[1]);
+    const targets = (service: string) => document.services[service].volumes!.map(mount => String(mount).split(':')[1]);
     expect(targets('api')).toEqual(['/run/zenith-github/app', '/run/zenith-github/webhook']);
     expect(targets('execution-worker')).toEqual(['/run/zenith-github/app']);
     expect(copies.map(copy => [copy.uid, copy.files])).toEqual([['1001', ['app-key.pem', 'client-secret']], ['1001', ['webhook-secret']], ['10001', ['app-key.pem']]]);

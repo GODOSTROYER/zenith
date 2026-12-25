@@ -27,7 +27,7 @@ function input(mode: Input['mode'] = 'production'): Input {
       ...(mode === 'production' ? {
         ZENITH_PLATFORM_MIGRATION_URL: `postgresql://postgres:${runtimeSecret()}@db.abcdefghijklmnopqrst.supabase.co:5432/postgres?sslmode=verify-full`,
         ZENITH_TEMPORAL_ADDRESS: 'temporal.unit.invalid:7233', ZENITH_TEMPORAL_NAMESPACE: 'zenith-unit',
-        ZENITH_TEMPORAL_TLS: 'true', ZENITH_TEMPORAL_API_KEY: runtimeSecret(),
+        ZENITH_TEMPORAL_TLS: 'true', ZENITH_TEMPORAL_API_KEY: runtimeSecret(), ZENITH_AGENT_CONTROL: '1',
       } : {}),
     },
   };
@@ -328,6 +328,8 @@ describe.skipIf(process.env.ZENITH_ACCEPTANCE_INSTALLATION_PRIVATE !== '1')('POS
     const healthy: typeof fetch = async request => {
       const endpoint = new URL(String(request)).pathname;
       if (endpoint === '/api/me') return Response.json({ configured: true });
+      if (endpoint === '/api/readyz') return Response.json({ status: 'ready' });
+      if (endpoint === '/overview' || endpoint === '/auth/callback') return new Response(null, { status: 307, headers: { location: 'https://zenith.unit.invalid/login' } });
       if (endpoint === '/login') return new Response('<html></html>', {headers:{'content-type':'text/html'}});
       return new Response(null, { status: 401, headers: { 'www-authenticate': 'Bearer resource_metadata="https://zenith.unit.invalid/.well-known/oauth-protected-resource/api/agent/v3/mcp"' } });
     };

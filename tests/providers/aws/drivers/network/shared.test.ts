@@ -9,11 +9,14 @@ import type { ResourceNode } from "@/lib/resources/types";
 import {
   DriverCompileError,
   FragmentBuilder,
+  PRIVATE_EGRESS_RANGES,
+  PUBLIC_HTTPS_RANGES,
   addSecurityGroup,
   boundNative,
   chunk,
   classifyAwsError,
   cloudName,
+  complementRanges,
   ec2TagFilters,
   elbv2ArnSuffix,
   fnv1a,
@@ -307,16 +310,36 @@ describe("security group ownership contract", () => {
     b.resource("aws_ecs_service", "container_service_web", {});
     addSecurityGroup(b, web, ctx);
     const f = b.build();
-    expect(f.addresses).toEqual(["aws_ecs_service.container_service_web", "aws_security_group.container_service_web_sg", "aws_vpc_security_group_egress_rule.container_service_web_sg_https"]);
+    expect(f.addresses.slice(0, 2)).toEqual(["aws_ecs_service.container_service_web", "aws_security_group.container_service_web_sg"]);
     const sg = f.resource!.aws_security_group.container_service_web_sg;
     expect(sg).toMatchObject({ name: "acme-prod-container-service-web", vpc_id: "${local.ref_network_main__id}" });
     expect(sg).not.toHaveProperty("ingress");
     expect(sg).not.toHaveProperty("egress");
     expect((sg.tags as Record<string, string>)["zenith:resource"]).toBe("container_service/web");
-    expect(f.resource!.aws_vpc_security_group_egress_rule.container_service_web_sg_https).toMatchObject({ ip_protocol: "tcp", from_port: 443, to_port: 443, cidr_ipv4: "0.0.0.0/0" });
+    const egress = f.resource!.aws_vpc_security_group_egress_rule;
+    expect(Object.values(egress).map((r) => r.cidr_ipv4).sort()).toEqual([...PUBLIC_HTTPS_RANGES].sort());
+    for (const r of Object.values(egress)) expect(r).toMatchObject({ ip_protocol: "tcp", from_port: 443, to_port: 443, security_group_id: "${aws_security_group.container_service_web_sg.id}" });
+    // drivers wait for this one address before a task starts, so it must come after every other block
+    expect((egress.container_service_web_sg_https.depends_on as string[]).sort()).toEqual(Object.keys(egress).filter((k) => k !== "container_service_web_sg_https").map((k) => `aws_vpc_security_group_egress_rule.${k}`).sort());
     expect(f.locals).toEqual({ ref_container_service_web__security_group_id: "${aws_security_group.container_service_web_sg.id}" });
     expect(securityGroupExpr(ctx, web.address)).toBe("${local.ref_container_service_web__security_group_id}");
     expect(securityGroupLabel(web.address)).toBe("container_service_web_sg");
+  });
+
+  it("the public blocks cover exactly the addresses outside the private, shared and link-local ranges", () => {
+    const int = (ip: string) => ip.split(".").reduce((n, o) => n * 256 + Number(o), 0);
+    const covered = (ip: string) => PUBLIC_HTTPS_RANGES.filter((c) => { const [base, bits] = c.split("/"); return Math.floor(int(ip) / 2 ** (32 - Number(bits))) === int(base) / 2 ** (32 - Number(bits)); }).length;
+    for (const cidr of PRIVATE_EGRESS_RANGES) {
+      const [base, bits] = cidr.split("/");
+      const first = int(base), last = first + 2 ** (32 - Number(bits)) - 1;
+      const ip = (n: number) => [24, 16, 8, 0].map((k) => Math.floor(n / 2 ** k) % 256).join(".");
+      expect([covered(ip(first)), covered(ip(last)), covered(ip(first - 1)), covered(ip(last + 1))], cidr).toEqual([0, 0, 1, 1]);
+    }
+    for (const ip of ["1.1.1.1", "52.95.110.1", "172.15.255.255", "172.32.0.0", "192.169.0.1", "223.255.255.255"]) expect(covered(ip), ip).toBe(1);
+    for (const ip of ["169.254.169.254", "169.254.170.2", "10.0.10.7", "172.31.0.2", "192.168.1.1", "100.100.100.200", "224.0.0.1"]) expect(covered(ip), ip).toBe(0);
+    // default AWS quota: 60 outbound rules per group, shared with the firewall driver's rules
+    expect(PUBLIC_HTTPS_RANGES.length).toBeLessThanOrEqual(46);
+    expect(complementRanges(["0.0.0.0/1"])).toEqual(["128.0.0.0/1"]);
   });
 
   it("a datastore group has no egress at all", () => {

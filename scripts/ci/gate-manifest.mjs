@@ -36,6 +36,7 @@ export const TOFU_SUITES = [
   ["tests/tofu/typed-substitution.test.ts", "manifest references reach resources through declared variables (real tofu 1.12.5, local backend)"],
   ["tests/providers/azure/mysql.test.ts", "Azure MySQL real pinned tofu validate (network, no Azure account)"],
   ["tests/providers/oci/mysql.test.ts", "OCI MySQL real pinned tofu schema and persistence controls (network)"],
+  ["tests/env-lifetime/spend-stop-policy.test.ts", "deploy/aws-guardrails validates against the real aws provider schema (network)"],
 ];
 
 export const APPLY_CURRENT_AUTHORITY_POSTGRES_REQUIREMENTS = [{

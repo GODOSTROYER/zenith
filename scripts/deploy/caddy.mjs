@@ -24,7 +24,6 @@ const execute = (command, args, input) => {
   const result = spawnSync(command, args, { encoding: 'utf8', timeout: 60_000, input, maxBuffer: 16 * 1024 * 1024 });
   return { status: result.status, stdout: result.stdout ?? '' };
 };
-const ADMIN = 'http://localhost:2019/config/';
 
 /** @param {string[]} args @param {Run} run */
 export function caddyCommand(args, run = execute) {
@@ -79,15 +78,21 @@ export function caddyCommand(args, run = execute) {
       if (injected) inCaddy(['rm', '-f', location]);
     }
   };
-  const loaded = () => parse(container ? inCaddy(['wget', '-qO-', ADMIN])
-    : run(process.execPath, ['-e', `fetch(${JSON.stringify(ADMIN)},{signal:AbortSignal.timeout(5000)}).then(async r=>{if(!r.ok)process.exit(1);process.stdout.write(await r.text())}).catch(()=>process.exit(1))`]));
+  /** What Caddy is running now, from its admin endpoint. The endpoint refuses browser-style requests, so not `fetch`. */
+  const loaded = (/** @type {{admin?:{listen?:string}}} */ adapted) => {
+    const listen = adapted.admin?.listen ?? 'localhost:2019';
+    if (!/^[A-Za-z0-9.-]*:\d+$/.test(listen)) return undefined;
+    const url = `http://${listen.startsWith(':') ? 'localhost' : ''}${listen}/config/`;
+    return parse(container ? inCaddy(['wget', '-qO-', url]) : run(process.execPath, ['-e', `const q=require('http').get(${JSON.stringify(url)},{timeout:5000},r=>{if(r.statusCode!==200)process.exit(1);r.pipe(process.stdout)});q.on('timeout',()=>process.exit(1));q.on('error',()=>process.exit(1))`]));
+  };
 
   if (container && inCaddy(['cat', inside]).stdout !== current) refuse('caddy-config-mismatch');
   const existing = examine(current);
   if (!existing) return refuse('caddy-existing-config-invalid');
   // Reloading would also activate somebody else's unfinished edit.
-  const active = loaded();
-  if (active !== undefined && !isDeepStrictEqual(active, existing)) refuse('caddy-config-not-loaded');
+  const active = loaded(existing);
+  if (active === undefined) refuse('caddy-running-config-unreadable');
+  if (!isDeepStrictEqual(active, existing)) refuse('caddy-config-not-loaded');
 
   const starts = current.split(`${begin}\n`).length - 1, ends = current.split(`${end}\n`).length - 1, from = current.indexOf(`${begin}\n`), to = current.indexOf(`${end}\n`);
   if (starts !== ends || starts > 1 || starts === 1 && to < from) refuse('caddy-block-damaged');
@@ -125,7 +130,7 @@ export function caddyCommand(args, run = execute) {
   }
   if (action === 'apply') replaceFile(stateFile, json({ schemaVersion: 1, config: file, backup, originalSha256: hash(current), writtenSha256: hash(next) }));
   else fs.rmSync(stateFile, { force: true });
-  const running = loaded();
+  const running = loaded(candidate);
   return { schemaVersion: 1, kind: 'caddy-site', result: { apply: 'applied', restore: 'restored', remove: 'removed' }[action], host, config: file, backup, otherSitesUnchanged,
     runningConfiguration: running === undefined ? 'unknown' : isDeepStrictEqual(running, candidate) ? 'matches' : 'differs' };
 }

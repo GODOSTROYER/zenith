@@ -102,6 +102,13 @@ describe('Caddy site', () => {
   it('puts the earlier file back when Caddy does not accept the reload', () => {
     failReload = true; expect(() => command('apply')).toThrow('installation:caddy-reload-restored'); expect(text()).toBe(OTHER); expect(loaded).not.toContain('zenith.example');
   });
+  it('refuses when the running configuration cannot be read, and asks the configured admin address', () => {
+    const blind: Run = (name, args) => name === process.execPath ? { status: 1, stdout: '' } : run(name, args);
+    expect(() => caddyCommand(['apply', dir, '--config', config], blind)).toThrow('installation:caddy-running-config-unreadable'); expect(text()).toBe(OTHER);
+    const custom: Run = (name, args) => { const r = run(name, args); return args[0] === 'adapt' ? { ...r, stdout: JSON.stringify({ admin: { listen: '127.0.0.1:2999' }, ...JSON.parse(r.stdout) }) } : r; };
+    expect(() => caddyCommand(['apply', dir, '--config', config], custom)).toThrow('installation:caddy-config-not-loaded');
+    expect(calls.filter(call => call[0] === process.execPath).at(-1)!.join(' ')).toContain('http://127.0.0.1:2999/config/');
+  });
   it('refuses an invalid file, unloaded edits, a site that already exists and an unusable container upstream', () => {
     fs.writeFileSync(config, `${OTHER}broken {\n`); expect(() => command('apply')).toThrow('installation:caddy-existing-config-invalid');
     fs.writeFileSync(config, `${OTHER}draft.example {\n}\n`); expect(() => command('apply')).toThrow('installation:caddy-config-not-loaded');

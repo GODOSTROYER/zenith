@@ -482,6 +482,10 @@ export interface BuildLogPosition {
   mask: number;
   /** the rest of an overlong line is being skipped */
   drop?: boolean;
+  /** this log marks line ends, so text without one is part of a line and not a line */
+  ends?: boolean;
+  /** the next text starts with the rest of a masked credential */
+  lead?: boolean;
   /** lines copied so far, and their bytes, in this phase */
   rows: number;
   bytes: number;

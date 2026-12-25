@@ -100,13 +100,22 @@ export async function seedLaunch(sql: Sql, o: { side?: "a" | "b"; service?: stri
   await sql.query("set session_replication_role = origin");
 }
 
-/** GetLogEvents as documented: ascending, from the head or the tail, and at the end the same token comes back. */
+/** GetLogEvents as documented: ascending, from the head or the tail, `endTime` excluded, and at either end the same token comes back. */
 export function getLogEvents(streams: Record<string, FakeEvent[]>, pageSize = 1000) {
-  return (input: { logGroupName?: string; logStreamName?: string; startTime?: number; limit?: number; nextToken?: string; startFromHead?: boolean }) => {
+  return (input: { logGroupName?: string; logStreamName?: string; startTime?: number; endTime?: number; limit?: number; nextToken?: string; startFromHead?: boolean }) => {
     const all = streams[`${input.logGroupName} ${input.logStreamName}`];
     if (!all) { const e = new Error("no stream"); e.name = "ResourceNotFoundException"; throw e; }
-    const hits = all.filter((e) => e.timestamp >= (input.startTime ?? 0)), size = Math.min(input.limit ?? 10_000, input.startFromHead ? pageSize : 10_000);
+    const hits = all.filter((e) => e.timestamp >= (input.startTime ?? 0) && e.timestamp < (input.endTime ?? Infinity)), size = Math.min(input.limit ?? 10_000, input.startFromHead ? pageSize : 10_000);
+    if (input.nextToken?.startsWith("b/")) { const end = Number(input.nextToken.slice(2)), start = Math.max(0, end - size); return { events: hits.slice(start, end), nextForwardToken: `f/${end}`, nextBackwardToken: `b/${start}` }; }
     const start = input.nextToken ? Number(input.nextToken.slice(2)) : input.startFromHead ? 0 : Math.max(0, hits.length - size), end = Math.min(hits.length, start + size);
     return { events: hits.slice(start, end), nextForwardToken: `f/${end}`, nextBackwardToken: `b/${start}` };
   };
+}
+
+/** The same events as `filterLogEvents` serves, read one stream at a time. */
+export function streamsOf(groups: Record<string, FakeEvent[]>): Record<string, FakeEvent[]> {
+  const out: Record<string, FakeEvent[]> = {};
+  for (const [group, events] of Object.entries(groups)) for (const e of [...events].sort((a, b) => a.timestamp - b.timestamp))
+    (out[`${group} ${e.logStreamName ?? "ecs/api/0123abcd0123abcd0123abcd0123abcd"}`] ??= []).push(e);
+  return out;
 }

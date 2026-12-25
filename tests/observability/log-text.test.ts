@@ -54,6 +54,34 @@ describe("private keys printed one line at a time", () => {
     for (let i = 0; i < 200; i++) m.apply("x");
     expect(m.apply("visible again")).toBe("visible again");
   });
+  it("follows a second key in the same event, and one that starts inside an unfinished one", () => {
+    const m = new KeyBlockMask();
+    expect(m.apply(`${body[0]}\nCANARY1\n${body[0].replace("BEGIN", "END")}\nok\n${body[0]}\nCANARY2`)).toBe("[REDACTED PRIVATE KEY]\nok\n[REDACTED PRIVATE KEY]");
+    expect(m.apply("CANARY3")).not.toContain("CANARY");
+    for (let i = 0; i < 150; i++) m.apply("x");
+    m.apply(body[0]);
+    for (let i = 0; i < 199; i++) m.apply("x");
+    expect(m.apply("CANARY4")).not.toContain("CANARY");
+    expect(m.apply("visible again")).toBe("visible again");
+  });
+  it("masks from the start when what came before is unread, until a key's last line or 200 lines", () => {
+    const m = new KeyBlockMask(0, true);
+    expect(m.apply("CANARY")).toContain("could not read the lines before");
+    expect(m.apply(`CANARY${body[3]}`)).toMatch(/could not read.* done$/);
+    expect(m.apply("visible")).toBe("visible");
+    const n = new KeyBlockMask(0, true);
+    for (let i = 0; i < 200; i++) expect(n.apply("CANARY")).not.toContain("CANARY");
+    expect(n.apply("visible")).toBe("visible");
+  });
+  it("finds a key whose first line is cut between two pieces, and keeps masking a credential longer than a piece", () => {
+    const filler = "x ".repeat(33_000), m = new KeyBlockMask();
+    const [a, b] = joinSplitEvents([{ message: `${filler}${body[0].slice(0, 15)}` }, { message: `${body[0].slice(15)}\nCANARY` }], () => true);
+    expect(m.apply(a.message) + m.apply(b.message)).not.toContain("CANARY");
+    const secret = `ghp_${"aB3dE5fG7h".repeat(4)}`;
+    const pieces = joinSplitEvents([{ message: `${filler}${secret.slice(0, 20)}` }, { message: secret.slice(20) }, { message: "CANARY done" }], () => true);
+    expect(pieces.map((p) => p.message).join("\n")).not.toMatch(/CANARY|E5fG7haB3/);
+    expect(pieces.at(-1)!.message).toMatch(/ done$/);
+  });
   it("masks a bare base64 key line but not a sha256 digest", () => {
     expect(cleanLogText("MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj")).toContain("REDACTED");
     const digest = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";

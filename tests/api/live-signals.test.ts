@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { mockClient } from "aws-sdk-client-mock";
-import { CloudWatchLogsClient, FilterLogEventsCommand } from "@aws-sdk/client-cloudwatch-logs";
+import { CloudWatchLogsClient, FilterLogEventsCommand, GetLogEventsCommand } from "@aws-sdk/client-cloudwatch-logs";
 import { CloudWatchClient, GetMetricDataCommand } from "@aws-sdk/client-cloudwatch";
 import { DescribeServicesCommand, ECSClient, ListTasksCommand } from "@aws-sdk/client-ecs";
 import { DescribeTargetHealthCommand, ElasticLoadBalancingV2Client } from "@aws-sdk/client-elastic-load-balancing-v2";
@@ -15,7 +15,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { CredentialDeniedError, type CredentialRequest } from "@/lib/credentials/types";
 import { tempDataDir } from "../_support/data-dir";
 import { CANARY } from "../observability/_fixtures";
-import { ADA, BO, GROUP, MIN, NOW, at, claims, fakeCredentials, filterLogEvents, seedPlatform, seedProduct, type FakeEvent } from "./_live-signals";
+import { ADA, BO, GROUP, MIN, NOW, at, claims, fakeCredentials, filterLogEvents, getLogEvents, seedPlatform, seedProduct, streamsOf, type FakeEvent } from "./_live-signals";
 
 tempDataDir("zenith-live-signals-", { fast: true });
 process.env.ZENITH_STORE = "file";
@@ -57,8 +57,11 @@ const dash = async (query: string, id = "env-a") => {
 };
 const health = async (id = "env-a") => (await call(healthGet, `/api/health/${id}`, { envId: id })).json();
 const awsError = (name: string) => Object.assign(new Error(`secret detail ${CANARY.password}`), { name });
-const respond = (events: FakeEvent[], jobs: FakeEvent[] = []) =>
-  logs.on(FilterLogEventsCommand).callsFake(filterLogEvents({ [GROUP]: events, "/zenith/zenith-env-a-jobs": jobs }));
+const respond = (events: FakeEvent[], jobs: FakeEvent[] = []) => {
+  const groups = { [GROUP]: events, "/zenith/zenith-env-a-jobs": jobs };
+  logs.on(FilterLogEventsCommand).callsFake(filterLogEvents(groups));
+  logs.on(GetLogEventsCommand).callsFake(getLogEvents(streamsOf(groups)));
+};
 const event = (msAgo: number, message: string, extra: Partial<FakeEvent> = {}): FakeEvent => ({ timestamp: NOW - msAgo, message, ...extra });
 
 describe("runtime logs", () => {

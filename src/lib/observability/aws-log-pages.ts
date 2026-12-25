@@ -11,15 +11,21 @@
  * is the id of the last line shown. A cursor only says where to continue:
  * groups, range and scope come from the server on every call.
  *
+ * What a line may show can depend on the lines before it: it may be inside a
+ * private key, or be the second half of a line the log driver cut. So the
+ * lines a page shows are masked over everything the walk read, plus enough
+ * earlier events of the same stream to know that state. Where those cannot be
+ * read, lines are masked until the state is known.
+ *
  * Every read is bounded in calls, time, lines and bytes. When a bound stops
  * the walk, the page is still correct down to `floor` and the cursor carries
  * on from there.
  */
 import { createHash } from "node:crypto";
-import { CloudWatchLogsClient, FilterLogEventsCommand } from "@aws-sdk/client-cloudwatch-logs";
+import { CloudWatchLogsClient, FilterLogEventsCommand, GetLogEventsCommand } from "@aws-sdk/client-cloudwatch-logs";
 import type { SignalCode } from "@/lib/view/project-views-signals";
 import { SourceTimeoutError, throwIfAborted } from "./abort";
-import { cleanLogText, joinSplitEvents, KeyBlockMask } from "./log-text";
+import { cleanLogText, joinSplitEvents, LOG_LINE_MAX_BYTES, KEY_MAX_LINES, KeyBlockMask, neutralizeControls } from "./log-text";
 import { inferSeverity, severityRank } from "./normalize";
 import { abortable, mapPool } from "./sources/util";
 
@@ -54,6 +60,11 @@ const PAGE_EVENTS = 1000;
 const PAGES_PER_WINDOW = 2;
 const FIRST_WINDOW_MS = 5 * 60_000;
 const SOFT_DEADLINE_MS = 8000;
+/** Reading what came before the lines of a page, per stream: calls, events per call, and time for all of them. */
+const CONTEXT_CALLS = 4;
+const CONTEXT_EVENTS = 250;
+const CONTEXT_STREAMS = 25;
+const CONTEXT_DEADLINE_MS = 5000;
 /** Docker cuts a line at 16 KiB; an event this long may continue in the next one of its stream. */
 const SPLIT_CHARS = 16_000;
 const POSITION = /^(\d{1,16})\.([0-9a-f]{1,16})$/;
@@ -78,36 +89,73 @@ export function awsErrorCode(error: unknown): SignalCode {
 
 interface Raw { at: number; key: string; stream: string; message: string }
 type Entry = Position & RuntimeLogLine;
+type Level = RuntimeLogLine["level"];
 
-/** Join, redact and classify the events of one group, stream by stream. */
-function entries(serviceId: string, events: readonly Raw[]): Entry[] {
+const byStream = (events: readonly Raw[]): Map<string, Raw[]> => {
   const streams = new Map<string, Raw[]>();
   for (const e of [...events].sort((a, b) => a.at - b.at)) {
     const list = streams.get(e.stream);
     if (list) list.push(e); else streams.set(e.stream, [e]);
   }
-  const out: Entry[] = [];
-  for (const [stream, list] of streams) {
-    const mask = new KeyBlockMask();
-    for (const e of joinSplitEvents(list, (x) => x.message.length >= SPLIT_CHARS && !x.message.endsWith("\n"))) {
-      const message = cleanLogText(mask.apply(e.message)).trimEnd();
-      if (!message) continue;
-      const rank = severityRank(inferSeverity(message).severity);
-      const task = ECS_TASK.exec(stream)?.[1];
-      out.push({ at: e.at, key: e.key, id: `${e.at}.${e.key}`, serviceId, ts: new Date(e.at).toISOString(),
-        level: rank >= severityRank("error") ? "error" : rank >= severityRank("warn") ? "warn" : "info", message, ...(task ? { task } : {}) });
+  return streams;
+};
+
+/** One stream's events, oldest first, as whole lines without terminal sequences. Not masked. */
+const wholeLines = (events: readonly Raw[]): Raw[] =>
+  joinSplitEvents(events, (x) => x.message.length >= SPLIT_CHARS && !x.message.endsWith("\n")).map((e) => ({ ...e, message: neutralizeControls(e.message) }));
+
+function levelOf(message: string): Level {
+  const rank = severityRank(inferSeverity(message.slice(0, LOG_LINE_MAX_BYTES)).severity);
+  return rank >= severityRank("error") ? "error" : rank >= severityRank("warn") ? "warn" : "info";
+}
+
+/** The last events of a stream before `at`, oldest first. `whole`: nothing older can matter, or nothing older exists. */
+async function eventsBefore(client: CloudWatchLogsClient, group: string, stream: string, at: number, signal: AbortSignal): Promise<{ events: Raw[]; whole: boolean }> {
+  let events: Raw[] = [], token: string | undefined;
+  try {
+    for (let call = 0; call < CONTEXT_CALLS; call++) {
+      const page = await abortable(client.send(new GetLogEventsCommand({ logGroupName: group, logStreamName: stream, endTime: at, startFromHead: false, limit: CONTEXT_EVENTS,
+        ...(token ? { nextToken: token } : {}) }), { abortSignal: signal }), signal);
+      events = [...(page.events ?? []).flatMap((e) => typeof e.timestamp === "number" && e.timestamp < at && typeof e.message === "string" ? [{ at: e.timestamp, key: "", stream, message: e.message }] : []), ...events];
+      // The same token again is how CloudWatch says the stream has nothing older.
+      if (page.nextBackwardToken && page.nextBackwardToken === token) return { events, whole: true };
+      if (!page.nextBackwardToken) break;
+      token = page.nextBackwardToken;
+      if (wholeLines(events).length > KEY_MAX_LINES) break;
     }
-  }
-  return out;
+  } catch { /* what is missing is masked */ }
+  return { events, whole: false };
+}
+
+/**
+ * The lines of one group at or after `cut`, masked with what came before them. A line that began before `floor`
+ * belongs to an older page and is left out here.
+ */
+async function maskedLines(client: CloudWatchLogsClient, target: LogGroupTarget, streams: ReadonlyMap<string, Raw[]>, wanted: readonly string[], floor: number, cut: number, signal: AbortSignal): Promise<Entry[]> {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(CONTEXT_DEADLINE_MS)]);
+  const read = await mapPool(wanted, 5, signal, async (stream) => ({ stream,
+    before: stream && wanted.indexOf(stream) < CONTEXT_STREAMS ? await eventsBefore(client, target.group, stream, floor, deadline) : { events: [], whole: false } }));
+  throwIfAborted(signal);
+  return read.flatMap(({ stream, before }) => {
+    const mask = new KeyBlockMask(0, !before.whole), task = ECS_TASK.exec(stream)?.[1], out: Entry[] = [];
+    for (const e of wholeLines([...before.events, ...streams.get(stream)!])) {
+      const text = mask.apply(e.message);
+      if (e.at < cut || e.at < floor || !e.message.trim()) continue;
+      const message = cleanLogText(text).trimEnd();
+      if (message) out.push({ at: e.at, key: e.key, id: `${e.at}.${e.key}`, serviceId: target.serviceId, ts: new Date(e.at).toISOString(), level: levelOf(e.message), message, ...(task ? { task } : {}) });
+    }
+    return out;
+  });
 }
 
 /** One group, newest first. Complete down to `floor`; `floor === from` means nothing older is left. */
 async function readGroup(client: CloudWatchLogsClient, target: LogGroupTarget, input: LogPageInput, end: number, soft: AbortSignal, signal: AbortSignal) {
   const linked = AbortSignal.any([signal, soft]);
   const start = input.cursor ? parsePosition(input.cursor) : undefined;
-  const found: Entry[] = [];
+  const wanted = (l: Position & { level: Level }) => (!input.warnOnly || l.level !== "info") && (!start || after(l, start) > 0);
+  const read: Raw[] = [];
+  let shown: (Position & { stream: string; level: Level })[] = [];
   let floor = end + 1, to = end, size = FIRST_WINDOW_MS, calls = 0;
-  const partial = () => ({ found, floor });
   try {
     while (to >= input.from && calls < MAX_CALLS) {
       const from = Math.max(input.from, to - size + 1);
@@ -135,11 +183,11 @@ async function readGroup(client: CloudWatchLogsClient, target: LogGroupTarget, i
       }
       // Out of calls with a window half read: its newest lines are unknown, so none of it is shown.
       if (token && from < to) break;
-      const batch = entries(target.serviceId, [...raw.values()]).filter((l) =>
-        (!input.warnOnly || l.level !== "info") && (!start || after(l, start) > 0));
-      found.push(...batch);
+      read.push(...raw.values());
+      shown = shown.concat([...byStream([...raw.values()]).values()].flatMap(wholeLines).filter((l) => l.message.trim())
+        .map(({ at, key, stream, message }) => ({ at, key, stream, level: levelOf(message) })).filter(wanted));
       floor = from;
-      if (found.length > input.limit) break;
+      if (shown.length > input.limit) break;
       to = from - 1;
       size = Math.min(size * 4, 7 * 86_400_000);
     }
@@ -149,7 +197,11 @@ async function readGroup(client: CloudWatchLogsClient, target: LogGroupTarget, i
     if (!soft.aborted || signal.aborted) throw error;
     if (floor > end) throw new SourceTimeoutError(SOFT_DEADLINE_MS);
   }
-  return partial();
+  // Only what this page can show is masked and returned, so only its streams need their earlier events.
+  const cut = shown.length > input.limit ? shown.sort(after)[input.limit].at : floor;
+  const streams = byStream(read);
+  const found = await maskedLines(client, target, streams, [...new Set(shown.filter((l) => l.at >= cut).map((l) => l.stream))], floor, cut, signal);
+  return { found: found.filter(wanted), floor: cut };
 }
 
 export async function readLogPage(client: CloudWatchLogsClient, input: LogPageInput, signal: AbortSignal): Promise<RuntimeLogPage> {

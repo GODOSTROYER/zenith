@@ -75,4 +75,27 @@ describe("lines from CodeBuild events", () => {
     expect(text([ev(0, "\u001b[31mred\u001b[0m \u202egnp\u0007\n")])).toEqual(["red \\u{202e}gnp\\u{7}"]);
     expect(text([ev(0, "\u001b]8;;https://evil.test\u0007click\u001b]8;;\u0007 <b>x</b>\n")])).toEqual(["click <b>x</b>"]);
   });
+
+  /** Every way the same stream can reach the collector: in any chunks, with a restart after any recorded line. */
+  const everyWay = (events: BuildEvent[], check: (shown: string) => void) => {
+    for (let cut = 0; cut <= events.length; cut++) {
+      const chunked = new BuildLogText(START);
+      chunked.push(events.slice(0, cut)); chunked.push(events.slice(cut));
+      check(chunked.take(true).map((l) => l.line).join("\n"));
+      const first = all(events.slice(0, cut), START, false);
+      for (let kept = 1; kept <= first.length; kept++) {
+        const from = first[kept - 1].src;
+        check([...first.slice(0, kept), ...all(events.filter((e) => e.timestamp >= from.at), from)].map((l) => l.line).join("\n"));
+      }
+    }
+  };
+  it("masks a key and a split credential whatever the chunks and restarts, with and without line ends", () => {
+    const secret = (shown: string) => { expect(shown).not.toMatch(/MIIEow|b1C2d3E4/); expect(shown).not.toContain(GITHUB.slice(-10)); expect(shown).not.toContain(GITHUB.slice(4, 14)); };
+    const coloured = KEY_LINES.map((l) => `[api] ${l.replace("RSA PRIVATE", "RSA \u001b[0mPRIVATE")}`);
+    for (const end of ["\n", ""]) everyWay([ev(0, `start${end}`), ...coloured.map((l, i) => ev(i + 1, `${l}${end}`)), ev(8, `token ${GITHUB.slice(0, 20)}`), ev(9, `${GITHUB.slice(20)} done${end}`), ev(10, `after${end}`)], secret);
+    everyWay([ev(0, "start\n"), ev(1, `token ${GITHUB.slice(0, 8)}`), ev(2, GITHUB.slice(8, 18)), ev(3, GITHUB.slice(18, 28)), ev(4, `${GITHUB.slice(28)} done\n`)], (shown) => { secret(shown); expect(shown).toContain("start"); });
+  });
+  it("notices a key that begins in the part of an overlong line it skips", () => {
+    expect(text([ev(0, "x".repeat(300_000)), ev(1, `yy ${KEY_LINES[0]}\n`), ...KEY_LINES.slice(1).map((l, i) => ev(2 + i, `${l}\n`)), ev(9, "after\n")]).join("\n")).not.toMatch(/MIIEow|b1C2d3E4/);
+  });
 });

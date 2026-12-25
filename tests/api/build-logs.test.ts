@@ -114,6 +114,16 @@ describe("a finished build", () => {
     expect(out.slice(head).map((l) => l.split(" ")[1])).toEqual(Array.from({ length: BUILD_TAIL_LINES }, (_, i) => String(1500 - BUILD_TAIL_LINES + i)));
   });
 
+  it("does not show key lines at the start of the last lines when the key began before what it can read", async () => {
+    await seedLaunch(sql);
+    // One read of the end returns a bounded amount; the key began before that and runs into the last lines.
+    const serve = getLogEvents({ [STREAM]: [...lines(3000), { timestamp: START + 1000, message: "-----BEGIN RSA PRIVATE KEY-----\n" }, ...Array.from({ length: 150 }, (_, i) => ({ timestamp: START + 1001 + i, message: `CANARY${i}\n` })), { timestamp: START + 1200, message: "-----END RSA PRIVATE KEY-----\n" }, { timestamp: START + 1201, message: "after\n" }] });
+    logs.on(GetLogEventsCommand).callsFake((input) => serve(input.startFromHead ? input : { ...input, limit: 100 }));
+    expect(await pass()).toEqual({ state: "collected" });
+    expect(provider().join("\n")).not.toContain("CANARY");
+    expect(provider().at(-1)).toBe("after");
+  });
+
   it("claims no gap where there is none", async () => {
     await seedLaunch(sql);
     stream(lines(BUILD_HEAD_LINES + 50));

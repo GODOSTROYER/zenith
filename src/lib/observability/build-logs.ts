@@ -26,6 +26,7 @@ import { signalUnavailable, type SignalCode, type SignalUnavailable } from "@/li
 import { BuildLogText, type BuildEvent } from "./build-log-text";
 import { codeOf, decideRead, liveDeps, observeSession, Refusal, type LiveDeps } from "./live";
 import { raceAbort } from "./abort";
+import { KEY_MAX_LINES } from "./log-text";
 import { abortable } from "./sources/util";
 
 const PROVIDER = "AWS";
@@ -75,7 +76,9 @@ async function tailStart(p: Pass, position: BuildLogPosition): Promise<BuildLogP
   const { events } = await page(p, { fromStart: false, limit: 10_000 });
   const first = events[0]?.timestamp;
   if (first === undefined) return;
-  const text = new BuildLogText({ ...position, at: first, skip: 0, mask: 0, drop: false });
+  // Whether a key is open before the window is unknown, so it counts as open until a last line or enough lines say otherwise.
+  // The same goes for a credential cut there.
+  const text = new BuildLogText({ ...position, at: first, skip: 0, mask: KEY_MAX_LINES, drop: false, lead: true });
   text.push(events);
   // Characters used before the window are unknown in its first millisecond, so no place is taken from there.
   const lines = text.take(true).filter((l) => l.src.at > first);

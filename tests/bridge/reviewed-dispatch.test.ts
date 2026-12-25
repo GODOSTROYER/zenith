@@ -30,6 +30,7 @@ const { deploymentReservation, readReviewedDeployments } = await import("@/lib/d
 const { reviewedDeploymentPass } = await import("@/lib/bridge/reviewed-pass");
 const { changeLimits, listReservations, releaseReservation } = await import("@/lib/ops/reviewed-deployments");
 const { reviewToken } = await import("@/lib/actions/defs/reviewed-deploy");
+const { loadPolicyEngine } = await import("@/lib/policy");
 const { createBroker, setPlatformBrokerForTests } = await import("@/lib/capabilities/platform");
 const { productRoleResolver, productScopeResolver } = await import("@/lib/capabilities/product-adapters");
 const { allowDecision, closeSharedPgliteAfterAll, makeHarness, requireApproval, scriptedEngine } = await import("../capabilities/support");
@@ -216,6 +217,14 @@ describe("approval", () => {
     expect(await act("deploy.approve", { deploymentId: row.deploymentId }, "admin")).toMatchObject({ ok: true, data: { status: "dispatched" } });
     expect(await only()).toMatchObject({ state: "dispatched", approvedBy: "admin" });
     expect((await deployment(row.deploymentId)).status).toBe("planning");
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+
+  it("under the default policy, starts from the approval click and records both approvals", async () => {
+    h.setEngine(() => loadPolicyEngine());
+    expect(await click()).toMatchObject({ ok: true, data: { status: "awaiting_approval" } });
+    const row = await only();
+    expect(await act("deploy.approve", { deploymentId: row.deploymentId }, "admin")).toMatchObject({ ok: true, data: { status: "dispatched" } });
     expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
   });
 

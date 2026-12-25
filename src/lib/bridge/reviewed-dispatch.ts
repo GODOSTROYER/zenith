@@ -247,7 +247,10 @@ async function dispatchClaimed(row: Row, held: boolean): Promise<ReviewedStep> {
   if (refusal === "authority_revoked" || refusal === "target_changed") return abandon(row, refusal, REFUSED[refusal], op);
   const after = await readOperation(row, op.id);
   // Refused or deferred before the claim (pause, quota, an unreadable authority): nothing started, try again later.
-  if (after && !after.startedAt && ["approved", "queued"].includes(after.status)) return wait(row, "start_deferred", RETRY.approval);
+  if (after && !after.startedAt && ["approved", "queued"].includes(after.status)) {
+    log.warn("reviewed deployment start deferred", { scope: "reviewed-dispatch", deploymentId: row.deploymentId, reason: safe(result?.error) });
+    return wait(row, "start_deferred", RETRY.approval);
+  }
   return follow(row, after, result?.ok === true);
 }
 

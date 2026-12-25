@@ -102,7 +102,7 @@ async function fixture() {
   db = postgres(url, { max: 1, onnotice: () => {} });
   const manifest = { version: 1, services: [{ id: "web", name: "web", kind: "web", source: { type: "image", image: "example.local/web:1" }, size: "small", replicas: 1, port: 3000, ownership: "managed", env: [] }], resources: [], routes: [], bindings: [] };
   await db`insert into public.workspaces (id, workspace_id, slug, name) values ('live-w','live-w','live','Live')`;
-  await db`insert into public.members (id, workspace_id, email, role, data) values ('editor','live-w','editor@example.test','editor','{"name":"Editor"}')`;
+  await db`insert into public.members (id, workspace_id, email, role, data) values ('editor','live-w','editor@example.test','editor','{"name":"Editor"}'), ('admin','live-w','admin@example.test','admin','{"name":"Admin"}')`;
   await db`insert into public.connections (id, workspace_id, provider, status, data) values ('live-aws','live-w','aws','healthy',${db.json({ platformConnectionId: "platform-link", label: "AWS", region: "us-east-1", grantedPermissions: [] })})`;
   await db`insert into public.projects (id, workspace_id, slug, name, data) values ('live-p','live-w','p','P',${db.json({ workingManifest: manifest, origin: { type: "blank" } })})`;
   await db`insert into public.environments (id, workspace_id, project_id, class, connection_id, data) values ('live-env','live-w','live-p','staging','live-aws',${db.json({ name: "Beta", managementMode: "zenith_managed", policies: { approvalRequired: false, allowStatefulDeletion: false }, region: "us-east-1", baseDomain: "example.test" })})`;
@@ -117,9 +117,18 @@ const scenarios = [];
 const scenario = (name, body) => scenarios.push([name, body]);
 /** Reserve without starting, as a click does while cloud dispatch is off. */
 const reserve = async () => { const token = await step(["token"]); const result = await step(["click", token], { dispatch: "off" }); assert.equal(result.data?.status, "held", JSON.stringify(result)); return token; };
+/** Approve in the ledger only, so the next pass is the one that starts it. The default policy asks for this approval. */
+const approveOperation = async () => {
+  const row = await reservation();
+  assert.equal(row.wait_reason, "awaiting_approval"); assert.equal((await operations()).length, 1);
+  assert.equal(await step(["approve-operation", row.operation_id]), "approved");
+  await lapse();
+};
+/** Reserved, proposed and approved: one pass away from its start. */
+const ready = async () => { await reserve(); await lapse(); assert.equal((await step(["pass"])).waiting, 1); await approveOperation(); };
 async function startedOnce() {
   const row = await reservation();
-  assert.equal(row.state, "dispatched");
+  assert.equal(row.state, "dispatched", `${row.state}: ${row.wait_reason ?? row.reason ?? ""} (operation ${(await operations()).map((o) => o.status)})`);
   assert.equal((await operations()).length, 1, "one operation");
   assert.deepEqual({ ...(await describe(row)), runId: undefined }, { phase: "acknowledged", status: "RUNNING", starts: 1, runId: undefined });
   assert.equal((await openWorkflows()).length, 1, "one workflow in Temporal");
@@ -131,7 +140,11 @@ scenario("two processes race one review: one reservation, one operation, one wor
   const token = await step(["token"]);
   const results = await Promise.all([step(["click", token]), step(["click", token])]);
   assert(results.some((r) => r.ok), JSON.stringify(results));
+  assert.equal((await reservation()).deployment_id, results.find((r) => r.ok).data.deploymentId);
   await lapse(); await step(["pass"]);
+  await approveOperation();
+  const passes = await Promise.all([step(["pass"]), step(["pass"])]);
+  assert.deepEqual(passes.map((r) => r.dispatched).sort(), [0, 1]);
   await startedOnce();
 });
 scenario("held while dispatch is off, cancelled, and nothing reached Temporal", async () => {
@@ -145,19 +158,37 @@ scenario("held while dispatch is off, cancelled, and nothing reached Temporal", 
   let open = 0; for await (const run of temporal.workflow.list({ query: "ExecutionStatus = 'Running'" })) open += run ? 1 : 0;
   assert.equal(open, 0);
 });
+scenario("the default policy: waits for an admin's approval, and starts from it", async () => {
+  const result = await step(["click", await step(["token"])]);
+  assert.equal(result.data?.status, "awaiting_approval", JSON.stringify(result));
+  const row = await reservation();
+  await lapse(); await step(["pass"]);
+  assert.equal((await db`select count(*)::int as n from platform.workflow_start_intents`)[0].n, 0);
+  assert.equal((await step(["approve", row.deployment_id])).data?.status, "dispatched");
+  await startedOnce();
+});
 for (const [name, kill] of [
   ["before the claim", "before:claim_reviewed_deployments"], ["after the claim", "after:claim_reviewed_deployments"],
-  ["after the proposal, before it was recorded", "before:advance_reviewed_deployment:bind"], ["after the start was authorized", "after:advance_reviewed_deployment:authorize"],
+  ["after the start was authorized", "after:advance_reviewed_deployment:authorize"],
   ["after the start was acknowledged, before the reservation learned it", "start-acknowledged"],
 ]) scenario(`killed ${name}: another process finishes it, once`, async () => {
-  await reserve();
+  await ready();
   assert.equal(await step(["pass"], { kill }), "killed");
   await lapse();
   assert.equal((await step(["pass"])).dispatched, 1);
   await startedOnce();
 });
+scenario("killed after the proposal, before it was recorded: the same operation is found again", async () => {
+  await reserve(); await lapse();
+  assert.equal(await step(["pass"], { kill: "before:advance_reviewed_deployment:bind" }), "killed");
+  assert.equal((await operations()).length, 1); assert.equal((await reservation()).operation_id, null);
+  await lapse(); await step(["pass"]);
+  await approveOperation();
+  assert.equal((await step(["pass"])).dispatched, 1);
+  await startedOnce();
+});
 scenario("killed after Temporal accepted the start: the relay reads the original run back", async () => {
-  await reserve();
+  await ready();
   assert.equal(await step(["pass"], { kill: "temporal-accepted" }), "killed");
   const { runId } = await describe({ operation_id: (await operations())[0].id });
   await lapse();
@@ -167,9 +198,8 @@ scenario("killed after Temporal accepted the start: the relay reads the original
   assert.equal((await describe(await startedOnce())).runId, runId, "the same run");
 });
 scenario("the acknowledgement is lost and Temporal goes silent: uncertain, then the original run is read back", async () => {
-  const token = await step(["token"]);
-  const result = await step(["click", token], { loseAck: true });
-  assert.equal(result.ok, false); assert.equal(result.data?.status, "uncertain", JSON.stringify(result));
+  await ready();
+  assert.equal((await step(["pass"], { loseAck: true })).uncertain, 1);
   const { runId } = await describe(await reservation());
   assert.equal((await step(["release", (await reservation()).deployment_id])).status, 409, "an operator cannot release a start that may still act");
   assert.equal((await step(["relay"])).delivered, 1);
@@ -177,8 +207,8 @@ scenario("the acknowledgement is lost and Temporal goes silent: uncertain, then 
   assert.equal((await describe(await startedOnce())).runId, runId, "the same run");
 });
 scenario("an uncertain start is released by the operator only after its workflow ended", async () => {
-  const token = await step(["token"]);
-  await step(["click", token], { loseAck: true });
+  await ready();
+  assert.equal((await step(["pass"], { loseAck: true })).uncertain, 1);
   const row = await reservation();
   assert.equal(await step(["lapse", row.operation_id]), "uncertain");
   const refused = await step(["release", row.deployment_id]);
@@ -189,8 +219,8 @@ scenario("an uncertain start is released by the operator only after its workflow
   assert.equal(await active(), null);
 });
 scenario("killed before settling: the next pass records the ledger's outcome and frees the environment", async () => {
-  const token = await step(["token"]);
-  assert.equal((await step(["click", token])).data.status, "dispatched");
+  await ready();
+  assert.equal((await step(["pass"])).dispatched, 1);
   const row = await startedOnce();
   assert.equal(await step(["finish", row.operation_id, "succeeded"]), "succeeded");
   await db`update platform.operations set finished_at = clock_timestamp() - interval '5 minutes' where id=${row.operation_id}`;
@@ -219,6 +249,7 @@ try {
     try { const connection = await Connection.connect({ address: `${host}:${temporalPort}`, connectTimeout: 2000 }); temporal = new Client({ connection }); await connection.workflowService.getSystemInfo({}); await connection.workflowService.describeNamespace({ namespace: "default" }); }
     catch (error) { temporal = undefined; if (i > 60) throw error; await wait(500); }
   }
+  environment.ZENITH_CONTROL_SIGNING_JWK = await step(["key"]);
   const only = process.argv[2];
   for (const [name, body] of scenarios) {
     if (only && !name.includes(only)) continue;

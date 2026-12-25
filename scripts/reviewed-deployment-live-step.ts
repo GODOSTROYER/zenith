@@ -33,11 +33,12 @@ async function main(): Promise<unknown> {
   const [{ setBridgeDepsForTests, bridgeDeps }, { runAction }, { loadSnapshot, pgClient }, { runWithSnapshot }, { flushPendingAsync, q }, { workflowClient }] = await Promise.all([
     import("@/lib/bridge/deps"), import("@/lib/actions/core"), import("@/lib/db/postgres-store"), import("@/lib/db/request-snapshot"), import("@/lib/db/store"), import("@/lib/workflows/client")]);
   await import("@/lib/actions/defs");
-  // Two facts about a cloud this rehearsal does not have. Everything else is the default.
+  // Two facts about a cloud and one about a browser, which this rehearsal does not have. Everything else is the default.
   const started = bridgeDeps().workflows.startDeploy;
   setBridgeDepsForTests({
     readiness: async () => ({ provider: "aws", ready: true, checks: [], checkedAt: new Date().toISOString() }),
     platformConnection: async () => ({ status: "verified" as const }),
+    browserSession: async (ctx) => ({ method: "browser_session", subject: ctx.actor.id, verifiedAtMs: Date.now() }),
     workflows: { ...bridgeDeps().workflows, startDeploy: async (input, reservation) => {
       const result = await started(input, reservation);
       if (killAt === "start-acknowledged") await die();
@@ -58,16 +59,27 @@ async function main(): Promise<unknown> {
   }
 
   const workspaceId = "live-w", projectId = "live-p", environmentId = "live-env";
-  const asEditor = async <T>(body: () => Promise<T>): Promise<T> => runWithSnapshot(await loadSnapshot(pgClient(), { id: "editor", email: "" }), async () => { const out = await body(); await flushPendingAsync(); return out; });
-  const act = (action: string, input: unknown) => asEditor(async () =>
-    (await runAction(action, { workspaceId, projectId, environmentId, actor: { type: "user", id: "editor", name: "Editor" } }, input, { mode: "execute" })).result);
+  const asMember = async <T>(id: string, body: () => Promise<T>): Promise<T> => runWithSnapshot(await loadSnapshot(pgClient(), { id, email: "" }), async () => { const out = await body(); await flushPendingAsync(); return out; });
+  const act = (action: string, input: unknown, id = "editor") => asMember(id, async () =>
+    (await runAction(action, { workspaceId, projectId, environmentId, actor: { type: "user", id, name: id } }, input, { mode: "execute" })).result);
   switch (command) {
+    case "key": {
+      const { generateSigningJwk, serializePrivateJwk } = await import("@/lib/credentials");
+      return serializePrivateJwk(await generateSigningJwk("EdDSA"));
+    }
     case "token": {
       const { reviewToken } = await import("@/lib/actions/defs/reviewed-deploy");
-      return asEditor(async () => reviewToken(q.project(projectId)!, q.environment(environmentId)!));
+      return asMember("editor", async () => reviewToken(q.project(projectId)!, q.environment(environmentId)!));
     }
     case "click": return act("deploy.apply", { reviewedToken: args[0] });
     case "cancel": return act("deploy.cancel", { deploymentId: args[0] });
+    case "approve": return act("deploy.approve", { deploymentId: args[0] }, "admin");
+    // The platform page's approval: the ledger alone, nothing is started from here.
+    case "approve-operation": return asMember("admin", async () => {
+      const broker = await bridgeDeps().broker(), op = (await broker.deps.store.getOperation(workspaceId, args[0]))!;
+      return (await broker.approve({ workspaceId, operationId: op.id, proposalDigest: op.proposalDigest, approver: { kind: "user", id: "admin", name: "admin" },
+        session: { method: "browser_session", subject: "admin", verifiedAtMs: Date.now() } })).operation.status;
+    });
     case "pass": return (await import("@/lib/bridge/reviewed-pass")).reviewedDeploymentPass();
     case "relay": return (await import("@/lib/controlplane/outbox/temporal")).runIntentRelay({ adoptGraceMs: 0 });
     // Stands in for the execution worker's last write: no worker and no cloud run here.

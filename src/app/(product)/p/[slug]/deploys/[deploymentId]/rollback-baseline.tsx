@@ -65,7 +65,7 @@ export function RollbackBaselineContent({ baseline, loading }: { baseline?: Roll
           <Fact label="Applied plan digest" mono>{baseline.appliedPlanConfigurationDigest}</Fact>
         </dl>
       </> : <p role="status" className="mt-1 text-ink-mute">{loading ? "Reading the previous release records…" : note}</p>}
-      <p className="mt-2 text-ink-mute">This is a record of what ran then. It does not authorize rollback or verify the public site now. Before a rollback, Zenith checks the image, configuration and secrets again. A rollback never restores data.</p>
+      <p className="mt-2 text-ink-mute">{baseline?.state === "recorded" ? "This is a record of what ran then. It" : "This"} does not authorize rollback or verify the public site now. Before a rollback, Zenith checks the image, configuration and secrets again. A rollback never restores data.</p>
     </section>
   );
 }

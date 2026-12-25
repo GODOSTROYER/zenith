@@ -62,13 +62,15 @@
 ## What was proven and how
 
 Mocked AWS clients (a hand-written model of the documented behaviour), a local HTTPS server with a private certificate
-authority, PGlite for the stores. **No live AWS run.** Local run at `3691122e`: 2756 tests passed and 145 skipped in the
-execution, release-safety, platform, docs and deploys suites, and a typecheck of those paths. The skipped tests include the
-workflow tests that need the Temporal CLI and the journey that needs OpenTofu.
+authority, PGlite for the stores. **No live AWS run.** At `20d2be4f` the changed suites (execution apply, journey, repair and
+release safety, the deploy end-to-end, release-safety, view and deploys screens) pass, 558 with 15 skipped, and the changed paths
+typecheck. A refused rollback is shown to run no infrastructure apply, open no deploy session and write no apply evidence.
 
-CI has not completed on the latest commit: its run was cancelled. On `2c16e5c2` four jobs failed (`generated`, `verify-unit (2)`,
-`build`, `docker`) for two causes fixed in `3691122e`: the rollback guide's source header and the card test's fixture. In that run
-`workflows`, `platform-postgres` and `verify-unit (3)` were cancelled before a result.
+The card, the Overview address and the unverified note were checked in Chromium against a seeded local server at 1440 and 390
+pixels, light and dark: no page errors, no overflow, no link to an unverified address. The baseline responses and the note were
+fixtures, so that shows the rendering only.
+
+CI: see the branch. No complete run has finished on this branch yet; earlier runs were cancelled by later pushes.
 
 ## What only a live run can prove
 

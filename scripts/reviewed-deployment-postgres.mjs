@@ -304,6 +304,42 @@ try {
   const seen = await rpc(clientB, "zenith_read_reviewed_deployments", { workspaceId: "other-w" });
   assert.deepEqual(seen.reservations, []);
   console.log("PASS no role reads or writes the tables directly, browser roles run no function, and a read is scoped to its workspace.");
+
+  const findings = [];
+  const review = async (name, body) => { try { await fixture(); await body(); console.log(`PASS review: ${name}`); } catch (error) { findings.push(name); console.log(`FAIL review: ${name}\n${error.message}`); } };
+  /** Reserve, bind and approve, change something, then ask for the last check before the start. */
+  const authorizedAfter = async (change) => {
+    await db`update public.environments set data = jsonb_set(data, '{policies,allowStatefulDeletion}', 'true')`;
+    await invoke(clientA, req());
+    const row = only(await claim(clientA));
+    await advance(clientA, row, "bind", { operationId: "op-r" }); await approve(clientB, row);
+    await change();
+    return (await advance(clientA, row, "authorize")).outcome;
+  };
+  await review("protection against deleting stored data, switched on after the review, stops the start", async () =>
+    assert.equal(await authorizedAfter(() => db`update public.environments set data = jsonb_set(data, '{policies,allowStatefulDeletion}', 'false'), version = version + 1`), "refused"));
+  await review("a region changed after the review stops the start", async () =>
+    assert.equal(await authorizedAfter(() => db`update public.environments set data = data || '{"region":"eu-west-1"}'::jsonb, version = version + 1`), "refused"));
+  await review("an approval stops counting when its approver loses access before the start", async () =>
+    assert.equal(await authorizedAfter(() => db`delete from public.members where id = 'fixture-admin'`), "refused"));
+  await review("a rollback that builds respects the build limit", async () => {
+    assert.equal((await invoke(clientA, await addTarget("alpha"))).outcome, "held");
+    await db`insert into public.revisions (id,workspace_id,project_id,number,data) values ('old','fixture-w','fixture-p',1,'{}')`;
+    await db`insert into public.revision_manifests (revision_id,workspace_id,manifest) values ('old','fixture-w',${db.json({ version: 1, services: [{ id: "web", ownership: "managed", source: { type: "git" } }] })})`;
+    await db`update public.environments set deployed_revision_id='current' where id='fixture-env'`;
+    await invoke(clientA, req({ kind: "rollback", revisionId: "old", witness: { ...req().witness, previousRevisionId: "current" } }));
+    assert.equal((await db`select count(*)::int as n from public.reviewed_deployment_outbox where requires_build and state = 'held'`)[0].n, 1);
+  });
+  await review("a first deployment that ran and failed keeps its place until its resources are gone", async () => {
+    await db`update public.reviewed_deployment_limits set max_running_environments_per_workspace=1`;
+    await invoke(clientA, req()); const row = only(await claim(clientA));
+    await advance(clientA, row, "bind", { operationId: "op-f" }); await approve(clientB, row); await advance(clientA, row, "authorize");
+    assert.equal((await advance(clientA, row, "dispatched")).outcome, "dispatched");
+    const again = only(await claim(clientA, { deploymentId: row.deploymentId }));
+    assert.equal((await advance(clientA, again, "settle", { result: "failed", reason: "operation_failed" })).outcome, "settled");
+    assert.equal((await invoke(clientB, await addTarget("gamma", { workspace: "fixture-w", git: false }))).outcome, "quota_exceeded");
+  });
+  if (findings.length) throw new Error(`${findings.length} review scenario(s) failed`);
   console.log(`All scenarios passed on disposable PostgreSQL ${version} at loopback only.`);
 } finally {
   await Promise.allSettled([clientA.end({timeout:1}), clientB.end({timeout:1}), db.end({timeout:1})]);

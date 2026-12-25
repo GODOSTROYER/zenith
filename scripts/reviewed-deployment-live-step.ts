@@ -7,6 +7,8 @@
  *   before:<rpc>[:<step>]  after:<rpc>[:<step>]   around one product-store call
  *   temporal-accepted                             Temporal took the start; nobody was told
  *   start-acknowledged                            the start is recorded; the reservation is not
+ * ZENITH_REHEARSAL_STOP names a place in the same way; the process suspends itself there with SIGSTOP and
+ *   goes on when the rehearsal sends SIGCONT, as a frozen host does.
  * ZENITH_REHEARSAL_LOSE_ACK=1 drops Temporal's answer and every later read by this process.
  */
 import assert from "node:assert/strict";
@@ -26,6 +28,7 @@ globalThis.fetch = async (input, init) => {
   if (point("before")) await die();
   const response = await realFetch(input, init);
   if (point("after")) await die();
+  if (rpc && process.env.ZENITH_REHEARSAL_STOP === `after:${rpc}${step ? `:${step}` : ""}`) process.kill(process.pid, "SIGSTOP");
   return response;
 };
 
@@ -80,6 +83,10 @@ async function main(): Promise<unknown> {
       return (await broker.approve({ workspaceId, operationId: op.id, proposalDigest: op.proposalDigest, approver: { kind: "user", id: "admin", name: "admin" },
         session: { method: "browser_session", subject: "admin", verifiedAtMs: Date.now() } })).operation.status;
     });
+    // An ordinary deployment's proposal whose process stopped before its record learned the operation.
+    case "propose-unbound": return asMember(args[1], async () => (await (await bridgeDeps().broker()).propose({
+      capability: "deployment.deploy", scope: { workspaceId, projectId, environmentId }, input: { revisionId: args[2], deploymentId: args[0] }, idempotencyKey: `bridge-deploy-${args[0]}`,
+    }, { kind: "user", id: args[1], name: args[1] }, { via: "ui" })).operation.id);
     case "pass": return (await import("@/lib/bridge/reviewed-pass")).reviewedDeploymentPass();
     case "relay": return (await import("@/lib/controlplane/outbox/temporal")).runIntentRelay({ adoptGraceMs: 0 });
     // Stands in for the execution worker's last write: no worker and no cloud run here.

@@ -69,6 +69,7 @@ and limits in [DEPLOYING.md](DEPLOYING.md#status-what-actually-runs-on-this-bran
 | [RESTORE-RUNBOOK.md](RESTORE-RUNBOOK.md) | Whoever restores the control store | Clean-host backup/restore, recovery epochs, held work, measured RPO/RTO and required PostgreSQL/Temporal rehearsal |
 | [SUPPLY-CHAIN.md](SUPPLY-CHAIN.md) | Whoever produces or admits a release | Lockfile custody, bundled-parent evidence, SBOM, provenance, offline signatures and unverified release gates |
 | [SLO.md](SLO.md) | Whoever owns service and recovery objectives | Provisional (unapproved) availability, latency, capacity, RPO and RTO targets, error budgets and burn-rate alerts, the restore-rehearsal reporting hook, the capacity test and the operator report |
+| [TEMPORAL-SERVER.md](TEMPORAL-SERVER.md) | Whoever runs the beta host | The dedicated single-node Temporal server: install, access checks, backup, restore, certificate replacement, upgrade and image publishing |
 | [CAPABILITY-MATRIX.md](../CAPABILITY-MATRIX.md) | Anyone deciding what to trust | **Generated.** Provider by native type by operation, with the evidence level each driver declares, the observability sources and the capability catalog |
 
 The committed matrix reflects the registry and is checked by

@@ -170,6 +170,13 @@ async function start(ctx: ActionContext, d: Deployment, record: StartRecord = pr
       ? "Workflow start could not be confirmed; it may already be running. Inspect the platform operation before retrying or proposing another change."
       : bridgeFailure(error).error!;
     let failedSettled = false;
+    if (ambiguous && record.reservation) {
+      // Someone follows a reserved start. `uncertain` is final in the ledger and would refuse the workflow that may already be
+      // running, so the claim keeps its short lease: the durable relay reads the original start back while it stands, and the
+      // reconciler marks the operation uncertain when it lapses.
+      await refreshOperation();
+      return unconfirmed(message);
+    }
     if (claimed && broker) {
       try {
         if (ambiguous) op = await broker.markUncertain({ workspaceId: ctx.workspaceId, operationId: d.operationId!, reason: message });

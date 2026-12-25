@@ -150,8 +150,7 @@ const findDeploymentOperation: FindDeploymentOperation = async (workspaceId, dep
  */
 export async function repairUnboundDeployments(find: FindDeploymentOperation = findDeploymentOperation, now = Date.now()): Promise<number> {
   let repaired = 0;
-  for (const d of db().deployments.filter(isUnbound)) {
-    if (now - Date.parse(d.createdAt) < UNBOUND_AFTER_MS) continue;
+  for (const d of db().deployments.filter((x) => needsBindingRepair(x, now))) {
     const env = q.environment(d.environmentId), workspaceId = q.project(d.projectId)?.workspaceId;
     if (!env || !workspaceId) continue;
     const operationId = await find(workspaceId, d.id);
@@ -167,7 +166,9 @@ export async function repairUnboundDeployments(find: FindDeploymentOperation = f
   }
   return repaired;
 }
-const isUnbound = (d: Deployment): boolean => d.executor === "workflow" && d.status === "planning" && !d.operationId && !d.guidedReviewHeld;
+/** A workflow deployment that never learned its operation, and is too old for its request to be still running. */
+export const needsBindingRepair = (d: Deployment, now = Date.now()): boolean =>
+  d.executor === "workflow" && d.status === "planning" && !d.operationId && !d.guidedReviewHeld && now - Date.parse(d.createdAt) >= UNBOUND_AFTER_MS;
 
 export const startWorkflowDeployment = (input: StartInput): Promise<ActionResult> => proposeDeployment(input, "deployment.deploy");
 export const startWorkflowRollback = (input: Omit<StartInput, "changeSummary">): Promise<ActionResult> => proposeDeployment({ ...input, changeSummary: `Roll back to r${input.revision.number}` }, "deployment.rollback");

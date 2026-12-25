@@ -142,6 +142,7 @@ describe("no code path from the fairness layer into the data plane", () => {
       "src/app/api/admin/ops/retention/route.ts",
       "src/app/api/admin/ops/slo/route.ts",
       "src/app/api/admin/ops/quotas/route.ts",
+      "src/app/api/admin/ops/reviewed-deployments/route.ts",
       "src/app/api/internal/metrics/route.ts",
       "src/lib/agent-access/v3/tools/execute.ts",
       "src/lib/billing/admission.ts",

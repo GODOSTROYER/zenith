@@ -50,6 +50,7 @@ describe("read-only maintenance", () => {
       ["POST", "/api/platform/v1/machines/mac_1/poll"], ["POST", "/api/platform/v1/machines/mac_1/jobs/job_9/result"],
       ["POST", "/api/internal/tick/reconcile"], ["GET", "/api/internal/tick/status"],
       ["PUT", "/api/admin/ops/maintenance"], ["PUT", "/api/admin/ops/quotas"],
+      ["POST", "/api/admin/ops/reviewed-deployments"],
       ["POST", "/api/hosted/policy/admit"], ["POST", "/api/hosted/session/terminate"],
       ["POST", "/hosted-gateway/app.apps.example.com/submit"],
       ["POST", "/api/agent/v3/mcp"],

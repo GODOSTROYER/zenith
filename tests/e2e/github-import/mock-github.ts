@@ -2,7 +2,7 @@
  * Loaded into the development server with `--import`: answers every GitHub request from fixtures and refuses any other
  * outbound host, so the browser journey never leaves this machine. The scenario file lets the journey revoke access.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { FIXTURE_COMMIT, MONOREPO_FILES, NO_DOCKERFILE_FILES, tarball, treesFor } from "../../sources/github-fixture-data";
 
 const REPOS = [
@@ -30,6 +30,7 @@ function github(url: URL, init?: RequestInit): Response | undefined {
     if (asked.some(id => !live().some(r => r.id === id))) return json({ message: "Unprocessable" }, 422);
     return json({ token: "synthetic-installation-token", expires_at: new Date(Date.now() + 3_600_000).toISOString(), permissions: { contents: "read", metadata: "read" }, repositories: live().filter(r => asked.includes(r.id)).map(r => ({ id: r.id, full_name: `acme/${r.name}` })) }, 201);
   }
+  if (path === "/user/installations") return json({ total_count: 1, installations: [{ id: 7, app_id: 42 }] });
   if (path === "/user/installations/7/repositories" || path === "/installation/repositories") return json({ total_count: live().length, repositories: live().map(listed) });
   const repo = live().find(r => path === `/repos/acme/${r.name}` || path.startsWith(`/repos/acme/${r.name}/`));
   if (!repo) return json({ message: "Not Found" }, 404);
@@ -42,10 +43,13 @@ function github(url: URL, init?: RequestInit): Response | undefined {
   return json({ message: "Not Found" }, 404);
 }
 
+// The journey waits for this file: without it the server could reach the real GitHub, so nothing may be clicked.
+if (process.env.MOCK_GITHUB_READY) writeFileSync(process.env.MOCK_GITHUB_READY, String(process.pid));
 const real = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
   const answer = github(url, init);
+  if (answer) console.log(`[mock-github] ${init?.method ?? "GET"} ${url.origin}${url.pathname} ${answer.status}`);
   if (answer) return answer;
   if (["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return real(input, init);
   throw new TypeError(`Blocked outbound request to ${url.host} in the GitHub import journey.`);

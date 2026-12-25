@@ -251,6 +251,8 @@ describe("GitHub import from the user's entry point", () => {
       expect(button(el, "Continue").disabled).toBe(true);
       await change(field(el, "App folder"), "apps/web");
       expect(el.textContent).toContain("The build folder is assumed to be apps/web");
+      // The other app stays one choice away, although this inspection only returned the chosen one.
+      expect([...field(el, "App folder").options].map(o => o.value)).toEqual(expect.arrayContaining(["apps/api", "apps/web"]));
       await change(field(el, "Dockerfile"), "apps/web/Dockerfile.edge");
       await change(field(el, "Build folder"), ".");
       expect(el.textContent).not.toContain("The build folder is assumed");

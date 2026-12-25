@@ -11,6 +11,7 @@
  * (docs/github-auth.md).
  */
 
+import { languageLabel } from "@/components/sources/analysis-labels";
 import { slugify } from "@/lib/importers/types";
 import { repositoryIdentity } from "./setup-repository-rule";
 
@@ -340,7 +341,7 @@ export function buildCheck(inspection: InspectionLike): BuildCheck {
     };
   }
   const where = candidate.root ? ` in ${candidate.root}` : "";
-  const language = candidate.language ? `${candidate.language} · ` : "";
+  const language = candidate.language ? `${languageLabel(candidate.language)} · ` : "";
   if (candidate.strategy === "dockerfile" && candidate.dockerfile && !candidate.needsDockerfile)
     return {
       tone: "ok",

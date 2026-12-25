@@ -151,5 +151,5 @@ export function importReviewBlock(services: readonly ImportReviewService[]): str
   for (const s of services) { const revoked = sourceAccessBlock(s); if (revoked) return revoked; }
   const open = services.filter(s => s.questions.length > 0 && !s.acknowledged);
   if (!open.length) return undefined;
-  return `Review what Zenith is unsure about in ${open.map(s => s.name).join(", ")} and confirm it below.`;
+  return `Review what Zenith is unsure about in ${open.map(s => s.name).join(", ")} and confirm it.`;
 }

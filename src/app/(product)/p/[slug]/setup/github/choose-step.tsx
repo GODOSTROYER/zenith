@@ -14,6 +14,7 @@ import { DetailCard } from "@/components/flow/detail-card";
 import { FlowActions, FocusedFlow } from "@/components/flow/focused-flow";
 import { useRunAction } from "@/components/screens/use-run-action";
 import { useProjectData } from "@/components/shell/project-context";
+import { languageLabel } from "@/components/sources/analysis-labels";
 import { Evidence, FindingsList, OpenQuestions, SourceFactsList } from "@/components/sources/import-review";
 import { sourceError } from "@/components/sources/repository-picker";
 import { Button } from "@/components/ui/button";
@@ -91,6 +92,8 @@ export function ChooseStep({
   const selectionTouched = useRef(false);
   const [inspection, setInspection] = useState<Loaded<GithubInspection>>({ status: "idle" });
   const [root, setRoot] = useState<string>();
+  // Inspecting one app returns only that app, so the folders found at this commit are kept for switching between them.
+  const [found, setFound] = useState<{ key: string; folders: Map<string, string> }>({ key: "", folders: new Map() });
   const [attempt, setAttempt] = useState(0);
   const [source, setSource] = useState<Loaded<{ source: ProjectSourceView | null; version: number }>>({ status: "loading" });
   const [busy, setBusy] = useState(false);
@@ -179,7 +182,12 @@ export function ChooseStep({
         ...((root ?? dockerfile ?? contextDir) !== undefined && pinned.current ? { commit: pinned.current } : {}) },
       controller.signal
     )
-      .then((data) => !controller.signal.aborted && setInspection({ status: "ready", data }))
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        const key = `${bindingId}@${data.commitSha}`;
+        setFound((before) => ({ key, folders: new Map([...(before.key === key ? before.folders : []), ...appFolders(data)]) }));
+        setInspection({ status: "ready", data });
+      })
       .catch((error: unknown) => !controller.signal.aborted && setInspection({ status: "error", message: sourceError(error) }));
     return () => controller.abort();
     // `repository` is derived from bindingId; re-running on its identity would refetch each render.
@@ -370,6 +378,7 @@ export function ChooseStep({
               inspection={inspection}
               check={check}
               root={root}
+              folders={found.folders}
               disabled={busy}
               onRoot={(value) => { setRoot(value); forgetChoices(); }}
               onDockerfile={(value) => { setDockerfile(value); setContextDir(undefined); setEdits({}); setFailure(undefined); }}
@@ -435,10 +444,20 @@ export function ChooseStep({
   );
 }
 
+/** A source plan can advertise app roots beyond the build candidates (for example, services without a Dockerfile). */
+function appFolders(result: GithubInspection): Map<string, string> {
+  const folders = new Map<string, string>();
+  for (const c of result.candidates) folders.set(c.root, `${c.root || "Repository root"}${c.language ? ` · ${languageLabel(c.language)}` : ""}`);
+  if (result.plan?.multiApp) for (const app of result.plan.apps)
+    if (!folders.has(app.root)) folders.set(app.root, app.root || "Repository root");
+  return folders;
+}
+
 function BuildResult({
   inspection,
   check,
   root,
+  folders,
   disabled,
   onRoot,
   onDockerfile,
@@ -448,8 +467,10 @@ function BuildResult({
   inspection: Loaded<GithubInspection>;
   check: BuildCheck | undefined;
   root: string | undefined;
+  folders: Map<string, string>;
   disabled: boolean;
-  onRoot: (root: string) => void;
+  /** `undefined` looks at the whole repository again */
+  onRoot: (root: string | undefined) => void;
   onDockerfile: (path: string) => void;
   onContextDir: (dir: string) => void;
   onRetry: () => void;
@@ -470,11 +491,6 @@ function BuildResult({
   if (!check) return null;
   const Icon = CHECK_ICON[check.tone];
   const result = inspection.data;
-  // A source plan can advertise app roots beyond the build candidates (for example, services without a Dockerfile).
-  const folders = new Map<string, string>();
-  for (const c of result.candidates) folders.set(c.root, `${c.root || "Repository root"}${c.language ? ` · ${c.language}` : ""}`);
-  if (result.plan?.multiApp) for (const app of result.plan.apps)
-    if (!folders.has(app.root)) folders.set(app.root, app.root || "Repository root");
   const dockerfiles = result.dockerfiles ?? [], chosen = result.buildSource;
   const canPickDockerfile = !check.needsRoot && (dockerfiles.length > 1 || (dockerfiles.length === 1 && !chosen));
   const buildFolders = chosen && check.candidate ? buildFolderOptions(check.candidate.root, chosen.dockerfile, chosen.contextDir) : [];
@@ -499,6 +515,7 @@ function BuildResult({
           />
         </Field>
       )}
+      {folders.size <= 1 && root !== undefined && <Button size="sm" variant="quiet" disabled={disabled} onClick={() => onRoot(undefined)}>Choose another app folder</Button>}
       {canPickDockerfile && (
         <Field label="Dockerfile" help={dockerfiles.length > 1 ? `${dockerfiles.length} Dockerfiles are in this repository. Pick the one that builds this app.` : undefined}>
           <Select value={chosen?.dockerfile ?? ""} placeholder="Choose a Dockerfile" disabled={disabled}

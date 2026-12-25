@@ -5,10 +5,12 @@
  *   node tests/e2e/github-import/journey.mjs [output folder]
  *
  * Starts its own development server (PORT, default 3410) with a throwaway ZENITH_DATA and stops it at the end.
- * GitHub is mocked in the server and in the browser: this proves the product's own behaviour, not GitHub's.
+ * GitHub is mocked in the server and in the browser, and a small local identity provider signs one person in with a
+ * verified authenticator, because connecting GitHub needs that. This proves the product's own behaviour, not GitHub's.
  */
-import { spawn } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
+import { spawn, spawnSync } from "node:child_process";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { createServer } from "node:http";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -28,15 +30,37 @@ await writeFile(file("oauth"), "synthetic-client-secret", { mode: 0o600 });
 await writeFile(file("scenario.json"), "{}");
 await build({ entryPoints: ["tests/e2e/github-import/mock-github.ts"], bundle: true, platform: "node", format: "esm", outfile: file("mock-github.mjs"), logLevel: "error" });
 
+/** The identity provider: one confirmed account whose signed session passed two-factor sign-in. */
+const IDP = `http://localhost:${PORT + 1}`, person = randomUUID(), keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const stamp = new Date().toISOString(), seconds = Math.floor(Date.now() / 1000);
+const user = { id: person, aud: "authenticated", role: "authenticated", email: "alex@example.test", email_confirmed_at: stamp, created_at: stamp, updated_at: stamp, app_metadata: { provider: "email" }, user_metadata: { full_name: "Alex Doe" }, identities: [],
+  factors: [{ id: randomUUID(), factor_type: "totp", status: "verified", created_at: stamp, updated_at: stamp }] };
+const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+const unsigned = `${encode({ alg: "ES256", typ: "JWT", kid: "journey" })}.${encode({ iss: `${IDP}/auth/v1`, sub: person, aud: "authenticated", role: "authenticated", email: user.email, session_id: randomUUID(), aal: "aal2", amr: [{ method: "totp", timestamp: seconds }, { method: "password", timestamp: seconds }], iat: seconds, exp: seconds + 7200 })}`;
+const accessToken = `${unsigned}.${sign("sha256", Buffer.from(unsigned), { key: keys.privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url")}`;
+const session = `base64-${encode({ access_token: accessToken, token_type: "bearer", expires_in: 7200, expires_at: seconds + 7200, refresh_token: "synthetic-refresh", user })}`;
+const identity = createServer((req, res) => {
+  const answer = (status, body) => { res.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": ORIGIN, "access-control-allow-headers": "*", "access-control-allow-methods": "*" }); res.end(JSON.stringify(body)); };
+  if (req.method === "OPTIONS") return answer(200, {});
+  if (req.url === "/auth/v1/.well-known/jwks.json") return answer(200, { keys: [{ ...keys.publicKey.export({ format: "jwk" }), kid: "journey", alg: "ES256", use: "sig", key_ops: ["verify"] }] });
+  if (req.url === "/auth/v1/user" && req.headers.authorization === `Bearer ${accessToken}`) return answer(200, user);
+  return answer(req.url === "/auth/v1/user" ? 401 : 404, { message: "Not available in this journey." });
+});
+await new Promise((resolve, reject) => { identity.once("error", reject); identity.listen(PORT + 1, "localhost", resolve); });
+
 const next = createRequire(import.meta.url).resolve("next/dist/bin/next");
-const env = { ...process.env, ZENITH_DEMO_MODE: "1", ZENITH_DATA: file("store"), ZENITH_PLATFORM_ORIGIN: ORIGIN, NEXT_TELEMETRY_DISABLED: "1", MOCK_GITHUB_SCENARIO: file("scenario.json"),
+const env = { ...process.env, NEXT_PUBLIC_SUPABASE_URL: IDP, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "synthetic-publishable-key", ZENITH_DATA: file("store"), ZENITH_PLATFORM_ORIGIN: ORIGIN, NEXT_TELEMETRY_DISABLED: "1", MOCK_GITHUB_SCENARIO: file("scenario.json"), MOCK_GITHUB_READY: file("mock-ready"),
   ZENITH_GITHUB_APP_ID: "42", ZENITH_GITHUB_APP_PRIVATE_KEY_FILE: file("app.pem"), ZENITH_GITHUB_APP_CLIENT_ID: "Iv1.synthetic", ZENITH_GITHUB_APP_CLIENT_SECRET_FILE: file("oauth"),
   NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${file("mock-github.mjs")}`.trim() };
+delete env.ZENITH_DEMO_MODE;
 // No AI provider: importing has to work without one.
 for (const key of Object.keys(env)) if (/ANTHROPIC|OPENAI|GEMINI|_AI_/.test(key)) delete env[key];
+// A workspace to work in: the store starts empty.
+const seeded = spawnSync(process.execPath, ["--import", "tsx", "tests/e2e/github-import/seed.ts"], { env: { ...env, JOURNEY_PERSON: person, NODE_OPTIONS: process.env.NODE_OPTIONS ?? "" }, encoding: "utf8" });
+if (seeded.status !== 0) throw new Error(`The local store could not be seeded.\n${seeded.stderr}`);
 const server = spawn(process.execPath, [next, "dev", "--turbopack", "-p", String(PORT)], { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
 let log = "";
-for (const stream of [server.stdout, server.stderr]) stream.on("data", chunk => { log = (log + chunk).slice(-60_000); });
+for (const stream of [server.stdout, server.stderr]) stream.on("data", chunk => { log = (log + chunk).slice(-60_000).replaceAll(accessToken, "[token]"); });
 
 const views = [["1440-light", 1440, 900, "light"], ["1440-dark", 1440, 900, "dark"], ["390-light", 390, 844, "light"], ["390-dark", 390, 844, "dark"]];
 const problems = [];
@@ -44,22 +68,31 @@ let browser;
 try {
   for (let i = 0; ; i++) {
     if (server.exitCode !== null) throw new Error("The development server stopped.");
-    try { if ((await fetch(`${ORIGIN}/api/bootstrap`, { signal: AbortSignal.timeout(90_000) })).ok) break; } catch { /* starting */ }
+    try { if ((await fetch(`${ORIGIN}/login`, { signal: AbortSignal.timeout(90_000) })).ok) break; } catch { /* starting */ }
     if (i > 120) throw new Error("The development server did not answer.");
     await new Promise(r => setTimeout(r, 1000));
   }
   const executablePath = [process.env.CHROMIUM_PATH, "/opt/pw-browsers/chromium"].find(p => p && existsSync(p));
-  browser = await chromium.launch({ ...(executablePath ? { executablePath } : {}), args: ["--no-sandbox"] });
+  assert(existsSync(file("mock-ready")), "The mocked GitHub is not loaded in the server");
+  // The browser can reach this machine only: a request the journey forgot to mock fails instead of leaving.
+  browser = await chromium.launch({ ...(executablePath ? { executablePath } : {}), args: ["--no-sandbox", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"] });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  context.setDefaultTimeout(60_000);
+  await context.addCookies([{ name: "sb-localhost-auth-token", value: session, url: ORIGIN, sameSite: "Lax" }]);
+  context.setDefaultTimeout(30_000);
   const page = await context.newPage();
   page.on("pageerror", error => problems.push(`page error: ${error.message}`));
   // GitHub's own pages: the person approves, and GitHub sends them back with the state Zenith issued.
   let approve = "install";
+  // A route handler never sees a request that follows a redirect, so each hop becomes a page that navigates by itself.
+  const hop = (route, url, headers = {}) => route.fulfill({ status: 200, contentType: "text/html", headers, body: `<meta http-equiv="refresh" content="0;url=${url.replaceAll("&", "&amp;")}">` });
   await context.route("https://github.com/**", route => {
     const url = new URL(route.request().url()), state = url.searchParams.get("state");
-    const back = url.pathname.startsWith("/login/oauth/authorize") ? `code=synthetic_code&state=${state}` : approve === "request" ? `setup_action=request&state=${state}` : `installation_id=7&setup_action=install&state=${state}`;
-    return route.fulfill({ status: 302, headers: { location: `${ORIGIN}/api/platform/v1/github/callback?${back}` } });
+    const back = url.pathname === "/login/oauth/authorize" ? `code=synthetic_code&state=${state}` : approve === "request" ? `setup_action=request&state=${state}` : `installation_id=7&setup_action=install&state=${state}`;
+    return hop(route, `${ORIGIN}/api/platform/v1/github/callback?${back}`);
+  });
+  await context.route(url => url.origin === ORIGIN && url.pathname === "/api/platform/v1/github/callback", async route => {
+    const response = await route.fetch({ maxRedirects: 0 }), { location, "set-cookie": cookie } = response.headers();
+    return location ? hop(route, new URL(location, ORIGIN).href, cookie ? { "set-cookie": cookie } : {}) : route.fulfill({ response });
   });
   /** One screenshot per width and theme, and no sideways scrolling at any of them. */
   const shoot = async name => {
@@ -75,7 +108,10 @@ try {
     await page.setViewportSize({ width: 1440, height: 900 });
   };
   const see = async (text, scope = page) => { await scope.getByText(text, { exact: false }).first().waitFor(); };
-  const pick = async (label, option) => { await page.getByRole("combobox", { name: label, exact: true }).click(); await page.getByRole("option", { name: option }).click(); };
+  const pick = async (label, option) => {
+    await page.locator(`button[role="combobox"]:enabled`).and(page.getByRole("combobox", { name: label, exact: true })).click();
+    await page.getByRole("option", { name: option }).click();
+  };
 
   // A project to import into, made through the product.
   await page.goto(`${ORIGIN}/projects/new?source=github`);
@@ -109,11 +145,12 @@ try {
   await pick("Repository", /acme\/blank/); await see("This repository is empty"); assert(await go.isDisabled()); await shoot("02-empty-repository");
   await pick("Repository", /acme\/plain/); await see("Needs a Dockerfile"); assert(await go.isDisabled()); await shoot("03-no-dockerfile");
   await pick("Repository", /acme\/legacy/); await see("This repository is archived on GitHub"); await shoot("04-archived");
-  await pick("Repository", /acme\/shop/); await see("Choose an app folder"); assert(await go.isDisabled());
+  await pick("Repository", /acme\/shop/); await see("2 apps found"); assert(await go.isDisabled());
+  await pick("App folder", /apps\/api/); await see("What will be built"); await see("apps/api/Dockerfile");
   await pick("App folder", /apps\/web/);
   await see("What will be built"); await see("apps/web/Dockerfile:4"); await see("apps/web/server.js:5");
-  assert.equal(await page.getByRole("textbox", { name: "Port" }).inputValue(), "8080");
-  assert.equal(await page.getByRole("textbox", { name: "Health check path" }).inputValue(), "/healthz");
+  assert.equal(await page.getByRole("textbox", { name: "Port", exact: true }).inputValue(), "8080");
+  assert.equal(await page.getByRole("textbox", { name: "Health check path", exact: true }).inputValue(), "/healthz");
   await shoot("05-choose-app");
   await go.click();
   await page.waitForURL(/setup\/review/);
@@ -150,6 +187,7 @@ try {
   console.error(log.slice(-5000)); process.exitCode = 1;
 } finally {
   await browser?.close().catch(() => undefined);
+  identity.close(); identity.closeAllConnections();
   try { process.kill(-server.pid, "SIGTERM"); } catch { /* stopped */ }
   await new Promise(resolve => { if (server.exitCode !== null) return resolve(); server.once("exit", resolve); setTimeout(() => { try { process.kill(-server.pid, "SIGKILL"); } catch { /* stopped */ } resolve(); }, 8000).unref(); });
   await rm(path.join(data, "store"), { recursive: true, force: true });

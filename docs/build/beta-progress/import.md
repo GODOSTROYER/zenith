@@ -63,7 +63,11 @@ Everything below uses a mocked GitHub.
 - Route tests with the real guards and PGlite: `tests/sources/github-import-routes.test.ts`.
 - Screen tests: `tests/redesign/setup/*`.
 - Recorder: `tests/acceptance/github-app-acceptance.test.ts`.
-- Browser: `tests/e2e/github-import/journey.mjs` (own development server, mocked GitHub); not yet run.
+- Browser: `node tests/e2e/github-import/journey.mjs [folder]` starts its own development server on 3410 and passed at 1440 and 390,
+  light and dark, with no AI key. It covers the approval request, connecting four repositories, the empty, missing-Dockerfile and
+  archived cases, choosing a monorepo app, review, confirmation, importing again from another branch, and lost access.
+  GitHub and the identity provider are local doubles. It does not click Deploy.
+- Connecting GitHub needs a person signed in with an authenticator, so the keyless demo mode cannot import from a private repository.
 - Most new tests were written next to the code, so they were not all seen failing first.
 
 ## Only a live run can prove

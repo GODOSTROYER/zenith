@@ -42,12 +42,15 @@ Branch `claude/beta-isolation`. Done; nothing in progress.
   HTTPS. Other outbound traffic is blocked, except to this environment's own services." No screen says it yet.
 - **orchestrator**: a secret named by provider ARN (not `vault:`) is refused at compile time for ECS services. Either support it or
   say so in the setup form.
+- **orchestrator**, `.github/workflows/ci.yml`: no CI job runs the container test of the build guard; it is skipped there. To run it
+  on a Linux runner with Docker (about three minutes):
+  `ZENITH_TEST_BUILD_GUARD=1 npx vitest run tests/execution/build-guard-container.test.ts`.
 
 ## Proven, and how
 
 | Claim | Evidence |
 | --- | --- |
-| The guard refuses everything listed above, and allowlisted HTTPS works | Local container run, `ZENITH_TEST_DOCKER=1` with `tests/adversarial/container/build-guard.test.ts`, 6 of 6, with a control run without the guard. Local, not AWS |
+| The guard refuses everything listed above, and allowlisted HTTPS works | Local container run, `ZENITH_TEST_BUILD_GUARD=1` with `tests/execution/build-guard-container.test.ts`, 6 of 6, with a control run without the guard. Local, not AWS |
 | App, build, execution, events and flow-log roles of one environment are refused on everything of another | Offline policy evaluation of generated documents, 6 pairs, positive and negative controls. `iam-evaluator.ts` lists what it does not model |
 | Routes, vault and secret delivery refuse another workspace | Tests on the real request layer, vault and compiler, with the identity provider and AWS mocked |
 | The live script starts only when confirmed, never counts an unknown answer as a refusal, and removes what it made | Offline tests with mocked clients; its shell probes also ran in both container images without a network |

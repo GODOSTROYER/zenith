@@ -1,7 +1,8 @@
 /**
  * The build egress guard, run for real in a local privileged container with its own Docker daemon.
  *
- * Opt in with ZENITH_TEST_DOCKER=1; needs a Docker daemon that allows privileged containers. The commands are the
+ * Opt in with ZENITH_TEST_BUILD_GUARD=1; needs a Docker daemon that allows privileged containers. It is outside
+ * tests/adversarial because that CI gate requires every scenario to run and has no Docker step. The commands are the
  * ones `dockerBuildspec()` and `staticBuildspec()` generate, taken from the parsed YAML and run by one `sh` as
  * CodeBuild does. Stand-ins: `aws` and `docker push/login/pull` only record that they were called, and the
  * destinations are containers on private Docker networks (a documentation range plays the public internet).
@@ -93,7 +94,7 @@ function freshBuildContainer(): void {
 const write = (file: string, content: string) => execFileSync("docker", ["exec", "-i", BUILD, "sh", "-c", `cat > /src/${file}`], { input: content });
 const run = (buildspec: string) => inBuild(`export PATH=/stand-in:$PATH\n${script(buildspec)}`);
 
-describe.skipIf(process.env.ZENITH_TEST_DOCKER !== "1")("build egress guard in a local container (not AWS evidence)", () => {
+describe.skipIf(process.env.ZENITH_TEST_BUILD_GUARD !== "1")("build egress guard in a local container (not AWS evidence)", () => {
   beforeAll(() => {
     cleanup();
     docker("pull", "-q", STATIC_BUILD_IMAGE);

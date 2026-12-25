@@ -49,9 +49,9 @@ describe("import inspection", () => {
 
   it("uses the Dockerfile and build folder a person chose, and reads the port from that file", async () => {
     const { inspect } = using("monorepo");
-    const out = await inspect({ root: "apps/api", dockerfile: "apps/api/Dockerfile.dev", contextDir: "apps/api" });
+    const out = await inspect({ root: "apps/api", dockerfile: "apps/api/Dockerfile.dev", contextDir: "" });
     expect(out.selected).toMatchObject({ root: "apps/api", strategy: "dockerfile", dockerfile: "apps/api/Dockerfile.dev" });
-    expect(out.buildSource).toMatchObject({ dockerfile: "apps/api/Dockerfile.dev", contextDir: "apps/api" });
+    expect(out.buildSource).toMatchObject({ dockerfile: "apps/api/Dockerfile.dev", contextDir: "" });
     expect(out.importFindings).toMatchObject({ port: { value: 9100, evidence: [{ path: "apps/api/Dockerfile.dev", line: 2 }] }, context: { basis: "chosen" } });
     await expect(inspect({ root: "apps/api", dockerfile: "apps/api/index.js" })).rejects.toMatchObject({ name: "GithubSourceError" });
     await expect(inspect({ root: "apps/api", dockerfile: "../Dockerfile" })).rejects.toMatchObject({ code: "invalid" });

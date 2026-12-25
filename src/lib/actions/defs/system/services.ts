@@ -13,7 +13,7 @@ import {
 } from "@/lib/domain/types";
 import { checkHealthPath } from "@/lib/domain/health-path";
 import { slugify, uniqueName } from "@/lib/importers/types";
-import { repositoryConflict, repositoryIdentity } from "@/lib/view/github-build-draft";
+import { repositoryConflict, repositoryIdentity } from "@/lib/view/setup-repository-rule";
 import {
   clone,
   requireService,

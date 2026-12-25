@@ -1,5 +1,7 @@
 /**
  * GET /api/platform/v1/github/inspect?ref=<ref>[&root=<subdir>][&repository=<owner/name>]
+ *     [&contextDir=<build folder>][&dockerfile=<path>][&detail=1]
+ * `detail=1` is what an import asks for: every Dockerfile, the suggested build folder and the findings with file and line.
  * Static build detection (monorepo roots, Dockerfile, buildpack) for the workspace's bound
  * repository, or a PUBLIC repository when the workspace has no binding. Human admin browser
  * only. Source is read as text through the installation-scoped immutable access; nothing in the
@@ -27,7 +29,7 @@ function single(req: NextRequest, key: string): string | undefined {
 export const GET = route({ workspaceRole: "admin" }, async (req) => {
   const caller = await browserCaller(req, false);
   try {
-    if ([...req.nextUrl.searchParams.keys()].some(key => !["ref", "root", "repository", "contextDir", "accessKind"].includes(key))) throw new GithubSourceError("invalid");
+    if ([...req.nextUrl.searchParams.keys()].some(key => !["ref", "root", "repository", "contextDir", "accessKind", "dockerfile", "detail"].includes(key))) throw new GithubSourceError("invalid");
     const store = createGithubSourceStore(await platformDb());
     const requested = single(req, "repository");
     let location: { owner: string; repo: string };
@@ -42,8 +44,11 @@ export const GET = route({ workspaceRole: "admin" }, async (req) => {
     }
     const accessKind = single(req, "accessKind");
     if (accessKind !== undefined && accessKind !== "public" && accessKind !== "installed") throw new GithubSourceError("invalid");
+    const detail = single(req, "detail");
+    if (detail !== undefined && detail !== "1") throw new GithubSourceError("invalid");
     const result = await inspector({
       workspaceId: caller.workspaceId, ...location, ref: single(req, "ref") ?? "HEAD", root: single(req, "root"), contextDir: single(req, "contextDir"), accessKind,
+      dockerfile: single(req, "dockerfile"), ...(detail ? { detail: true } : {}),
       signal: AbortSignal.any([req.signal, AbortSignal.timeout(60_000)]),
     });
     return jsonResponse(result);

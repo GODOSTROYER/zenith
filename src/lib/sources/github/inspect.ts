@@ -204,7 +204,7 @@ export function createGithubSourceInspector(deps: GithubImmutableSourceDeps & { 
           return { analysis: analyzeRepository(swapped.snapshot), restore: swapped.restore };
         })();
         findings = importFindings(view.analysis, selected.root,
-          input.contextDir !== undefined && contextDir !== suggestedContext.dir ? { basis: "chosen", evidence: [] } : { basis: input.contextDir !== undefined && suggestedContext.basis === "convention" ? "chosen" : suggestedContext.basis, evidence: suggestedContext.evidence }, view.restore);
+          contextDir !== suggestedContext.dir ? { basis: "chosen", evidence: [] } : { basis: suggestedContext.basis, evidence: suggestedContext.evidence }, view.restore);
       }
       if (dockerfile) {
         const tree = treeReader(deps, location, identity.commitSha, token, signal);

@@ -7,10 +7,10 @@ const HEADERS = { "cache-control": "no-store", "x-content-type-options": "nosnif
 export function jsonResponse(body: unknown, init: { status?: number } = {}): NextResponse {
   return NextResponse.json(body, { status: init.status ?? 200, headers: HEADERS });
 }
-/** Exact content type, 2 KiB cap, strict object; anything else is invalid input. */
-export async function readSmallJson(req: NextRequest): Promise<Record<string, unknown>> {
+/** Exact content type, 2 KiB cap, no query beyond the named keys, strict object; anything else is invalid input. */
+export async function readSmallJson(req: NextRequest, query: readonly string[] = []): Promise<Record<string, unknown>> {
   if (req.headers.get("content-type")?.split(";")[0].trim() !== "application/json") throw new GithubSourceError("invalid");
-  if (req.nextUrl.searchParams.size) throw new GithubSourceError("invalid");
+  if (JSON.stringify([...req.nextUrl.searchParams.keys()]) !== JSON.stringify(query)) throw new GithubSourceError("invalid");
   const text = await req.text();
   if (text.length > 2048) throw new GithubSourceError("invalid");
   let value: unknown;

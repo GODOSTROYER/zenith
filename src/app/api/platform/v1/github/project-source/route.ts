@@ -5,6 +5,9 @@ import { changeProjectRepository, getProjectRepository } from "@/lib/sources/git
 import { notFound } from "@/lib/capabilities/errors";
 import { platformRoute, parseWith, readJson } from "../../_lib/http";
 import { agentAdmin } from "../../_lib/coding-agent";
+import { createGithubSourceStore } from "@/lib/sources/github/store";
+import { GithubSourceError } from "@/lib/sources/github/types";
+import { repositoryConflict } from "@/lib/view/setup-repository-rule";
 import { safeFailure } from "../_lib/admin";
 
 export const dynamic = "force-dynamic";
@@ -28,9 +31,19 @@ export const POST = platformRoute(async req => {
   const body = parseWith(Body, await readJson(req));
   if (requireProject(caller.ctx, body.projectId).id !== body.projectId) throw notFound();
   try {
-    const result = await changeProjectRepository(await platformDb(), caller.agent.workspaceId, caller.agent.userId, body, async () => {
+    const handle = await platformDb();
+    // One source repository per project: the draft's services and the attachment never point at two of them.
+    const oneRepository = async (manifest: ReturnType<typeof requireProject>["workingManifest"]) => {
+      if (!("bindingId" in body)) return;
+      const state = await createGithubSourceStore(handle).getState(caller.agent.workspaceId, { bindingId: body.bindingId });
+      const conflict = state && repositoryConflict(manifest, `${state.binding.owner}/${state.binding.repo}`);
+      if (conflict) throw new GithubSourceError("conflict", conflict);
+    };
+    await oneRepository(requireProject(caller.ctx, body.projectId).workingManifest);
+    const result = await changeProjectRepository(handle, caller.agent.workspaceId, caller.agent.userId, body, async () => {
       const current = await agentAdmin(req);
       if (current.agent.workspaceId !== caller.agent.workspaceId || current.agent.userId !== caller.agent.userId || requireProject(current.ctx, body.projectId).id !== body.projectId) throw notFound();
+      await oneRepository(requireProject(current.ctx, body.projectId).workingManifest);
     });
     return { body: result };
   } catch (error) { return safeFailure(error); }

@@ -5,7 +5,7 @@
 Every environment variable Zenith's code reads, which process reads it, whether production needs it, and whether it is a secret.
 The list is produced by a static scan (`scripts/ops/env-inventory.mjs`), and `tests/ops/env-inventory.test.ts` fails when code starts reading a variable that has no row here.
 
-**Scan result:** 667 names (309 read by a runtime process: web, worker, migrator, CLI, edge, backup job, Go runner; the rest are scripts/CI/acceptance tooling).
+**Scan result:** 676 names (309 read by a runtime process: web, worker, migrator, CLI, edge, backup job, Go runner; the rest are scripts/CI/acceptance tooling).
 
 ## Production minimum (read this first)
 
@@ -39,7 +39,7 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `NEXT_RUNTIME` | no† | — | no? | web | Files: `src/instrumentation.ts` |
 | `NODE_ENV` | yes | unset (images set `production`) | no | cli, lib (unreached), scripts, web, worker | `production` turns on the fail-closed checks: Temporal payload key required (src/lib/workflows/codec.ts), broker refuses an implicit/PGlite or in-memory platform store (src/lib/capabilities/platform.ts), worker refuses unauthenticated Temporal (workers/execution/startup.ts), secure cookies. Files: `scripts/acceptance/default-stack/j4-fixture-held.mjs`, `scripts/acceptance/packaged-worker.mjs`, `scripts/deploy/installation.mjs` +32 |
 | `ZENITH_BETA_PROFILE` | no† | — | no? | cli, scripts, web, worker | Files: `scripts/deploy/installation.mjs`, `src/lib/beta/profile.ts` |
-| `ZENITH_CLOUD_DISPATCH` | no† | — | no? | cli, web, worker | Files: `src/lib/beta/profile.ts`, `src/lib/env.ts` |
+| `ZENITH_CLOUD_DISPATCH` | no† | — | no? | cli, scripts, web, worker | Files: `scripts/deploy/installation.mjs`, `src/lib/beta/profile.ts`, `src/lib/env.ts` |
 | `ZENITH_COMPUTE_CATALOG_PATH` | no† | — | no? | deploy tooling, web | Files: `deploy/compute-prices/refresh.sh`, `src/lib/compute-catalog/store.ts` |
 | `ZENITH_COMPUTE_CUSTOM_QUEUE_DIR` | no† | — | no? | lib (unreached), web | Files: `src/app/api/platform/v1/environments/[id]/compute-recommendations/route.ts`, `src/lib/compute-catalog/refresh.ts` |
 | `ZENITH_COMPUTE_LATENCY_DIR` | no† | — | no? | web | Files: `src/lib/compute-catalog/latency.ts` |
@@ -159,7 +159,7 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `ZENITH_GITHUB_APP_CLIENT_SECRET_FILE` | see owner | unset | **file→secret** | cli, scripts, web, worker | GitHub App (private repositories). Unset: the server boots, public repositories can still be inspected and the Source page says the App is not configured. Value is a path to a file owned by the service user, mode 0600; see docs/platform/operations/GITHUB-APP-SETUP.md. *(integration/prod-2026-12-09)* Files: `scripts/doctor-github.ts`, `src/lib/sources/github/app.ts` |
 | `ZENITH_GITHUB_APP_ID` | see owner | unset | no | cli, scripts, web, worker | GitHub App (private repositories). Unset: the server boots, public repositories can still be inspected and the Source page says the App is not configured. Value is a path to a file owned by the service user, mode 0600; see docs/platform/operations/GITHUB-APP-SETUP.md. *(integration/prod-2026-12-09)* Files: `scripts/doctor-github.ts`, `src/lib/sources/github/app.ts`, `src/lib/sources/github/webhook.ts` |
 | `ZENITH_GITHUB_APP_PRIVATE_KEY_FILE` | see owner | unset | **file→secret** | cli, scripts, web, worker | GitHub App (private repositories). Unset: the server boots, public repositories can still be inspected and the Source page says the App is not configured. Value is a path to a file owned by the service user, mode 0600; see docs/platform/operations/GITHUB-APP-SETUP.md. *(integration/prod-2026-12-09)* Files: `scripts/doctor-github.ts`, `src/lib/sources/github/app.ts` |
-| `ZENITH_GITHUB_APP_WEBHOOK_SECRET_FILE` | see owner | unset | **file→secret** | cli, scripts, web, worker | GitHub App (private repositories). Unset: the server boots, public repositories can still be inspected and the Source page says the App is not configured. Value is a path to a file owned by the service user, mode 0600; see docs/platform/operations/GITHUB-APP-SETUP.md. *(integration/prod-2026-12-09)* Files: `scripts/doctor-github.ts`, `src/lib/sources/github/webhook.ts` |
+| `ZENITH_GITHUB_APP_WEBHOOK_SECRET_FILE` | see owner | unset | **file→secret** | cli, scripts, web, worker | GitHub App (private repositories). Unset: the server boots, public repositories can still be inspected and the Source page says the App is not configured. Value is a path to a file owned by the service user, mode 0600; see docs/platform/operations/GITHUB-APP-SETUP.md. *(integration/prod-2026-12-09)* Files: `scripts/deploy/proof/installation-proof.mjs`, `scripts/doctor-github.ts`, `src/lib/sources/github/webhook.ts` |
 
 ## Cloud providers and portability
 
@@ -380,7 +380,7 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `ZENITH_AGENT_ORIGIN` | yes (platform) | unset | no | cli, scripts, web, worker | Origin agent transports accept; installation sets NEXT_PUBLIC_SITE_URL. Files: `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts`, `scripts/deploy/installation.mjs` +8 |
 | `ZENITH_AGENT_READER` | no | off | no | cli, web, worker | `1` enables the v1 read-only reader. Files: `src/lib/agent-access/zenith-reader.ts`, `src/lib/env.ts` |
 | `ZENITH_AGENT_WRITES` | no | off | no | cli, scripts, web, worker | `1` reviewed writes on the file store only. Files: `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts`, `src/lib/agent-access/control/capabilities.ts` +1 |
-| `ZENITH_PLATFORM_ORIGIN` | recommended (required for the GitHub App) | ZENITH_AGENT_ORIGIN, then request origin | no | cli, scripts, web, worker | Exact public origin (https, no path) browser approvals, MFA step-up, waitlist and GitHub callbacks use. Empty or whitespace counts as unset (`configuredOriginSetting`, src/lib/auth/public-origin.ts); a non-empty malformed value refuses. Files: `scripts/doctor-github.ts`, `src/app/api/platform/v1/_lib/browser.ts`, `src/app/api/platform/v1/_lib/principal.ts` +2 |
+| `ZENITH_PLATFORM_ORIGIN` | recommended (required for the GitHub App) | ZENITH_AGENT_ORIGIN, then request origin | no | cli, scripts, web, worker | Exact public origin (https, no path) browser approvals, MFA step-up, waitlist and GitHub callbacks use. Empty or whitespace counts as unset (`configuredOriginSetting`, src/lib/auth/public-origin.ts); a non-empty malformed value refuses. Files: `scripts/deploy/installation.mjs`, `scripts/doctor-github.ts`, `src/app/api/platform/v1/_lib/browser.ts` +3 |
 
 ## Waitlist
 
@@ -501,6 +501,7 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `AWS_SHARED_CREDENTIALS_FILE` | n/a (tooling) | — | file→secret? | scripts | Files: `scripts/acceptance/aws-iam-permissions-cli.ts`, `scripts/acceptance/live/sdk.ts` |
 | `BUILDX_BUILDER` | n/a (tooling) | — | no? | scripts | Files: `scripts/acceptance/packaged-worker.mjs` |
 | `CHROME_EXECUTABLE_PATH` | n/a (tooling) | — | no? | scripts | Files: `scripts/redesign/dashboard-smoke.ts`, `scripts/theme-browser.ts` |
+| `DATABASE_CA_PATH` | n/a (tooling) | — | no? | scripts | Files: `scripts/deploy/installation.mjs` |
 | `DATABASE_URL` | n/a (tooling) | — | **yes?** | lib (unreached) | Files: `src/lib/coding-agent/eval/cases.ts` |
 | `DOCKER_CERT_PATH` | n/a (tooling) | — | no? | scripts | Files: `scripts/ci/packaged-worker-native.mjs` |
 | `DOCKER_CONFIG` | n/a (tooling) | — | no? | scripts | Files: `scripts/acceptance/clients/worker-control.ts` |
@@ -568,7 +569,7 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `KUBERNETES_SERVICE_PORT_HTTPS` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/zenith-managed/build/builder.go` |
 | `NEXT_MANUAL_SIG_HANDLE` | n/a (tooling) | — | no? | scripts | Files: `scripts/agent-browser.ts` |
 | `NEXT_PRIVATE_WORKER` | n/a (tooling) | — | **yes?** | scripts | Files: `scripts/agent-browser.ts` |
-| `NODE_EXTRA_CA_CERTS` | n/a (tooling) | — | no? | scripts | Files: `scripts/acceptance/live/product/retention-s3.ts`, `scripts/acceptance/maintenance/runbook-fixture.mjs`, `scripts/ci/ux01-plugin-platform.mjs` +1 |
+| `NODE_EXTRA_CA_CERTS` | n/a (tooling) | — | no? | scripts | Files: `scripts/acceptance/live/product/retention-s3.ts`, `scripts/acceptance/maintenance/runbook-fixture.mjs`, `scripts/ci/ux01-plugin-platform.mjs` +2 |
 | `PGPASSWORD` | n/a (tooling) | — | **yes?** | lib (unreached) | Files: `src/lib/ops/recovery/process.ts` |
 | `PGSSLMODE` | n/a (tooling) | — | no? | lib (unreached) | Files: `src/lib/ops/recovery/process.ts` |
 | `PGSSLROOTCERT` | n/a (tooling) | — | no? | lib (unreached) | Files: `src/lib/ops/recovery/process.ts` |
@@ -584,7 +585,15 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `RUNNER_TRACKING_ID` | n/a (tooling) | — | no? | scripts | Files: `scripts/ci/sanitize-evidence.mjs` |
 | `RUNNER_WORKSPACE` | n/a (tooling) | — | no? | scripts | Files: `scripts/ci/sanitize-evidence.mjs` |
 | `SHLVL` | n/a (OS) | — | no | scripts | OS-provided; read for binary lookup or to build a minimal child env. Files: `scripts/ci/sanitize-evidence.mjs` |
+| `TEMPORAL_ADDRESS` | n/a (tooling) | — | no? | scripts | Files: `scripts/deploy/installation.mjs` |
+| `TEMPORAL_API_KEY` | n/a (tooling) | — | **yes?** | scripts | Files: `scripts/deploy/installation.mjs` |
 | `TEMPORAL_CLIENT_FILES` | n/a (tooling) | — | no? | scripts | Files: `scripts/deploy/installation.mjs` |
+| `TEMPORAL_NAMESPACE` | n/a (tooling) | — | no? | scripts | Files: `scripts/deploy/installation.mjs` |
+| `TEMPORAL_TLS` | n/a (tooling) | — | no? | scripts | Files: `scripts/deploy/installation.mjs` |
+| `TEMPORAL_TLS_CLIENT_CERT_PATH` | n/a (tooling) | — | no? | scripts | Files: `scripts/deploy/installation.mjs` |
+| `TEMPORAL_TLS_CLIENT_KEY_PATH` | n/a (tooling) | — | no? | scripts | Files: `scripts/deploy/installation.mjs` |
+| `TEMPORAL_TLS_SERVER_CA_CERT_PATH` | n/a (tooling) | — | no? | scripts | Files: `scripts/deploy/installation.mjs` |
+| `TEMPORAL_TLS_SERVER_NAME` | n/a (tooling) | — | no? | scripts | Files: `scripts/deploy/installation.mjs` |
 | `USER` | n/a (OS) | — | no | scripts | OS-provided; read for binary lookup or to build a minimal child env. Files: `scripts/hosted/reopen.ts` |
 | `USERNAME` | n/a (OS) | — | no | scripts | OS-provided; read for binary lookup or to build a minimal child env. Files: `scripts/hosted/reopen.ts` |
 | `VITE_API_URL` | n/a (tooling) | — | no? | lib (unreached) | Files: `src/lib/coding-agent/eval/cases.ts` |

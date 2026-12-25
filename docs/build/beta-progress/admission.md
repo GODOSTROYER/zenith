@@ -18,3 +18,6 @@ MFA step-up for the operator, and `admission-check.mjs` with two real sessions.
 - Orchestrator: when merging other streams' Supabase migrations, keep `0039` last in `scripts/ci/apply-supabase-migrations.sh`
   and in the list at `tests/ci/platform-coverage.test.ts` (this branch changed `slice(-18)` to `slice(-19)`).
 - Orchestrator: append `SUPABASE-BETA.md` index and source pin if the README or `tests/docs/operator-docs.test.ts` conflicts.
+
+## Last local run
+19 test files passed (the PostgreSQL contract file skipped without its variables, then run separately: 60 passed with the workspace-sharing contract); CI gate files 216 passed; `apply-supabase-migrations.sh` applied 34 migrations; path typecheck and eslint clean. The full suite was not run locally.

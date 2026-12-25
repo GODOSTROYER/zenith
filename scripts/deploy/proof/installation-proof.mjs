@@ -8,7 +8,7 @@
  *
  *   node scripts/deploy/proof/installation-proof.mjs <work directory> <phase>
  *
- * Phases, in order: backends, install, temporal, data, custody, caddy, upgrade, failed-upgrade, rollback, irreversible,
+ * Phases, in order: backends, install, temporal, hold, data, custody, caddy, upgrade, failed-upgrade, rollback, irreversible,
  * rotate-and-join, interrupted, down.
  * Build the three images first with ORIGIN, SUPABASE and PUBLISHABLE below as the API's NEXT_PUBLIC_* build arguments, and
  * tag them zproof/{api,worker,migration}:1. `127.0.0.1 zenith.beta.test other.beta.test` must be in /etc/hosts, and
@@ -161,6 +161,55 @@ const phases = {
     compose('restart', 'execution-worker', 'api');
     await until('services after renewal', () => runningIds().every(line => line.endsWith(' healthy')), 180);
     const local = installer(['readiness', dir], true).report?.local; check('both services are ready on the renewed certificates', local && Object.values(local).every(value => value === 'passed'));
+    // A restore of the Temporal server takes it down, which removes and recreates the network the services are attached to.
+    compose('stop', 'api', 'execution-worker');
+    for (const step of ['down', 'up']) run('deploy/temporal/temporal.sh', [step], { env: temporalServer() });
+    const started = installer(['start', dir], true); if (started.error) console.log(started.error);
+    check('start brings both services back after the Temporal server and its network were recreated', started.status === 0 && started.report?.result === 'started');
+  },
+  async hold() {
+    // Two starts whose acknowledgement was lost: a deployment and a removal. Each service runs the same recovery relay, which looks
+    // the workflow up in Temporal, finds none, and would send it again. The records are fixtures without a running operation, so
+    // past the hold each is refused: nothing is sent, whatever the switch says.
+    const mark = randomBytes(3).toString('hex');
+    const seed = (/** @type {string} */ name) => {
+      privateFile('hold.mts', `
+        import { randomUUID } from 'node:crypto'; import { digest } from '${root}/src/lib/controlplane/digest.ts';
+        import { START_CONFIG, WORKFLOW_START_TYPES } from '${root}/src/lib/controlplane/db/repos/workflow-start-intents.ts';
+        import { TASK_QUEUE } from '${root}/src/lib/workflows/types.ts';
+        const q = value => "'" + (typeof value === 'string' ? value : JSON.stringify(value)).replaceAll("'", "''") + "'";
+        for (const [kind, capability] of [['deploy', 'deployment.deploy'], ['destroy', 'infrastructure.destroy']]) {
+          const id = 'hold-${mark}-${name}-' + kind, scope = { workspaceId: 'hold-proof', projectId: 'p', environmentId: 'e' }, input = { revisionId: 'r', deploymentId: 'd' };
+          const args = kind === 'deploy' ? { workspaceId: 'hold-proof', operationId: id, projectId: 'p', environmentId: 'e', revisionId: 'r', deploymentId: 'd', connectionId: 'c', preApproved: true, build: false } : { workspaceId: 'hold-proof', operationId: id, environmentId: 'e' };
+          const proposal = { capability, scope, input }, proposalDigest = digest(proposal), inputDigest = digest(input), argumentsDigest = digest(args);
+          const binding = { kind, arguments: args, namespace: '${NAMESPACE}', endpointDigest: digest({ address: 'temporal:7233', tls: true }), taskQueue: TASK_QUEUE, format: 'zenith.workflow-start.v1', workflowType: WORKFLOW_START_TYPES[kind],
+            workflowId: 'op-' + id, argumentsDigest, proposalDigest, inputDigest, sourceDigest: digest({ proposalDigest, inputDigest, argumentsDigest }), configDigest: digest(START_CONFIG) };
+          console.log('insert into platform.operations (id, workspace_id, project_id, environment_id, capability, principal, status, proposal, proposal_digest, input_digest, correlation_id, expires_at) values (' + [q(id), "'hold-proof','p','e'", q(capability), q({ kind: 'user', id: 'proof' }), "'approved'", q(proposal), q(proposalDigest), q(inputDigest), q(id), "now() + interval '1 day'"].join(',') + ');');
+          console.log('insert into platform.workflow_start_intents (workspace_id, operation_id, binding, binding_digest, phase, attempt_id, attempted_at) values (' + ["'hold-proof'", q(id), q(binding), q(digest(binding)), "'attempted'", q(randomUUID()), 'clock_timestamp()'].join(',') + ');');
+        }`);
+      psql(run(process.execPath, ['--import', 'tsx', at('hold.mts')]).out);
+    };
+    const row = (/** @type {string} */ id) => psql(`select coalesce(d.state,'none')||' '||coalesce(d.outcome,'-')||' '||coalesce(d.last_error_code,'-')||' '||i.phase||' '||coalesce(d.attempts,0) from platform.workflow_start_intents i left join platform.durable_intents d on d.workspace_id=i.workspace_id and d.operation_id=i.operation_id where i.operation_id='${id}'`).trim();
+    // The API starts its own relay at the first readiness request after a start, and lets the worker's schedule go first for 90 seconds.
+    const visit = (/** @type {string} */ container) => run('docker', ['exec', container, 'node', '-e', "fetch('http://127.0.0.1:3400/api/readyz').then(r=>r.text())"], { allow: true });
+    for (const [service, other] of [['execution-worker', 'api'], ['api', 'execution-worker']]) {
+      // Only one service runs, so only it can have written the result.
+      compose('stop', other); seed(service);
+      const deploy = `hold-${mark}-${service}-deploy`, destroy = `hold-${mark}-${service}-destroy`;
+      const running = compose('ps', '-q', service).out;
+      await until(`${service} relay`, () => (service === 'api' && visit(running), false) || row(destroy).startsWith('dead') && Number(row(deploy).split(' ').at(-1)) >= 2, 420);
+      const held = { deploy: row(deploy), destroy: row(destroy) }; show(`${service}, dispatch off`, held);
+      check(`${service} holds a waiting deployment while dispatch is off, and does not send it`, held.deploy.startsWith('pending - start_unconfirmed attempted'));
+      check(`${service} does not hold a removal`, held.destroy.startsWith('dead refused - attempted'));
+      // The same image and settings with only the switch changed: the deployment is no longer held.
+      compose('stop', service); compose('run', '--detach', '--no-deps', '--name', 'zproof-dispatch-on', '-e', 'ZENITH_CLOUD_DISPATCH=on', service);
+      await until(`${service} with dispatch on`, () => (service === 'api' && visit('zproof-dispatch-on'), false) || row(deploy).startsWith('dead'), 420);
+      show(`${service}, dispatch on`, row(deploy)); docker('rm', '-f', 'zproof-dispatch-on');
+      check(`${service} with dispatch on no longer holds it, and refuses it for having no reservation`, row(deploy).startsWith('dead refused') && row(deploy).includes(' attempted '));
+      compose('start', 'api', 'execution-worker');
+      await until('services', () => runningIds().every(line => line.endsWith(' healthy')), 240);
+    }
+    check('Temporal received none of these starts', !temporal('workflow', 'list', '--query', "WorkflowId STARTS_WITH 'op-hold-'", '--output', 'json').includes('op-hold-'));
   },
   async data() {
     const { serviceKey } = secrets();

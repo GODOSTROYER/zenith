@@ -49,18 +49,8 @@ deliveries; public certificates; arm64; a host reboot; draining a worker that ha
 
 ## Requests
 
-- `docs/platform/operations/GITHUB-APP-SETUP.md`, section 3, add: "On a host prepared by the installer, set `githubApp` in the
-  private input instead; it places these files for you ([INSTALLATION.md](../INSTALLATION.md))."
-- `docs/ops/ENV-INVENTORY.md`: run `node scripts/ops/env-inventory.mjs --write` after merging. Until then
-  `tests/ops/env-inventory.test.ts` fails on this branch, because the installer names variables the file does not list yet.
-- Run the default-stack acceptance lane once after merging. It calls `probeReadiness`, which now also checks `/api/readyz`, the
-  login redirect and the callback. This stream did not run that lane.
-- `docs/platform/operations/TEMPORAL-SERVER.md`, "Connect the API and the worker", add: "The installer does this for you: set
-  `temporalNetwork` and `temporalClientDirectory` ([INSTALLATION.md](../INSTALLATION.md))."
-- Temporal stream (`workers/**`): a starting worker sometimes exits once with category `reconcile-pollers`, because Temporal has not
-  listed its pollers yet, and is healthy after Docker restarts it. Seen when joining a second worker. The installer tolerates two
-  restarts; a longer wait in `awaitReconcilePollers` would avoid the exit.
+None open. The orchestrator merged the earlier ones: the GitHub App guide, the environment inventory and the longer poller wait.
 
-## Open questions
+## Decisions
 
-- Should a database backup reference be verified against Supabase? Today it is recorded and reported as `verified: false`.
+- A database backup reference is recorded, not verified against Supabase, and reported as `verified: false`. Decided by the owner.

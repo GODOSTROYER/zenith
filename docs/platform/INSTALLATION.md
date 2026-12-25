@@ -3,6 +3,9 @@
 This runbook installs, checks, upgrades and rolls back a production control plane on one Linux host with Docker, next to
 the sites an existing Caddy already serves. Cloud deployments stay off until you turn them on.
 
+Follow the steps in order. The Temporal server that Zenith needs is installed in step 1 and checked in step 5; its backups,
+restore, certificate authority and upgrades are in [TEMPORAL-SERVER.md](operations/TEMPORAL-SERVER.md).
+
 Every command was run locally with the real images ([what was proven](#what-was-proven-and-what-was-not)). No live
 Supabase project, GitHub App, public DNS name or cloud account was used, and every report says `productionReady: false`.
 
@@ -22,20 +25,20 @@ flowchart LR
   worker --> agents[Customer-owned runner / zenithd agents]
 ```
 
-The host runs two containers, the API and one execution worker. Supabase, Temporal and Caddy are outside this
-installation. The API listens only on loopback; the worker publishes nothing.
+This installation is two containers, the API and one execution worker. The API listens only on loopback; the worker publishes
+nothing. Supabase and Caddy are outside it. So is Temporal, which normally runs on the same host as a separate Compose project.
 
 ## 1. Before you start
 
 | You need | Detail |
 |---|---|
-| A Linux host | amd64 or arm64, 4 CPUs, 8 GB memory, 20 GB free for images. More when Temporal runs on it too |
+| A Linux host | amd64 or arm64, 4 CPUs, 8 GB memory, 20 GB free for images. The Temporal server uses up to 1.3 GB of that memory |
 | Docker | Engine 24+, Compose 2.30+, rootful, enabled at boot |
 | Node.js | 22.22.2 or later 22.x, to run the installer |
 | `root` | Run every command below as root. The installer keeps its files private to the user that runs it |
 | A DNS name | It resolves to this host before step 7, so Caddy can get a certificate |
 | Supabase | One project with its Auth site URL set to your origin and `<origin>/auth/callback` allowed as a redirect |
-| Temporal | An existing namespace, reached over TLS with an API key or client certificates |
+| Temporal | The dedicated server below, or an existing namespace elsewhere, reached over TLS. OpenSSL 3 for the dedicated server |
 | Three images | API, worker and migration, from one reviewed commit, by digest |
 
 ```sh
@@ -80,20 +83,26 @@ certificates with its own root, and both database URLs must use `sslmode=verify-
 
 ### Prepare Temporal
 
-- **Dedicated server on this host** (`deploy/temporal`): install it first with
-  [TEMPORAL-SERVER.md](operations/TEMPORAL-SERVER.md). Then set `temporalNetwork` to `zenith-temporal-clients`,
-  `temporalClientDirectory` to `/etc/zenith/temporal/clients`, `ZENITH_TEMPORAL_ADDRESS` to `temporal:7233`,
-  `ZENITH_TEMPORAL_NAMESPACE` to `zenith-beta` and `ZENITH_TEMPORAL_TLS` to `true`, and remove the API key and the three
-  `ZENITH_TEMPORAL_TLS_*_FILE` fields. The API and the worker each mount only their own certificate directory, read-only.
-- The namespace must exist. The installer never creates one.
-- **API key**: set `ZENITH_TEMPORAL_API_KEY` and `ZENITH_TEMPORAL_TLS=true`.
-- **One client certificate for every service**, from another server: set `ZENITH_TEMPORAL_TLS_CA_FILE`, `ZENITH_TEMPORAL_TLS_CERT_FILE` and
-  `ZENITH_TEMPORAL_TLS_KEY_FILE`, and `ZENITH_TEMPORAL_TLS_SERVER_NAME` when the address differs from the certificate.
-- Exactly one of the three is accepted. TLS is always on.
-- The installer registers the `ZenithScheduleOwner` search attribute if it is absent. On Temporal Cloud, create it
-  yourself first (type Keyword); a namespace API key usually cannot.
+Start the dedicated server on this host. It creates its own network, certificates and the namespace `zenith-beta`:
+
+```sh
+export ZENITH_TEMPORAL_PRIVATE_DIR=/etc/zenith/temporal   # set it in every shell that runs these scripts
+deploy/temporal/temporal.sh init     # once: private directory, database password, certificates
+deploy/temporal/temporal.sh up       # schema, server, namespace, search attribute; safe to repeat
+```
+
+Copy `/etc/zenith/temporal/ca/ca.key` to encrypted offline storage and delete it from the host. Its checks need the worker, so they
+come in step 5.
+
+To use a Temporal server elsewhere instead, its namespace must exist: the installer never creates one. Set either
+`ZENITH_TEMPORAL_API_KEY`, or one client certificate for every service with the three `ZENITH_TEMPORAL_TLS_*_FILE` fields. The
+installer registers the `ZenithScheduleOwner` search attribute if it is absent. On Temporal Cloud, create it yourself first (type
+Keyword); a namespace API key usually cannot.
 
 ## 2. Build and publish the images
+
+Build them by hand as below, or with the [image workflow](operations/TEMPORAL-SERVER.md#images), whose `images.json` is the
+`images` part of the private input. Run `docker login` on this host first when the registry is private.
 
 The four `NEXT_PUBLIC_*` values are compiled into the API image. They must equal the private input exactly. `start` and
 `upgrade` refuse an API image built for another origin, project or key. Never pass a secret as a build argument.
@@ -120,11 +129,13 @@ install -m 0600 deploy/self-hosted/production.input.example.json /opt/zenith/pri
 ```
 
 Replace every placeholder, and delete the optional fields you do not use. Every file the input names must be outside the
-checkout, owned by root, mode `0600`, and not a symlink.
+checkout, owned by root, mode `0600`, and not a symlink. `temporalClientDirectory` keeps the owners its server gave it.
 
 | Field | Meaning |
 |---|---|
 | `githubApp` | All five values or none. The API gets the App key, client secret and webhook secret; the worker gets only the App ID and key. See [GitHub App setup](operations/GITHUB-APP-SETUP.md) |
+| `temporalNetwork`, `temporalClientDirectory` | For the dedicated server: `zenith-temporal-clients` and `/etc/zenith/temporal/clients`. The API and the worker each mount only their own certificate directory, read-only |
+| `ZENITH_TEMPORAL_*` | For the dedicated server: `ADDRESS` is `temporal:7233`, `NAMESPACE` is `zenith-beta`, `TLS` is `true`, `TLS_SERVER_NAME` is `temporal`. Remove `API_KEY` and the three `TLS_*_FILE` fields. Exactly one of client directory, certificate files or API key is accepted |
 | `ZENITH_CLOUD_DISPATCH` | `off` by default: nobody can start a cloud write. Only `on` allows it, and only when you decide to |
 | `ZENITH_AGENT_CONTROL` | `0` by default: agent and MCP access is off. `1` turns it on |
 | `ZENITH_WORKER_RECONCILE_SCHEDULE_MODE` | `provision` by default: the worker creates its durable schedules. `observe` only checks them, and the worker stays not ready until something else creates them |
@@ -159,6 +170,12 @@ worker, then the API, waiting for each to be healthy. The first start took about
 
 `result: "started"` means the API and worker are ready, the schema is current, and each container runs the configured
 digest. `images.<service>.running` comes from the container itself, not from the configuration.
+
+With the dedicated server, now run its five checks with the worker image from your input. All five must pass:
+
+```sh
+deploy/temporal/temporal.sh check "$R/worker@sha256:<digest>"
+```
 
 ## 6. Add the site to your existing Caddy
 
@@ -257,8 +274,9 @@ upgrade stays. One previous release is kept, so a second `rollback` returns to t
 
 - **Rotate keys**: `rotate "$ZENITH_DIR"`, then `start "$ZENITH_DIR"`, then `readiness`. Old keys stay for reading existing
   data. Back the directory up again.
-- **Renew Temporal certificates** of the dedicated server: `certs.sh issue api` and `certs.sh issue worker`, then
-  `zenith_compose "$ZENITH_DIR" restart execution-worker api` (helper below), then `readiness`. Joined workers restart the same way.
+- **Renew Temporal certificates** (yearly): [Certificates](operations/TEMPORAL-SERVER.md#certificates).
+- **Back up the Temporal server** (daily): [Backup](operations/TEMPORAL-SERVER.md#backup). Its data is not in your Supabase backup.
+- **Turn cloud changes on or off**: an upgrade file with `{"environment": {"ZENITH_CLOUD_DISPATCH": "off"}, "databaseBackupReference": "..."}`.
 - **Extra worker on this host**: `prepare --join "$ZENITH_DIR/keyring.json" <new directory>`, then
   `stage-linux-binds <new directory>`, then Compose `up` as below for that directory. After an upgrade, rollback or key
   rotation, remove it with Compose `rm --stop --force` for its directory, delete that directory, and join again.

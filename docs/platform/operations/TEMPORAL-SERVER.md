@@ -1,6 +1,8 @@
 # The Temporal server dedicated to Zenith
 
 Written against branch `claude/beta-temporal`, at `a497f91` (2026-12-25). Rehearsed on one machine, never on the beta host.
+This page explains the server and how to operate it. To install everything in order, follow [INSTALLATION.md](../INSTALLATION.md);
+it calls the commands below at the right step.
 
 `deploy/temporal/` runs Temporal 1.32.0 on its own PostgreSQL 16 for one Zenith installation. Both images are pinned by a
 digest that covers amd64 and arm64.
@@ -23,22 +25,28 @@ A certificate cannot be revoked by itself. If a key leaks, replace the CA (below
 
 ## Install
 
-Needs root, Docker with Compose 2.30 or newer, OpenSSL 3, and about 1.3 GB of memory at the limits (about 200 MB when idle).
+This is step 1 of [INSTALLATION.md](../INSTALLATION.md#prepare-temporal). Needs root, Docker with Compose 2.30 or newer, OpenSSL 3,
+and about 1.3 GB of memory at the limits (about 200 MB when idle).
 
 ```sh
 export ZENITH_TEMPORAL_PRIVATE_DIR=/etc/zenith/temporal   # absolute, outside the repository; set it for every command
 deploy/temporal/temporal.sh init     # private directory, database password, certificates
 deploy/temporal/temporal.sh up       # schema, server, namespace, search attribute; safe to repeat
-deploy/temporal/temporal.sh check "$ZENITH_WORKER_IMAGE"
 systemctl enable docker              # the containers restart after a reboot only if Docker does
 ```
+
+Run `temporal.sh check` after Zenith has started (step 5 there): before that no worker is polling, so the smoke job is `not run`.
 
 Closed workflow history is kept for 7 days (`ZENITH_TEMPORAL_RETENTION`, 24h to 720h; run `up` after changing it). The number
 of history shards (4) can never be changed for an existing database.
 
-Copy `ca/ca.key` to offline storage and delete it from the host. Put it back only to issue certificates.
+Copy `ca/ca.key` to encrypted offline storage and delete it from the host. Put it back only to issue certificates or replace the CA.
 
-Connect the API and the worker:
+### Connect the API and the worker
+
+The installer does this when the private input has `temporalNetwork` and `temporalClientDirectory`
+([step 3](../INSTALLATION.md#3-write-the-private-input)). It fills in the mounts and the three file settings; you set the others.
+The result:
 
 | Setting | Value |
 |---|---|
@@ -85,20 +93,30 @@ new certificates.
 
 A restored server is older than Zenith's own database: it can repeat steps that were already done after the backup.
 
-1. Set `ZENITH_CLOUD_DISPATCH=off` and stop the API and the worker.
+1. Turn cloud changes off with an [upgrade file](../INSTALLATION.md#10-operate) if they are on, then stop the API and the worker
+   (`zenith_compose "$ZENITH_DIR" stop`, and the same for each joined worker). `zenith_compose` is defined in step 10 there.
 2. `temporal.sh down`, then remove or rename the old volume `zenith-temporal_postgres-data`. Restore refuses a volume that
    already holds Temporal data.
 3. `temporal.sh restore <backup directory>`. It verifies checksums, server version and namespace before writing.
 4. Before starting the worker, compare open workflows with Zenith's operations. Terminate each one whose operation is finished
    or unknown. [RECOVERY.md](RECOVERY.md) covers operations left without a workflow.
-5. Start the worker and the API, run the checks, then allow dispatch again.
+5. Run `node scripts/deploy/installation.mjs start "$ZENITH_DIR"`. A plain container start is not enough, because `down` removed the
+   network they were attached to. Remove and join any joined worker again. Run the checks, then allow cloud changes again.
 
 ## Certificates
 
 `certs.sh status` shows expiry. Certificates last 1 year and the CA 5 years. The server reads new files within a minute, without a
 restart, and logs a warning 30 days before expiry. **The API and the worker read theirs only at start: restart both.**
 
-Renew one certificate: `certs.sh issue worker`, then restart the worker. The old certificate stays valid until it expires.
+Renew all four (put `ca/ca.key` back first, and remove it afterwards):
+
+```sh
+for name in server operator api worker; do deploy/temporal/certs.sh issue $name; done
+zenith_compose "$ZENITH_DIR" restart execution-worker api      # and each joined worker's directory
+node scripts/deploy/installation.mjs readiness "$ZENITH_DIR"
+```
+
+The old certificates stay valid until they expire. "Restart the API and the worker" below means the same restart and readiness check.
 
 Replace the CA without an outage (yearly, or at once after a leak):
 
@@ -135,4 +153,5 @@ installer input. The provenance is asserted by the workflow and not signed. The 
 
 `scripts/ops/temporal-rehearsal.sh`, on one amd64 machine with disposable data: the five checks against a real worker, a waiting
 job surviving a restart of server, database and worker, backup and restore into a new volume under a waiting job, and CA
-replacement with overlap. Killing Docker and all processes was tried by hand; the server came back by itself. Not proven: arm64 at run time, a real host reboot, sustained load, and the image workflow on GitHub.
+replacement with overlap. The installer's proof adds a real installation on this server: renewal while installed, recreating the
+server under a stopped installation, upgrade and rollback. Killing Docker and all processes was tried by hand; the server came back by itself. Not proven: arm64 at run time, a real host reboot, sustained load, and the image workflow on GitHub.

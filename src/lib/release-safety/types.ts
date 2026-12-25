@@ -7,6 +7,8 @@
  * can never change; a different digest is a different run.
  */
 
+import type { EffectiveRelease } from "./serving";
+
 export const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/;
 export const HEX64 = /^[0-9a-f]{64}$/;
 
@@ -104,6 +106,8 @@ export interface ReadbackRecord {
   status: "verified" | "mismatch" | "unsupported" | "unreadable";
   observedDigest?: string;
   detail?: string;
+  /** what the verified release ran with, so a rollback can restore exactly that; only on `verified` */
+  effective?: EffectiveRelease;
   at: string;
 }
 

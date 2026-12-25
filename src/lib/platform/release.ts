@@ -5,6 +5,7 @@ import type { AwsSession } from "@/lib/credentials/types";
 import type { Sql } from "@/lib/controlplane/types";
 import { BuildLaunchError } from "@/lib/controlplane/db/repos/build-launches";
 import type { DriverContext } from "@/lib/drivers/types";
+import type { ResourceNode } from "@/lib/resources/types";
 import type { ArtifactSpec } from "@/lib/resources/specs";
 import { digest } from "@/lib/controlplane/digest";
 import { StepFailedError, type BuildPort, type MigrationsPort, type WorkloadsPort } from "@/lib/execution";
@@ -21,6 +22,10 @@ import type { ManagedSubstratePort } from "@/lib/providers/zenith/managed-port";
 import { createZenithBuildPort, createKubernetesBuildPort } from "@/lib/providers/kubernetes/build";
 import { createZenithWorkloadsPort, createZenithMigrationsPort } from "./release-zenith";
 import { createKubernetesWorkloadsPort, createKubernetesMigrationsPort } from "./release-k8s";
+import type { ServingReadback } from "@/lib/release-safety/serving";
+import { readEcsServing } from "@/lib/release-safety/aws/ecs-serving";
+import { readEffectiveRelease } from "@/lib/release-safety/aws/effective-release";
+import type { EvidenceTiming } from "@/lib/release-safety/aws/support";
 
 /** Dispatch on the environment's driver context, then each adapter verifies its broker session. */
 export function createReleasePorts(options: { db?: Sql; azure?: AzureBuildOptions; managed?: ManagedSubstratePort } = {}): { build: BuildPort; workloads: WorkloadsPort; migrations: MigrationsPort } {
@@ -107,7 +112,14 @@ export function createAwsBuildPort(db?: Sql): BuildPort {
   };
 }
 
-export function createAwsWorkloadsPort(): WorkloadsPort {
+export interface AwsWorkloadsOptions {
+  /** pacing of the evidence reads; tests replace the pauses */
+  timing?: EvidenceTiming;
+}
+
+export type AwsWorkloadsPort = Omit<WorkloadsPort, "readServing"> & { readServing(ctx: DriverContext, service: ResourceNode): Promise<ServingReadback> };
+
+export function createAwsWorkloadsPort(options: AwsWorkloadsOptions = {}): AwsWorkloadsPort {
   return {
     async deployImage(ctx, service, image) {
       const artifact = service.spec.artifact as ArtifactSpec | undefined;
@@ -124,6 +136,16 @@ export function createAwsWorkloadsPort(): WorkloadsPort {
     async waitSteady(ctx, service, opts) {
       const result = await waitForServiceSteady(awsContext(ctx), service, opts);
       return { steady: result.state === "steady", detail: result.state };
+    },
+    /** What the service's running tasks report. A digest is returned only for one complete, settled reading. */
+    async readServing(ctx, service): Promise<ServingReadback> {
+      if (service.kind !== "container_service") return { supported: false, detail: "Only ECS services report what they are serving." };
+      const aws = awsContext(ctx);
+      const serving = await readEcsServing(aws, service, options.timing);
+      if (serving.state === "unknown") return { supported: true, steady: false, detail: `${serving.code}: ${serving.detail}` };
+      const effective = await readEffectiveRelease(aws, service.address, serving, options.timing);
+      const tasks = `${serving.tasks.length} running task${serving.tasks.length === 1 ? "" : "s"}`;
+      return { supported: true, steady: true, digest: serving.digest, effective, detail: `${tasks} of one completed deployment report this digest${serving.rolledBack ? "; ECS rolled a failed deployment back to it" : ""}` };
     },
   };
 }

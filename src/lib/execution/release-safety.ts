@@ -19,6 +19,7 @@ import type { ArtifactSpec } from "@/lib/resources/specs";
 import type { ResourceNode } from "@/lib/resources/types";
 import { digest } from "@/lib/controlplane/digest";
 import { accountableId, canarySteps, ReleaseSafetyError, type ReleaseRun, type ReleaseSafetyService } from "@/lib/release-safety";
+import type { ServingReadback } from "@/lib/release-safety/serving";
 import type { ExecContext } from "./context";
 import { StepFailedError } from "./errors";
 import type { Runtime } from "./runtime";
@@ -166,14 +167,14 @@ export async function finishRun(
       run = await safety.markCutOver(run, run.kind === "rollback" ? "previous digest serving all traffic" : "candidate serving all traffic");
     }
     if (run.state === "cut_over") {
-      let read: Awaited<ReturnType<NonNullable<typeof workloads.readServing>>> | undefined;
-      let readFailed = false;
+      let read: ServingReadback;
       try {
-        read = workloads.readServing ? await workloads.readServing(ctx, node) : undefined;
+        read = workloads.readServing ? await workloads.readServing(ctx, node) : { supported: false };
       } catch {
-        readFailed = true;
+        // A read that threw is a reading nobody has, which is different from an adapter that cannot read.
+        read = { supported: true, steady: false, detail: "The provider's serving state could not be read." };
       }
-      run = await safety.recordReadback(run, read ? (readFailed ? { supported: true, readable: false } : { supported: read.supported, observedDigest: read.digest, readable: read.steady !== false, detail: read.detail }) : { supported: false, readable: false });
+      run = await safety.recordReadback(run, { supported: read.supported, observedDigest: read.digest, readable: read.steady !== false, detail: read.detail, effective: read.effective });
       if (run.state === "failed") throw new StepFailedError(`${node.address} reports a different image than the release bound after cutover (${safeText(run.reason ?? "", 200)}). Nothing was reverted; investigate before redeploying.`);
       if (run.kind === "rollback") await markReplaced(safety, run);
     }

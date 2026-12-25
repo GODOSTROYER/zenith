@@ -19,6 +19,7 @@ import { assessMigration, blocksCodeRollback, migrationBindingDigest, requiresHu
 import { meetsLevel, requireProvenance, verifyProvenance, type ProvenanceSubject, type ProvenanceVerifier } from "./provenance";
 import { assertRolloutSupported, normalizeRollout, type ProgressiveSupport, type RolloutDeclaration } from "./rollout";
 import { assertTransition, isTerminal } from "./state";
+import type { EffectiveRelease } from "./serving";
 import type { NewRun, ReleaseStore } from "./store";
 import {
   HEX64,
@@ -365,12 +366,12 @@ export class ReleaseSafetyService {
   }
 
   /** Record what the provider reports it is serving. Only a matching digest earns `readback_verified`. */
-  async recordReadback(run: ReleaseRun, input: { observedDigest?: string; supported: boolean; readable?: boolean; detail?: string }, actor = "system:release"): Promise<ReleaseRun> {
+  async recordReadback(run: ReleaseRun, input: { observedDigest?: string; supported: boolean; readable?: boolean; detail?: string; effective?: EffectiveRelease }, actor = "system:release"): Promise<ReleaseRun> {
     const at = this.clock().toISOString();
     let readback: ReadbackRecord;
     if (!input.supported) readback = { status: "unsupported", detail: scrub(input.detail ?? "This provider adapter cannot read the serving digest."), at };
     else if (input.readable === false || !input.observedDigest) readback = { status: "unreadable", detail: scrub(input.detail ?? "The serving digest could not be read."), at };
-    else readback = { status: input.observedDigest === run.imageDigest ? "verified" : "mismatch", observedDigest: input.observedDigest, ...(input.detail ? { detail: scrub(input.detail) } : {}), at };
+    else readback = { status: input.observedDigest === run.imageDigest ? "verified" : "mismatch", observedDigest: input.observedDigest, ...(input.detail ? { detail: scrub(input.detail) } : {}), ...(input.effective && input.observedDigest === run.imageDigest && input.effective.imageDigest === run.imageDigest && input.effective.serviceAddress === run.serviceAddress ? { effective: input.effective } : {}), at };
     if (run.state === "readback_verified" || run.state === "cut_over_unverified") return run;
     if (readback.status === "verified") return this.advance(run, "readback_verified", { readback }, "readback matches the bound digest", actor);
     if (readback.status === "mismatch") return this.advance(run, "failed", { readback, reason: "After cutover the service reports a different digest than the release bound." }, "readback mismatch", actor);

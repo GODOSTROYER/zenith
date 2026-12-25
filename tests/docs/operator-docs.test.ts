@@ -476,6 +476,8 @@ const NOT_ENVIRONMENT: Record<string, string> = {
   ZENITH_BUILD_COMPUTE_CLASS: "constant build provenance compute class, not process configuration",
   ZENITH_PERMISSIONS: "constant provider adapter permission list, not process configuration",
   ZENITH_EGRESS_HOSTS: "generated isolated CodeBuild shell variable, not control-plane process configuration",
+  ZENITH_PINS: "generated isolated CodeBuild shell variable, not control-plane process configuration",
+  ZENITH_HOST: "iptables chain name in the generated CodeBuild guard, not an environment variable",
   ZENITH_EGRESS: "iptables chain name inside the isolated CodeBuild build",
   ZENITH_BUILD_TYPE: "constant provenance URI in execution/build-provenance.ts",
   ZENITH_CHAOS: "a manifest env key for sandbox failure injection, not read from the process environment",

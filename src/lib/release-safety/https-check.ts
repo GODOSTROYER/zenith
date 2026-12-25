@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import dns from "node:dns/promises";
 import https from "node:https";
 import type { TLSSocket } from "node:tls";
-import { ProbeTransportError, createSafeProber, type ProbeTransport } from "@/lib/execution/prober";
+import { ProbeTransportError, createSafeProber, isPublicAddress, type ProbeTransport } from "@/lib/execution/prober";
 import type { HostProof, ProofLink } from "./serving";
 
 export type Resolve = (host: string) => Promise<{ address: string; family: 4 | 6 }[]>;
@@ -45,6 +45,8 @@ const CODE = /^[A-Z][A-Z0-9_]{2,60}$/;
 function detailTransport(opts: HttpsCheckOptions, capture: (d: Pick<HttpsObservation, "location" | "certificateSerial">) => void): ProbeTransport {
   return ({ ip, family, host, path, timeoutMs, maxBodyBytes }) =>
     new Promise((resolve, reject) => {
+      // The prober validated this address; the socket is opened only to one that passes the same rule here.
+      if (!(opts.isAllowedAddress ?? isPublicAddress)(ip)) return reject(new ProbeTransportError("connect", "ADDRESS_REFUSED"));
       const started = performance.now();
       const req = https.request({
         host, port: opts.port ?? 443, method: "GET", path, agent: false, servername: host, rejectUnauthorized: true, minVersion: "TLSv1.2",

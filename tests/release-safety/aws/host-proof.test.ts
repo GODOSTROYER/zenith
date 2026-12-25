@@ -8,7 +8,7 @@ import { ListResourceRecordSetsCommand } from "@aws-sdk/client-route-53";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createReleasePorts } from "@/lib/platform/release";
 import { routedTargetGroup } from "@/lib/release-safety/aws/host-proof";
-import { judgeHttps, normalizeSerial, type HttpsObservation } from "@/lib/release-safety/https-check";
+import { judgeHttps, normalizeSerial, requestOverHttps, type HttpsObservation } from "@/lib/release-safety/https-check";
 import type { HostProof } from "@/lib/release-safety/serving";
 import { L443, TG_API, TG_WEB } from "../../providers/aws/drivers/fixtures/alb";
 import { A, B, FakeAwsRelease, HOST, denied, fastTiming } from "./fake-aws";
@@ -151,6 +151,13 @@ describe.skipIf(!opensslOk)("proving a hostname with a real TLS request", () => 
     const proof = await prove();
     expect(proof.verdict).not.toBe("proven");
     expect(last(proof)).toMatchObject({ code });
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it("with the production address rule, a name that resolves to a private address gets no request", async () => {
+    for (const address of [LOOPBACK, "10.0.0.5", "169.254.169.254"]) {
+      expect(await requestOverHttps(HOST, "/", { ca: authority.ca, port: server.port, resolve: async () => [{ address, family: 4 }] }), address).toMatchObject({ outcome: "refused" });
+    }
     expect(server.requests).toHaveLength(0);
   });
 

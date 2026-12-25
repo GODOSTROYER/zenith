@@ -15,6 +15,7 @@
  * parent digest waits for a person's review of exactly that digest instead of being rebound.
  */
 import { ApplicationFailure, CancelledFailure, Context } from "@temporalio/activity";
+import { CloudDispatchHeldError, cloudDispatchBlock } from "@/lib/beta/profile";
 import type { Sql } from "@/lib/controlplane/types";
 import { repos } from "@/lib/controlplane/db";
 import { ControlStoreError } from "@/lib/controlplane/db/errors";
@@ -35,6 +36,7 @@ import { platformDriverLookup } from "@/lib/platform/driver-lookup";
 import { findGraphProblems } from "@/lib/execution/graph";
 import type { MixedActivities } from "./definitions/mixedParent";
 import { stepFailed, toTemporalFailure } from "./activities/failures";
+import type { ExecutionActivities } from "./types";
 
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 const PARTITION = /^[A-Za-z0-9_.:/-]{1,200}$/;
@@ -83,7 +85,24 @@ export function createParentReviewOpener(): ParentReviewOpener {
   };
 }
 
+/**
+ * The worker's own check of the cloud-dispatch hold. `applyInfrastructure` is the first activity of a deploy (and of a
+ * replica repair) that writes to a cloud, and it gets one attempt, so refusing at its entry means nothing was changed.
+ * Later steps are not gated: a deploy that already applied is allowed to finish. Teardown uses other activities.
+ */
+export function withCloudDispatchHold<T extends Pick<ExecutionActivities, "applyInfrastructure">>(activities: T): T {
+  return {
+    ...activities,
+    async applyInfrastructure(input: Parameters<ExecutionActivities["applyInfrastructure"]>[0]) {
+      const held = cloudDispatchBlock();
+      if (held) throw stepFailed(`The apply did not start; nothing was changed. ${held}`);
+      return activities.applyInfrastructure(input);
+    },
+  };
+}
+
 function mapFailure(error: unknown): unknown {
+  if (error instanceof CloudDispatchHeldError) return stepFailed(error.message);
   if (error instanceof MixedOrchestrationError) return error.code === "conflict" || error.code === "unavailable" ? toTemporalFailure(error) : stepFailed(error.message);
   if (error instanceof MixedPlanError) return stepFailed(error.message);
   if (error instanceof ControlStoreError && ["conflict", "invalid_state", "digest_mismatch", "not_found", "tenant_mismatch", "invalid_input"].includes(error.code)) return stepFailed(error.message);

@@ -11,6 +11,10 @@
  * (docs/github-auth.md).
  */
 
+import { languageLabel } from "@/components/sources/analysis-labels";
+import { slugify } from "@/lib/importers/types";
+import { repositoryIdentity } from "./setup-repository-rule";
+
 export type SetupGithubRole = "admin" | "editor" | "viewer" | null;
 
 /** The browser-safe binding projection `GET …/github/binding` returns (subset). */
@@ -27,7 +31,7 @@ export interface GithubBindingSummary {
 export type GithubBindingRead =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; appConfigured: boolean; bindings: GithubBindingSummary[]; hasMore?: boolean };
+  | { status: "ready"; appConfigured: boolean; bindings: GithubBindingSummary[]; hasMore?: boolean; pendingApproval?: { requestedAt: string } };
 
 export type SetupGithubStep = "authorize" | "choose";
 
@@ -77,6 +81,8 @@ export interface SetupGithubModel {
   canChoose: boolean;
   /** a one-line note about repositories whose access was revoked */
   revokedNote?: string;
+  /** an organization owner was asked to approve the GitHub App and has not answered yet */
+  pendingApproval?: { requestedAt: string };
   errorMessage?: string;
 }
 
@@ -220,9 +226,11 @@ export function setupGithubModel(input: SetupGithubInput): SetupGithubModel {
       : `Access to ${revoked.length} repositories was revoked. Authorize GitHub again to restore it.`
     : undefined;
 
+  const waiting = read.pendingApproval ? { pendingApproval: read.pendingApproval } : {};
   if (connected.length === 0) {
     return {
       ...base,
+      ...waiting,
       state: "no-repositories",
       account: null,
       permissions: permissionPreview,
@@ -236,6 +244,7 @@ export function setupGithubModel(input: SetupGithubInput): SetupGithubModel {
   const more = Boolean(read.hasMore);
   const step: SetupGithubStep = input.requestedStep === "authorize" ? "authorize" : "choose";
   return {
+    ...waiting,
     state: step,
     step,
     isAdmin,
@@ -272,14 +281,18 @@ export interface InspectionLike {
   candidates: BuildCandidateLike[];
   selected?: BuildCandidateLike;
   plan?: { needsAppChoice: boolean; root?: string };
+  /** every Dockerfile that can be chosen, when the inspection listed them */
+  dockerfiles?: string[];
 }
 
 export interface BuildCheck {
   tone: "ok" | "warn" | "info";
   title: string;
   detail: string;
-  /** A candidate can be imported into the draft; this is not a successful build. */
+  /** There is an exact Dockerfile to import; this is not a successful build. */
   ready: boolean;
+  /** What to do next when nothing can be imported. */
+  next?: string;
   /** several apps were found and none is chosen: show the app-folder choice */
   needsRoot: boolean;
   /** the chosen candidate, when there is one */
@@ -290,7 +303,8 @@ export interface BuildCheck {
 export function chosenCandidate(inspection: InspectionLike): BuildCandidateLike | undefined {
   // An explicitly inspected folder cannot borrow its only child's Dockerfile.
   const root = inspection.plan?.root;
-  if (root !== undefined) return inspection.candidates.find(c => c.root === root);
+  // A Dockerfile a person chose for this folder is carried by the inspection's own selection.
+  if (root !== undefined) return inspection.selected?.root === root ? inspection.selected : inspection.candidates.find(c => c.root === root);
   return inspection.selected ?? (inspection.candidates.length === 1 ? inspection.candidates[0] : undefined);
 }
 
@@ -318,13 +332,16 @@ export function buildCheck(inspection: InspectionLike): BuildCheck {
     return {
       tone: "warn",
       title: "No build found",
-      detail: `Zenith found no Dockerfile or supported app at commit ${short}. Add a Dockerfile to the branch, then check again.`,
+      detail: inspection.dockerfiles?.length
+        ? `No app was recognised at commit ${short}. Choose one of the Dockerfiles in this repository to build from.`
+        : `Zenith found no Dockerfile or supported app at commit ${short}. Add a Dockerfile to the branch, then check again.`,
       ready: false,
+      ...(inspection.dockerfiles?.length ? { next: "Choose a Dockerfile first." } : {}),
       needsRoot: false,
     };
   }
   const where = candidate.root ? ` in ${candidate.root}` : "";
-  const language = candidate.language ? `${candidate.language} · ` : "";
+  const language = candidate.language ? `${languageLabel(candidate.language)} · ` : "";
   if (candidate.strategy === "dockerfile" && candidate.dockerfile && !candidate.needsDockerfile)
     return {
       tone: "ok",
@@ -334,20 +351,47 @@ export function buildCheck(inspection: InspectionLike): BuildCheck {
       needsRoot: false,
       candidate,
     };
+  // Zenith builds from a Dockerfile only. Importing this app would put a service in the draft that can never be built.
+  const elsewhere = inspection.dockerfiles?.length ?? 0;
   return {
     tone: "warn",
     title: "Needs a Dockerfile",
-    detail: `${language}${candidate.note} Add a Dockerfile${where} before the first deploy.`,
-    ready: true,
+    detail: elsewhere
+      ? `${language}No Dockerfile was found${where || " for this app"} at commit ${short}. Choose one of the Dockerfiles in this repository, or add one here.`
+      : `${language}Zenith builds from a Dockerfile, and there is none${where} at commit ${short}. Add one to the branch, push it, then check again.`,
+    ready: false,
+    next: elsewhere ? "Choose a Dockerfile, or add one to this app and check again." : "Add a Dockerfile to the branch, then check again.",
     needsRoot: false,
     candidate,
   };
 }
 
-/** The draft service's name: the app folder's last segment, else the repository name. */
+/** The draft service's name: the app folder's last segment, else the repository name, in the form the draft uses. */
 export function serviceNameFor(repo: string, root: string): string {
   const leaf = root.replace(/\/+$/, "").split("/").filter(Boolean).pop();
-  return leaf && leaf !== "." ? leaf : repo;
+  return slugify(leaf && leaf !== "." ? leaf : repo, "web");
+}
+
+/** Folders a Dockerfile could be built from: the repository root, the app folder, and the Dockerfile's own folder. */
+export function buildFolderOptions(root: string, dockerfile: string, current: string): string[] {
+  const own = dockerfile.includes("/") ? dockerfile.slice(0, dockerfile.lastIndexOf("/")) : "";
+  return [...new Set(["", root, own, current])].sort();
+}
+
+export const NEW_SERVICE = "new";
+interface DraftService { id: string; name: string; kind: string; ownership?: string; source: { type: string; repo?: string; ref?: string; dockerfile?: string } }
+
+/** Draft services this import can update: web services Zenith builds from the same repository. */
+export function updatableServices<T extends DraftService>(services: readonly T[], repository: string): T[] {
+  const wanted = repositoryIdentity(repository);
+  return services.filter(s => s.kind === "web" && s.ownership !== "external" && s.source.type === "git" && !!s.source.repo && repositoryIdentity(s.source.repo) === wanted);
+}
+
+/** Importing the same app again updates its service instead of colliding with it; anything else starts as a new one. */
+export function defaultImportTarget(services: readonly DraftService[], repository: string, input: { name: string; dockerfile: string }): string {
+  const same = updatableServices(services, repository);
+  const match = same.find(s => s.source.dockerfile === input.dockerfile) ?? same.find(s => s.name === input.name);
+  return match?.id ?? NEW_SERVICE;
 }
 
 /** Why "Continue" is off on step 2, or undefined when it can run. */
@@ -362,6 +406,6 @@ export function continueBlockedReason(input: {
   if (input.checking) return "Checking the build…";
   if (!input.check) return "Check how Zenith will build this branch first.";
   if (input.check.needsRoot) return "Choose which app folder to build.";
-  if (!input.check.ready) return "Add a Dockerfile to the branch, then check again.";
+  if (!input.check.ready) return input.check.next ?? "Add a Dockerfile to the branch, then check again.";
   return undefined;
 }

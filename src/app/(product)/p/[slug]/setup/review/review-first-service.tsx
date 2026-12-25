@@ -32,11 +32,14 @@ import type { ActionPlan } from "@/lib/actions/core";
 import { planAction } from "@/lib/client/api";
 import { runInline } from "@/lib/client/setup-first-service";
 import { contentHash } from "@/lib/domain/hash";
+import { roleReaches } from "@/lib/domain/roles";
 import { v1View } from "@/lib/resources/upgrade";
 import { money } from "@/lib/view/cost";
 import { serviceKindOf } from "@/lib/view/service-kind";
+import { isWorkspaceAdmin } from "@/lib/view/setup-github";
 import { deployControl, reviewCardModel } from "@/lib/view/setup-first-service";
 import { LinkButton } from "../_parts/link-button";
+import { ImportReviewSections, useImportReview } from "./import-review-section";
 
 /** How long a just-added node may be missing from the payload before "nothing to deploy" is the truth. */
 const ADDED_GRACE_MS = 8000;
@@ -110,6 +113,13 @@ export function ReviewFirstService() {
       });
     return () => { alive = false; };
   }, [cardKey, cardToken, projectId, envId, manifestHash, deployedRevisionId, connectionId, environmentHash]);
+
+  // Services this deployment builds from a repository: what they build, and what still has to be confirmed.
+  const gitChanges = useMemo(() => {
+    const changed = new Set(changeset?.items.filter(i => i.op !== "delete").map(i => i.nodeId));
+    return data.project.workingManifest.services.filter(s => s.source.type === "git" && changed.has(s.id)).map(s => s.id);
+  }, [changeset, data.project.workingManifest]);
+  const importReview = useImportReview({ workspaceId: data.project.workspaceId, projectId, serviceIds: gitChanges, draftKey: manifestHash, isAdmin: isWorkspaceAdmin(boot?.role ?? null, boot?.auth?.configured ?? true) });
 
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
@@ -193,6 +203,7 @@ export function ReviewFirstService() {
     env,
     typed,
     empty: model.empty,
+    importBlock: importReview.block,
   });
 
   const deploy = async () => {
@@ -202,6 +213,9 @@ export function ReviewFirstService() {
     setBusy(true);
     setFailure(undefined);
     try {
+      // Access can be withdrawn while this page is open: read the review once more before anything starts.
+      const late = await importReview.recheck();
+      if (late) { setFailure({ message: late }); return; }
       const outcome = await runInline<{ deploymentId?: string }>("deploy.apply", {
         scope: { projectId, environmentId: env.id },
         input: { reviewedToken: token },
@@ -331,6 +345,8 @@ export function ReviewFirstService() {
           {model.costLabel && <p className="mt-2 text-[12px] leading-[17px] text-ink-faint">{model.costLabel}</p>}
         </div>
       </DetailCard>
+
+      <ImportReviewSections review={importReview} canConfirm={roleReaches(boot?.role, "editor")} importHref={href("setup/github", { step: "choose" })} />
 
       {(control.approvalNote || control.needsTyping || failure) && (
         <div className="mt-4 space-y-3">

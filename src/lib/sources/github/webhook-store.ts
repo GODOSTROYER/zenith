@@ -39,6 +39,32 @@ function same(receipt: Receipt, event: VerifiedGithubRevocation): boolean {
     && receipt.installation_id === String(event.installationId) && receipt.repository_ids === `{${event.repositoryIds.join(",")}}`;
 }
 
+/**
+ * Revoke one binding because GitHub itself reported the loss during reconciliation. Same lock order and the same
+ * epoch bump as a signed webhook, so a callback that was verified before this cannot restore the grant.
+ * Returns false when the binding changed since it was read: the newer state wins.
+ */
+export async function revokeLostGithubBinding(db: Sql, backendKind: "postgres" | "pglite", binding: { workspaceId: string; bindingId: string; appId: string; installationId: number; version: number }, reason: "installation_deleted" | "installation_suspended" | "repositories_removed"): Promise<boolean> {
+  return db.tx(async tx => {
+    await lockEpoch(tx, binding.appId, binding.installationId);
+    if (backendKind === "postgres") await tx.query("select pg_advisory_xact_lock(hashtextextended('zenith:github-binding:' || $1::text, 0))", [binding.workspaceId]);
+    const actor = "github_reconcile";
+    const rows = await tx.query<{ owner: string; repo: string }>(`update platform.github_source_bindings
+      set revoked_at = clock_timestamp(), revoked_by = $6, revoked_reason = $7, version = version + 1, updated_at = clock_timestamp()
+      where workspace_id = $1 and binding_id = $2 and app_id = $3 and installation_id = $4 and version = $5 and revoked_at is null returning owner, repo`,
+    [binding.workspaceId, binding.bindingId, binding.appId, binding.installationId, binding.version, actor, reason]);
+    if (rows.length !== 1) return false;
+    await tx.query(`update platform.github_webhook_installation_epochs set generation = generation + 1
+      where app_id = $1 and installation_id = $2`, [binding.appId, binding.installationId]);
+    await tx.query(`insert into platform.github_binding_events
+      (workspace_id, version, action, actor_id, app_id, installation_id, repository_id, owner, repo, reason, binding_id)
+      select workspace_id, version, 'revoked', $2, app_id, installation_id, repository_id, owner, repo, $3::text, binding_id
+      from platform.github_source_bindings where workspace_id = $1 and binding_id = $4`, [binding.workspaceId, actor, reason, binding.bindingId]);
+    await tx.query("delete from platform.github_install_intents where workspace_id = $1 and owner = $2 and repo = $3", [binding.workspaceId, rows[0].owner, rows[0].repo]);
+    return true;
+  });
+}
+
 export function createGithubWebhookStore(db: Sql, backendKind = (db as Sql & { readonly kind?: "postgres" | "pglite" }).kind) {
   if (backendKind !== "postgres" && backendKind !== "pglite") throw new GithubSourceError("unavailable");
   return {

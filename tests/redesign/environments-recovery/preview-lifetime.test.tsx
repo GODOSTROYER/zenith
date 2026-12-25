@@ -84,3 +84,20 @@ describe("environment settings lifetime", () => {
     expect(button("Schedule review")?.disabled).toBe(true);
   });
 });
+
+describe("AWS beta expiry", () => {
+  const expiring: Environment = { ...preview, class: "staging", expiresAt: "2026-12-18T07:00:00.000Z" };
+  it("says an expired environment takes no new deploys and lets an admin change the expiry", async () => {
+    await render(expiring);
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(host.textContent).toContain("Expired 2026-12-18 07:00 UTC. New deploys are off.");
+    expect(host.textContent).toContain("Nothing is deleted automatically");
+    await act(async () => button("Change expiry")!.click());
+    expect(capture.confirm).toHaveBeenCalledWith("env.setExpiry",
+      { environmentId: "e", expectedExpiresAt: expiring.expiresAt, expiresInHours: 168 }, { projectId: "p", environmentId: "e" });
+  });
+  it("keeps the control off for an editor", async () => {
+    await render(expiring, "editor");
+    expect(button("Change expiry")!.disabled).toBe(true);
+  });
+});

@@ -38,7 +38,8 @@ of history shards (4) can never be changed for an existing database.
 
 Copy `ca/ca.key` to offline storage and delete it from the host. Put it back only to issue certificates.
 
-Connect the API and the worker:
+Connect the API and the worker. The installer does this for you: set `temporalNetwork` and `temporalClientDirectory`
+([INSTALLATION.md](../INSTALLATION.md)). By hand:
 
 | Setting | Value |
 |---|---|

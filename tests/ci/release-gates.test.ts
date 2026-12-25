@@ -852,7 +852,7 @@ describe("canonical execution and evidence in CI", () => {
     for (const check of CORE_CHECKS) expect(workflow.jobs[check.id === "unit" ? "verify-unit" : "verify"].steps.map(cmd))
       .toContain(check.id === "unit" ? `${coreRun("unit")} --shard \${{ matrix.shard }}/3` : coreRun(check.id));
     const typecheck = workflow.jobs.verify.steps.find(step => step.name === "Typecheck");
-    expect(typecheck?.env).toEqual({ NODE_OPTIONS: "--max-old-space-size=5120" });
+    expect(typecheck?.env).toEqual({ NODE_OPTIONS: "--max-old-space-size=8192" });
     expect(workflow.jobs.verify.env?.NODE_OPTIONS).toBeUndefined();
     for (const step of workflow.jobs.verify.steps.filter(step => step !== typecheck))
       expect(step.env?.NODE_OPTIONS).toBeUndefined();

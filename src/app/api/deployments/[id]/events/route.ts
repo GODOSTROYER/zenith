@@ -14,6 +14,9 @@
  *    on purpose: the synchronous one blocks the event loop for its round trip,
  *    and a tailing client must not do that 200 times a minute.
  *
+ * Copied build output is sent only while the reader's own `logs.read` decision allows it, asked again every few
+ * seconds. Otherwise those lines are left out and one `build-output` event says why; steps and notes go on.
+ *
  * The terminal check follows the same split. `q.deployment()` is live on the
  * file store, but on Postgres it reads the snapshot this request loaded at
  * connect, which never changes while the stream is open — so the status the
@@ -25,9 +28,9 @@ import { readEventsAsync } from "@/lib/db/pg/history";
 import type { DeploymentEvent, DeploymentStatus } from "@/lib/domain/types";
 import { followsStatus } from "@/lib/domain/deployment-status";
 import { buildLogScope } from "@/lib/observability/live-scope";
-import { refreshBuildLogs } from "@/lib/observability/build-logs";
+import { buildLogGate, refreshBuildLogs } from "@/lib/observability/build-logs";
 import { intParam, membershipCheck, requireWorkspace, resolveActor, route, scopedDeployment } from "@/lib/server/context";
-import { readJournalLine } from "@/lib/server/deployment-log-journal";
+import { isBuildOutput, readJournalLine } from "@/lib/server/deployment-log-journal";
 import { sseResponse, type SseEvent } from "@/lib/server/sse";
 
 export const dynamic = "force-dynamic";
@@ -45,6 +48,8 @@ export const GET = route<{ id: string }>(async (req, { id }) => {
   let cursor = intParam(req, "after", -1, { min: -1, max: Number.MAX_SAFE_INTEGER });
   let terminalSince: number | null = null;
   const builds = buildLogScope(requireWorkspace().id, await resolveActor(req), deployment);
+  const mayRead = builds && buildLogGate(builds);
+  let told: string | undefined;
   /** the newest status the log has reported on this connection */
   let streamed: DeploymentStatus | undefined;
 
@@ -72,10 +77,17 @@ export const GET = route<{ id: string }>(async (req, { id }) => {
     // Copies new build output into the journal, which the next tick then streams. Shared and paced; never awaited here.
     if (builds && !terminalSince) void refreshBuildLogs(builds);
 
-    return events.flatMap((e): SseEvent[] => {
+    const access = events.some((e) => e.type === "log" && isBuildOutput(e)) ? await mayRead?.() : undefined;
+    const buildOutput = access?.allowed === true, out: SseEvent[] = [];
+    if (buildOutput) told = undefined;
+    else if (access && !access.allowed && told !== access.reason.code) {
+      told = access.reason.code;
+      out.push({ event: "build-output", data: { state: "unavailable", reason: access.reason } });
+    }
+    return out.concat(events.flatMap((e): SseEvent[] => {
       if (e.type !== "log") return [{ event: e.type, id: e.seq, data: e }];
-      const line = e.deploymentId === deployment.id ? readJournalLine(e) : undefined;
+      const line = e.deploymentId === deployment.id ? readJournalLine(e, { buildOutput }) : undefined;
       return line ? [{ event: "log", id: e.seq, data: { ...line, type: "log", deploymentId: deployment.id } }] : [];
-    });
+    }));
   });
 });

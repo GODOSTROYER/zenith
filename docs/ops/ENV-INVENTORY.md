@@ -5,7 +5,7 @@
 Every environment variable Zenith's code reads, which process reads it, whether production needs it, and whether it is a secret.
 The list is produced by a static scan (`scripts/ops/env-inventory.mjs`), and `tests/ops/env-inventory.test.ts` fails when code starts reading a variable that has no row here.
 
-**Scan result:** 682 names (310 read by a runtime process: web, worker, migrator, CLI, edge, backup job, Go runner; the rest are scripts/CI/acceptance tooling).
+**Scan result:** 688 names (316 read by a runtime process: web, worker, migrator, CLI, edge, backup job, Go runner; the rest are scripts/CI/acceptance tooling).
 
 ## Production minimum (read this first)
 
@@ -38,6 +38,10 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `NEXT_PUBLIC_SITE_URL` | yes (build arg) | `http://localhost:3400` | no | build, cli, scripts, web, worker | Public origin; installation.mjs requires https in production and derives ZENITH_AGENT_ORIGIN and ZENITH_OIDC_ISSUER from it. Files: `scripts/acceptance/default-stack/up.mjs`, `scripts/deploy/installation.mjs`, `src/app/page.tsx` +1 |
 | `NEXT_RUNTIME` | no† | — | no? | web | Files: `src/instrumentation.ts` |
 | `NODE_ENV` | yes | unset (images set `production`) | no | cli, lib (unreached), scripts, web, worker | `production` turns on the fail-closed checks: Temporal payload key required (src/lib/workflows/codec.ts), broker refuses an implicit/PGlite or in-memory platform store (src/lib/capabilities/platform.ts), worker refuses unauthenticated Temporal (workers/execution/startup.ts), secure cookies. Files: `scripts/acceptance/default-stack/j4-fixture-held.mjs`, `scripts/acceptance/packaged-worker.mjs`, `scripts/deploy/installation.mjs` +32 |
+| `ZENITH_BETA_AWS_CONTROL_ACCOUNT_ID` | no† | — | no? | cli, web, worker | Files: `src/lib/beta/aws-policy.ts`, `src/lib/managed-aws/config.ts` |
+| `ZENITH_BETA_AWS_MANAGED_ACCOUNT_ID` | no† | — | no? | cli, web, worker | Files: `src/lib/beta/aws-policy.ts`, `src/lib/managed-aws/config.ts` |
+| `ZENITH_BETA_AWS_MANAGED_TARGET_ID` | no† | — | no? | cli, web, worker | Files: `src/lib/beta/aws-policy.ts`, `src/lib/managed-aws/config.ts` |
+| `ZENITH_BETA_AWS_REGION` | no† | — | no? | cli, web, worker | Files: `src/lib/beta/aws-policy.ts`, `src/lib/managed-aws/config.ts` |
 | `ZENITH_BETA_PROFILE` | no† | — | no? | cli, scripts, web, worker | Files: `scripts/deploy/installation.mjs`, `src/lib/beta/profile.ts` |
 | `ZENITH_CLOUD_DISPATCH` | no† | — | no? | cli, scripts, web, worker | Files: `scripts/deploy/installation.mjs`, `src/lib/beta/profile.ts`, `src/lib/env.ts` |
 | `ZENITH_COMPUTE_CATALOG_PATH` | no† | — | no? | deploy tooling, web | Files: `deploy/compute-prices/refresh.sh`, `src/lib/compute-catalog/store.ts` |
@@ -166,11 +170,11 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 
 | Name | Required in prod | Default | Secret | Read by | Purpose / notes |
 |---|---|---|---|---|---|
-| `AWS_ACCESS_KEY_ID` | no (prefer IAM role) | unset | **yes** | cli, scripts, web, worker | Zenith's own AWS SDK default chain (KMS, STS, S3 backups); presence-only flag in src/lib/env.ts. Files: `scripts/acceptance/aws-iam-permissions.ts`, `scripts/acceptance/live/product/mix-03.ts`, `scripts/acceptance/live/product/retention-s3.ts` +3 |
+| `AWS_ACCESS_KEY_ID` | no (prefer IAM role) | unset | **yes** | cli, lib (unreached), scripts, web, worker | Zenith's own AWS SDK default chain (KMS, STS, S3 backups); presence-only flag in src/lib/env.ts. Files: `scripts/acceptance/aws-iam-permissions.ts`, `scripts/acceptance/live/product/mix-03.ts`, `scripts/acceptance/live/product/retention-s3.ts` +4 |
 | `AWS_DEFAULT_REGION` | no | unset | no | cli, scripts, web, worker | Fallback for AWS_REGION. Files: `scripts/hosted/backup-live-check.ts`, `src/lib/credentials/config.ts`, `src/lib/hosted/backup/targets.ts` +1 |
 | `AWS_REGION` | when KMS signers / S3 backups | unset | no | cli, scripts, web, worker | Region hint for KMS and backup S3 fallback. Files: `scripts/acceptance/live/product/retention-s3.ts`, `scripts/hosted/backup-live-check.ts`, `src/lib/credentials/config.ts` +2 |
-| `AWS_SECRET_ACCESS_KEY` | no (prefer IAM role) | unset | **yes** | scripts | As above. Files: `scripts/acceptance/live/product/mix-03.ts`, `scripts/acceptance/live/product/retention-s3.ts`, `scripts/acceptance/live/sdk.ts` +1 |
-| `AWS_SESSION_TOKEN` | no | unset | **yes** | scripts | As above. Files: `scripts/acceptance/aws-iam-permissions.ts`, `scripts/acceptance/live/product/mix-03.ts`, `scripts/acceptance/live/product/retention-s3.ts` +1 |
+| `AWS_SECRET_ACCESS_KEY` | no (prefer IAM role) | unset | **yes** | lib (unreached), scripts | As above. Files: `scripts/acceptance/live/product/mix-03.ts`, `scripts/acceptance/live/product/retention-s3.ts`, `scripts/acceptance/live/sdk.ts` +2 |
+| `AWS_SESSION_TOKEN` | no | unset | **yes** | lib (unreached), scripts | As above. Files: `scripts/acceptance/aws-iam-permissions.ts`, `scripts/acceptance/live/product/mix-03.ts`, `scripts/acceptance/live/product/retention-s3.ts` +2 |
 | `ZENITH_AWS_BROKER_PRINCIPAL_ARN` | no | unset | no | cli, web, worker | Zenith-side IAM role for AssumeRole connections. Files: `src/lib/credentials/config.ts` |
 | `ZENITH_AWS_CONNECTION_TEMPLATE_SHA256` | no | unset | no | cli, web, worker | Pins the template digest. Files: `src/lib/credentials/aws/template-check.ts` |
 | `ZENITH_AWS_CONNECTION_TEMPLATE_URL` | no | unset | no | cli, web, worker | Published CFN template URL for one-click connect. Files: `src/lib/credentials/config.ts` |
@@ -227,6 +231,8 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | Name | Required in prod | Default | Secret | Read by | Purpose / notes |
 |---|---|---|---|---|---|
 | `ZENITH_MANAGED_APP_DOMAIN` | when the managed provider is offered | unset | no | cli, web, worker | Base domain for managed app hostnames. Files: `src/lib/managed-serving/job.ts`, `src/lib/providers/zenith/substrate.ts` |
+| `ZENITH_MANAGED_AWS_ENABLED` | no† | — | no? | cli, web, worker | Files: `src/lib/managed-aws/config.ts` |
+| `ZENITH_MANAGED_AWS_TARGET` | no† | — | no? | cli, web, worker | Files: `src/lib/managed-aws/config.ts` |
 | `ZENITH_MANAGED_BUILDER_IMAGE` | for managed builds | unset | no | cli, web, worker | Digest-pinned builder image. Files: `src/lib/providers/zenith/managed-build-config.ts` |
 | `ZENITH_MANAGED_BUILD_NAMESPACE` | no | `zenith-build` | no | cli, web, worker | Build namespace. Files: `src/lib/providers/zenith/managed-build-config.ts` |
 | `ZENITH_MANAGED_BUILD_PUSH_SECRET` | no | unset | no (names a k8s Secret) | cli, web, worker | dockerconfigjson Secret name. Files: `src/lib/providers/zenith/managed-build-config.ts` |
@@ -606,12 +612,9 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `ZENITH_API_IMAGE` | n/a (tooling) | — | no? | scripts | Files: `scripts/deploy/installation.mjs` |
 | `ZENITH_API_PORT` | n/a (tooling) | — | no? | scripts | Files: `scripts/deploy/installation.mjs` |
 | `ZENITH_BACKUP_ALLOW_UNENCRYPTED` | n/a (tooling) | — | no? | lib (unreached) | Files: `src/lib/ops/recovery/encryption.ts` |
-| `ZENITH_BETA_AWS_CONTROL_ACCOUNT_ID` | n/a (tooling) | — | no? | lib (unreached) | Files: `src/lib/beta/aws-policy.ts` |
-| `ZENITH_BETA_AWS_MANAGED_ACCOUNT_ID` | n/a (tooling) | — | no? | lib (unreached) | Files: `src/lib/beta/aws-policy.ts` |
-| `ZENITH_BETA_AWS_MANAGED_TARGET_ID` | n/a (tooling) | — | no? | lib (unreached) | Files: `src/lib/beta/aws-policy.ts` |
-| `ZENITH_BETA_AWS_REGION` | n/a (tooling) | — | no? | lib (unreached) | Files: `src/lib/beta/aws-policy.ts` |
 | `ZENITH_BROWSER_EXECUTABLE` | n/a (tooling) | — | no? | scripts | Files: `scripts/agent-browser.ts`, `scripts/theme-browser.ts` |
 | `ZENITH_BUILD_ID` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/zenith-managed/build/builder.go` |
+| `ZENITH_BUILD_JOB` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/managed-aws/builder/main.go` |
 | `ZENITH_CANONICAL_CLEANUP_OUTCOME` | n/a (tooling) | — | no? | scripts | Files: `scripts/ci/run-guest-file-write-gate.mjs` |
 | `ZENITH_CILIUM_CHART_ARCHIVE` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/zenith-managed/runtime/kind-up.sh` |
 | `ZENITH_CILIUM_CHART_SHA256` | n/a (tooling) | — | no? | deploy tooling, scripts | Files: `deploy/zenith-managed/runtime/kind-up.sh`, `scripts/isolation/kind-cilium-up.sh` |
@@ -801,6 +804,9 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `ZENITH_PRICE_SOURCES` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/compute-prices/refresh.sh` |
 | `ZENITH_PRICE_WORKSPACE_ID` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/compute-prices/refresh.sh` |
 | `ZENITH_PRIVATE_DIR` | n/a (tooling) | — | **yes?** | scripts | Files: `scripts/deploy/installation.mjs`, `scripts/ops/rolling-upgrade.mjs` |
+| `ZENITH_PROXY_HOSTS` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/managed-aws/proxy/main.go` |
+| `ZENITH_PROXY_LISTEN` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/managed-aws/proxy/main.go` |
+| `ZENITH_PROXY_RESOLVERS` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/managed-aws/proxy/main.go` |
 | `ZENITH_QA_ARTIFACTS` | n/a (tooling) | — | no? | scripts | Files: `scripts/zenith-landing-qa.mjs` |
 | `ZENITH_QA_FRESH` | n/a (tooling) | — | no? | scripts | Files: `scripts/zenith-landing-qa.mjs` |
 | `ZENITH_QA_ONLY` | n/a (tooling) | — | no? | scripts | Files: `scripts/zenith-landing-qa.mjs` |

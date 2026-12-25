@@ -31,6 +31,8 @@ const { PlatformBrokerStore } = await import("@/lib/capabilities/platform-store"
 const { productRoleResolver, productScopeResolver } = await import("@/lib/capabilities/product-adapters");
 const { CredentialGrantSigner } = await import("@/lib/capabilities/credential-signer");
 const { loadPolicyEngine } = await import("@/lib/policy");
+const { recordAwsCheck } = await import("@/lib/connections/aws-checks");
+const { AWS_TRUST_CHECK_VERSION } = await import("@/lib/credentials/aws/trust-refusal");
 const { generateSigningJwk, serializePrivateJwk, resetSignerCache } = await import("@/lib/credentials/signing");
 const { composeExecutionActivities } = await import("@/lib/platform/execution");
 const { createExecutionBroker } = await import("@/lib/platform/broker");
@@ -46,6 +48,8 @@ const { LeaseLostError } = await import("@/lib/execution/errors");
 const { createWorld,createSqlPlanArtifactFixture } = await import("../execution/fakes/world");
 const { webDbManifest, migratingManifest, makePlan, change, connectionConfig, WS, PROJECT, ENV, REVISION, DEPLOYMENT, PRODUCT_CONNECTION, PLATFORM_CONNECTION } = await import("../execution/fakes/fixtures");
 const { mockAwsCloud, SESSION_CANARY } = await import("./aws-cloud");
+const { createReleasePorts } = await import("@/lib/platform/release");
+const { LocalHttps, TestAuthority } = await import("../release-safety/aws/tls-server");
 
 const author = { type: "user" as const, id: "local", name: "Requester" };
 const requester = { kind: "user" as const, id: "local", name: "Requester" };
@@ -55,6 +59,8 @@ let db: Awaited<ReturnType<typeof openPlatformDb>>;
 let server: Awaited<ReturnType<typeof startTestServer>>["server"];
 let skipReason: string | undefined;
 let bundle: string, planDir: string;
+// The hostname's HTTPS endpoint: a real local TLS server standing in for the load balancer.
+let authority: InstanceType<typeof TestAuthority>, endpoint: Awaited<ReturnType<typeof LocalHttps.start>>, endpointSerial: string;
 let cloud: ReturnType<typeof mockAwsCloud>;
 let tofu: World["tofu"];
 let custodyWorld:World;
@@ -109,6 +115,9 @@ beforeAll(async () => {
   planDir = await mkdtemp(path.join(os.tmpdir(), "zenith-compose-plan-"));
   vi.stubEnv("ZENITH_CONTROL_SIGNING_JWK", serializePrivateJwk(await generateSigningJwk("EdDSA")));
   resetSignerCache();
+  authority = new TestAuthority();
+  const issued = authority.issue("app.atlas.zenith.test");
+  endpoint = await LocalHttps.start(issued); endpointSerial = issued.serial;
 }, 180_000);
 beforeEach(async () => {
   db = await openPlatformDb({ kind: "pglite" });
@@ -126,25 +135,28 @@ beforeEach(async () => {
   await repos.connections.create(db, { id: PLATFORM_CONNECTION, workspaceId: WS, legacyConnectionId: PRODUCT_CONNECTION, createdBy: "local", config: { ...connectionConfig, mode: "aws_assume_role", externalId: "zenith-contract-external-id" } });
   await repos.connections.recordVerification(db, { workspaceId: WS, id: PLATFORM_CONNECTION, ok: true, detail: "Contract fixture; no cloud identity was checked." });
   const nativeConnection = (await repos.connections.get(db, WS, PLATFORM_CONNECTION))!;
+  // Deploy sessions need the stored proof that the roles refuse other connections; a real verification records it.
+  await recordAwsCheck(db, { workspaceId: WS, connectionId: PLATFORM_CONNECTION, config: nativeConnection.config, kind: "trust", outcome: "passed", checkVersion: AWS_TRUST_CHECK_VERSION });
   expect(nativeConnection.legacyConnectionId).toBe(PRODUCT_CONNECTION);
   q.connection(PRODUCT_CONNECTION)!.platformConnectionId = nativeConnection.id; save();
   await seedOwningProductProjection();
   broker = createBroker({ store: new PlatformBrokerStore(db), scopes: productScopeResolver(), roles: productRoleResolver(), signer: new CredentialGrantSigner(), clock: { now: () => new Date() }, policy: () => loadPolicyEngine() });
   const product = await createProductPort().loadContext({ workspaceId: WS, environmentId: ENV, revisionId: REVISION, deploymentId: DEPLOYMENT });
   const desired = buildDesiredState(product); expect(desired.problems).toEqual([]); expect(desired.graph).toBeDefined();
-  cloud = mockAwsCloud(desired.graph!, WS, ENV, image);
+  cloud = mockAwsCloud(desired.graph!, WS, ENV, image, endpointSerial);
   custodyWorld=createWorld();tofu=custodyWorld.tofu; tofu.planFactory = () => reviewedPlan;
   activities = composed();
 }, 60_000);
 afterEach(async () => { cloud?.restore(); custodyWorld?.dispose(); await db?.close(); });
-afterAll(async () => { await server?.env.teardown(); vi.unstubAllEnvs(); resetSignerCache(); });
+afterAll(async () => { await endpoint?.stop(); authority?.dispose(); await server?.env.teardown(); vi.unstubAllEnvs(); resetSignerCache(); });
 function composed(temporal = true, overrides: { migrations?: MigrationsPort } = {}) {
   const prober = createSafeProber({ resolve: async () => [{ address: "8.8.8.8", family: 4 }], transport: async (req) => {
     expect(req.host).toBe("app.atlas.zenith.test"); expect(req.path).toBe("/healthz");
     return { status: 200, latencyMs: 5, bytes: 2, truncated: false, bodyDigest: "0".repeat(64), tlsExpiresAt: new Date(Date.now() + 365 * 86400_000).toISOString() };
   } });
+  const { workloads } = createReleasePorts({ db, aws: { timing: { settleAttempts: 1 }, https: { ca: authority.ca, port: endpoint.port, resolve: async () => [{ address: "127.0.0.1", family: 4 }], isAllowedAddress: (a) => a === "127.0.0.1" } } });
   const executionBroker=createExecutionBroker(db,async()=>broker);
-  return composeExecutionActivities({ db, workerIdentity: "compose-contract", planDir, secretKey: "1".repeat(64), ports: { tofu, planArtifacts:createSqlPlanArtifactFixture(custodyWorld,db,executionBroker), prober, broker: executionBroker, heartbeat: temporal ? (d) => Context.current().heartbeat(d) : () => undefined, activitySignal: temporal ? () => Context.current().cancellationSignal : () => undefined, ...overrides } });
+  return composeExecutionActivities({ db, workerIdentity: "compose-contract", planDir, secretKey: "1".repeat(64), ports: { tofu, planArtifacts:createSqlPlanArtifactFixture(custodyWorld,db,executionBroker), prober, workloads, broker: executionBroker, heartbeat: temporal ? (d) => Context.current().heartbeat(d) : () => undefined, activitySignal: temporal ? () => Context.current().cancellationSignal : () => undefined, ...overrides } });
 }
 
 // Same approval and rollout as the rollout test, but on a revision that declares a release migration. The one-off
@@ -496,7 +508,8 @@ describe("composed activities against local stores (no Temporal fallback)", () =
       expect((await step("migrate", () => activities.runMigrations({ operationId, lease }))).ran).toBe(false);
       const verified = await step("verify_infrastructure", () => activities.verifyInfrastructure({ operationId }));
       expect(verified).toMatchObject({ status: "passed", failed: 0 });
-      expect(await step("verify_application", () => activities.verifyApplication({ operationId }))).toMatchObject({ status: "passed", failed: 0 });
+      expect(await step("verify_application", () => activities.verifyApplication({ operationId }))).toMatchObject({ status: "passed", failed: 0, url: "https://app.atlas.zenith.test/" });
+      expect(q.deployment(DEPLOYMENT)?.outputs).toEqual([expect.objectContaining({ kind: "url", value: "https://app.atlas.zenith.test/" })]);
       await step("observe", () => activities.observeEnvironment({ operationId }));
       await step("finalize", () => activities.markOperation({ operationId, status: "succeeded" }));
       await step("release", () => activities.releaseLease({ lease }));

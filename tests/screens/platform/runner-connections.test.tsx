@@ -29,17 +29,29 @@ describe("runner connection administration", () => {
     expect(button(host, "Rotate access").disabled).toBe(true);
     expect(button(host, "Revoke").disabled).toBe(false);
     expect(text(host).match(/Coming soon/g)).toHaveLength(1);
-    const choices = Array.from(host.querySelectorAll<HTMLButtonElement>('[aria-label="Unavailable in the AWS private beta"] button'));
+    const choices = Array.from(host.querySelectorAll<HTMLButtonElement>('[aria-label="Not available yet"] button'));
     expect(choices.length).toBe(5);
     expect(choices.every(choice => choice.disabled)).toBe(true);
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
 
-  it.each(RUNNER_CONNECTION_PROVIDERS)("creates %s with the shared schema only after human Save", async provider => {
+  it("shows the other clouds disabled under the same single label outside the beta, and keeps their connections manageable", () => {
+    const host = mount(<ConnectionAdmin workspaceId="ws" viewerRole="admin" initial={[runnerView("azure", { label: "Previously registered" })]} />);
+    expect(text(host).match(/Coming soon/g)).toHaveLength(1);
+    const upcoming = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Not available yet"] button')];
+    expect(upcoming.map(text)).toEqual(["Google Cloud", "Azure", "Oracle Cloud"]);
+    expect(upcoming.every(choice => choice.disabled)).toBe(true);
+    const offered = [...host.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Provider"] button')];
+    expect(offered.map(text)).toEqual(["AWS", "Kubernetes", "Zenith managed"]);
+    expect(offered[0].getAttribute("aria-pressed")).toBe("true");
+    for (const action of ["Verify", "Rotate access", "Revoke"]) expect(button(host, action).disabled).toBe(false);
+  });
+
+  // Google Cloud, Azure and Oracle are not offered here; their creation contract is tested at the service and schema level.
+  it.each(["aws", "kubernetes"] as const)("creates %s with the shared schema only after human Save", async provider => {
     const host = mount(<ConnectionAdmin workspaceId="ws-a" viewerRole="admin" initial={[]} />);
     click(button(host, names[provider]));
     expect(button(host, names[provider]).getAttribute("aria-pressed")).toBe("true");
-    if (provider === "gcp" || provider === "azure") click(input(host, "Customer runner"));
     const expected = runnerInput(provider);
     for (const [key, value] of Object.entries(expected)) if (labels[key]) type(input(host, labels[key]), ` ${Array.isArray(value) ? value.join(", ") : value} `);
     const select = host.querySelector("select")!;
@@ -56,7 +68,7 @@ describe("runner connection administration", () => {
 
   it("keeps Zenith managed creation independent of the previous runner mode", async () => {
     const host = mount(<ConnectionAdmin workspaceId="ws-a" viewerRole="admin" initial={[]} />);
-    click(input(host, "Customer runner"));
+    expect(host.textContent).toContain("Registered runner id");
     click(button(host, "Zenith managed"));
     expect(button(host, "Zenith managed").getAttribute("aria-pressed")).toBe("true");
     expect(host.textContent).toContain("Zenith managed needs no cloud account");

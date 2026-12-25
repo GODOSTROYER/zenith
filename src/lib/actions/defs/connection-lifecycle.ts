@@ -159,7 +159,7 @@ defineAction<ConnectionRef>({
     const view = await describeConnection(ctx, input.connectionId);
     const blocked = providerOperationBlock(view.provider) ?? (view.status === "revoked" ? "This connection is revoked. Revocation is terminal; create a new connection." : undefined);
     return basePlan(`Verify ${view.label} (${view.provider}).`, [
-      ...(view.mode === "runner" ? ["Checks runner registration, heartbeat, protocol, advertised job kind and credential custody.", "A readiness pass does not prove cloud identity, connectivity or permissions."] : ["Read-only identity check with short-lived credentials; nothing in your cloud changes.", "A pass proves the observe identity only. Deploy permissions are never claimed."]),
+      ...(view.mode === "runner" ? ["Checks runner registration, heartbeat, protocol, advertised job kind and credential custody.", "A readiness pass does not prove cloud identity, connectivity or permissions."] : view.provider === "aws" ? ["Assumes the observe and deploy roles with short-lived credentials; nothing in your account changes.", "Both roles must also refuse requests that carry another connection's identity."] : ["Read-only identity check with short-lived credentials; nothing in your cloud changes.", "A pass proves the observe identity only. Deploy permissions are never claimed."]),
       `Currently ${view.status}${view.verifiedAt ? `, last verified ${view.verifiedAt}` : ""}.`,
     ], { risk: "low", ...(blocked ? { blocked } : {}) });
   },

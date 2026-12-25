@@ -456,7 +456,7 @@ it("keeps intake public while requiring operator authorization for administratio
   auth.operator = true;
   const owner = await AdminPage();
   expect(owner.type).not.toBe(AdminEntry);
-  expect(owner.props.children.map((child: { props: { operatorId?: string } }) => child.props.operatorId)).toEqual([undefined, "member"]);
+  expect(owner.props.children.map((child: { props: { operatorId?: string } }) => child.props.operatorId)).toEqual([undefined, undefined, "member"]);
   await expect(WaitlistAdminPage()).rejects.toThrow("redirect:/admin#waitlist");
 });
 

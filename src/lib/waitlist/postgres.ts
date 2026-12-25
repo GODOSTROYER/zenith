@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ApiError } from "@/lib/server/errors";
-import type { WaitlistAdmissionHistory, WaitlistAdmissionPreview, WaitlistAdmissionResult, WaitlistEntry, WaitlistPage, WaitlistRepository, WaitlistSettings } from "./types";
-import { waitlistHistoryDetailSchema, waitlistHistorySchema, waitlistListSchema, waitlistPreviewIdSchema, waitlistPreviewSchema, waitlistSubmissionSchema } from "./validation";
+import type { WaitlistAccessChange, WaitlistAccessEvent, WaitlistAdmissionHistory, WaitlistAdmissionPreview, WaitlistAdmissionResult, WaitlistEntry, WaitlistPage, WaitlistRepository, WaitlistSettings } from "./types";
+import { waitlistHistoryDetailSchema, waitlistHistorySchema, waitlistEmailSchema, waitlistListSchema, waitlistPreviewIdSchema, waitlistPreviewSchema, waitlistSubmissionSchema } from "./validation";
 import { WaitlistPreviewExpiredError } from "./errors";
 
 type EntryRow = {
@@ -145,6 +145,21 @@ export function postgresWaitlistRepository(): WaitlistRepository {
         entries: result.entries.map(entry),
         nextOffset: result.nextOffset,
       };
+    },
+
+    async setAccess(action, email, actorId, requestId) {
+      const target = waitlistEmailSchema.safeParse(email);
+      if (!target.success || !actorId.trim() || actorId.length > 200 || !requestId.trim() || requestId.length > 128)
+        throw new ApiError("Invalid waitlist access request.", 400);
+      const result = await rpc<WaitlistAccessChange>("zenith_waitlist_set_access", {
+        p_action: action, p_email: target.data, p_actor_id: actorId, p_request_id: requestId,
+      });
+      return { ...result, createdAt: new Date(result.createdAt).toISOString() };
+    },
+
+    async accessEvents(options) {
+      const rows = await rpc<WaitlistAccessEvent[]>("zenith_waitlist_access_events", { p_limit: options.limit });
+      return rows.map((row) => ({ ...row, createdAt: new Date(row.createdAt).toISOString() }));
     },
 
     async admitted(email) {

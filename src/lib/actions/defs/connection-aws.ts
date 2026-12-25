@@ -2,8 +2,9 @@
  * Keyless AWS connections: identifiers only, strict inputs, workspace-scoped
  * platform lookups. Creating trust is a customer bootstrap step; creation
  * performs no STS call and leaves both records unverified. Verification assumes
- * the observe role and the deploy role (when the connection has one) and checks
- * the caller identity of each; it does not prove worker health.
+ * the observe role and the deploy role (when the connection has one), checks the
+ * caller identity of each and requires both to refuse other connections; it does
+ * not prove worker health.
  */
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -16,6 +17,7 @@ import { isAccountId, isExternalId, parseRoleArn } from "@/lib/credentials/aws/a
 import { loadCredentialsConfig } from "@/lib/credentials/config";
 import { workloadSubject } from "@/lib/credentials/oidc/issuer";
 import { bridgeDeps } from "@/lib/bridge/deps";
+import { deployBlocker, recordAwsVerification, verifyAwsRoles } from "@/lib/connections/aws-verify";
 import { findSecret } from "@/lib/capabilities/secret-guard";
 import { isAwsStateKmsArn, isBootstrapNameSuffix, isSupportedAwsConnectionRegion } from "@/lib/credentials/aws/naming";
 import { AwsLimitError, assertAwsBootstrapLimits } from "@/lib/credentials/aws/limits";
@@ -135,7 +137,7 @@ function creationPlan(ctx: ActionContext, input: Input): ActionPlan {
       ] : [
         "Zenith generates a random ExternalId (not a secret) at creation and returns it for the template, together with ZenithPrincipalArn, the Zenith role allowed to assume your roles. Never supply an access key.",
       ]),
-      "No live verification runs at creation. The records stay connecting / pending_verification until connection.verifyAws passes an identity check for both the observe and the deploy role.",
+      "No live verification runs at creation. The records stay connecting / pending_verification until connection.verifyAws passes: both roles must work for this connection and refuse every other.",
     ], costDeltaUsd: 0, risk: "medium", warnings: [], requiresApproval: false, blocked,
   };
 }
@@ -188,7 +190,7 @@ defineAction<z.infer<typeof Ref>>({
   id: "connection.verifyAws", title: "Verify AWS connection", category: "connection", risk: "low", requiredRole: "editor", mutates: true, input: Ref,
   plan(ctx, input) {
     const conn = requireConnection(ctx, input.connectionId);
-    return { summary: `Verify ${conn.label} using its observe role.`, details: ["Assumes the observe role and the deploy role with short-lived credentials and calls STS GetCallerIdentity for each, requiring the configured account. No infrastructure is changed; this does not verify what the deploy role is permitted to do."], costDeltaUsd: 0, risk: "low", warnings: [], requiresApproval: false, blocked: conn.provider !== "aws" || !conn.platformConnectionId ? "Use connection.createAws to create a platform-linked AWS connection first." : undefined };
+    return { summary: `Verify ${conn.label}.`, details: ["Assumes the observe and deploy roles with short-lived credentials and checks that each is in the configured account.", "Sends requests that carry a different identity and requires the roles to refuse them. If one is accepted, the connection is not healthy and cannot deploy until its trust policy is fixed.", "Reads the deploy role's policies and compares them with what a deploy needs.", "Changes nothing in your account."], costDeltaUsd: 0, risk: "low", warnings: [], requiresApproval: false, blocked: conn.provider !== "aws" || !conn.platformConnectionId ? "Use connection.createAws to create a platform-linked AWS connection first." : undefined };
   },
   async execute(ctx, input) {
     const conn = requireConnection(ctx, input.connectionId);
@@ -201,19 +203,24 @@ defineAction<z.infer<typeof Ref>>({
       const platform = await resolve(conn.platformConnectionId);
       if (!platform || platform.status === "revoked" || platform.config.provider !== "aws") return { ok: false, summary: "Verification refused.", error: "A usable platform AWS connection was not found. Create a new connection." };
       const broker = await deps.credentialBroker(resolve);
-      // The deploy role is part of a healthy connection. A connection with no deploy role (observe-only) skips that step.
-      const observe = await broker.verifyConnection(conn.platformConnectionId, { workspaceId: ctx.workspaceId, role: "observe" });
-      const wantsDeploy = typeof platform.config.deployRoleArn === "string" && platform.config.deployRoleArn !== "";
-      const deploy = observe.ok && wantsDeploy ? await broker.verifyConnection(conn.platformConnectionId, { workspaceId: ctx.workspaceId, role: "deploy" }) : undefined;
-      const result = !observe.ok ? { ok: false, detail: `Observe role: ${observe.detail}` }
-        : deploy && !deploy.ok ? { ok: false, detail: `Deploy role: ${deploy.detail}` }
-        : { ok: true, detail: deploy ? `${observe.detail} ${deploy.detail}` : observe.detail };
-      const recorded = await repos.connections.recordVerification(sql, { workspaceId: ctx.workspaceId, id: conn.platformConnectionId, ok: result.ok, detail: result.detail });
+      const target = { workspaceId: ctx.workspaceId, id: conn.platformConnectionId, config: platform.config };
+      const result = await verifyAwsRoles(broker, target);
+      const recorded = await sql.tx(async (tx) => {
+        const row = await repos.connections.recordVerification(tx, { workspaceId: ctx.workspaceId, id: target.id, ok: result.ok, detail: result.detail });
+        if (row) await recordAwsVerification(tx, target, result);
+        return row;
+      });
       if (!recorded) return { ok: false, summary: "Verification was not saved.", error: "The platform connection was revoked during verification; create a new connection." };
-      conn.status = result.ok ? "healthy" : "disconnected";
+      // Usable and exclusive, but not able to deploy: readable, not healthy.
+      const blocked = deployBlocker(result);
+      conn.status = !result.ok ? "disconnected" : blocked ? "degraded" : "healthy";
       conn.lastCheckedAt = new Date().toISOString();
       save();
-      return { ok: result.ok, summary: result.ok ? (deploy ? "Observe and deploy role identities verified." : "Observe-role identity verified; this connection has no deploy role.") : "AWS verification failed.", error: result.ok ? undefined : result.detail, data: { connectionId: conn.id, status: conn.status, platformStatus: recorded.status, detail: result.detail } };
+      const summary = !result.ok ? "AWS verification failed."
+        : blocked ? "Connected, but this connection cannot deploy yet."
+        : result.roles.includes("deploy") ? "Verified: both roles work for this connection, refuse others, and the deploy role has the permissions a deploy needs."
+        : "Observe role verified: it works for this connection and refuses others. This connection has no deploy role.";
+      return { ok: result.ok && !blocked, summary, error: result.ok ? blocked : result.detail, data: { connectionId: conn.id, status: conn.status, platformStatus: recorded.status, detail: blocked ?? result.detail, canDeploy: result.ok && !blocked && result.roles.includes("deploy") } };
     } catch {
       return { ok: false, summary: "AWS verification could not be completed.", error: "Restore the platform store and credential broker, then run connection.verifyAws again." };
     }

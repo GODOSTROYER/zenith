@@ -248,10 +248,11 @@ describe("verifyApplication", () => {
     expect(routeTargets(graph)).toEqual([{ host: "app.atlas.zenith.test", path: "/healthz", tls: true }]);
   });
 
-  it("probes each https route host through the prober and records a probe evidence row and the verified URL output", async () => {
+  it("probes each https route host through the prober and records reachability evidence, but publishes no URL: an answer does not say which revision gave it", async () => {
     const w = world();
     const result = await w.activities.verifyApplication({ operationId: OP });
-    expect(result).toMatchObject({ status: "passed", checks: 1, failed: 0, url: "https://app.atlas.zenith.test" });
+    expect(result).toMatchObject({ status: "passed", checks: 1, failed: 0 });
+    expect(result).not.toHaveProperty("url");
     expect(result.evidenceId).toBeTruthy();
 
     expect(w.prober.calls).toHaveLength(1);
@@ -261,11 +262,11 @@ describe("verifyApplication", () => {
     const [row] = w.evidence.ofKind("http_probe");
     expect(row.summary).toMatchObject({ checks: 1, failed: 0, unknown: 0 });
     expect((row.summary.hosts as { status: number; latencyMs: number; tlsExpiresAt: string; bodyDigest: string }[])[0]).toMatchObject({ status: 200, latencyMs: 12, tlsExpiresAt: "2027-01-01T00:00:00.000Z", bodyDigest: "e".repeat(64) });
-    expect(w.product.outputs).toEqual([{ key: "url:app.atlas.zenith.test", label: "app.atlas.zenith.test", value: "https://app.atlas.zenith.test/", kind: "url", targetId: "dns_record/app.atlas.zenith.test", simulated: false }]);
+    expect(w.product.outputs).toEqual([{ key: "url:app.atlas.zenith.test", label: "Reported HTTPS address (revision unverified): app.atlas.zenith.test", value: "https://app.atlas.zenith.test/", kind: "text", targetId: "dns_record/app.atlas.zenith.test", simulated: false }]);
   });
 
-  it.each([200, 302])("keeps beta HTTPS %d reachability out of the workflow URL and linkable outputs", async status => {
-    vi.stubEnv("ZENITH_BETA_PROFILE", "aws-private");
+  it.each([[200, "aws-private"], [302, "aws-private"], [200, ""], [302, ""]] as const)("keeps HTTPS %d reachability out of the workflow URL and linkable outputs (profile %j)", async (status, profile) => {
+    vi.stubEnv("ZENITH_BETA_PROFILE", profile);
     const w = world();
     w.prober.responses.set("app.atlas.zenith.test", { host: "app.atlas.zenith.test", path: "/healthz", outcome: "responded", status });
     const result = await w.activities.verifyApplication({ operationId: OP });
@@ -332,31 +333,69 @@ describe("verifyApplication", () => {
     expect(w.prober.calls).toHaveLength(1);
   });
 
-  it("does not probe a route that has TLS off (an https-only prober cannot), and lists it as skipped rather than passed", async () => {
+  it("never passes a web service on zero HTTPS checks: a route with TLS off is listed as skipped and the step is unknown", async () => {
     const w = world();
     const m = webDbManifest();
     m.routes[0].tls = false;
     w.product.setManifest(m);
     const result = await w.activities.verifyApplication({ operationId: OP });
-    expect(result).toEqual({ status: "passed", checks: 0, failed: 0 });
+    expect(result).toMatchObject({ status: "unknown", checks: 0, failed: 0 });
+    expect(result).not.toHaveProperty("url");
     expect(w.prober.calls).toHaveLength(0);
+    expect(w.product.outputs).toHaveLength(0);
+    expect(w.evidence.ofKind("http_probe")[0].summary).toMatchObject({
+      scope: "no-https-route", checks: 0, skipped: [{ host: "app.atlas.zenith.test", reason: "tls_off" }],
+      unverifiedServices: [{ address: "container_service/web", reason: "no_https_route" }],
+    });
   });
 
-  it("has nothing to probe — and so passes with zero checks — when there is no public route", async () => {
+  it("is unknown for a web service with no public route at all, and says which service was not verified", async () => {
     const w = world();
     const m = webDbManifest();
     m.routes = [];
     m.bindings = m.bindings.filter((b) => b.capability !== "http");
     w.product.setManifest(m);
-    expect(await w.activities.verifyApplication({ operationId: OP })).toEqual({ status: "passed", checks: 0, failed: 0 });
+    expect(await w.activities.verifyApplication({ operationId: OP })).toMatchObject({ status: "unknown", checks: 0, failed: 0 });
+    expect(w.evidence.ofKind("http_probe")[0].summary).toMatchObject({ unverifiedServices: [{ address: "container_service/web", reason: "no_public_route" }] });
   });
 
-  it("does not probe a host that is not a dns record of the graph (managed DNS off)", async () => {
+  it("passes with zero checks only when nothing serves HTTP (workers)", async () => {
+    const w = world();
+    const m = webDbManifest();
+    m.routes = [];
+    m.bindings = m.bindings.filter((b) => b.capability !== "http");
+    (m.services[0] as { kind: string }).kind = "worker";
+    w.product.setManifest(m);
+    expect(await w.activities.verifyApplication({ operationId: OP })).toEqual({ status: "passed", checks: 0, failed: 0 });
+    expect(w.evidence.ofKind("http_probe")).toHaveLength(0);
+  });
+
+  it("does not let one verified host stand in for another public service that has none", async () => {
+    const w = world();
+    const m = webDbManifest();
+    m.services.push({ ...m.services[0], id: "svc-api", name: "api" });
+    m.routes.push({ id: "rt-api", host: "api.atlas.zenith.test", pathPrefix: "/", tls: false, managedDns: true });
+    m.bindings.push({ id: "b-api", from: "rt-api", to: "svc-api", capability: "http" });
+    w.product.setManifest(m);
+    expect(await w.activities.verifyApplication({ operationId: OP })).toMatchObject({ status: "unknown", checks: 1, failed: 0 });
+    expect(w.evidence.ofKind("http_probe")[0].summary).toMatchObject({ unverifiedServices: [{ address: "container_service/api", reason: "no_https_route" }] });
+  });
+
+  it("records an internal web service beside a public one as unverified without failing the public one", async () => {
+    const w = world();
+    const m = webDbManifest();
+    m.services.push({ ...m.services[0], id: "svc-api", name: "api" });
+    w.product.setManifest(m);
+    expect(await w.activities.verifyApplication({ operationId: OP })).toMatchObject({ status: "passed", checks: 1 });
+    expect(w.evidence.ofKind("http_probe")[0].summary).toMatchObject({ unverifiedServices: [{ address: "container_service/api", reason: "no_public_route" }] });
+  });
+
+  it("does not probe a host that is not a dns record of the graph (managed DNS off), and does not pass it either", async () => {
     const w = world();
     const m = webDbManifest();
     m.routes[0].managedDns = false;
     w.product.setManifest(m);
-    await w.activities.verifyApplication({ operationId: OP });
+    expect((await w.activities.verifyApplication({ operationId: OP })).status).toBe("unknown");
     expect(w.prober.calls).toHaveLength(0);
   });
 

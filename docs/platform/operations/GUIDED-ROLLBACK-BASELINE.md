@@ -1,41 +1,85 @@
-# Guided AWS: prior release evidence
+# Guided AWS: release evidence and rollback
 
-Written against branch `review/zenith-dashboard-stubs`, guide input at `821f5873a07ecdc36fe4aaa06065d52058af3367`. Source documentation only; deployment and recovery acceptance remain separately recorded.
+Written against branch `claude/beta-evidence`, guide input at `2c16e5c27d117888236ab627e6daa439f2a22c84`. Source documentation only; deployment and recovery acceptance remain separately recorded.
 
-The detailed release view can show **previous release evidence**. This is a
-read-only match across the product and platform ledgers, not a rollback action
-or a claim that a site is currently serving.
+What Zenith records about a release, what it needs before it calls a revision live, and when it goes back to an earlier
+one. Everything here is proven with mocked AWS clients and a local TLS server. No live AWS run has been made; the last
+section lists what only that can show.
 
-For the single managed web service lane, the reader checks the same workspace,
-project, environment and exact successful prior deployment, resolved through
-its recorded previous revision. It requires the matching successful platform
-operation, immutable revision hash, reviewed plan semantics, successful apply
-receipt with that configuration digest, and a digest-pinned service image with
-provider readback. A reviewed plan without a successful apply does not count;
-a completed rollout without matching serving-image readback does not count.
-The card exposes only revision number and digest facts. It does not reveal
-image registry credentials, use provider sessions, or touch AWS.
+## When a URL is published
 
-Historical records lack a previous *deployment* pointer. Two successful runs
-of the same prior revision are ambiguous: report the hold, never pick a digest
-by comparing tags, timestamps alone, or per-service “latest.” A future
-transactional admission/settlement path must persist the exact predecessor.
+An answer over HTTPS does not say which revision gave it, so it never publishes a URL. After a release, each hostname is
+tied to the approved image digest:
 
-This is historical infrastructure configuration and image evidence, not a
-snapshot of the complete running task definition or data. Before a gated
-rollback, persist and re-read the previous workload's exact effective
-configuration and versioned secret references, prove that the registry can
-still supply the pinned artifact, recheck authority, migration compatibility,
-current environment fence and current service state. Use a new reviewed
-operation and independently verify readback afterwards. Do not move the
-environment pointer or restore/delete data from this read.
+1. The Route 53 record is an alias of this environment's load balancer.
+2. The load balancer is active and has one HTTPS listener on 443 with issued certificates.
+3. The first listener rule that can match the hostname and path forwards to one target group.
+4. The ECS service has one completed deployment, and all its running tasks report the approved digest.
+5. The service registers this container in that target group. At least one target is healthy, and every target that is
+   not draining is one of those tasks.
+6. An independent HTTPS request reaches an address of that load balancer, gets a certificate attached to that listener,
+   and gets a success or a redirect that stays on the same hostname.
 
-A successful apply, a DNS route, or the current probe's generic HTTP response
-does not establish which revision answered the public HTTPS request. New
-private-beta application probes keep the intended deployment/revision in a
-reachability-only receipt and write their URL as diagnostic text, not as an
-openable deployment output. Keep the
-website CTA withheld until a trusted serving observation independently binds
-the workspace, environment, operation, deployment, route and actual served
-revision to the exact requested HTTPS endpoint. The control-plane canary
-receipt is not tenant application evidence.
+The chain is read before and after the request and must be the same both times. The exact claim, with what it does not
+prove, is stored with the evidence (`PROOF_STATEMENT` in `src/lib/release-safety/serving.ts`).
+
+| Result | Step | URL |
+| --- | --- | --- |
+| Every link holds | passed | published |
+| A link says something else is served, or the hostname answers wrongly | failed | none |
+| A link could not be read, or changed during the check | unknown | none |
+| The provider has no way to establish it | reachability result only | none |
+
+A configured known response is extra evidence: a different one withdraws the proof, a matching one never supplies it.
+
+## What is recorded when a release is verified
+
+`readback.effective` on the release run holds the task definition ARN, a digest of its configuration, the container and
+ports, environment variable names, each secret reference with the exact version the tasks started with, and the
+hostnames. It holds no secret value and no plain environment value. A secret version is recorded only when the secret
+has not changed since the oldest running task started; otherwise the record says so and a rollback to it is refused.
+
+## The rollback decision
+
+`decideRollback` (`src/lib/release-safety/rollback-decision.ts`) runs before the first rollout change and returns either
+the exact target or one reason that contains no secret. It refuses when:
+
+- the release has no verified readback, no recorded configuration, or its hostname was never proven;
+- a migration that the older code may not understand has run since;
+- a secret is missing or scheduled for deletion, or the recorded version is unknown, revoked or retired;
+- the image or the task definition is missing, or the configuration no longer matches its record;
+- the load balancer now needs a container or port that release does not have, or the hostnames changed;
+- any of this could not be read.
+
+A newer secret version is never used in place of the recorded one. The restore registers a copy of the recorded task
+definition with every secret pinned to its version, and the rollout does not write current secret values. After the
+rollout the running image, configuration and secret versions are read back and compared, and the same hostname is proven
+again. Data is never restored.
+
+A recorded secret version that still exists is not a promise that the credential inside is still accepted. If it is not,
+the tasks do not become healthy and the rollback fails or ends unknown.
+
+## The previous release card
+
+The release view shows **previous release evidence**. It is a read-only match across the product and platform ledgers,
+not a rollback action or a statement about what serves now. For one managed web service it needs:
+
+- the exact successful previous deployment and its successful operation;
+- the reviewed plan and its successful apply with the same configuration digest;
+- a digest-pinned image with verified readback;
+- the recorded running configuration with every secret version;
+- a hostname proof made by that same operation after the readback.
+
+When something is absent the card holds with a reason, and `missing` names the part: `runtime_configuration`,
+`secret_versions` or `hostname_proof`. Releases verified before this evidence existed are held. The response has digests,
+hostnames and a count of pinned secret versions, and no secret reference. Two successful runs of the same previous
+revision are ambiguous and are held.
+
+## What only a live AWS run can show
+
+- Whether ECS reports the index digest or the platform digest for a multi-platform image. A difference is `unknown`.
+- That tasks start with the pinned secret version on the Fargate platform in use.
+- That the observe role's permissions cover every read, and the deploy role's cover the restore.
+- How long DNS, target health and certificate changes take to settle, compared with the retry limits.
+- That ACM serials match the certificate a client receives, including just after a renewal.
+- Circuit breaker timing, and restoring a deregistered task definition.

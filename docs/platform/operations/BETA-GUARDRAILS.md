@@ -4,7 +4,7 @@ Written against branch `claude/beta-guardrails`, guide input at `3e550cf911ba537
 
 These controls apply when `ZENITH_BETA_PROFILE=aws-private`. None of them deletes anything. A person approves every teardown.
 
-**Not connected yet.** Three behaviours below need the deployment queue to call these checks: refusing a deployment to an expired environment or without a current inventory, checking size limits again when a deployment starts, and letting rollback and teardown run while paused. Until then, a pause also refuses rollback and teardown. The exact changes are in [the guardrails progress note](../../build/beta-progress/guardrails.md). Remove this paragraph when they are in and the drill passes.
+**Not connected yet.** Two behaviours below need the deployment queue to call these checks: refusing a deployment to an expired environment or without a current inventory, and checking size limits again when a deployment starts. The exact changes are in [the guardrails progress note](../../build/beta-progress/guardrails.md). Remove this paragraph when they are in.
 
 ## Environment expiry
 
@@ -62,4 +62,4 @@ Do this before the first invite, after each upgrade, and whenever the operator c
 | 7 | `PUT` the same address with `{"mode":"off"}` | A new deployment starts. |
 | 8 | Publish a test message to the spend topic from the AWS console | Zenith pauses. Resume it as in step 7. |
 
-If step 4 or 5 is refused while paused, resume, finish the rollback or teardown, and pause again. Record who did the drill, when, the build, and each result. `tests/env-lifetime/pause-drill.test.ts` rehearses the admission rules locally; it does not replace this drill.
+If step 3, 4 or 5 is refused because of the pause, stop and report it: a pause must not trap running resources. Read-only maintenance is different and refuses all three. Record who did the drill, when, the build, and each result. `tests/env-lifetime/pause-drill.test.ts` rehearses these steps against the real code with a fake workflow engine; it does not replace this drill.

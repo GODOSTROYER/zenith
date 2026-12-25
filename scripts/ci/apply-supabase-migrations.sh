@@ -115,11 +115,8 @@ MIGRATIONS=(
   "0031_revoked_sessions.sql"
   "0032_reviewed_deployment_outbox.sql"
   "0033_waitlist_open_access.sql"
-<<<<<<< HEAD
   "0035_environment_lifetime_and_inventory.sql"
-=======
   "0039_waitlist_access_by_email.sql"
->>>>>>> origin/claude/stoic-thompson-dqakcz
 )
 
 if [ -z "${SUPABASE_DB_URL:-}" ]; then

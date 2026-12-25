@@ -42,17 +42,18 @@ Branch `claude/beta-import`.
   the stop-access confirmation; show `<ApprovalWaiting>` (`@/components/sources/approval-waiting`) when the binding answer has
   `pendingApproval`; handle sync answering `state: "revoked"` (today it always announces "verified").
 - **owner of `src/lib/view/service-inspector-config.ts`**: `sourceResetWarning` should warn only when the repository changes.
-- **docs owner**: `docs/platform/operations/DEPLOYING.md` needs this row in its migration inventory, with the count and
-  highest version raised to 69. Until then `tests/docs/operator-docs.test.ts` fails on this branch (CI job `generated`):
-  | 69 | `github_import_records` | `98dbdd46579563c6870fb4b4414a77a0aa173ec3fd499c907ab7e7f5ca8cba83` |
- 
-  `docs/redesign/GITHUB-GUIDED-IMPORT.md` step 3 and `GITHUB-APP-SETUP.md` step 8 should describe the behaviour above.
-- **orchestrator**: platform migration is `0069` because the registry requires contiguous numbers (95 to 99 were assigned);
-  renumber on merge if another stream also took 69, and keep Supabase `0037` last.
-- Edited outside the owned list because the migration needs them: `tests/migrations/0066-quarantine.test.ts` (reads the registry
-  instead of a fixed list), `src/lib/controlplane/db/migrations/` (index and emit),
-  `scripts/platform/emit-sql.ts`, the header of `scripts/ci/apply-supabase-migrations.sh`, and an appended block in
-  `src/lib/sensitivedata/inventory.ts`.
+- **docs owner**: `docs/redesign/GITHUB-GUIDED-IMPORT.md` step 3 and `GITHUB-APP-SETUP.md` step 8 should describe the behaviour above.
+- **orchestrator**: the platform migration is registered as **71** in a commit of its own, to be renumbered to 72 once the managed-aws
+  migration takes 71. Its SQL and checksum do not depend on the number. After renumbering, run `npx tsx scripts/platform/emit-sql.ts` and
+  update the inventory in `DEPLOYING.md` and the lists in `tests/controlplane/{migrations,wave5-compat}.test.ts`. The Supabase number
+  0037 is unused: like the merged streams, the cumulative `0029_platform_core.sql` is regenerated in place. A database that already
+  recorded that file as applied needs `scripts/platform/migrate.ts` to get the new tables.
+- **aws-connect**: `tests/security/sensitive-inventory.test.ts` reports three stale columns in its entries
+  (`aws_connection_checks.policy_version`, `aws_environment_bindings.account_id` and `.authority_digest`). They came with the merge.
+- Edited outside the owned list because the migration needs them: `src/lib/controlplane/db/migrations/**`,
+  `supabase/migrations/0029_platform_core.sql`, the table list in `scripts/ci/apply-supabase-migrations.sh`, the migration inventory in
+  `docs/platform/operations/DEPLOYING.md`, `tests/migrations/0066-quarantine.test.ts` (reads the registry instead of a fixed list), and
+  appended entries in `src/lib/sensitivedata/inventory.ts`.
 
 ## Proof
 

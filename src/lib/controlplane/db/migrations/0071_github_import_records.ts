@@ -9,11 +9,10 @@
  *
  * Plain expand: new tables only. The emitted Supabase SQL's aggregate hardening revokes anon/authenticated.
  *
- * NUMBERING: the beta import stream reserved platform versions 95 to 99 and Supabase 0037. Versions must be
- * contiguous, so this is written as the next free one and renumbered at integration; the SQL is version-independent.
+ * NUMBERING: versions must be contiguous, so this holds the next free one until integration; the SQL does not depend on it.
  */
-export const migration0069GithubImportRecords = {
-  version: 69,
+export const migration0071GithubImportRecords = {
+  version: 71,
   name: "github_import_records",
   sql: `
 create table if not exists platform.github_import_reviews (

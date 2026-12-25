@@ -49,3 +49,11 @@ export const waitlistListSchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).prefault(100),
   q: z.string().trim().max(254).optional(),
 }).strict();
+
+/** The one canonical form of an invited address: trimmed and lower-cased, never otherwise folded. */
+export const waitlistEmailSchema = waitlistSubmissionSchema.shape.email;
+export const waitlistAccessSchema = z.object({
+  action: z.enum(["admit", "revoke"]),
+  email: waitlistEmailSchema,
+  requestId: z.string().guid(),
+}).strict();

@@ -1,6 +1,7 @@
 "use client";
 /** When an AWS beta environment expires, and the admin control to change it. The write goes through `env.setExpiry`. */
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import type { Environment } from "@/lib/domain/types";
 import { environmentLifetime, lifetimeLength, MAX_LIFETIME_HOURS } from "@/lib/env-lifetime/lifetime";
 import { Button } from "@/components/ui/button";
@@ -24,9 +25,9 @@ export function ExpiryControl({ env, gate, onChange }: { env: Environment; gate?
   return (
     <div>
       <p className={attention ? "text-[13px] text-warn" : "text-[13px] text-ink"}>
-        {lifetime.state === "none" ? "No expiry set. New deploys are off until one is set."
+        {lifetime.state === "none" ? "No expiry date yet. Zenith sets one within a few minutes."
           : lifetime.state === "invalid" ? "The expiry could not be read. New deploys are off until it is set again."
-            : lifetime.state === "expired" ? <>Expired {at}. New deploys are off. Review teardown, or extend it.</>
+            : lifetime.state === "expired" ? <>Expired {at}. New deploys are off. <Link className="font-medium text-signal-text underline underline-offset-4" href={`/platform/environments/${encodeURIComponent(env.id)}#teardown`}>Tear it down</Link>, or extend it below.</>
               : <>Expires {at}</>}
       </p>
       <p className="mt-1 text-[12.5px] leading-5 text-ink-mute">Nothing is deleted automatically. AWS keeps charging until this environment is torn down.</p>

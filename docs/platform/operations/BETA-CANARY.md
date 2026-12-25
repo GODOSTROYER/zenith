@@ -63,7 +63,7 @@ node scripts/ops/beta-canary-collect.mjs https https /private/scope.json "$APPRO
 node scripts/ops/beta-canary-collect.mjs pause maintenance.json refusal.json /private/scope.json "$APPROVED_SCOPE_SHA256" /private/observations
 ```
 
-`https` makes one verified TLS request to the approved origin and follows no redirect. The canary app must state its revision once, in an `x-zenith-canary-revision` header or a `<meta name="zenith-canary-revision" content="...">` tag. `pause` reads the saved answer of `GET /api/admin/ops/maintenance` and `{"status", "body"}` of one deployment tried while paused; both files must be under 10 minutes old. Collectors record what they saw, including a wrong status or revision, never overwrite a record, and write nothing when a reading fails. They copy `target` from the approved scope, so the reviewer still checks that the readings came from that target. The other records are still made by hand.
+`https` makes one verified TLS request to the approved origin and follows no redirect. The canary app must state its revision once, in an `x-zenith-canary-revision` header or a `<meta name="zenith-canary-revision" content="...">` tag; [fixtures/canary-app](../../../fixtures/canary-app/README.md) does, and its README says how to deploy it. `pause` reads the saved answer of `GET /api/admin/ops/maintenance` and `{"status", "body"}` of one deployment tried while paused; both files must be under 10 minutes old. Collectors record what they saw, including a wrong status or revision, never overwrite a record, and write nothing when a reading fails. They copy `target` from the approved scope, so the reviewer still checks that the readings came from that target. The other records are still made by hand.
 
 ### Private bundle format
 

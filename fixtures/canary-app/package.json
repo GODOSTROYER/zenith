@@ -1,0 +1,14 @@
+{
+  "name": "zenith-canary-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Stateless, dependency-free web app for the private beta canary. It says which revision it is.",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

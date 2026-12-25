@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-export const BASE_FILES = ["Dockerfile", "docker/worker.Dockerfile", "docker/runner.Dockerfile", "docker/zenithd.Dockerfile", "docker/recipe/Dockerfile", "deploy/self-hosted/migrations.Dockerfile", "fixtures/acceptance-app/Dockerfile"];
+export const BASE_FILES = ["Dockerfile", "docker/worker.Dockerfile", "docker/runner.Dockerfile", "docker/zenithd.Dockerfile", "docker/recipe/Dockerfile", "deploy/self-hosted/migrations.Dockerfile", "fixtures/acceptance-app/Dockerfile", "fixtures/canary-app/Dockerfile"];
 export const RELEASE_FILES = { api: "deploy/k8s/zenith-api.yaml", worker: "deploy/k8s/zenith-execution-worker.yaml", migrate: "deploy/k8s/platform-migrate-job.yaml" };
 export const IMAGES_FILE = "deploy/observability/images.env";
 export const CILIUM_FILE = "deploy/zenith-managed/cilium.env";

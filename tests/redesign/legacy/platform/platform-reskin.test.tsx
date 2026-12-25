@@ -18,7 +18,7 @@ import { SETTINGS_PAGES } from "@/components/shell/destinations";
 
 const state = vi.hoisted(() => ({ value: {} as unknown }));
 vi.mock("@/app/(product)/platform/_lib/loaders", () => ({
-  loadPage: async () => state.value, loadOperations: async () => state.value,
+  loadPage: async () => state.value, loadEnvironments: async () => state.value, loadOperations: async () => state.value,
   loadOperation: async () => state.value, loadEnvironment: async () => state.value,
   loadInvestigations: async () => state.value, loadPolicy: async () => state.value,
   loadDeployment: async () => state.value,

@@ -23,9 +23,11 @@
    another environment's tagged resources and creating anything as another environment. They do not shorten the list of
    allowed actions: about 250 actions do not fit in 2,048 characters. Limits are in the `session-policy.ts` header.
 
-## In progress
+5. **Provider choices.** Under and outside the beta profile, `/platform/connections` shows Google Cloud, Azure and Oracle
+   disabled under one "Coming soon" label. Existing connections to them stay manageable and the server API is unchanged.
+   Outside the profile, Kubernetes and Zenith managed stay available: they have their own gates.
 
-5. Consistent provider choices.
+Also: rotating an external ID keeps offering the same new ID until it verifies, so the customer can trust it first.
 
 ## Requests
 
@@ -38,6 +40,16 @@
   `const check = await recheckAwsRelease(sql, { workspaceId: ec.workspaceId, projectId: ec.product.project.id, environmentId: ec.environmentId, connectionId: ec.product.environment.connectionId, region: ec.product.environment.region }, storedReviewed, { resourceTypes });`
   `if (!check.ok) throw new StepFailedError(check.message);`
   `resourceTypes` are the plan's OpenTofu types. A missing stored target is refused, so older operations need a new review.
+- **owner of project settings** (`src/app/(product)/p/[slug]/settings/connections.tsx:297`): the provider select says
+  "planned — cannot be connected yet" or "plans and exports only"; disable every `isUpcomingCloudOption(p.id, awsOnly)`
+  provider and label it "Coming soon".
+- **guardrails** (`src/components/panels/environment-create/create-form.tsx:105-106`): use
+  `isUpcomingCloudOption(c.provider, awsOnly)` for `outsideBeta` and `"Coming soon"` for its reason, so the same clouds are
+  disabled outside the profile.
+- **owner of the landing page** (`src/app/page.tsx:88`, `src/app/_landing/cloud-orbit.tsx:68`): "Planned · later" and "Coming
+  later" should read "Coming soon". Onboarding and the cloud accounts screen already use that label.
+- **owner of CI** (`.github/workflows/ci.yml`, `tofu` job): run `tests/credentials/bootstrap-templates.test.ts` with
+  `ZENITH_TEST_TOFU=1`. Its `tofu validate` and `tofu test` of `deploy/aws/tofu-module` are skipped everywhere today.
 - **orchestrator**: add `ZENITH_BETA_AWS_REGION`, `ZENITH_BETA_AWS_CONTROL_ACCOUNT_ID`, `ZENITH_BETA_AWS_MANAGED_ACCOUNT_ID` and
   `ZENITH_BETA_AWS_MANAGED_TARGET_ID` with `node scripts/ops/env-inventory.mjs --write`. `tests/ops/env-inventory.test.ts`
   fails until then.

@@ -128,6 +128,23 @@ describe("stored proof", () => {
     expect(await load(id)).toMatchObject({ config: { deployRoleArn: next } });
     expect(await session(id, "deploy")).toBe("ran");
   });
+
+  it("keeps offering the same new external ID until the customer trusts it, and a fresh one afterwards", async () => {
+    const { id, externalId } = await create();
+    trustedSts(sts, ok, trustOnly(externalId));
+    await run("connection.verifyAws", { connectionId: id });
+    const rotate = () => rotateConnection(ctx, { connectionId: id, patch: { rotateExternalId: true }, promote: true, retirePreviousRunner: false });
+    const first = await rotate();
+    expect(first).toMatchObject({ verified: false, promoted: false, externalId: expect.stringMatching(/^zenith-[0-9a-f]{32}$/) });
+    expect(first.externalId).not.toBe(externalId);
+    // The customer now adds the ID Zenith showed them, next to the current one.
+    trustedSts(sts, ok, (r) => r.externalId === externalId || r.externalId === first.externalId);
+    expect(await rotate()).toMatchObject({ verified: true, promoted: true, externalId: first.externalId });
+    expect(await load(id)).toMatchObject({ config: { externalId: first.externalId } });
+    const later = await rotate();
+    expect(later).toMatchObject({ verified: false, promoted: false });
+    expect([externalId, first.externalId]).not.toContain(later.externalId);
+  });
 });
 
 describe("may this connection deploy now", () => {

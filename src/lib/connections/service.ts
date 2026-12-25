@@ -36,7 +36,7 @@ import { azureCloud } from "@/lib/providers/azure/cloud";
 import { ManagedSubstrateError } from "@/lib/providers/zenith/managed-port";
 import { providerOperationBlock } from "@/lib/beta/profile";
 import { defaultManagedSubstrate } from "@/lib/platform/zenith-managed";
-import { canonical } from "@/lib/controlplane/digest";
+import { canonical, digest } from "@/lib/controlplane/digest";
 import { deployBlocker, recordAwsVerification, verifyAwsRoles } from "./aws-verify";
 import { RUNNER_VERIFICATION_SCOPE, verifyRunnerReadiness } from "./runner";
 import { awsDeployRoleName } from "./view-identity";
@@ -521,8 +521,13 @@ export async function rotateConnection(ctx: ActionContext, input: RotateInput): 
   if (row.status === "revoked") throw new LifecycleRefusal("This connection is revoked. Revocation is terminal; create a new connection.");
   let candidate: ConnectionConfig;
   let externalId: string | undefined;
+  // The customer must trust a new ExternalId before it can verify, so a retry keeps the one they were shown. Promoting or
+  // discarding that candidate, or any change to the live access, ends it.
+  const open = await repos.connectionRotations.getOpen(sql, ctx.workspaceId, row.id);
+  const shown = open && open.baseConfigDigest === digest(row.config) && open.candidateConfig.provider === "aws" && open.candidateConfig.mode === "aws_assume_role" ? open.candidateConfig.externalId : undefined;
+  const live = row.config.provider === "aws" && row.config.mode === "aws_assume_role" ? row.config.externalId : undefined;
   try {
-    candidate = applyRotationPatch(row.config, input.patch, { newExternalId: () => (externalId = generateExternalId()) });
+    candidate = applyRotationPatch(row.config, input.patch, { newExternalId: () => (externalId = shown && shown !== live ? shown : generateExternalId()) });
     const nextRunner = runnerOf(candidate);
     if (nextRunner && nextRunner !== runnerOf(row.config)) await activeRunner(ctx, nextRunner);
   } catch (error) {
@@ -552,7 +557,7 @@ export async function rotateConnection(ctx: ActionContext, input: RotateInput): 
     connection: viewOf(ctx, after ?? row, verifiedRotation),
     nextSteps: result.ok
       ? ["The candidate verified. The current access is still serving. Promote the rotation to switch, or abort to discard it."]
-      : ["The candidate did not verify, so it cannot be promoted. The current access is unchanged. " + rotationGuidance(candidate, externalId, changes).join(" "), "Fix the customer-side trust, then run rotate again (this staged candidate is replaced)."],
+      : ["The candidate did not verify, so it cannot be promoted. The current access is unchanged. " + rotationGuidance(candidate, externalId, changes).join(" "), externalId ? "Then run rotate again: it checks this same ExternalId." : "Fix the customer-side trust, then run rotate again (this staged candidate is replaced)."],
   };
 }
 

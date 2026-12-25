@@ -5,7 +5,7 @@ import { emptyManifest, type Deployment, type Revision } from "@/lib/domain/type
 import { computeExecutableSemantics } from "@/lib/execution/semantics/digest";
 import type { ApprovedSemanticsRecord } from "@/lib/execution/semantics/store";
 import { chooseRollbackBaseline, verifyRollbackBaseline } from "@/lib/release-safety/rollback-baseline";
-import type { ReleaseRun } from "@/lib/release-safety/types";
+import type { ReadbackRecord, ReleaseRun } from "@/lib/release-safety/types";
 
 const WS = "workspace", P = "project", E = "env", PREVIOUS = "prior", R1 = "r1", R2 = "r2", OP = "op-old";
 const start = "2026-12-17T12:00:00.000Z";
@@ -198,11 +198,12 @@ describe("durable rollback baseline evidence", () => {
     const fixture = evidenceForPrior();
     const [release] = fixture.releases;
     const { effective, ...bare } = release.readback!;
-    for (const [readback, missing] of [
+    const cases: [ReadbackRecord, string][] = [
       [bare, "runtime_configuration"],
       [{ ...bare, effective: { ...effective!, imageDigest: `sha256:${"f".repeat(64)}` } }, "runtime_configuration"],
-      [{ ...bare, effective: { ...effective!, secrets: [{ ...effective!.secrets[0], versionId: undefined, unpinned: "changed_since_start" as const }] } }, "secret_versions"],
-    ] as const) expect(verifyRollbackBaseline({ ...fixture, releases: [{ ...release, readback }] })).toEqual({ state: "held", reason: "configuration_unverified", missing });
+      [{ ...bare, effective: { ...effective!, secrets: [{ ...effective!.secrets[0], versionId: undefined, unpinned: "changed_since_start" }] } }, "secret_versions"],
+    ];
+    for (const [readback, missing] of cases) expect(verifyRollbackBaseline({ ...fixture, releases: [{ ...release, readback }] })).toEqual({ state: "held", reason: "configuration_unverified", missing });
   });
   it("holds unless this release was proven to serve its hostname after it was read back", () => {
     const fixture = evidenceForPrior();

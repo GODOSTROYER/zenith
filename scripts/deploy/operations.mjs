@@ -126,7 +126,7 @@ export function runningImages(config, dir, tools) {
     const inspected = tools.run(['image', 'inspect', '--format', '{{json .RepoDigests}}', state.imageId]);
     /** @type {string[]} */ let digests = [];
     try { digests = JSON.parse(inspected.stdout) ?? []; } catch { /* reported as unknown */ }
-    const digest = configured.split('@')[1], running = digests.find(item => item.endsWith(`@${digest}`)) ?? digests[0] ?? 'unknown';
+    const digest = configured.split('@')[1], running = digests.find(item => item === configured) ?? digests.find(item => item.endsWith(`@${digest}`)) ?? digests[0] ?? 'unknown';
     return [service, { configured, running, imageId: state.imageId, health: state.health ?? 'unknown', matches: running.endsWith(`@${digest}`) }];
   }));
 }

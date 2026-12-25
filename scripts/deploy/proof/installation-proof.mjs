@@ -1,0 +1,284 @@
+/**
+ * Local proof of the production installer with the real images, in Docker, on one Linux machine. Run as root.
+ *
+ * Real: the API, worker and migration images, PostgreSQL behind a TLS transaction pooler, PostgREST, Temporal Server
+ * with mutual TLS, Caddy, and every installer command. Stand-ins: private DNS names and a private CA replace Supabase's
+ * hosts, there is no Supabase Auth (so no sign-in), and releases 2 and later are the same application with other digests.
+ * Nothing here contacts a cloud, GitHub or a hosted service.
+ *
+ *   node scripts/deploy/proof/installation-proof.mjs <work directory> <phase>
+ *
+ * Phases, in order: backends, install, data, custody, caddy, upgrade, failed-upgrade, rollback, irreversible,
+ * rotate-and-join, down.
+ * Build the three images first with ORIGIN, SUPABASE and PUBLISHABLE below as the API's NEXT_PUBLIC_* build arguments, and
+ * tag them zproof/{api,worker,migration}:1. `127.0.0.1 zenith.beta.test other.beta.test` must be in /etc/hosts, and
+ * ports 80, 443, 2019, 5000 and 36400 free.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash, createHmac, createPublicKey, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { composeArgs, composeEnvironment, readPrepared } from '../installation.mjs';
+import { root } from '../private-files.mjs';
+
+const REF = 'zenithbetaprooflocal', SUPABASE = `https://${REF}.supabase.co`, PUBLISHABLE = 'sb_publishable_local_proof_key_0001', ORIGIN = 'https://zenith.beta.test';
+const POOLER = 'aws-0-local.pooler.supabase.com', DIRECT = `db.${REF}.supabase.co`, NAMESPACE = 'zenith-beta';
+const SERVER = 'temporalio/server@sha256:c3e752127759616bb1615e0f9ba0e21635aeb5fdeb922de4f371c350955f46ae', CLI = 'temporalio/temporal@sha256:ad4c82c97bd12b417d1ea942610dbcd511afb250c4d5ed26c694009533df447e';
+const [work, phase] = process.argv.slice(2);
+if (!work || !path.isAbsolute(work) || !phase) throw new Error('usage');
+const at = (/** @type {string[]} */ ...names) => path.join(work, ...names), dir = at('installation');
+
+/** @param {string} command @param {string[]} args @param {{input?:string, allow?:boolean, env?:NodeJS.ProcessEnv}} [options] */
+function run(command, args, { input, allow, env } = {}) {
+  const r = spawnSync(command, args, { cwd: root, encoding: 'utf8', input, env: env ?? process.env, maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0 && !allow) throw new Error(`${command} ${args.slice(0, 4).join(' ')} exited ${r.status}\n${(r.stderr ?? '').slice(-1500)}`);
+  return { status: r.status, out: (r.stdout ?? '').trim(), err: r.stderr ?? '' };
+}
+const docker = (/** @type {string[]} */ ...args) => run('docker', args).out;
+const caRoots = () => ({ ...process.env, NODE_EXTRA_CA_CERTS: at('caddy-root.crt') });
+/** The installer exactly as an operator runs it. @param {string[]} args @param {boolean} [allow] */
+const installer = (args, allow) => {
+  const r = run(process.execPath, ['scripts/deploy/installation.mjs', ...args], { allow, env: caRoots() });
+  return { status: r.status, error: r.err.trim(), report: r.out ? JSON.parse(r.out.split('\n').at(-1) ?? '') : undefined };
+};
+const show = (/** @type {string} */ name, /** @type {unknown} */ value) => console.log(`${name}: ${JSON.stringify(value)}`);
+/** @param {string} what @param {unknown} ok */
+function check(what, ok) { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) process.exitCode = 1; }
+const compose = (/** @type {string[]} */ ...args) => run('docker', [...composeArgs(readPrepared(dir), dir), ...args], { env: composeEnvironment(), allow: true });
+const psql = (/** @type {string} */ sql) => run('docker', ['exec', '-i', 'zproof-db', 'psql', '-X', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-At'], { input: sql }).out;
+const privateFile = (/** @type {string} */ name, /** @type {string} */ content) => { fs.writeFileSync(at(name), content, { mode: 0o600 }); return at(name); };
+const secrets = () => JSON.parse(fs.readFileSync(at('secrets.json'), 'utf8'));
+const sleep = (/** @type {number} */ ms) => new Promise(resolve => setTimeout(resolve, ms));
+async function until(/** @type {string} */ what, /** @type {()=>unknown} */ ready) { for (let i = 0; i < 60; i++) { if (await ready()) return; await sleep(1000); } throw new Error(`timeout: ${what}`); }
+
+/** Push to the private registry and return the immutable reference. @param {string} name @param {string} tag */
+function publish(name, tag) {
+  const target = `localhost:5000/zenith/${name}:${tag}`;
+  docker('tag', `zproof/${name}:${tag}`, target); docker('push', '-q', target);
+  return `localhost:5000/zenith/${name}@${docker('buildx', 'imagetools', 'inspect', target, '--format', '{{.Manifest.Digest}}')}`;
+}
+/** Another release of the same application. @param {string} name @param {string} tag @param {string} steps */
+const derive = (name, tag, steps) => run('docker', ['build', '-q', '-t', `zproof/${name}:${tag}`, '-'], { input: `FROM zproof/${name}:1\nLABEL proof.release=${tag}\n${steps}` });
+/** Adds migrations to the copied migrator, next to the released ones, optionally with the registry entry a reviewed contract migration has.
+ * @param {string} tag @param {Array<[number, string, string]>} extra @param {boolean} [registered] the last one */
+function deriveMigration(tag, extra, registered = false) {
+  const base = '/app/src/lib/controlplane/db/migrations';
+  const steps = extra.map(([version, name, sql]) => `RUN printf '%s' '${Buffer.from(`export const proof${version} = { version: ${version}, name: "${name}", sql: ${JSON.stringify(sql)} };\n`).toString('base64')}' | base64 -d > ${base}/proof${version}.ts \
+ && sed -i '1i import { proof${version} } from "./proof${version}";' ${base}/index.ts && sed -i 's/^\\(export const PLATFORM_MIGRATIONS.*\\)\\];$/\\1, proof${version}];/' ${base}/index.ts`).join('\n');
+  const approve = registered ? extra.slice(-1).map(([version,, sql]) => `RUN sed -i 's/^\\(export const CONTRACT_MIGRATION_APPROVALS.*= \\[\\){$/\\1{ version: ${version}, sqlSha256: "${createHash('sha256').update(sql).digest('hex')}", approvalRef: "local-proof", rationale: "local proof" }, {/' /app/src/lib/controlplane/db/compat.ts`).join('\n') : '';
+  derive('migration', tag, `USER 0\n${steps}\n${approve}\nUSER 1001:1001\n`);
+}
+const EXPAND = /** @type {[number, string, string]} */ ([69, 'proof_expand', '\ncreate table if not exists platform.proof_expand (id text primary key);\nalter table platform.proof_expand enable row level security;\n']);
+const CONTRACT = /** @type {[number, string, string]} */ ([70, 'proof_contract', '\ndrop table if exists platform.proof_expand;\n']);
+
+/** What must survive every operation. */
+function facts() {
+  const id = readPrepared(dir).installationId, environment = readPrepared(dir).environment;
+  return { installationId: id, workspace: psql("select data->>'proof' from public.workspaces where id='proof-workspace'"), platformRow: psql("select name from platform.api_keys where workspace_id='proof-workspace'"),
+    apiVolume: compose('exec', '-T', 'api', 'cat', '/data/proof').out, workerVolume: compose('exec', '-T', 'execution-worker', 'cat', '/var/lib/zenith/proof').out,
+    keys: createHash('sha256').update(['ZENITH_SECRET_KEY', 'ZENITH_CONTROL_SIGNING_JWK', 'ZENITH_OIDC_SIGNING_JWK', 'ZENITH_TEMPORAL_PAYLOAD_KEY'].map(name => environment[name] ?? '').join('\n')).digest('hex').slice(0, 16),
+    schedules: temporal('schedule', 'list').split('\n').slice(1).map(line => line.trim().split(/\s+/)[0]).sort() };
+}
+/** @param {string[]} args */
+function temporal(...args) {
+  return docker('run', '--rm', '--network', 'zproof-temporal', '--user', '0:0', '-v', `${at('tls')}:/tls:ro`, '--entrypoint', 'temporal', CLI, ...args, '--namespace', NAMESPACE, '--address', 'temporal.proof.internal:7233',
+    '--tls-ca-path', '/tls/ca.crt', '--tls-cert-path', '/tls/client.crt', '--tls-key-path', '/tls/client.key', '--tls-server-name', 'temporal.proof.internal');
+}
+const sites = async () => {
+  const fetchSite = (/** @type {string} */ url) => run(process.execPath, ['-e', `fetch(${JSON.stringify(url)},{redirect:'manual'}).then(async r=>console.log(r.status,(await r.text()).slice(0,40)))`], { env: caRoots(), allow: true }).out;
+  return { other: fetchSite('https://other.beta.test/'), zenith: fetchSite(`${ORIGIN}/api/readyz`) };
+};
+const same = (/** @type {unknown} */ a, /** @type {unknown} */ b) => JSON.stringify(a) === JSON.stringify(b);
+const kept = () => JSON.parse(fs.readFileSync(at('facts.json'), 'utf8'));
+const runningIds = () => ['api', 'execution-worker'].map(service => docker('inspect', '--format', '{{.Config.Image}} {{.State.Health.Status}}', compose('ps', '-q', service).out));
+/** @param {Record<string, unknown>} value */
+const upgradeInput = value => privateFile('upgrade.json', JSON.stringify({ databaseBackupReference: `proof-backup ${new Date().toISOString().slice(0, 16)}Z`, ...value }));
+const published = () => JSON.parse(fs.readFileSync(at('published.json'), 'utf8'));
+
+/** @type {Record<string, () => void | Promise<void>>} */
+const phases = {
+  async backends() {
+    fs.mkdirSync(at('tls'), { recursive: true, mode: 0o700 });
+    const openssl = (/** @type {string[]} */ ...args) => run('openssl', args.map(arg => arg.replace('@', `${at('tls')}/`)));
+    openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '7', '-subj', '/CN=Zenith proof CA', '-addext', 'basicConstraints=critical,CA:TRUE', '-keyout', '@ca.key', '-out', '@ca.crt');
+    for (const [name, usage, names] of [['supabase', 'serverAuth', [POOLER, DIRECT, `${REF}.supabase.co`]], ['temporal', 'serverAuth,clientAuth', ['temporal.proof.internal']], ['client', 'clientAuth', ['client']]].map(row => /** @type {[string, string, string[]]} */ (row))) {
+      fs.writeFileSync(at('tls', `${name}.ext`), `basicConstraints=critical,CA:FALSE\nextendedKeyUsage=${usage}\nsubjectAltName=${names.map(item => `DNS:${item}`).join(',')}\n`);
+      openssl('req', '-new', '-newkey', 'rsa:2048', '-nodes', '-subj', `/CN=${name}`, '-keyout', `@${name}.key`, '-out', `@${name}.csr`);
+      openssl('x509', '-req', '-days', '7', '-in', `@${name}.csr`, '-CA', '@ca.crt', '-CAkey', '@ca.key', '-CAcreateserial', '-extfile', `@${name}.ext`, '-out', `@${name}.crt`);
+    }
+    const password = randomBytes(24).toString('hex'), jwtSecret = randomBytes(32).toString('hex');
+    const part = (/** @type {unknown} */ value) => Buffer.from(JSON.stringify(value)).toString('base64url'), body = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ role: 'service_role', exp: Math.floor(Date.now() / 1000) + 7 * 86400 })}`;
+    privateFile('secrets.json', JSON.stringify({ password, serviceKey: `${body}.${createHmac('sha256', jwtSecret).update(body).digest('base64url')}` }));
+    for (const network of ['zproof-supabase', 'zproof-temporal']) docker('network', 'create', network);
+    docker('run', '-d', '--name', 'zproof-registry', '-p', '127.0.0.1:5000:5000', 'registry:2');
+    // Containers run under their own uid, so each gets its own copy of the server key.
+    docker('run', '-d', '--name', 'zproof-db', '--network', 'zproof-supabase', '-e', `POSTGRES_PASSWORD=${password}`, '-v', `${at('tls')}:/tls:ro`, '--entrypoint', 'sh', 'postgres:16-alpine', '-c',
+      'install -o postgres -m 0600 /tls/supabase.key /var/lib/postgresql/server.key; install -o postgres -m 0644 /tls/supabase.crt /var/lib/postgresql/server.crt; exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/var/lib/postgresql/server.crt -c ssl_key_file=/var/lib/postgresql/server.key');
+    await until('database', () => run('docker', ['exec', 'zproof-db', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres'], { allow: true }).status === 0);
+    psql(`create role service_role nologin bypassrls; create role anon nologin; create role authenticated nologin; create role supabase_auth_admin nologin;
+      create role authenticator login noinherit password '${password}'; grant service_role, anon, authenticated to authenticator; grant usage on schema public to service_role, anon, authenticated;`);
+    for (const file of fs.readdirSync(path.join(root, 'supabase/migrations')).sort()) psql(fs.readFileSync(path.join(root, 'supabase/migrations', file), 'utf8'));
+    privateFile('pgbouncer.ini', `[databases]\npostgres = host=zproof-db port=5432 dbname=postgres user=postgres password=${password}\n[pgbouncer]\nlisten_addr=0.0.0.0\nlisten_port=6543\nauth_type=plain\nauth_file=/etc/pgbouncer/users.txt\npool_mode=transaction\nmax_client_conn=200\ndefault_pool_size=20\nignore_startup_parameters=extra_float_digits,options\nclient_tls_sslmode=require\nclient_tls_key_file=/etc/pgbouncer/server.key\nclient_tls_cert_file=/etc/pgbouncer/server.crt\n`);
+    privateFile('users.txt', `"postgres.${REF}" "${password}"\n`);
+    docker('run', '-d', '--name', 'zproof-pooler', '--network', 'zproof-supabase', '--user', '0:0', '-v', `${work}:/proof:ro`, '--entrypoint', 'sh', 'zproof/pooler:1', '-c',
+      'cp /proof/pgbouncer.ini /proof/users.txt /etc/pgbouncer/; cp /proof/tls/supabase.key /etc/pgbouncer/server.key; cp /proof/tls/supabase.crt /etc/pgbouncer/server.crt; chown -R pgbouncer /etc/pgbouncer; exec su -s /bin/sh pgbouncer -c "pgbouncer /etc/pgbouncer/pgbouncer.ini"');
+    docker('run', '-d', '--name', 'zproof-postgrest', '--network', 'zproof-supabase', '-e', `PGRST_DB_URI=postgres://authenticator:${password}@zproof-db:5432/postgres`, '-e', 'PGRST_DB_SCHEMAS=public', '-e', 'PGRST_DB_ANON_ROLE=anon', '-e', `PGRST_JWT_SECRET=${jwtSecret}`, 'postgrest/postgrest:v12.2.3');
+    privateFile('Supabase.caddyfile', `{\n\tadmin off\n}\nhttps://${REF}.supabase.co {\n\ttls /tls/supabase.crt /tls/supabase.key\n\thandle_path /rest/v1/* {\n\t\treverse_proxy zproof-postgrest:3000\n\t}\n\thandle {\n\t\trespond "not part of this proof" 503\n\t}\n}\n`);
+    docker('run', '-d', '--name', 'zproof-edge', '--network', 'zproof-supabase', '-v', `${at('tls')}:/tls:ro`, '-v', `${at('Supabase.caddyfile')}:/etc/caddy/Caddyfile:ro`, 'caddy:2-alpine');
+    const yaml = fs.readFileSync(path.join(root, 'deploy/self-hosted/temporal-disposable.yaml'), 'utf8').replaceAll('serverName: temporal,', 'serverName: temporal.proof.internal,');
+    fs.writeFileSync(at('temporal.yaml'), yaml, { mode: 0o644 });
+    docker('run', '-d', '--name', 'zproof-temporal', '--network', 'zproof-temporal', '--network-alias', 'temporal.proof.internal', '--user', '0:0', '-v', `${at('tls')}:/tls:ro`, '-v', `${at('temporal.yaml')}:/etc/zenith.yaml:ro`, '--entrypoint', 'sh', SERVER, '-c',
+      'mkdir -p /run/zenith-temporal && cp /tls/ca.crt /run/zenith-temporal/ && cp /tls/temporal.crt /run/zenith-temporal/server.crt && cp /tls/temporal.key /run/zenith-temporal/server.key && exec temporal-server --config-file /etc/zenith.yaml start');
+    await until('temporal namespace', () => { try { temporal('operator', 'namespace', 'create', '--retention', '24h'); return true; } catch { return false; } });
+    const refused = run('docker', ['run', '--rm', '--network', 'zproof-temporal', '-v', `${at('tls')}:/tls:ro`, '--user', '0:0', '--entrypoint', 'temporal', CLI, 'operator', 'cluster', 'health', '--address', 'temporal.proof.internal:7233', '--tls-ca-path', '/tls/ca.crt', '--tls-server-name', 'temporal.proof.internal', '--command-timeout', '10s'], { allow: true });
+    check('Temporal refuses a client without a certificate', refused.status !== 0);
+  },
+  install() {
+    const { password, serviceKey } = secrets(), images = Object.fromEntries(['api', 'worker', 'migration'].map(name => [name, publish(name, '1')]));
+    fs.writeFileSync(at('published.json'), JSON.stringify({ 1: images }));
+    for (const name of ['ca.crt', 'client.crt', 'client.key']) fs.chmodSync(at('tls', name), 0o600);
+    const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
+    const webhook = randomBytes(32).toString('hex'); privateFile('webhook.txt', `${webhook}\n`);
+    privateFile('input.json', JSON.stringify({ mode: 'production', apiPort: 36400, images, databaseCaFile: at('tls/ca.crt'), temporalNetwork: 'zproof-temporal',
+      githubApp: { appId: '123456', clientId: 'Iv1.proof0123456789', privateKeyFile: privateFile('app.pem', pem), clientSecretFile: privateFile('client-secret.txt', randomBytes(20).toString('hex')), webhookSecretFile: at('webhook.txt') },
+      environment: { NEXT_PUBLIC_SITE_URL: ORIGIN, SUPABASE_URL: SUPABASE, NEXT_PUBLIC_SUPABASE_URL: SUPABASE, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE, SUPABASE_SERVICE_ROLE_KEY: serviceKey,
+        SUPABASE_DB_URL: `postgresql://postgres.${REF}:${password}@${POOLER}:6543/postgres?sslmode=verify-full`, ZENITH_PLATFORM_MIGRATION_URL: `postgresql://postgres:${password}@${DIRECT}:5432/postgres?sslmode=verify-full`,
+        ZENITH_BETA_PROFILE: 'aws-private', ZENITH_HOSTED_MODE: '1', ZENITH_WAITLIST_GATE_ENABLED: '1', ZENITH_WAITLIST_ADMIN_IDS: randomUUID(), ZENITH_CLOUD_DISPATCH: 'off',
+        ZENITH_TEMPORAL_ADDRESS: 'temporal.proof.internal:7233', ZENITH_TEMPORAL_NAMESPACE: NAMESPACE, ZENITH_TEMPORAL_TLS: 'true', ZENITH_TEMPORAL_TLS_SERVER_NAME: 'temporal.proof.internal',
+        ZENITH_TEMPORAL_TLS_CA_FILE: at('tls/ca.crt'), ZENITH_TEMPORAL_TLS_CERT_FILE: at('tls/client.crt'), ZENITH_TEMPORAL_TLS_KEY_FILE: at('tls/client.key') } }));
+    show('plan', installer(['prepare', dir, at('input.json')]).report);
+    // Stand-in for public DNS: Supabase's names resolve inside the installation network.
+    installer(['stage-linux-binds', dir]); compose('run', '--rm', '--no-deps', '-T', 'temporal-provision');
+    const network = docker('network', 'ls', '-q', '--filter', `label=io.zenith.installation=${readPrepared(dir).installationId}`);
+    docker('network', 'connect', '--alias', DIRECT, network, 'zproof-db'); docker('network', 'connect', '--alias', POOLER, network, 'zproof-pooler'); docker('network', 'connect', '--alias', `${REF}.supabase.co`, network, 'zproof-edge');
+    const { status, error, report } = installer(['start', dir], true);
+    show('start', report); check('installation started and every local check passed', status === 0 && report?.result === 'started'); if (error) console.log(error);
+  },
+  async data() {
+    const { serviceKey } = secrets();
+    const response = run('docker', ['run', '--rm', '--network', 'zproof-supabase', '-e', `KEY=${serviceKey}`, '--entrypoint', 'node', 'zproof/migration:1', '-e',
+      "fetch('http://zproof-postgrest:3000/workspaces',{method:'POST',headers:{authorization:'Bearer '+process.env.KEY,'content-type':'application/json'},body:JSON.stringify({id:'proof-workspace',workspace_id:'proof-workspace',slug:'proof-workspace',name:'Proof',data:{proof:'written-before-upgrade'}})}).then(r=>console.log(r.status))"]).out;
+    check('product row written through PostgREST as the service role', response === '201');
+    psql(`insert into platform.api_keys (id, workspace_id, owner_id, name, scopes, secret_hash) values ('zk_ABCDEFGHIJKLMNOP','proof-workspace','proof-owner','written-before-upgrade',array['read'],'${'a'.repeat(64)}')`);
+    compose('exec', '-T', 'api', 'sh', '-c', 'echo api-volume > /data/proof'); compose('exec', '-T', 'execution-worker', 'sh', '-c', 'echo worker-volume > /var/lib/zenith/proof');
+    const value = facts(); fs.writeFileSync(at('facts.json'), JSON.stringify(value)); show('facts', value);
+    check('the worker created its durable schedules', value.schedules.length > 0);
+    check('data and both volumes are readable', value.workspace && value.platformRow && value.apiVolume && value.workerVolume);
+  },
+  custody() {
+    // The product's own functions, in a real image, on the same staged files the services mount, as each service's uid.
+    const source = `
+      import { createGithubApp, githubAppConfig, withGithubClientCredentials } from '/app/src/lib/sources/github/app.ts';
+      import { authenticateGithubWebhook } from '/app/src/lib/sources/github/webhook.ts';
+      import { createHmac, createPublicKey, verify } from 'node:crypto'; import { readFileSync } from 'node:fs';
+      const out = { uid: process.getuid() }, config = githubAppConfig(); let bearer = '';
+      const app = createGithubApp(config, { fetchImpl: async (url, init) => { bearer = init.headers.Authorization ?? ''; return Response.json({ message: 'mock' }, { status: 404 }); } });
+      await app.installUrl('state').catch(() => undefined);
+      const [head, claims, signature] = bearer.replace('Bearer ', '').split('.');
+      out.appKeySignsJwt = Boolean(signature) && verify('RSA-SHA256', Buffer.from(head + '.' + claims), createPublicKey(process.env.APP_PUBLIC), Buffer.from(signature, 'base64url'));
+      out.clientSecret = await withGithubClientCredentials(config, async a => Boolean(a)).catch(e => e.message);
+      const file = process.env.ZENITH_GITHUB_APP_WEBHOOK_SECRET_FILE;
+      if (file) { const body = '{}', signature = 'sha256=' + createHmac('sha256', readFileSync(file, 'utf8').replace(/\\r?\\n$/, '')).update(body).digest('hex');
+        out.webhook = await authenticateGithubWebhook(new Request('https://unit.invalid/', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-github-delivery': '11111111-1111-1111-1111-111111111111', 'x-github-event': 'ping', 'x-hub-signature-256': signature } })).then(() => 'verified', e => 'refused ' + (e.status ?? e.message)); }
+      console.log(JSON.stringify(out));`;
+    privateFile('custody.mts', source); fs.chmodSync(at('custody.mts'), 0o644);
+    /** @param {string} service */
+    const inside = service => {
+      const id = compose('ps', '-q', service).out, [state] = JSON.parse(docker('inspect', id));
+      const binds = state.Mounts.filter((/** @type {{Destination:string}} */ m) => m.Destination.startsWith('/run/zenith')).flatMap((/** @type {{Source:string, Destination:string}} */ m) => ['-v', `${m.Source}:${m.Destination}:ro`]);
+      const env = state.Config.Env.filter((/** @type {string} */ e) => e.startsWith('ZENITH_GITHUB_')).flatMap((/** @type {string} */ e) => ['-e', e]);
+      const r = run('docker', ['run', '--rm', '--network', 'none', '--read-only', '--tmpfs', '/tmp', '--cap-drop', 'ALL', '--user', state.Config.User, ...binds, ...env, '-e', `APP_PUBLIC=${createPublicKey(fs.readFileSync(at('app.pem'))).export({ type: 'spki', format: 'pem' })}`, '-v', `${at('custody.mts')}:/app/custody.mts:ro`, '--entrypoint', 'node', 'zproof/migration:1', '--import', 'tsx', '/app/custody.mts'], { allow: true });
+      return { mounts: state.Mounts.map((/** @type {{Destination:string}} */ m) => m.Destination).filter((/** @type {string} */ d) => d.startsWith('/run/')), result: r.status === 0 ? JSON.parse(r.out.split('\n').at(-1) ?? '') : r.err.slice(-600) };
+    };
+    const api = inside('api'), worker = inside('execution-worker'); show('api', api); show('worker', worker);
+    check('uid 1001 reads all three GitHub secrets', api.result.uid === 1001 && api.result.appKeySignsJwt && api.result.clientSecret === true && api.result.webhook === 'verified');
+    check('uid 10001 reads the App key and holds neither other secret', worker.result.uid === 10001 && worker.result.appKeySignsJwt && worker.result.clientSecret === false && worker.result.webhook === undefined);
+    const body = '{"zen":"proof"}', post = (/** @type {string} */ key) => run(process.execPath, ['-e', `fetch('http://127.0.0.1:36400/api/platform/v1/github/webhook',{method:'POST',body:${JSON.stringify(body)},headers:{'content-type':'application/json','x-github-delivery':'${randomUUID()}','x-github-event':'ping','x-hub-signature-256':'sha256=${createHmac('sha256', key).update(body).digest('hex')}'}}).then(r=>console.log(r.status))`]).out;
+    const good = post(fs.readFileSync(at('webhook.txt'), 'utf8').trim()), bad = post('0'.repeat(64)); show('running API webhook', { good, bad });
+    check('the running API verifies a signed webhook and refuses another signature', good === '204' && bad === '403');
+  },
+  async caddy() {
+    // The operator's existing proxy: its own site, one bind-mounted file, host network.
+    const file = at('Caddyfile'), original = '{\n\tlocal_certs\n}\n\nother.beta.test {\n\trespond "other site"\n}\n';
+    fs.writeFileSync(file, original, { mode: 0o644 });
+    docker('run', '-d', '--name', 'zproof-caddy', '--network', 'host', '-v', `${file}:/etc/caddy/Caddyfile`, 'caddy:2-alpine');
+    await until('caddy root', () => run('docker', ['cp', 'zproof-caddy:/data/caddy/pki/authorities/local/root.crt', at('caddy-root.crt')], { allow: true }).status === 0);
+    await until('other site', async () => (await sites()).other.startsWith('200'));
+    const options = ['--config', file, '--container', 'zproof-caddy'];
+    // A request every 50 ms on one process, across every change below.
+    const watcher = spawnWatcher();
+    await sleep(1000);
+    const applied = installer(['caddy', 'apply', dir, ...options], true); show('apply', applied);
+    await until('zenith site', async () => (await sites()).zenith.startsWith('200')); const both = await sites(); show('sites', both);
+    check('both sites answer', both.other.startsWith('200 other site') && both.zenith.startsWith('200'));
+    const restored = installer(['caddy', 'restore', dir, ...options], true); show('restore', restored); check('restore is byte-exact', fs.readFileSync(file, 'utf8') === original);
+    installer(['caddy', 'apply', dir, ...options]); const removed = installer(['caddy', 'remove', dir, ...options], true); show('remove', removed); check('remove leaves the original bytes', fs.readFileSync(file, 'utf8') === original);
+    fs.appendFileSync(file, 'broken.beta.test {\n'); const broken = installer(['caddy', 'apply', dir, ...options], true); show('broken file', broken); check('an invalid existing file is refused untouched', broken.error === 'installation:caddy-existing-config-invalid' && fs.readFileSync(file, 'utf8').endsWith('broken.beta.test {\n'));
+    fs.writeFileSync(file, `${original}draft.beta.test {\n\trespond "draft"\n}\n`); const draft = installer(['caddy', 'apply', dir, ...options], true); show('unloaded edit', draft); check('an unloaded edit is not activated', draft.error === 'installation:caddy-config-not-loaded');
+    fs.writeFileSync(file, original); installer(['caddy', 'apply', dir, ...options]); await until('zenith site', async () => (await sites()).zenith.startsWith('200'));
+    const watched = await watcher.stop(); show('other site during every change', watched); check('the second site never failed', watched.total > 20 && watched.failed === 0);
+    const ready = installer(['readiness', dir], true); show('readiness', ready.report); check('readiness passes through the public origin', ready.status === 0 && ready.report?.ready === true);
+  },
+  upgrade() {
+    derive('api', '2', ''); derive('worker', '2', ''); deriveMigration('2', [EXPAND]);
+    const images = Object.fromEntries(['api', 'worker', 'migration'].map(name => [name, publish(name, '2')])); fs.writeFileSync(at('published.json'), JSON.stringify({ ...published(), 2: images }));
+    const { status, error, report } = installer(['upgrade', dir, upgradeInput({ images })], true); show('upgrade', report ?? error);
+    check('upgraded, with the expand migration applied', status === 0 && report?.result === 'upgraded' && same(report.migrationsApplied, [69]) && report.schemaVersionApplied === 69);
+    check('containers run the new digests, healthy', same(runningIds(), [`${images.api} healthy`, `${images.worker} healthy`]));
+    const now = facts(); show('facts', now); check('data, volumes, keys, identity and schedules are unchanged', same(now, kept()));
+  },
+  'failed-upgrade'() {
+    derive('api', 'bad', 'ENTRYPOINT []\nCMD ["node","-e","process.exit(1)"]\n'); const before = published()[2], images = { ...before, api: publish('api', 'bad') };
+    const { status, error, report } = installer(['upgrade', dir, upgradeInput({ images })], true); show('failed upgrade', { status, error, report });
+    check('the failed upgrade reports a return', status === 1 && error === 'installation:upgrade-failed-returned' && report?.result === 'returned' && report.failure === 'api-unhealthy');
+    check('containers run the previous digests again, healthy', same(runningIds(), [`${before.api} healthy`, `${before.worker} healthy`]));
+    check('data, volumes, keys, identity and schedules are unchanged', same(facts(), kept()));
+    const ready = installer(['readiness', dir], true); check('readiness passes after the return', ready.report?.ready === true);
+  },
+  rollback() {
+    const target = published()[1], { status, error, report } = installer(['rollback', dir], true); show('rollback', report ?? error);
+    check('rolled back to release 1 on the newer, expanded schema', status === 0 && report?.result === 'rolled-back' && report.schemaVersionApplied === 69);
+    check('containers run the first digests, healthy', same(runningIds(), [`${target.api} healthy`, `${target.worker} healthy`]));
+    check('data, volumes, keys, identity and schedules are unchanged', same(facts(), kept()));
+    const ready = installer(['readiness', dir], true); check('readiness passes after the rollback', ready.report?.ready === true);
+  },
+  irreversible() {
+    deriveMigration('unreviewed', [EXPAND, CONTRACT]); deriveMigration('3', [EXPAND, CONTRACT], true);
+    const images = { ...published()[2], migration: publish('migration', '3') }, before = runningIds();
+    const unreviewed = installer(['upgrade', dir, upgradeInput({ images: { ...images, migration: publish('migration', 'unreviewed') }, acceptIrreversibleMigrations: [70] })], true);
+    check('a contract migration without a reviewed registry entry is refused even when named', unreviewed.error === 'installation:platform-migration-preflight' && same(runningIds(), before));
+    const refused = installer(['upgrade', dir, upgradeInput({ images })], true); show('refused', refused);
+    check('an irreversible migration is refused and nothing changed', refused.error === 'installation:irreversible-migration' && same(refused.report?.irreversibleMigrations, [70]) && same(runningIds(), before) && psql("select to_regclass('platform.proof_expand')") !== '');
+    const accepted = installer(['upgrade', dir, upgradeInput({ images, acceptIrreversibleMigrations: [70] })], true); show('accepted', accepted);
+    check('naming it applies it', accepted.report?.result === 'upgraded' && psql("select to_regclass('platform.proof_expand') is null") === 't');
+    const back = installer(['rollback', dir], true); show('rollback', back); check('rollback across it is refused', back.error === 'installation:rollback-irreversible-migration');
+    check('data, volumes, keys, identity and schedules are unchanged', same(facts(), kept()));
+  },
+  'rotate-and-join'() {
+    const keys = facts().keys, workerDir = at('worker-2');
+    installer(['rotate', dir]); installer(['stage-linux-binds', dir]);
+    const { status, error, report } = installer(['start', dir], true); show('start after rotate', report ?? error);
+    const now = facts(); check('rotated keys are in use and everything else is unchanged', status === 0 && now.keys !== keys && same({ ...now, keys: '' }, { ...kept(), keys: '' }));
+    const ready = installer(['readiness', dir], true); check('readiness passes after the rotation', ready.report?.ready === true);
+    installer(['prepare', '--join', path.join(dir, 'keyring.json'), workerDir]); installer(['stage-linux-binds', workerDir]);
+    const args = composeArgs(readPrepared(workerDir), workerDir); const joined = (/** @type {string[]} */ ...rest) => run('docker', [...args, ...rest], { env: composeEnvironment(), allow: true });
+    const up = joined('up', '--detach', '--wait', '--wait-timeout', '150'); check('a joined worker becomes healthy with the same private files', up.status === 0); if (up.status) console.log(up.err.slice(-600));
+    joined('down', '--volumes', '--timeout', '20');
+  },
+  down() {
+    if (fs.existsSync(dir)) {
+      docker('network', 'ls', '-q', '--filter', `label=io.zenith.installation=${readPrepared(dir).installationId}`).split('\n').filter(Boolean).forEach(network => ['zproof-db', 'zproof-pooler', 'zproof-edge'].forEach(name => run('docker', ['network', 'disconnect', network, name], { allow: true })));
+      compose('--profile', 'maintenance', 'down', '--volumes', '--timeout', '20');
+    }
+    for (const name of ['registry', 'db', 'pooler', 'postgrest', 'edge', 'temporal', 'caddy']) run('docker', ['rm', '-f', '-v', `zproof-${name}`], { allow: true });
+    for (const network of ['zproof-supabase', 'zproof-temporal']) run('docker', ['network', 'rm', network], { allow: true });
+  },
+};
+function spawnWatcher() {
+  const log = at('watch.log'), stop = at('watch.stop'); fs.rmSync(stop, { force: true });
+  const script = `const fs=require('fs');let total=0,failed=0;(async()=>{while(!fs.existsSync(${JSON.stringify(stop)})){total++;try{const r=await fetch('https://other.beta.test/');if(!r.ok||(await r.text())!=='other site')failed++}catch{failed++}await new Promise(r=>setTimeout(r,50))}fs.writeFileSync(${JSON.stringify(log)},JSON.stringify({total,failed}))})()`;
+  run('sh', ['-c', 'nohup "$0" -e "$1" >/dev/null 2>&1 &', process.execPath, script], { env: caRoots() });
+  return { stop: async () => { fs.rmSync(log, { force: true }); fs.writeFileSync(stop, ''); await until('watcher', () => fs.existsSync(log) && fs.statSync(log).size > 0); return JSON.parse(fs.readFileSync(log, 'utf8')); } };
+}
+if (!phases[phase]) throw new Error('unknown phase');
+await phases[phase]();

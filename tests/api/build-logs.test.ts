@@ -249,6 +249,16 @@ describe("requests", () => {
   it.each(["?view=build&before=-1", "?view=build&before=x", "?before=1&before=2", "?view=other"])("refuses %s", async (query) => {
     expect((await get("dep-a", query)).status).toBe(400);
   });
+  it("a service whose build starts after another's was collected is still collected", async () => {
+    store.db().deployments[0].endedAt = undefined;
+    const second = "99999999-2222-4333-8444-555555555555";
+    logs.on(GetLogEventsCommand).callsFake(getLogEvents({ [STREAM]: lines(2), [`/aws/codebuild/${PROJECT} ${second}`]: lines(1, 50) }));
+    await seedLaunch(sql);
+    expect((await get()).body.lines).toHaveLength(3);
+    await seedLaunch(sql, { service: "jobs", uuid: second });
+    vi.setSystemTime(NOW + 10_000);
+    expect((await get()).body.lines.map((l: { line: string }) => l.line)).toContain("line 50");
+  });
   it("one pass serves everyone looking within a few seconds", async () => {
     await seedLaunch(sql, { phase: "accepted" });
     stream(lines(3));

@@ -24,6 +24,7 @@ import { createExecutionBroker } from "./broker";
 import { registerAllDrivers } from "./drivers";
 import { platformDriverLookup } from "./driver-lookup";
 import { createReleasePorts } from "./release";
+import { collectingBuildLogs } from "./build-log-collection";
 import { createEffectLedger } from "@/lib/effects/ledger";
 import { createPlatformReleaseSafety } from "./release-safety";
 import { createGithubContextVerifier } from "@/lib/sources/github/inspect";
@@ -131,7 +132,7 @@ export function composeExecutionActivities(opts: ComposeExecutionOptions): Worke
     product, managed, broker: createExecutionBroker(opts.db), credentials,
     tofu, cost: defaultCostPort(),
     observability: ({ session, ...input }) => createObservabilityFabric(sourcesForEnvironment({ ...input, sessions: session.provider === "aws" ? { aws: session } : session.provider === "kubernetes" ? { kubernetes: session } : (session as { provider?: string }).provider === "zenith" ? { kubernetes: (session as unknown as { kubernetes: import("@/lib/credentials/types").KubernetesSession }).kubernetes } : {} }), { session: describeSession(session) }),
-    prober: createSafeProber(), ...createReleasePorts({ db: opts.db, azure, managed }),
+    prober: createSafeProber(), ...collectingBuildLogs(createReleasePorts({ db: opts.db, azure, managed })),
     // PROD-LIFE-09: built artifacts are signed with, and admitted against, the pinned control-plane key.
     provenance: { signer: () => getControlSigner(), keys: () => getControlVerificationKeys() },
     // Unrestricted build egress is refused unless the operator sets this recorded exception.

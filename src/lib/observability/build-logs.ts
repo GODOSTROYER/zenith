@@ -217,6 +217,7 @@ export function buildLogGate(req: BuildLogRequest): () => Promise<BuildLogAccess
 
 const AGAIN_MS = 4000;
 const PASSES_MAX = 500;
+/** `final`: the deployment is over, so no other build of it can start */
 interface Running { until: number; value: Promise<ProviderOutput>; final?: boolean }
 type G = typeof globalThis & { __zenithBuildLogs?: Map<string, Running> };
 
@@ -236,7 +237,7 @@ export function refreshBuildLogs(req: BuildLogRequest): Promise<ProviderOutput> 
     return code === "platform_unavailable" ? { state: "not-collected" } : { state: "unavailable", reason: signalUnavailable("build", code, PROVIDER) };
   });
   const entry: Running = { until: Infinity, value };
-  void value.then((answer) => { entry.until = Date.now() + AGAIN_MS; entry.final = answer.state === "collected"; });
+  void value.then((answer) => { entry.until = Date.now() + AGAIN_MS; entry.final = answer.state === "collected" && !!req.deployment.endedAt; });
   for (const k of passes.keys()) { if (passes.size < PASSES_MAX) break; passes.delete(k); }
   passes.set(key, entry);
   return entry.value;

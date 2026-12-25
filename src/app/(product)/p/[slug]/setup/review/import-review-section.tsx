@@ -103,13 +103,16 @@ export function useImportReview({ workspaceId, projectId, serviceIds, draftKey, 
   };
 }
 
-export function ImportReviewSections({ review, canConfirm, importHref }: { review: ImportReviewState; canConfirm: boolean; importHref: string }) {
+/** `httpsEgress`: the target runs the app behind the AWS network rules, which allow outbound HTTPS and nothing else public. */
+export function ImportReviewSections({ review, canConfirm, importHref, httpsEgress }: { review: ImportReviewState; canConfirm: boolean; importHref: string; httpsEgress: boolean }) {
   if (!review.needed) return null;
   if (review.error) return <Callout tone="err" className="mt-4" title="What will be built couldn't be read" actions={<Button size="sm" variant="quiet" onClick={review.reload}>Retry</Button>}>{review.error}</Callout>;
   if (!review.services) return (
     <div role="status" aria-label={CHECKING} className="mt-4 space-y-3 rounded-card border border-line bg-bg2 p-7"><Skeleton height={20} width="45%" /><Skeleton height={14} /><Skeleton height={14} width="75%" /></div>
   );
-  return <>{review.services.map(s => <ServiceReview key={s.serviceId} service={s} review={review} canConfirm={canConfirm} importHref={importHref} />)}</>;
+  return <>{review.services.map(s => <ServiceReview key={s.serviceId} service={s} review={review} canConfirm={canConfirm} importHref={importHref} />)}
+    {httpsEgress && <Callout tone="info" className="mt-4" title="Your app can reach the internet over HTTPS">Other outbound traffic is blocked, except to this environment&apos;s own services.</Callout>}
+  </>;
 }
 
 function ServiceReview({ service: s, review, canConfirm, importHref }: { service: ImportReviewService; review: ImportReviewState; canConfirm: boolean; importHref: string }) {

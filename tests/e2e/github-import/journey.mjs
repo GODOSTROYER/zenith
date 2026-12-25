@@ -127,6 +127,9 @@ try {
   await page.goto(setup);
   await see("Waiting for your organization to approve GitHub access");
   await shoot("01-waiting-for-approval");
+  await page.goto(`${ORIGIN}/platform/source`);
+  await see("Waiting for your organization"); await shoot("01b-source-waiting-for-approval");
+  await page.goto(setup);
 
   // Approved: connect every fixture repository through the Source page.
   approve = "install";
@@ -161,6 +164,13 @@ try {
   await page.getByRole("button", { name: /^I've read/ }).click();
   await see("Confirmed"); await page.waitForFunction(() => !document.querySelector('[data-tour="deploy-service"]')?.hasAttribute("disabled") || document.querySelector('input[autocomplete="off"]'));
   await shoot("07-review-confirmed");
+  // The same review as an environment on AWS shows it: only the provider the page is told about changes, nothing is contacted.
+  await page.route(url => url.pathname === "/api/bootstrap", async route => {
+    const response = await route.fetch(), boot = await response.json();
+    await route.fulfill({ response, json: { ...boot, connections: boot.connections.map(c => ({ ...c, provider: "aws" })) } });
+  });
+  await page.reload(); await see("Your app can reach the internet over HTTPS"); await shoot("07b-review-aws-network");
+  await page.unrouteAll({ behavior: "wait" });
 
   // Importing the same repository again from another branch updates the service.
   await page.goto(`${setup}?step=choose`); await pick("Branch", /release/); await pick("App folder", /apps\/web/);
@@ -171,10 +181,8 @@ try {
   // GitHub removes the repository; the webhook never arrives. The next check finds out.
   await writeFile(file("scenario.json"), JSON.stringify({ removed: [101] }));
   await page.goto(`${ORIGIN}/platform/source`);
-  await page.evaluate(async () => {
-    const list = await (await fetch("/api/platform/v1/github/binding")).json(), b = list.bindings.find(x => x.repo === "shop");
-    await fetch("/api/platform/v1/github/binding/sync", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bindingId: b.bindingId, version: b.version }) });
-  });
+  await page.getByRole("listitem").filter({ hasText: "acme/shop" }).getByRole("button", { name: "Verify access" }).click();
+  await see("GitHub access to acme/shop is gone"); await see("Source already uploaded"); await shoot("08b-source-access-lost");
   await page.goto(`${ORIGIN}/p/${slug}/setup/review`);
   await see("Zenith lost access to this repository"); await see("Source already uploaded"); assert(await deploy.isDisabled());
   await shoot("09-access-lost");

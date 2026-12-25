@@ -346,7 +346,7 @@ export function ReviewFirstService() {
         </div>
       </DetailCard>
 
-      <ImportReviewSections review={importReview} canConfirm={roleReaches(boot?.role, "editor")} importHref={href("setup/github", { step: "choose" })} />
+      <ImportReviewSections review={importReview} canConfirm={roleReaches(boot?.role, "editor")} importHref={href("setup/github", { step: "choose" })} httpsEgress={model.hosting?.providerId === "aws"} />
 
       {(control.approvalNote || control.needsTyping || failure) && (
         <div className="mt-4 space-y-3">

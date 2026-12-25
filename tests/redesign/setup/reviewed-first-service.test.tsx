@@ -11,7 +11,7 @@ vi.mock("@/components/screens/action-confirm", () => ({ActionConfirm: (props: Ac
   props.open ? <div data-dialog-role={props.actionId} data-retry-id={(props.input as {deploymentId:string}).deploymentId}
     data-confirm={props.typeToConfirm}>{props.description}</div> : null}));
 vi.mock("@/components/deploy/caller-role", () => ({useRequiredRole: () => "editor"}));
-const state = vi.hoisted(() => ({ token: "a".repeat(64), plan: vi.fn(), run: vi.fn(), push: vi.fn(), refresh: vi.fn() }));
+const state = vi.hoisted(() => ({ token: "a".repeat(64), plan: vi.fn(), run: vi.fn(), push: vi.fn(), refresh: vi.fn(), connections: [] as { id: string; provider: string; label: string }[] }));
 const manifest: Manifest = { ...emptyManifest(), services: [{
   id: "web", name: "Portfolio", kind: "web", source: { type: "image", image: "example.local/portfolio:1" },
   size: "small", replicas: 1, port: 3000, env: [], ownership: "managed",
@@ -24,7 +24,7 @@ vi.mock("@/components/screens/project-data", () => ({useSelectedEnv: () => ({
     deployReviewTokens: { sandbox: state.token }, changesets: { sandbox: changeset }, revisions: [] },
   env: { id: "sandbox", projectId: "p", name: "Rehearsal", class: "staging", connectionId: "mock", policies: { approvalRequired: false }, region: "sim-a" }, projectId: "p",
 })}));
-vi.mock("@/components/shell/shell-context", () => ({useShell: () => ({ boot: { role: "admin", deployments: [], connections: [], providers: [] } })}));
+vi.mock("@/components/shell/shell-context", () => ({useShell: () => ({ boot: { role: "admin", deployments: [], connections: state.connections, providers: [] } })}));
 vi.mock("@/components/ui/toast", () => ({useToasts: () => ({ push: vi.fn() })}));
 vi.mock("@/components/screens/use-run-action", () => ({useRefreshAfterAction: () => state.refresh, errorText: (e: Error) => ({message: e.message})}));
 vi.mock("@/components/shell/use-project-href", () => ({useProjectHref: () => (part: string) => `/p/portfolio/${part}`}));
@@ -117,6 +117,14 @@ describe("what an imported service builds", () => {
     expect(confirm().disabled).toBe(false);
     await act(async () => confirm().click());
     expect(state.run).toHaveBeenCalledTimes(1);
+  });
+  it("says an app on AWS can reach the internet over HTTPS, and doesn't say it for a rehearsal", async () => {
+    answers = { get: () => ok([service()]), post: () => { throw new Error("unexpected"); } };
+    await draw();
+    expect(host.textContent).not.toContain("reach the internet");
+    state.connections = [{ id: "mock", provider: "aws", label: "Production account" }];
+    try { await act(async () => { root.render(<ReviewFirstService key="aws"/>); }); expect(host.textContent).toContain("Your app can reach the internet over HTTPS"); expect(host.textContent).toContain("Other outbound traffic is blocked"); }
+    finally { state.connections = []; }
   });
   it("stops when access is withdrawn while the page is open, and says what revoking leaves behind", async () => {
     const accepted = service({ acknowledged: { actorId: "me", at: new Date().toISOString() } });

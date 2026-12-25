@@ -29,6 +29,18 @@ beforeEach(async () => {
 afterEach(async () => { await db.close(); await material.close(); });
 
 describe("GitHub connection reconciliation", () => {
+  it("runs from the durable maintenance schedule", async () => {
+    const { CRITICAL_JOBS, MAINTENANCE_JOBS, runCriticalJob } = await import("@/lib/platform/critical-jobs");
+    expect(CRITICAL_JOBS["github-bindings"]).toMatchObject({ cadenceMs: 60_000, durableOnly: true });
+    vi.stubEnv("ZENITH_GITHUB_APP_ID", "42"); vi.stubEnv("ZENITH_GITHUB_APP_PRIVATE_KEY_FILE", material.config.privateKeyFile);
+    vi.stubGlobal("fetch", github({ "/app/installations/7": () => json({ message: "Not Found" }, 404) }));
+    try {
+      const ran = await runCriticalJob(db, "github-bindings", "temporal", () => MAINTENANCE_JOBS["github-bindings"](db));
+      expect(ran).toMatchObject({ status: "ok", value: { configured: 1, checked: 1, revoked: 1 } });
+      expect((await createGithubSourceStore(db).getState(WS))!.revoked).toBe(true);
+    } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
+  });
+
   it("records a confirmed connection and leaves it alone", async () => {
     const fetchImpl = github();
     expect(await run(fetchImpl)).toEqual({ configured: 1, checked: 1, connected: 1, revoked: 0, unconfirmed: 0 });

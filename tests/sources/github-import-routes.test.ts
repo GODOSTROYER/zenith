@@ -28,6 +28,7 @@ const { NextRequest } = await import("next/server");
 const { openPlatformDb } = await import("@/lib/controlplane/db");
 const { createGithubSourceStore } = await import("@/lib/sources/github/store");
 const { captureGithubWebhookFence } = await import("@/lib/sources/github/webhook-store");
+const { sourceDeployRefusal, SOURCE_CHECK_UNAVAILABLE } = await import("@/lib/sources/github/deploy-refusal");
 const { importDeployBlock } = await import("@/lib/sources/github/import-review");
 const { reconcileGithubBindings } = await import("@/lib/sources/github/reconcile");
 const { runAction } = await import("@/lib/actions/core");
@@ -133,6 +134,25 @@ describe("import, review, confirm", () => {
     expect(moved.questions.find(q => q.id === "port")).toMatchObject({ text: expect.stringContaining("points to port 8080"), evidence: expect.arrayContaining([{ path: "apps/web/Dockerfile", line: 4 }]) });
     expect(await importDeployBlock(state.db!, project(), [serviceId])).toBeTruthy();
     expect(db().deployments).toHaveLength(0);
+  });
+
+  it("gives deployment one refusal for open points, mixed repositories and an unreadable record", async () => {
+    const seen = await inspectWeb() as { buildSource: never };
+    const id = (await addService(seen)).data!.serviceId, manifest = project().workingManifest, web = manifest.services[0];
+    const refusal = (over: Partial<Parameters<typeof sourceDeployRefusal>[1]> = {}, open = async () => state.db!) => sourceDeployRefusal(open, { project: project(), manifest, items: [{ nodeId: id, op: "create" }], ...over });
+    expect(await refusal()).toContain("unsure about in web");
+    // Nothing is built from a repository: the record isn't read at all.
+    const closed = vi.fn(async () => { throw new Error("offline"); });
+    expect(await refusal({ items: [{ nodeId: id, op: "delete" }] }, closed)).toBeUndefined();
+    expect(await refusal({ items: [{ nodeId: "db", op: "update" }] }, closed)).toBeUndefined();
+    expect(closed).not.toHaveBeenCalled();
+    expect(await refusal({}, closed)).toBe(SOURCE_CHECK_UNAVAILABLE);
+    const second = { ...web, id: "second", name: "second", source: { ...web.source, repo: "https://github.com/acme/other" } } as typeof web;
+    expect(await refusal({ manifest: { ...manifest, services: [web, second] } as typeof manifest })).toContain("builds from 2 repositories");
+
+    const [service] = (await review()).services;
+    expect((await call(routes.draft.POST, "build-draft?step=acknowledge", { body: { projectId: "shop", serviceId: id, digest: service.acknowledgementDigest } })).status).toBe(200);
+    expect(await refusal()).toBeUndefined();
   });
 
   it("builds two apps of one monorepo as two services, each with its own folder and refresh", async () => {

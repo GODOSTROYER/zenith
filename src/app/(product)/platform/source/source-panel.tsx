@@ -18,6 +18,8 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { api, ApiError } from "@/lib/client/api";
 import { RepositoryPicker, githubUrl, sourceError, type RepositorySelection, type SourceBindingView, type SourceInspection } from "@/components/sources/repository-picker";
+import { ApprovalWaiting } from "@/components/sources/approval-waiting";
+import { RevokeEffects } from "@/components/sources/import-review";
 import { browserMutation } from "../_lib/browser-api";
 import { ApplyPlan, type ProjectOption } from "./apply-plan";
 import { InspectionResult, type InspectionView } from "./inspection-view";
@@ -100,6 +102,9 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession, project
   const [repository, setRepository] = useState("");
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  /** A check just found that GitHub no longer grants this repository. */
+  const [lost, setLost] = useState<{ name: string; why: string }>();
+  const [pendingApproval, setPendingApproval] = useState<{ requestedAt: string }>();
   const [busy, setBusy] = useState<string>();
   const [confirmRevoke, setConfirmRevoke] = useState<string>();
   const [selection, setSelection] = useState<RepositorySelection | null>(null);
@@ -117,10 +122,10 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession, project
     const current = () => !signal?.aborted && epoch === lifetime.current && request === readRequest.current && currentScope.current === scope;
     try {
       const url = "/api/platform/v1/github/binding" + (cursor ? `?${new URLSearchParams({ cursor })}` : "");
-      const out = await api<{ appConfigured: boolean; bindings: SourceBindingView[]; nextCursor?: string | null }>(url, { credentials: "same-origin", headers: { "x-zenith-workspace": workspaceId }, signal });
+      const out = await api<{ appConfigured: boolean; bindings: SourceBindingView[]; nextCursor?: string | null; pendingApproval?: { requestedAt: string } }>(url, { credentials: "same-origin", headers: { "x-zenith-workspace": workspaceId }, signal });
       if (!current()) return;
       setBindings(previous => [...new Map([...(cursor ? previous : []), ...(out.bindings ?? [])].map(binding => [binding.bindingId, binding])).values()]);
-      setNextCursor(out.nextCursor ?? null); setAppState(out.appConfigured === true ? "configured" : "unconfigured"); setSelection(null);
+      setNextCursor(out.nextCursor ?? null); setAppState(out.appConfigured === true ? "configured" : "unconfigured"); setSelection(null); setPendingApproval(out.pendingApproval);
     } catch (failure) {
       if (!current()) return;
       if (githubAppNotConfigured(failure)) { setAppState("unconfigured"); return; }
@@ -133,7 +138,7 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession, project
     const epoch = ++lifetime.current;
     inFlight.current = false;
     setBindings([]); setNextCursor(null); setAppState("loading"); setRepository(""); setSelection(null); setInspected(undefined); setConfirmRevoke(undefined);
-    setBusy(undefined); setError(undefined); setNotice(undefined);
+    setBusy(undefined); setError(undefined); setNotice(undefined); setLost(undefined); setPendingApproval(undefined);
     void load(controller.signal);
     return () => { controller.abort(); lifetime.current = epoch + 1; };
   }, [load]);
@@ -141,7 +146,7 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession, project
     if (blocked || inFlight.current) return;
     const epoch = lifetime.current;
     const current = () => epoch === lifetime.current && currentScope.current === scope;
-    inFlight.current = true; setBusy(key); setError(undefined); setNotice(undefined);
+    inFlight.current = true; setBusy(key); setError(undefined); setNotice(undefined); setLost(undefined);
     try { await action(current); } catch (failure) {
       if (!current()) return;
       // A server that lost (or never had) its App configuration answers 503 with that reason: show the same
@@ -168,10 +173,14 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession, project
     if (current()) redirect(out.authorizeUrl);
   });
   const verify = (binding: SourceBindingView) => run(`verify-${binding.bindingId}`, async current => {
-    const out = await browserMutation<{ state: "connected"; verifiedAt: string }>(workspaceId, "/api/platform/v1/github/binding/sync", { bindingId: binding.bindingId, version: binding.version });
+    const out = await browserMutation<{ state: "connected" | "revoked"; revokedReason?: SourceBindingView["revokedReason"]; verifiedAt: string }>(workspaceId, "/api/platform/v1/github/binding/sync", { bindingId: binding.bindingId, version: binding.version });
     if (!current()) return;
     await load();
-    if (current()) setNotice(`GitHub access to ${binding.owner}/${binding.repo} was verified at ${new Date(out.verifiedAt).toLocaleString()}.`);
+    if (!current()) return;
+    if (out.state === "revoked") {
+      setLost({ name: `${binding.owner}/${binding.repo}`, why: out.revokedReason ? WHY[out.revokedReason] : "Source access was revoked." });
+      router.refresh();
+    } else setNotice(`GitHub access to ${binding.owner}/${binding.repo} was verified at ${new Date(out.verifiedAt).toLocaleString()}.`);
   });
   const revoke = (binding: SourceBindingView) => run(`revoke-${binding.bindingId}`, async current => {
     await browserMutation(workspaceId, "/api/platform/v1/github/binding/unbind", { bindingId: binding.bindingId, version: binding.version });
@@ -201,6 +210,7 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession, project
       {discoverySession ? "First authorize a repository below. Then return to your draft to choose a branch." : "Once the repository is connected, choose its branch in your project."}{" "}
       <Link className="font-semibold text-signal-text hover:underline" href={resume.href}>Return to {resume.name} import</Link>
     </Callout>}
+    {pendingApproval && <ApprovalWaiting workspaceId={workspaceId} requestedAt={pendingApproval.requestedAt} onDismissed={() => setPendingApproval(undefined)} />}
     <Card title="Connect repository access" subtitle="GitHub access is separate from your Google or GitHub sign-in.">
       <div className="space-y-4">
         <p className="text-[13px] text-ink-mute">On GitHub, choose <strong>Only select repositories</strong> and grant access to the repositories you want Zenith to read. Each connection is managed independently; adding one keeps your other connections. A GitHub repository administrator must authorize shared code access for this workspace.</p>
@@ -212,13 +222,14 @@ export function SourcePanel({ workspaceId, viewerRole, discoverySession, project
     </Card>
     {discoverySession && <Card title="Choose a repository"><GithubDiscovery key={`${workspaceId}:${discoverySession}`} workspaceId={workspaceId} session={discoverySession} disabled={!!busy} onAuthorize={authorize} /></Card>}
     <Card title="Workspace repositories" subtitle="Stopping workspace access leaves the GitHub repository and running applications intact.">
+      <div aria-live="polite">{lost && <Callout tone="err" className="mb-4" title={`GitHub access to ${lost.name} is gone`}><p>{lost.why} The connection is now marked as revoked.</p><div className="mt-2"><RevokeEffects /></div></Callout>}</div>
       {!bindings.length ? <p className="text-[13px] text-ink-mute">No repositories connected yet.</p> : <ul className="divide-y divide-line">{bindings.map(binding => <li key={binding.bindingId} className="space-y-3 py-4 first:pt-0 last:pb-0">
         <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h3 className="break-all text-[14px] font-semibold">{binding.owner}/{binding.repo}</h3><p className="text-[12px] text-ink-mute">{binding.state === "connected" ? "Connected · read access" : "Access revoked"} · permission version {binding.version}{binding.affectedProjectCount !== undefined ? ` · ${binding.affectedProjectCount} attached project${binding.affectedProjectCount === 1 ? "" : "s"}` : ""}</p></div>
           <div className="flex flex-wrap gap-2">{githubUrl(binding.manageUrl) && <a href={githubUrl(binding.manageUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center rounded-ctl border border-line px-3 text-[13px] text-signal-text hover:underline">Manage access on GitHub</a>}{binding.state === "connected" && <Button size="sm" busy={busy === `verify-${binding.bindingId}`} disabled={!!busy} onClick={() => void verify(binding)} aria-label={`Verify access to ${binding.owner}/${binding.repo}`}>Verify access</Button>}{binding.state === "connected" && <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => setConfirmRevoke(binding.bindingId)} aria-label={`Stop workspace access to ${binding.owner}/${binding.repo}`}>Stop workspace access</Button>}</div>
         </div>
         {binding.state === "revoked" && <Callout tone="warn">{binding.revokedReason ? WHY[binding.revokedReason] : "Source access was revoked."} Reconnect explicitly to authorize new analysis or builds. Previous approvals do not regain authority.</Callout>}
         {binding.nameCurrent === false && <p className="text-[12px] text-ink-mute">Historical grant for repository ID {binding.repositoryId}. This name now belongs to a different connected repository; the previous grant remains revoked.</p>}
-        {confirmRevoke === binding.bindingId && <div role="group" aria-label={`Confirm access removal for ${binding.owner}/${binding.repo}`} className="space-y-3 rounded-ctl border border-line p-3"><p className="text-[13px]">Stop this workspace from reading {binding.owner}/{binding.repo}? Projects using this connection will need reconnection before new source analysis or builds. Other repository connections and running applications continue.</p><div className="flex gap-2"><Button variant="danger" autoFocus busy={busy === `revoke-${binding.bindingId}`} disabled={!!busy} onClick={() => void revoke(binding)}>Confirm stop access</Button><Button variant="ghost" disabled={!!busy} onClick={() => setConfirmRevoke(undefined)}>Keep access</Button></div></div>}
+        {confirmRevoke === binding.bindingId && <div role="group" aria-label={`Confirm access removal for ${binding.owner}/${binding.repo}`} className="space-y-3 rounded-ctl border border-line p-3"><p className="text-[13px]">Stop this workspace from reading {binding.owner}/{binding.repo}? Projects that use it need a new connection before their next build. Your other repositories stay connected.</p><RevokeEffects /><div className="flex gap-2"><Button variant="danger" autoFocus busy={busy === `revoke-${binding.bindingId}`} disabled={!!busy} onClick={() => void revoke(binding)}>Confirm stop access</Button><Button variant="ghost" disabled={!!busy} onClick={() => setConfirmRevoke(undefined)}>Keep access</Button></div></div>}
       </li>)}</ul>}
       {nextCursor && <Button variant="ghost" busy={busy === "more-connections"} disabled={!!busy} onClick={() => void run("more-connections", () => load(undefined, nextCursor))}>Load more connections</Button>}
     </Card>

@@ -128,6 +128,34 @@ describe("source page", () => {
     }
   });
 
+  it("says access is gone when the check finds it revoked, and what that does and doesn't stop", async () => {
+    const connected = { bindingId: "b1", version: 1, state: "connected", owner: "acme", repo: "shop", repositoryId: 42, installationId: 7, boundAt: "2026-10-01T00:00:00Z" };
+    let state: object = connected, answer: object = { state: "revoked", revokedReason: "repositories_removed", verifiedAt: "2026-10-02T00:00:00Z" };
+    fetchMock.mockImplementation(async input => {
+      const url = String(input);
+      if (url.startsWith("/api/platform/v1/github/binding/sync")) { if ("revokedReason" in answer) state = { ...connected, state: "revoked", version: 2, revokedReason: "repositories_removed" }; return reply(answer); }
+      if (url.startsWith("/api/platform/v1/github/binding")) return reply({ appConfigured: true, bindings: [state], nextCursor: null });
+      return reply({ error: { message: `unmocked ${url}` } }, 500);
+    });
+    const el = mount(<SourcePanel workspaceId="ws_1" viewerRole="admin" />); await flush();
+    click(button(el, "Verify access")); await flush(); await flush();
+    expect(text(el)).toContain("GitHub access to acme/shop is gone");
+    expect(text(el)).toContain("already running keep running"); expect(text(el)).toContain("Source already uploaded");
+    expect(text(el)).not.toContain("verified at");
+
+    // A check that confirms access says so and nothing else.
+    state = connected; answer = { state: "connected", verifiedAt: "2026-10-02T00:00:00Z" };
+    const again = mount(<SourcePanel workspaceId="ws_2" viewerRole="admin" />); await flush();
+    click(button(again, "Verify access")); await flush(); await flush();
+    expect(text(again)).not.toContain("is gone");
+  });
+
+  it("shows that an organization still has to approve the GitHub App", async () => {
+    fetchMock.mockImplementation(async () => reply({ appConfigured: true, bindings: [], nextCursor: null, pendingApproval: { requestedAt: "2026-10-01T00:00:00Z" } }));
+    const el = mount(<SourcePanel workspaceId="ws_1" viewerRole="admin" />); await flush();
+    expect(text(el)).toContain("Waiting for your organization");
+  });
+
   it("keeps repository access and inspection admin-only", async () => {
     const el = mount(<SourcePanel workspaceId="ws_1" viewerRole="editor" />);
     await flush();

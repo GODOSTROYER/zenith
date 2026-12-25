@@ -49,6 +49,8 @@ export const CRITICAL_JOBS = {
   // PROD-MAN-03: custom-domain proof renewal and owed object-store key revocations. Durable-only like the custody jobs: no
   // cron fallback exists, so never having run (no Temporal scheduler installed) is not a health failure; going stale is.
   "managed-serving": { cadenceMs: 60_000, leaseTtlMs: 120_000, kind: "serving", durableOnly: true },
+  // Asks GitHub whether each connected repository is still granted, so a missed webhook doesn't leave it "connected".
+  "github-bindings": { cadenceMs: 60_000, leaseTtlMs: 60_000, kind: "observation", durableOnly: true },
 } as const;
 export type CriticalJobName = keyof typeof CRITICAL_JOBS;
 export const CRITICAL_JOB_NAMES = Object.keys(CRITICAL_JOBS) as CriticalJobName[];
@@ -172,6 +174,12 @@ export const MAINTENANCE_JOBS = {
   async "managed-serving"(db: Sql): Promise<JobOutcome<import("@/lib/managed-serving/job").ManagedServingResult>> {
     const { managedServingPass } = await import("@/lib/managed-serving/job");
     const r = await managedServingPass(db);
+    return { value: r, performed: true, counts: countsOf(r) };
+  },
+  async "github-bindings"(db: Sql): Promise<JobOutcome<import("@/lib/sources/github/reconcile").GithubReconcileResult>> {
+    const { reconcileGithubBindings } = await import("@/lib/sources/github/reconcile");
+    // The pass shares one bounded activity with every other job; connections it doesn't reach are due again next minute.
+    const r = await reconcileGithubBindings(db as import("@/lib/controlplane/db").PlatformDb, { signal: AbortSignal.timeout(20_000) });
     return { value: r, performed: true, counts: countsOf(r) };
   },
   async runbooks(): Promise<JobOutcome<import("./runbooks").RunbookTickResult>> {

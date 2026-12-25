@@ -50,7 +50,10 @@ describe("service catalog and typed boundaries", () => {
    const s:Service={id:"s",name:"api",kind:"web",port:4321,size:"small",replicas:1,env:[],ownership:"managed",source:{type:"git",repo:"org/api",ref:"main",dockerfile:"web/Dockerfile",contextDir:"web"}};
    const d=serviceConfigDraft(s);
    expect(serviceConfigInput(s,d)).toEqual({serviceId:"s"});
-   const update=serviceConfigInput(s,{...d,ref:"release"});
-   expect(sourceResetWarning(s,update)).toBeTruthy();
+   // A branch change keeps them, so there is nothing to warn about; another repository resets them.
+   expect(sourceResetWarning(s,serviceConfigInput(s,{...d,ref:"release"}))).toBeUndefined();
+   expect(sourceResetWarning(s,{repo:"https://github.com/Org/api.git"})).toBeUndefined();
+   const warning=sourceResetWarning(s,serviceConfigInput(s,{...d,repo:"org/other"}));
+   expect(warning).toContain("web/Dockerfile"); expect(warning).toContain("build folder (web)");
  });
 });

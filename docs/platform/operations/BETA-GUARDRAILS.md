@@ -11,6 +11,7 @@ These controls apply when `ZENITH_BETA_PROFILE=aws-private`. None of them delete
 - A new AWS environment lasts 7 days unless its creator chooses 24 or 72 hours. The date is shown before it is created.
 - An admin can extend it by up to 14 days at a time in Settings → Environments. The change is in the audit log.
 - Zenith records a warning 48 hours and 12 hours before the date. These are audit entries; nothing is emailed.
+- Platform → Environments lists expired environments first, with the open teardown review and what to do. Each environment's own page links to teardown and to the extension.
 - After the date, new deployments to that environment are refused and a teardown review opens. Rollback and teardown still work. Extending closes the review.
 - An AWS environment without a date gets the default one from the next housekeeping pass.
 

@@ -17,61 +17,86 @@ A deliberate retry of a failed deployment is the separate explicit retry operati
 This contract relies on a single long-lived owner of the file store. It is not a
 cross-replica lock or a claim about crash consistency after disk loss.
 
-## Shared product reservation (held only)
+## Shared store: one click, one reservation
 
-Product migration `0032_reviewed_deployment_outbox.sql` adds an atomic private
-RPC. The product store uses this authority for projects, immutable revisions,
-deployments and the environment writer. This is not a second deployment store.
-The existing local guided review path is unchanged and no web route, CLI, or job
-calls the new RPC. No sender, provider call, platform operation, grant or workflow
-can be produced by this slice.
+With `ZENITH_BETA_PROFILE=aws-private` and `ZENITH_STORE=postgres`, `deploy.apply` and `deploy.rollback` on a connected AWS
+environment never start anything themselves. They reserve, and one consumer takes the reservation through the existing
+pipeline: broker proposal, approval, `beginExecution`, durable start intent
+([WORKFLOW-START-INTENTS.md](platform/operations/WORKFLOW-START-INTENTS.md)). There is no second pipeline.
 
-The server storage adapter compares review tokens against its unchanged loaded
-product snapshot before producing version witnesses; an unsaved or obsolete
-snapshot is readback-only. The RPC locks current membership, connection, project
-and environment rows in one transaction and checks the current member can edit,
-the reviewed row versions, the serving revision, and the connected AWS target and
-policy. It copies the locked working manifest into the product revision store.
-Revision, cold manifest, deployment identity, environment lease, held outbox
-record, and product change-feed bump all commit or roll back together.
+Migration `0032_reviewed_deployment_outbox.sql` holds the reservation; `0034_reviewed_deployment_lifecycle.sql` adds its life
+cycle, limits and operator controls. Tables are readable by nobody; only `service_role` may call the functions.
 
-The receipt persists past HTTP/process lifetime, including if the draft changes.
-The same requester and review recover the same IDs, not a new operation. A pending
-receipt can't be bypassed by clearing the displayed environment lease; a second
-review in that environment is refused. An unconfirmed response is not a refusal
-to commit and is not permission to send with a new key. Legacy workflow startup
-and approval refuse a held projection independently of the beta profile.
+### Reserving
 
-## AWS release gate (unchanged)
+The storage adapter compares the review token with its unchanged loaded snapshot before it produces version witnesses. One
+transaction then locks and checks the limits, membership, connection, project and environment rows, the reviewed versions, the
+serving revision and the target. Revision, manifest, deployment, the environment's active deployment, the reservation and the
+change-feed bump commit or roll back together. A stale review or an exhausted limit writes nothing.
 
-With `ZENITH_BETA_PROFILE=aws-private` fresh real-cloud proposals and workflow
-starts remain blocked. Existing deployment reads and cancellation are separate.
-The held transaction checks **product** state only. Storing the approval policy
-does not approve a cloud operation; health/link fields in the product row do not
-prove the AWS roles, platform link, execution admission, policy authorization,
-artifact readiness, or a chargeable operation's budget.
+Deployment and revision ids derive from the workspace, project, environment and review token, and the operation's idempotency
+key derives from the deployment id. Pressing Deploy twice, from two processes, or after a lost response gives the same
+deployment. The token includes the environment's latest deployment, so a review after an ended deployment gets a new one.
 
-Before lifting the gate:
+### Life cycle
 
-1. Implement a separate authorized, durable release/cancel/reconcile lifecycle for
-   held commands. Revalidate the reviewed product identities and current platform
-   authorization, budget and pinned source/artifact. A held command must not
-   become dispatchable by calling a legacy bridge function, toggling a profile,
-   clearing the lease, or retrying after an unknown commit.
-2. Use the reserved deployment/revision IDs, durable broker idempotency and the
-   same operation/workflow identity on every retry. Reconcile real worker history
-   before any later start or final settlement; don't mint a new ID after uncertainty.
-3. Exercise duplicate confirms, distinct concurrent intents, separate PostgreSQL
-   connections, process loss around every commit/delivery boundary, and staging
-   outbox recovery. The embedded SQL fixture exercises overlapping application
-   proposals on one serialized database. The opt-in loopback rehearsal also
-   checks separate PostgreSQL sockets, observes actual lock waits, and proves
-   duplicate replay, competing writers, stale-draft refusal and pre-commit rollback:
-   `ZENITH_REVIEWED_FIXTURE_PG_BIN=/path/to/postgres/bin node scripts/reviewed-deployment-postgres.mjs`.
-   It creates and deletes only its own randomly marked temporary cluster and
-   never accepts an existing database URL. Get explicit disposable-staging approval, provider scope and a spend cap before
-   any real AWS test. This patch neither runs that test nor rolls out migration 0032.
+| State | Meaning | Leaves when |
+| --- | --- | --- |
+| `held` | Reserved. Nothing started. `wait_reason` says why: dispatch off, waiting for approval, deferred | claimed, cancelled, released (also after `hold_ttl_seconds`) |
+| `claimed` | One consumer holds a lease and a fence number | the step ends, or the lease lapses and another consumer continues |
+| `dispatched` | Temporal's acknowledgement of the start is on record | the platform operation ends |
+| `uncertain` | A start may have been accepted and nobody can confirm it. It is only read back | the original start is read back, the operation ends, or an operator releases it |
+| `settled` | The operation ended: `succeeded`, `failed` or `cancelled` | final |
+| `cancelled`, `released` | Ended before a start, or closed by an operator | final |
 
-The legacy broker's claim/idempotency machinery applies only **after** a durable
-product manifest, writer and operation identity are established. It does not
-replace the pre-dispatch product transaction.
+Every final state records a reason and who ended it, and frees the environment in the same transaction. Requester access,
+connection and target are checked again when the start is authorized. A cancellation and a start compete on that one row, so
+exactly one wins.
+
+An unconfirmed start stays `running` in the platform ledger while its lease stands. In that time the durable relay reads the
+original start back, or resends the identical request that Temporal deduplicates. When the lease lapses the operation becomes
+`uncertain`, which is final there: nothing is sent again.
+
+### Limits
+
+Counted inside the reservation transaction under one lock, so two reservations can't both take the last place. Defaults:
+3 workspaces, 5 running environments (2 per workspace), 5 deployments in progress (2 per workspace), one build (one per
+workspace). An environment counts as running while it has a deployed revision. A reservation that needs a build holds its build
+place from the moment it is reserved. A rollback is never refused for want of a place.
+
+### Cloud dispatch
+
+`ZENITH_CLOUD_DISPATCH` is separate from the profile. While it is off, a deploy can be reserved, is reported as on hold with
+nothing started, and can be cancelled. Turning it on lets the next pass start what is still held. A start is accepted only with
+the stored reservation whose workspace, project, environment, deployment and revision all match it.
+
+### Operator
+
+`/api/admin/ops/reviewed-deployments` (platform operators; writes need the same origin and step-up):
+
+- `GET` lists reservations and the current limits. `?open=1` keeps the unfinished ones.
+- `PUT` changes limits by version.
+- `POST {workspaceId, deploymentId, note}` releases a reservation. It is refused while the platform operation may still act,
+  while the workflow runs, and when Temporal gives no answer. It says nothing about the cloud account: inspect that first.
+
+### Schedule
+
+`reviewedDeploymentPass()` (`src/lib/bridge/reviewed-pass.ts`) continues interrupted reservations, settles ended ones and
+closes operations a cancellation left behind. It also finishes ordinary deployments that stopped between their record and their
+platform operation, after ten minutes. A click runs the same consumer for its own reservation; other recovery needs the schedule.
+
+## What is proven, and how
+
+| Proof | Command | Real | Not real |
+| --- | --- | --- | --- |
+| Transactions, races, limits, fencing, privileges | `ZENITH_REVIEWED_FIXTURE_PG_BIN=/path/to/postgres/bin node scripts/reviewed-deployment-postgres.mjs` | PostgreSQL 16, separate connections | killed processes are lapsed leases |
+| Whole click, killed processes, lost acknowledgement | `ZENITH_REVIEWED_FIXTURE_PG_BIN=/path/to/postgres/bin node scripts/reviewed-deployment-live.mjs` | PostgreSQL 16 with every migration, PostgREST, Temporal dev server, separate processes ended by `SIGKILL` | no worker, no cloud; AWS readiness and link status are given |
+| Every branch of the consumer, approval, rollback, operator rules | `npx vitest run tests/bridge/reviewed-dispatch.test.ts` | actions, SQL (PGlite), broker | workflow gateway and start evidence |
+
+Both scripts create and delete only their own temporary cluster and never accept a database URL.
+
+## AWS release gate
+
+None of this is a cloud proof. Before dispatch is turned on for a customer: apply the migrations to staging, run the schedule
+there, and exercise one deployment end to end with explicit approval, provider scope and a spend cap. Health and link fields in
+the product store do not prove AWS roles, admission, artifact readiness or budget.

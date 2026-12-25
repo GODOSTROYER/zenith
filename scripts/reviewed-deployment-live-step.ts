@@ -1,0 +1,84 @@
+/**
+ * One process of scripts/reviewed-deployment-live.mjs. It runs the product's own
+ * code (action, dispatcher, durable relay, operator release) against that
+ * rehearsal's disposable stores and prints one JSON line.
+ *
+ * ZENITH_REHEARSAL_KILL names the place where this process sends itself SIGKILL:
+ *   before:<rpc>[:<step>]  after:<rpc>[:<step>]   around one product-store call
+ *   temporal-accepted                             Temporal took the start; nobody was told
+ *   start-acknowledged                            the start is recorded; the reservation is not
+ * ZENITH_REHEARSAL_LOSE_ACK=1 drops Temporal's answer and every later read by this process.
+ */
+import assert from "node:assert/strict";
+
+const [command, ...args] = process.argv.slice(2);
+assert(process.env.ZENITH_REHEARSAL === "1" && /^http:\/\/127\.0\.0\.1:/.test(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "") && /@127\.0\.0\.1:/.test(process.env.ZENITH_PLATFORM_DB_URL ?? "")
+  && /^127\.0\.0\.1:/.test(process.env.ZENITH_TEMPORAL_ADDRESS ?? ""), "Only scripts/reviewed-deployment-live.mjs starts this, against its own loopback stores.");
+
+const killAt = process.env.ZENITH_REHEARSAL_KILL;
+const die = async (): Promise<never> => { process.kill(process.pid, "SIGKILL"); return new Promise<never>(() => undefined); };
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const url = input instanceof Request ? input.url : String(input);
+  const rpc = /\/rpc\/zenith_(\w+)$/.exec(url)?.[1];
+  const step = rpc && typeof init?.body === "string" ? (JSON.parse(init.body) as { p_request?: { step?: string } }).p_request?.step : undefined;
+  const point = (when: string) => rpc && killAt === `${when}:${rpc}${step ? `:${step}` : ""}`;
+  if (point("before")) await die();
+  const response = await realFetch(input, init);
+  if (point("after")) await die();
+  return response;
+};
+
+async function main(): Promise<unknown> {
+  const [{ setBridgeDepsForTests, bridgeDeps }, { runAction }, { loadSnapshot, pgClient }, { runWithSnapshot }, { flushPendingAsync, q }, { workflowClient }] = await Promise.all([
+    import("@/lib/bridge/deps"), import("@/lib/actions/core"), import("@/lib/db/postgres-store"), import("@/lib/db/request-snapshot"), import("@/lib/db/store"), import("@/lib/workflows/client")]);
+  await import("@/lib/actions/defs");
+  // Two facts about a cloud this rehearsal does not have. Everything else is the default.
+  const started = bridgeDeps().workflows.startDeploy;
+  setBridgeDepsForTests({
+    readiness: async () => ({ provider: "aws", ready: true, checks: [], checkedAt: new Date().toISOString() }),
+    platformConnection: async () => ({ status: "verified" as const }),
+    workflows: { ...bridgeDeps().workflows, startDeploy: async (input, reservation) => {
+      const result = await started(input, reservation);
+      if (killAt === "start-acknowledged") await die();
+      return result;
+    } },
+  });
+  if (killAt === "temporal-accepted" || process.env.ZENITH_REHEARSAL_LOSE_ACK === "1") {
+    const service = (await workflowClient()).workflowService;
+    const send = service.startWorkflowExecution.bind(service);
+    const lost = () => Promise.reject(Object.assign(new Error("connection reset"), { code: 14 }));
+    service.startWorkflowExecution = (async (request: Parameters<typeof send>[0]) => {
+      await send(request);
+      if (killAt) await die();
+      service.describeWorkflowExecution = lost as unknown as typeof service.describeWorkflowExecution;
+      service.getWorkflowExecutionHistory = lost as unknown as typeof service.getWorkflowExecutionHistory;
+      return lost();
+    }) as unknown as typeof service.startWorkflowExecution;
+  }
+
+  const workspaceId = "live-w", projectId = "live-p", environmentId = "live-env";
+  const asEditor = async <T>(body: () => Promise<T>): Promise<T> => runWithSnapshot(await loadSnapshot(pgClient(), { id: "editor", email: "" }), async () => { const out = await body(); await flushPendingAsync(); return out; });
+  const act = (action: string, input: unknown) => asEditor(async () =>
+    (await runAction(action, { workspaceId, projectId, environmentId, actor: { type: "user", id: "editor", name: "Editor" } }, input, { mode: "execute" })).result);
+  switch (command) {
+    case "token": {
+      const { reviewToken } = await import("@/lib/actions/defs/reviewed-deploy");
+      return asEditor(async () => reviewToken(q.project(projectId)!, q.environment(environmentId)!));
+    }
+    case "click": return act("deploy.apply", { reviewedToken: args[0] });
+    case "cancel": return act("deploy.cancel", { deploymentId: args[0] });
+    case "pass": return (await import("@/lib/bridge/reviewed-pass")).reviewedDeploymentPass();
+    case "relay": return (await import("@/lib/controlplane/outbox/temporal")).runIntentRelay({ adoptGraceMs: 0 });
+    // Stands in for the execution worker's last write: no worker and no cloud run here.
+    case "finish": return (await (await bridgeDeps().broker()).completeExecution({ workspaceId, operationId: args[0], outcome: args[1] as "succeeded" | "failed" })).status;
+    case "lapse": return (await (await bridgeDeps().broker()).markUncertain({ workspaceId, operationId: args[0], reason: "The claim lapsed." })).status;
+    case "release": {
+      const { releaseReservation } = await import("@/lib/ops/reviewed-deployments");
+      return releaseReservation({ workspaceId, deploymentId: args[0], note: "rehearsal" }, "operator").then((row) => ({ ok: true, state: row.state }), (error: Error & { status?: number }) => ({ ok: false, status: error.status, error: error.message }));
+    }
+    default: throw new Error("Unknown step.");
+  }
+}
+main().then((value) => { process.stdout.write(`\nRESULT ${JSON.stringify(value ?? null)}\n`, () => process.exit(0)); },
+  (error: unknown) => { process.stderr.write(`${error instanceof Error ? error.stack : String(error)}\n`, () => process.exit(1)); });

@@ -98,6 +98,8 @@ export function AlertsScreen() {
         incidentHref={alertId ? href("", { panel: "incident", alert: alertId }) : undefined}
         deploysHref={href("deploys")}
         ruleCount={feed.rules.length}
+        uncheckedRules={sys.provider.sandbox ? 0 : feed.rules.filter((r) => r.kind === "health_degraded" || r.kind === "replicas_below").length}
+        feedFailed={!feed.data && Boolean(feed.error)}
         ruleShortfall={ruleShortfall}
         ackShortfall={ackShortfall}
         onAddRule={() => setDialog({ kind: "create" })}

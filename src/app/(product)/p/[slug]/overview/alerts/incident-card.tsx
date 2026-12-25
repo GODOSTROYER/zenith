@@ -39,6 +39,10 @@ export interface IncidentCardProps {
   incidentHref?: string;
   deploysHref: string;
   ruleCount: number;
+  /** rules that Zenith does not evaluate on this provider yet */
+  uncheckedRules: number;
+  /** the alerts feed failed and nothing earlier is on screen */
+  feedFailed: boolean;
   /** why the caller cannot add a rule / acknowledge, when they cannot */
   ruleShortfall?: string;
   ackShortfall?: string;
@@ -166,22 +170,29 @@ function AlertHead({
   );
 }
 
-function ClearHead({ envName, ruleCount }: IncidentCardProps) {
+/** "All clear" is a claim: it needs rules, all of them evaluated, and a feed that answered. */
+export function clearState({ envName, ruleCount, uncheckedRules, feedFailed }: Pick<IncidentCardProps, "envName" | "ruleCount" | "uncheckedRules" | "feedFailed">): { clear: boolean; label: string; title: string; text: string } {
+  const rules = (n: number) => `${n} alert rule${n === 1 ? "" : "s"}`;
+  if (feedFailed) return { clear: false, label: "Unknown", title: "Alerts could not be read", text: `This says nothing about ${envName}. Reload to try again.` };
+  if (ruleCount === 0) return { clear: false, label: "Not watched", title: "No open alerts", text: `No alert rules watch ${envName} yet. Add one to hear about failed deploys, unhealthy services or cost.` };
+  if (uncheckedRules > 0) return { clear: false, label: "Not fully checked", title: "No open alerts",
+    text: `${uncheckedRules === ruleCount ? (ruleCount === 1 ? "The alert rule" : `All ${rules(ruleCount)}`) : `${uncheckedRules} of ${rules(ruleCount)}`} on ${envName} ${uncheckedRules === 1 ? "reads" : "read"} service health, which Zenith does not check for alerts on this provider yet. Use your cloud provider's own alarms for that.` };
+  return { clear: true, label: "All clear", title: "No open alerts", text: `${rules(ruleCount)} watch${ruleCount === 1 ? "es" : ""} ${envName}. Nothing is firing.` };
+}
+
+function ClearHead(props: IncidentCardProps) {
+  const state = clearState(props);
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <StatusBadge variant="pill" tone="ok">
-          All clear
+        <StatusBadge variant="pill" tone={state.clear ? "ok" : "neutral"}>
+          {state.label}
         </StatusBadge>
       </div>
       <h2 id="incident-title" className="mt-4 text-[20px] font-semibold leading-7 text-ink sm:text-[22px]">
-        No open alerts
+        {state.title}
       </h2>
-      <p className="mt-2 text-[14px] leading-6 text-ink-mute">
-        {ruleCount === 0
-          ? `No alert rules watch ${envName} yet. Add one to hear about failed deploys, unhealthy services or cost.`
-          : `${ruleCount} alert rule${ruleCount === 1 ? "" : "s"} watch${ruleCount === 1 ? "es" : ""} ${envName}. Nothing is firing.`}
-      </p>
+      <p className="mt-2 text-[14px] leading-6 text-ink-mute">{state.text}</p>
     </>
   );
 }

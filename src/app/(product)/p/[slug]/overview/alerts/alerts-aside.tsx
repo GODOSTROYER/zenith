@@ -255,7 +255,7 @@ export function Thresholds({
             <ThresholdPreview key={JSON.stringify([envId, revisionId, serviceId])} signals={current.signals} />
           ) : (
             <p className="mt-2 text-[13px] text-ink-mute">
-              {serviceId ? current.note : "Select a deployed service first."} Metric rules can’t be saved here.
+              {(serviceId ? current.note : "Select a deployed service first").replace(/\.?$/, ".")} Metric rules can’t be saved here.
             </p>
           )}
         </div>

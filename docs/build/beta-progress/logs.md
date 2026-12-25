@@ -51,6 +51,9 @@
 - `tests/observability/build-log-text.test.ts`, `tests/api/build-logs.test.ts`, `tests/db/build-log-journal.test.ts`: a restart
   after any line, collectors racing, secrets split at every position, head and tail limits, every state, workspace denial.
 - `tests/client/deployment-log-hook.test.tsx`: the hook for Deploys screens.
+- Browser, 80 full-page captures: logs, metrics, alerts, overview and Observe at 1440 and 390, light and dark, for the Sandbox, a
+  real server answer without a platform store, and AWS data and AWS refusals mocked at the network. No overflow, no script or
+  link from log text, no page error. The Deploys log panel was not checked: its wiring is a Request.
 - Redaction lowers the chance that a printed secret is shown again; it is not a guarantee.
 
 ## Only a live run can prove
@@ -61,5 +64,6 @@ delays, and account quotas.
 
 ## Known limits
 
-- Alert rules do not evaluate real AWS health yet. They say "not checked".
+- Alert rules do not evaluate real AWS health yet. They say "not checked", and
+  the Alerts screen does not say "All clear" while such a rule exists.
 - Only CodeBuild output is collected.

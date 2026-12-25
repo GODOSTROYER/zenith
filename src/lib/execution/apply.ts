@@ -2,7 +2,8 @@
  * applyInfrastructure — the one step that changes declarative infrastructure.
  *
  * Sequence (ADR-0005, ADR-0007):
- *   1. the lease is this operation's, and its fence is live (`assertFence`)
+ *   1. the lease is this operation's, and its fence is live (`assertFence`); a code
+ *      rollback is accepted (`decideRollbacks`) or refused here, before any write
  *   2. inside a brokered DEPLOY session, `applyVerifiedPlan(ws, { approvedDigest })`:
  *      the engine re-plans, refuses with `TofuPlanChangedError` if the digest
  *      moved, and applies the authenticated original saved review bytes
@@ -43,6 +44,7 @@ import { LONG_SESSION_SEC, OBSERVE_CAPABILITY, withProviderSession } from "./ses
 import { assertEcsReplicaRepairPlan, prepareEcsReplicaRepair, recordEcsReplicaRepairReadback } from "./ecs-replica-repair";
 import { readRepairBinding, repairBindingDigest } from "./ecs-replica-repair-binding";
 import { approvalRoundOf } from "@/lib/controlplane/db/repos/operation-review";
+import { decideRollbacks } from "./release-safety";
 import { errorText, safeText } from "./text";
 import { applyDirectKubernetes, isDirectKubernetes } from "./direct-kubernetes";
 import { applyDirectZenith, isDirectZenith } from "./direct-zenith";
@@ -118,6 +120,8 @@ export function createApplyActivities(rt: Runtime): Pick<ExecutionActivities, "a
       try {
         assertLeaseFor(ec, lease);
         const { graph } = requireExecutable(rt, ec);
+        // The apply can change the service a rollback restores into, so a rollback that would be refused stops here.
+        await withKeepAlive(rt, { lease, detail: "rollback decision", operation: { workspaceId: ec.workspaceId, operationId: ec.op.id } }, (signal) => decideRollbacks(rt, ec, graph, signal));
         const connection = await resolveConnection(rt, ec);
         const { ws: baseWorkspace, deletionNodes, dnsNodes } = await buildDeployWorkspace(rt, ec, graph, connection);
         let ws = baseWorkspace;

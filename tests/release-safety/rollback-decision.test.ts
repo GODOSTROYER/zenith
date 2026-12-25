@@ -34,6 +34,13 @@ describe("decideRollback", () => {
     });
   });
 
+  it("refuses a scheduled job as such, whatever is recorded about it", () => {
+    const job = "scheduled_job/nightly";
+    for (const restore of [null, run(effective({ serviceAddress: job }), { serviceAddress: job })]) {
+      expect(decideRollback(input({ scope: { workspaceId: "ws", environmentId: "env", serviceAddress: job }, restore }))).toMatchObject({ ok: false, code: "scheduled_job", reason: expect.stringMatching(/scheduled job/) });
+    }
+  });
+
   it.each<[string, RollbackRefusal, Partial<RollbackDecisionInput>]>([
     ["nothing recorded", "no_recorded_release", { restore: null }],
     ["a release of another environment", "no_recorded_release", { restore: run(undefined, { environmentId: "other" }) }],

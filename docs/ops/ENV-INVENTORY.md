@@ -5,7 +5,7 @@
 Every environment variable Zenith's code reads, which process reads it, whether production needs it, and whether it is a secret.
 The list is produced by a static scan (`scripts/ops/env-inventory.mjs`), and `tests/ops/env-inventory.test.ts` fails when code starts reading a variable that has no row here.
 
-**Scan result:** 660 names (309 read by a runtime process: web, worker, migrator, CLI, edge, backup job, Go runner; the rest are scripts/CI/acceptance tooling).
+**Scan result:** 667 names (309 read by a runtime process: web, worker, migrator, CLI, edge, backup job, Go runner; the rest are scripts/CI/acceptance tooling).
 
 ## Production minimum (read this first)
 
@@ -93,16 +93,16 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 
 | Name | Required in prod | Default | Secret | Read by | Purpose / notes |
 |---|---|---|---|---|---|
-| `ZENITH_TEMPORAL_ADDRESS` | yes (platform) | `localhost:7233` | no | cli, scripts, web, worker | Temporal frontend host:port; production install refuses loopback. src/lib/workflows/config.ts Files: `scripts/acceptance/default-stack/j4.mjs`, `scripts/acceptance/live/product/ops-04-stack.ts`, `scripts/acceptance/live/product/ops-05-stack.ts` +7 |
+| `ZENITH_TEMPORAL_ADDRESS` | yes (platform) | `localhost:7233` | no | cli, scripts, web, worker | Temporal frontend host:port; production install refuses loopback. src/lib/workflows/config.ts Files: `scripts/acceptance/default-stack/j4.mjs`, `scripts/acceptance/live/product/ops-04-stack.ts`, `scripts/acceptance/live/product/ops-05-stack.ts` +8 |
 | `ZENITH_TEMPORAL_API_KEY` | yes (platform) unless mTLS | unset | **yes** | cli, scripts, web, worker | Temporal Cloud API key (forces TLS). Production needs this OR ZENITH_TEMPORAL_TLS_CERT_FILE+KEY_FILE. Files: `scripts/deploy/installation.mjs`, `src/lib/workflows/config.ts` |
-| `ZENITH_TEMPORAL_NAMESPACE` | yes (platform) | `default` | no | cli, scripts, web, worker | Must be set explicitly on the worker (startup refuses otherwise) and must exist. Files: `scripts/acceptance/default-stack/j4.mjs`, `scripts/acceptance/maintenance/default.ts`, `scripts/acceptance/maintenance/preconditions.ts` +5 |
+| `ZENITH_TEMPORAL_NAMESPACE` | yes (platform) | `default` | no | cli, deploy tooling, scripts, web, worker | Must be set explicitly on the worker (startup refuses otherwise) and must exist. Files: `deploy/temporal/temporal.sh`, `scripts/acceptance/default-stack/j4.mjs`, `scripts/acceptance/maintenance/default.ts` +7 |
 | `ZENITH_TEMPORAL_PAYLOAD_KEY` | no | falls back to ZENITH_SECRET_KEY | **yes** | cli, scripts, web, worker | Dedicated 64-hex Temporal payload root (PROD-OPS-05). src/lib/workflows/codec.ts Files: `scripts/deploy/installation.mjs`, `src/lib/keycustody/registry.ts`, `src/lib/workflows/codec.ts` |
 | `ZENITH_TEMPORAL_PREVIOUS_SECRET_KEYS` | no (yes after a rotation) | unset | **yes** | cli, scripts, web, worker | JSON array of previous payload keys, decrypt-only; same set on web and every worker. Files: `scripts/deploy/installation.mjs`, `src/lib/keycustody/registry.ts`, `src/lib/workflows/codec.ts` |
 | `ZENITH_TEMPORAL_TLS` | yes (platform) | `false` | no | cli, lib (unreached), scripts, web, worker | `true` required in production (installation.mjs); worker refuses unauthenticated TLS when NODE_ENV=production. Files: `scripts/deploy/installation.mjs`, `src/lib/ops/recovery/process.ts`, `src/lib/workflows/config.ts` |
-| `ZENITH_TEMPORAL_TLS_CA_FILE` | no | unset (SDK roots) | no (path) | cli, lib (unreached), scripts, web, worker | PEM server CA bundle path. Files: `scripts/deploy/installation.mjs`, `src/lib/ops/recovery/process.ts`, `src/lib/workflows/config.ts` |
-| `ZENITH_TEMPORAL_TLS_CERT_FILE` | when mTLS | unset | no (path) | cli, lib (unreached), scripts, web, worker | Client cert chain path; requires KEY_FILE. Files: `scripts/deploy/installation.mjs`, `src/lib/keycustody/diagnostics.ts`, `src/lib/ops/recovery/process.ts` +1 |
-| `ZENITH_TEMPORAL_TLS_KEY_FILE` | when mTLS | unset | **file→secret** | cli, lib (unreached), scripts, web, worker | Client private key path (file contents secret, 1 MiB bound). Files: `scripts/deploy/installation.mjs`, `src/lib/keycustody/diagnostics.ts`, `src/lib/ops/recovery/process.ts` +1 |
-| `ZENITH_TEMPORAL_TLS_SERVER_NAME` | no | address host | no | cli, lib (unreached), scripts, web, worker | SNI / server-name override. Files: `scripts/deploy/installation.mjs`, `src/lib/ops/recovery/process.ts`, `src/lib/workflows/config.ts` |
+| `ZENITH_TEMPORAL_TLS_CA_FILE` | no | unset (SDK roots) | no (path) | cli, lib (unreached), scripts, web, worker | PEM server CA bundle path. Files: `scripts/deploy/installation.mjs`, `scripts/ops/temporal-check.mjs`, `src/lib/ops/recovery/process.ts` +1 |
+| `ZENITH_TEMPORAL_TLS_CERT_FILE` | when mTLS | unset | no (path) | cli, lib (unreached), scripts, web, worker | Client cert chain path; requires KEY_FILE. Files: `scripts/deploy/installation.mjs`, `scripts/ops/temporal-check.mjs`, `src/lib/keycustody/diagnostics.ts` +2 |
+| `ZENITH_TEMPORAL_TLS_KEY_FILE` | when mTLS | unset | **file→secret** | cli, lib (unreached), scripts, web, worker | Client private key path (file contents secret, 1 MiB bound). Files: `scripts/deploy/installation.mjs`, `scripts/ops/temporal-check.mjs`, `src/lib/keycustody/diagnostics.ts` +2 |
+| `ZENITH_TEMPORAL_TLS_SERVER_NAME` | no | address host | no | cli, lib (unreached), scripts, web, worker | SNI / server-name override. Files: `scripts/deploy/installation.mjs`, `scripts/ops/temporal-check.mjs`, `src/lib/ops/recovery/process.ts` +1 |
 
 ## Execution worker
 
@@ -127,7 +127,7 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `ZENITH_WORKER_RECONCILE_MAX_ENVIRONMENTS` | no | `25` | no | worker | Execution worker tuning (bounded integer). workers/execution/config.ts, DEPLOYING.md §2.5/2.9 Files: `workers/execution/config.ts` |
 | `ZENITH_WORKER_RECONCILE_SCHEDULE_MODE` | no | `observe` | no | scripts, worker | `provision` lets the worker create/own the reconcile schedule. Files: `scripts/deploy/installation.mjs`, `workers/execution/config.ts` |
 | `ZENITH_WORKER_SHUTDOWN_GRACE_MS` | no | `600000` | no | worker | Activity drain after SIGTERM; keep pod/compose stop timeout above it (k8s 660 s). Files: `workers/execution/config.ts` |
-| `ZENITH_WORKER_TASK_QUEUE` | no | `zenith-execution` | no | scripts, worker | Leave alone: the client side is a constant. workers/execution/config.ts Files: `scripts/deploy/installation.mjs`, `workers/execution/config.ts`, `workers/execution/packaged-client.ts` |
+| `ZENITH_WORKER_TASK_QUEUE` | no | `zenith-execution` | no | scripts, worker | Leave alone: the client side is a constant. workers/execution/config.ts Files: `scripts/deploy/installation.mjs`, `scripts/ops/temporal-check.mjs`, `workers/execution/config.ts` +1 |
 | `ZENITH_WORKER_VERSIONING` | no (yes for versioned rollouts) | `off` | no | scripts, worker | `off`/`auto_upgrade`/`pinned`. src/lib/workflows/versioning.ts Files: `scripts/ops/rolling-upgrade.mjs`, `src/lib/workflows/versioning.ts` |
 | `ZENITH_WORKER_WORKFLOW_BUNDLE` | yes (image sets it) | unset → bundles TS at start | no | worker | Prebuilt workflow bundle; docker/worker.Dockerfile sets `/app/dist/execution/workflow-bundle.js`. Files: `workers/execution/config.ts` |
 
@@ -817,6 +817,13 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `ZENITH_SYSTEMD_EVIDENCE_SHA256` | n/a (tooling) | — | no? | scripts | Files: `scripts/ci/run-guest-file-write-gate.mjs` |
 | `ZENITH_SYSTEMD_RUNNER_EXIT_CODE` | n/a (tooling) | — | no? | scripts | Files: `scripts/ci/run-guest-file-write-gate.mjs` |
 | `ZENITH_SYSTEMD_RUNNER_OUTCOME` | n/a (tooling) | — | no? | scripts | Files: `scripts/ci/run-guest-file-write-gate.mjs` |
+| `ZENITH_TEMPORAL_CA_DAYS` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/temporal/certs.sh` |
+| `ZENITH_TEMPORAL_CERT_DAYS` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/temporal/certs.sh` |
+| `ZENITH_TEMPORAL_PRIVATE_DIR` | n/a (tooling) | — | **yes?** | deploy tooling, scripts | Files: `deploy/temporal/certs.sh`, `deploy/temporal/temporal.sh`, `scripts/ops/temporal-rehearsal.sh` |
+| `ZENITH_TEMPORAL_PROJECT` | n/a (tooling) | — | no? | deploy tooling, scripts | Files: `deploy/temporal/temporal.sh`, `scripts/ops/temporal-rehearsal.sh` |
+| `ZENITH_TEMPORAL_RETENTION` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/temporal/temporal.sh` |
+| `ZENITH_TEMPORAL_WRONG_CERT_FILE` | n/a (tooling) | — | no? | scripts | Files: `scripts/ops/temporal-check.mjs` |
+| `ZENITH_TEMPORAL_WRONG_KEY_FILE` | n/a (tooling) | — | file→secret? | scripts | Files: `scripts/ops/temporal-check.mjs` |
 | `ZENITH_THEME_EVIDENCE` | n/a (tooling) | — | no? | scripts | Files: `scripts/theme-browser.ts` |
 | `ZENITH_UPDATE_FIXTURE_OUT` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/zenithd/acceptance/build.sh` |
 | `ZENITH_UPDATE_MACHINE_GOLDENS` | n/a (tooling) | — | no? | scripts | Files: `scripts/ci/run-guest-file-write-gate.mjs` |

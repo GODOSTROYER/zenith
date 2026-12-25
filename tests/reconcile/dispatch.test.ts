@@ -9,7 +9,7 @@ const { RECONCILER_PRINCIPAL } = await import("@/lib/reconcile");
 const { FakeCredentialBroker } = await import("../execution/fakes/broker");
 const { allowDecision, approveAs, closeSharedPgliteAfterAll, makeHarness, requestFor, requireApproval, scriptedEngine, sessionFor, user } = await import("../capabilities/support");
 closeSharedPgliteAfterAll();
-afterEach(() => { dispatch.mockReset(); dispatch.mockResolvedValue(undefined); vi.restoreAllMocks(); });
+afterEach(() => { dispatch.mockReset(); dispatch.mockResolvedValue(undefined); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 async function fixture(approval = false) {
   const h = await makeHarness({ kind: "pglite", engine: scriptedEngine("repair-dispatch-fixture-v1", () => approval ? requireApproval(1) : allowDecision()) });
@@ -67,6 +67,17 @@ describe("canonical repair dispatch authority", () => {
     await h.broker.revokeApproval({ workspaceId: request.workspaceId, operationId: request.operationId, actor: user("dave"), session: sessionFor("dave") });
     await expect(ports.startRepair(request)).rejects.toThrow("not available for a new dispatch");
     expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("holds a repair before its claim, and starts the same operation once dispatch is open", async () => {
+    const { h, ports, request } = await fixture();
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off");
+    await expect(ports.startRepair(request)).rejects.toMatchObject({ code: "cloud_dispatch_held" });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(await h.store.getOperation(request.workspaceId, request.operationId)).toMatchObject({ status: "approved" });
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+    await ports.startRepair(request);
+    expect(dispatch).toHaveBeenCalledOnce();
   });
 
   it("refuses changed scope and cancellation before any execution claim", async () => {

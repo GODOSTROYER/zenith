@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import postgres from "postgres";
+import { guardrailsStatus } from "./beta-guardrails-status.mjs";
 
 const bin = process.env.ZENITH_FIXTURE_PG_BIN;
 assert(bin && path.isAbsolute(bin), "Pass an absolute PostgreSQL bin directory as ZENITH_FIXTURE_PG_BIN.");
@@ -116,6 +117,26 @@ try {
   assert.equal(await block("e0", 999999999), "inventory_stale", "the age bound cannot be turned off");
   assert.equal(await block("nope"), "environment_missing");
   console.log("PASS a new deployment is refused when the environment expired or its inventory is missing, unreadable or stale.");
+
+  // The operator report, from the same rows.
+  await reset(1);
+  assert.deepEqual((await guardrailsStatus(db)).environments.map((e) => e.state), ["expired"]);
+  assert.equal((await guardrailsStatus(db)).inventory[0].state, "missing");
+  await sweep(workerA);
+  assert.equal((await guardrailsStatus(db)).teardownReviews.length, 1);
+  await setExpiry("e0", at(100));
+  await sweep(workerA);
+  assert.equal(await record({}), true);
+  assert.equal((await guardrailsStatus(db)).status, "CLEAR");
+  await db`update public.aws_inventory_readings set orphaned = 1, report = ${db.json({ items: [{ arn: "arn:x", region: "r", class: "orphaned", why: "w" }, { arn: "arn:y", region: "r", class: "owned", why: "w" }] })}`;
+  const report = await guardrailsStatus(db);
+  assert.equal(report.status, "NEEDS_ATTENTION");
+  assert.deepEqual(report.inventory[0].review.map((i) => i.arn), ["arn:x"]);
+  await db`update public.aws_inventory_readings set orphaned = 0, observed_at = clock_timestamp() - interval '2 hours'`;
+  assert.equal((await guardrailsStatus(db)).inventory[0].state, "stale");
+  await db`update public.environments set data = data - 'expiresAt'`;
+  assert.deepEqual((await guardrailsStatus(db)).environments.map((e) => e.state), ["no-expiry"]);
+  console.log("PASS the operator report shows expiry, open reviews, and missing, stale and orphaned inventory, and is clear otherwise.");
 
   const roles = await db`select r.rolname, has_function_privilege(r.rolname, f.oid, 'execute') as ok from pg_roles r, pg_proc f
     where r.rolname in ('anon','authenticated','service_role') and f.proname like 'zenith_%' and f.proname in

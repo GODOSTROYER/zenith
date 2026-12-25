@@ -33,6 +33,7 @@ and limits in [DEPLOYING.md](DEPLOYING.md#status-what-actually-runs-on-this-bran
 | [OPTION-B-SELF-SERVICE-BETA.md](OPTION-B-SELF-SERVICE-BETA.md) | Beta engineering and operations | Invite-only GitHub-to-HTTPS roadmap, AWS canary gates, isolation, spending and rollback |
 | [AWS-HOSTING-PREFLIGHT.md](AWS-HOSTING-PREFLIGHT.md) | Beta operators preparing AWS | Offline hosting preflight: target naming, pin and cost checks, release inputs, and the hold on live AWS |
 | [BETA-CANARY.md](BETA-CANARY.md) | Beta engineering and operations | First disposable guided-AWS canary plan and its offline evidence checker |
+| [BETA-GUARDRAILS.md](BETA-GUARDRAILS.md) | Beta operations | Environment expiry, size limits, AWS inventory, spend alerts and the operator drill |
 | [BETA-RELEASE-RECEIPT.md](BETA-RELEASE-RECEIPT.md) | Beta engineering and operations | Offline consistency check of one separately authorized release drill: built, migrated, served and rolled back |
 | [GUIDED-ROLLBACK-BASELINE.md](GUIDED-ROLLBACK-BASELINE.md) | Whoever reads release history | Read-only previous release evidence matched across the product and platform ledgers |
 | [LOCAL-DEPLOYMENT-REHEARSAL.md](LOCAL-DEPLOYMENT-REHEARSAL.md) | Reviewers of the local deployment queue | Local rehearsal of the deployment queue from the review checkout |

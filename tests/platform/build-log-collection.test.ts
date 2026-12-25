@@ -37,7 +37,7 @@ afterAll(async () => { setLiveDepsForTests(undefined); await sql.close(); });
 beforeEach(async () => {
   logs.reset(); resetBuildLogsForTests();
   const seed = seedProduct();
-  seed.deployments[0].status = "running"; seed.deployments[0].endedAt = undefined;
+  seed.deployments[0].status = "applying"; seed.deployments[0].endedAt = undefined;
   store.resetDb(seed);
   await seedLaunch(sql);
   const b = broker();

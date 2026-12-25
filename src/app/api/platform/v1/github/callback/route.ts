@@ -39,6 +39,8 @@ function form(page: { bindings: GithubBindingState[]; nextCursor: string | null 
 }
 const success = `<!doctype html><html lang="en"><meta charset="utf-8"><title>GitHub source connected</title><main><h1>GitHub source connected</h1><p>The workspace source binding was saved.</p><a href="/platform">Return to Zenith</a></main></html>`;
 const revoked = `<!doctype html><html lang="en"><meta charset="utf-8"><title>GitHub source revoked</title><main><h1>GitHub source revoked</h1><p>${REVOKE_STOPS} ${REVOKE_KEEPS}</p><a href="${PATH}">Connect a repository</a></main></html>`;
+/** GitHub asked an organization owner to approve the App; nothing is connected until they do. */
+const awaiting = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Waiting for approval</title><main><h1>Waiting for your organization</h1><p>GitHub asked an owner of the organization to approve the Zenith GitHub App. No repository is connected yet.</p><p>When they approve it, open your project's import page and continue from there.</p><a href="/overview">Return to your projects</a></main></html>`;
 
 function parameter(req: NextRequest, key: string): string | undefined {
   const values = req.nextUrl.searchParams.getAll(key);
@@ -52,8 +54,8 @@ export const GET = route({ workspaceRole: "admin" }, async (req) => {
     const state = parameter(req, "state");
     if (state === undefined) {
       // GitHub can return a pending organization approval without our state. Nothing proves who started it, so
-      // nothing is stored: the source page only explains the wait.
-      if (parameter(req, "setup_action") === "request" && [...req.nextUrl.searchParams.keys()].every(key => ["setup_action", "code"].includes(key))) return redirect("/platform/source?approval=requested");
+      // nothing is stored: the page only explains the wait.
+      if (parameter(req, "setup_action") === "request" && [...req.nextUrl.searchParams.keys()].every(key => ["setup_action", "code"].includes(key))) return new NextResponse(awaiting, { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8" } });
       if (req.nextUrl.searchParams.size) throw new GithubSourceError("invalid");
       const page = await createGithubSourceStore(await platformDb()).listStatesPage(caller.workspaceId, { limit: 100 });
       return new NextResponse(form(page), { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8" } });
@@ -69,7 +71,7 @@ export const GET = route({ workspaceRole: "admin" }, async (req) => {
     if (parameter(req, "setup_action") === "request") {
       if (installation !== undefined) throw new GithubSourceError("invalid");
       await currentAdminMutation(req, caller, false, current => current.awaitApproval(input));
-      const out = redirect("/platform/source?approval=requested");
+      const out = new NextResponse(awaiting, { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8" } });
       out.cookies.set(COOKIE, "", { ...cookieOptions(req), maxAge: 0 });
       return out;
     }

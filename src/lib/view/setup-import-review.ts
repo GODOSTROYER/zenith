@@ -6,6 +6,7 @@
  * values Zenith assumed, values that differ from the code, and things the code did not tell it.
  * Nothing here carries file content or an environment variable's value.
  */
+import { toolLabel } from "@/components/sources/analysis-labels";
 import { bindingEnv } from "@/lib/domain/graph";
 import type { Manifest, Service } from "@/lib/domain/types";
 import type { AnyManifest } from "@/lib/domain/types";
@@ -90,7 +91,7 @@ export function importQuestions(manifest: Pick<AnyManifest, "services" | "resour
       ? `The code uses ${datastoreName(d.kind)}, but nothing in the draft provides it.`
       : `The code uses ${datastoreName(d.kind)}. Zenith does not create it: supply your own.`, d.evidence);
   if (findings.migrations.length)
-    add("migrations", "unknown", `The code has ${[...new Set(findings.migrations.map(m => m.tool))].join(", ")} migrations. Zenith does not run them.`, findings.migrations.flatMap(m => m.evidence).slice(0, 4));
+    add("migrations", "unknown", `The code has ${[...new Set(findings.migrations.map(m => toolLabel(m.tool)))].join(", ")} migrations. Zenith does not run them.`, findings.migrations.flatMap(m => m.evidence).slice(0, 4));
   if (findings.truncated) add("truncated", "unknown", "The repository is larger than one inspection reads, so some folders were not checked.");
   // Analysis states the port and health gaps in its own words too; the lines above already ask about them.
   const covered = (text: string) => /^The listening port of |^No health endpoint found for /.test(text);

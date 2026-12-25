@@ -20,16 +20,24 @@ const Body = z.union([
     root: z.string().max(200).optional(), contextDir: z.string().max(200).optional(), detach: z.literal(false).optional() }).strict(),
 ]);
 
+/** A project outside the caller's workspace answers like one that does not exist. */
+function ownProject(ctx: Parameters<typeof requireProject>[0], projectId: string) {
+  let found: ReturnType<typeof requireProject> | undefined;
+  try { found = requireProject(ctx, projectId); } catch { throw notFound(); }
+  if (found.id !== projectId) throw notFound();
+  return found;
+}
+
 export const GET = platformRoute(async req => {
   const caller = await agentAdmin(req);
   const projectId = parseWith(Id, req.nextUrl.searchParams.get("projectId"));
-  if (requireProject(caller.ctx, projectId).id !== projectId) throw notFound();
+  ownProject(caller.ctx, projectId);
   return { body: await getProjectRepository(await platformDb(), caller.agent.workspaceId, projectId) };
 });
 export const POST = platformRoute(async req => {
   const caller = await agentAdmin(req);
   const body = parseWith(Body, await readJson(req));
-  if (requireProject(caller.ctx, body.projectId).id !== body.projectId) throw notFound();
+  const project = ownProject(caller.ctx, body.projectId);
   try {
     const handle = await platformDb();
     // One source repository per project: the draft's services and the attachment never point at two of them.
@@ -39,11 +47,11 @@ export const POST = platformRoute(async req => {
       const conflict = state && repositoryConflict(manifest, `${state.binding.owner}/${state.binding.repo}`);
       if (conflict) throw new GithubSourceError("conflict", conflict);
     };
-    await oneRepository(requireProject(caller.ctx, body.projectId).workingManifest);
+    await oneRepository(project.workingManifest);
     const result = await changeProjectRepository(handle, caller.agent.workspaceId, caller.agent.userId, body, async () => {
       const current = await agentAdmin(req);
-      if (current.agent.workspaceId !== caller.agent.workspaceId || current.agent.userId !== caller.agent.userId || requireProject(current.ctx, body.projectId).id !== body.projectId) throw notFound();
-      await oneRepository(requireProject(current.ctx, body.projectId).workingManifest);
+      if (current.agent.workspaceId !== caller.agent.workspaceId || current.agent.userId !== caller.agent.userId) throw notFound();
+      await oneRepository(ownProject(current.ctx, body.projectId).workingManifest);
     });
     return { body: result };
   } catch (error) { return safeFailure(error); }

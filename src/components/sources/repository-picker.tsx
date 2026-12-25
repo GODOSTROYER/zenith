@@ -1,5 +1,6 @@
 "use client";
 
+import type { EvidenceRef, ImportFindings } from "@/lib/view/setup-import-review";
 import type { SourcePlan } from "@/lib/analysis/summary";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
@@ -53,6 +54,10 @@ export interface SourceInspection {
   buildSource?: { repo: string; ref: string; dockerfile: string; contextDir: string; contextDigest: string };
   /** Browser-safe deploy plan (names only, never env values); see `@/lib/analysis/summary`. */
   plan?: SourcePlan;
+  /** Import detail (`detail=1`): every Dockerfile, the suggested build folder, and the findings with file and line. */
+  dockerfiles?: string[];
+  suggestedContext?: { dir: string; basis: "copy_sources" | "convention"; evidence: EvidenceRef[] };
+  importFindings?: ImportFindings;
 }
 
 export interface RepositorySelection {

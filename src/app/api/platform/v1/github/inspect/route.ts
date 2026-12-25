@@ -44,6 +44,11 @@ export const GET = route({ workspaceRole: "admin" }, async (req) => {
     }
     const accessKind = single(req, "accessKind");
     if (accessKind !== undefined && accessKind !== "public" && accessKind !== "installed") throw new GithubSourceError("invalid");
+    // Asking for a connection this workspace doesn't have is a refusal, not an outage worth retrying.
+    if (accessKind === "installed") {
+      const state = await store.getState(caller.workspaceId, location);
+      if (!state || state.revoked) throw new GithubSourceError("refused");
+    }
     const detail = single(req, "detail");
     if (detail !== undefined && detail !== "1") throw new GithubSourceError("invalid");
     const result = await inspector({

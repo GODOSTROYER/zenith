@@ -31,7 +31,7 @@ const PROVIDER = "AWS";
 export const BUILD_HEAD_LINES = 1000;
 export const BUILD_TAIL_LINES = 200;
 const HEAD_BYTES = 256 * 1024;
-/** what arrives after the tail was chosen, while CloudWatch catches up */
+/** room for lines CloudWatch still receives after the tail was chosen */
 const TAIL_LINES_MAX = 2 * BUILD_TAIL_LINES;
 const PAGE_EVENTS = 1000;
 const PAGES_PER_PASS = 20;
@@ -102,29 +102,29 @@ async function collectOne(p: Pass): Promise<Outcome> {
     }
   };
   const ended = endOf(p.launch, p.req);
-  const over = Number.isFinite(ended) && ended <= p.now, settled = over && p.now - ended >= SETTLE_MS;
-  const full = () => at.phase === "head" ? at.rows >= BUILD_HEAD_LINES || at.bytes >= HEAD_BYTES : at.rows >= TAIL_LINES_MAX || at.bytes >= HEAD_BYTES;
+  const settled = p.now - ended >= SETTLE_MS;
+  const fits = (before: { rows: number; bytes: number }) => at.phase === "head" ? before.rows < BUILD_HEAD_LINES && before.bytes < HEAD_BYTES : before.rows < TAIL_LINES_MAX;
 
   let cut = false, drained = false;
   for (let budget = PAGES_PER_PASS; budget > 0 && !drained;) {
-    if (full()) {
+    if (!fits(at)) {
       if (at.phase === "tail") { cut = true; break; }
-      if (!over) return "collecting"; // the rest waits for the end of the build
+      if (!settled) return "collecting"; // the rest waits until the build's last lines are known
       const start = await tailStart(p, at);
       budget--;
       const next: BuildLogPosition = { ...(start ?? at), phase: "tail", rows: 0, bytes: 0, ...(start || at.cut ? { cut: true } : {}) };
       if (start) await append([{ ts: new Date(start.at).toISOString(), line: LEFT_OUT, stream: "info", src: next }]);
       else at = next;
     }
-    const text = new BuildLogText(at), startTime = at.at, room = at.phase === "head" ? BUILD_HEAD_LINES : TAIL_LINES_MAX;
+    const text = new BuildLogText(at), startTime = at.at;
     let token: string | undefined;
     while (budget-- > 0) {
       const { events, next } = await page(p, { startTime, nextToken: token, fromStart: true, limit: PAGE_EVENTS });
       text.push(events);
-      const last = !next || next === token, lines = text.take(last && settled), kept = lines.filter((l) => l.src.rows <= room);
+      const last = !next || next === token, lines = text.take(last && settled), kept = lines.filter((l) => fits({ rows: l.src.rows - 1, bytes: l.src.bytes - Buffer.byteLength(l.line) }));
       await append(kept.map((l) => ({ ...l, stream: "provider" as const })));
       drained = last && kept.length === lines.length;
-      if (last || full()) break;
+      if (last || !fits(at)) break;
       token = next;
     }
     if (drained) at = text.position;

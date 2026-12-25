@@ -104,6 +104,16 @@ describe("a finished build", () => {
     expect(older.body.lines.at(-1).seq).toBe(body.lines[0].seq - 1);
   });
 
+  it("keeps the end of a build that prints very long lines", async () => {
+    await seedLaunch(sql);
+    stream(lines(1500).map((e) => ({ ...e, message: `${e.message.trim()} ${"é".repeat(3000)}\n` })));
+    expect(await pass()).toEqual({ state: "collected" });
+    const out = provider(), head = out.findIndex((l) => l.startsWith(`line ${1500 - BUILD_TAIL_LINES} `));
+    expect(head).toBeGreaterThan(100);
+    expect(Buffer.byteLength(out.slice(0, head).join(""))).toBeLessThan(256 * 1024 + 2048);
+    expect(out.slice(head).map((l) => l.split(" ")[1])).toEqual(Array.from({ length: BUILD_TAIL_LINES }, (_, i) => String(1500 - BUILD_TAIL_LINES + i)));
+  });
+
   it("claims no gap where there is none", async () => {
     await seedLaunch(sql);
     stream(lines(BUILD_HEAD_LINES + 50));

@@ -23,6 +23,26 @@ describe("rollback evidence card", () => {
     expect(html).toContain("no verified readback");
     expect(html).not.toContain("sha256:");
   });
+  it("says in plain words what was confirmed, where and with which secrets", () => {
+    const text = (over = {}) => renderToStaticMarkup(<RollbackBaselineContent baseline={{ ...recorded, ...over }} loading={false} />).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(text()).toContain("app.example.test");
+    expect(text()).toMatch(/Confirmed at .*2026/);
+    expect(text()).toContain("1 secret, at the exact version it used");
+    expect(text({ pinnedSecretVersions: 3 })).toContain("3 secrets, each at the exact version it used");
+    expect(text({ pinnedSecretVersions: 0 })).toContain("This release used no secrets");
+    expect(text({ provenHosts: [] })).toContain("No hostname was recorded");
+    expect(text()).toContain("d".repeat(64));
+    expect(text()).not.toMatch(/runtime_configuration|readback|pinnedSecret/);
+  });
+  it.each([
+    ["runtime_configuration", "configuration_unverified", /did not record the configuration/],
+    ["secret_versions", "configuration_unverified", /version of at least one secret .* is not known/],
+    ["hostname_proof", "image_unverified", /never confirmed to be serving its hostname/],
+  ] as const)("names the missing evidence: %s", (missing, reason, words) => {
+    const html = renderToStaticMarkup(<RollbackBaselineContent baseline={{ state: "held", reason, missing }} loading={false} />);
+    expect(html).toMatch(words);
+    expect(html).not.toContain(missing);
+  });
   it("does not display stale results after navigating to another deployment", () => {
     mock.data = { deploymentId: "old-deployment", revisionId: "r1", baseline: recorded };
     const html = renderToStaticMarkup(<RollbackBaselineCard deployment={deployment} show />);

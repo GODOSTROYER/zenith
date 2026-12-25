@@ -27,7 +27,7 @@ export function probe(origin, options = {}) {
   });
 }
 
-function servedRevision({ header, body }) {
+export function servedRevision({ header, body }) {
   const found = new Set([...(typeof header === "string" ? [header] : []), ...[...body.matchAll(REVISION_META)].map((m) => m[1])]);
   if (found.size !== 1) throw Error(found.size ? "revision-marker-ambiguous" : "revision-marker-missing");
   return [...found][0];

@@ -45,11 +45,11 @@ it("connects with only the account ID, opens the prefilled AWS page and checks t
   expect(mutation).toHaveBeenLastCalledWith("ws-test", "/platform/connections/aws/action", { actionId: "connection.verifyAws", input: { connectionId: "conn-quick" } });
   expect(text(el)).toContain("check 1 of");
 
-  mutation.mockResolvedValueOnce({ result: { ok: true, summary: "Observe and deploy role identities verified." } });
+  mutation.mockResolvedValueOnce({ result: { ok: true, summary: "Verified.", data: { status: "healthy", canDeploy: true } } });
   await act(async () => { await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS); });
   expect(text(el)).toContain("AWS connected");
-  expect(text(el)).toContain("observe and deploy role identities");
-  expect(text(el)).toContain("does not test deploy permissions or worker health");
+  expect(text(el)).toContain("refuse others, and the deploy role has the permissions a deploy needs");
+  expect(text(el)).toContain("Worker health is not tested");
   const calls = mutation.mock.calls.length;
   await act(async () => { await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS * 3); });
   expect(mutation.mock.calls.length).toBe(calls); // stops once connected
@@ -134,15 +134,37 @@ it("manual verification requires both role identities without asserting deploy r
   click(button(el, "Verify connection"));
   await flush();
   expect(mutation).toHaveBeenLastCalledWith("ws-test", "/platform/connections/aws/action", { actionId: "connection.verifyAws", input: { connectionId: "conn-test" } });
-  expect(text(verification)).toContain("AWS role identity verification failed.");
+  expect(text(verification)).toContain("AWS verification failed.");
+  expect(text(verification)).toContain("Deploy role: Identity check refused.");
   expect(text(verification)).not.toContain("Connection verified");
 
-  mutation.mockResolvedValueOnce({ result: { ok: true, summary: "Observe and deploy role identities verified." } });
+  mutation.mockResolvedValueOnce({ result: { ok: true, summary: "Verified.", data: { status: "healthy", canDeploy: true } } });
   click(button(el, "Verify connection"));
   await flush();
   expect(text(verification)).toContain("Connection verified");
-  expect(text(verification)).toContain("observe and deploy role identities");
-  expect(text(verification)).toContain("does not test deploy permissions or worker health");
+  expect(text(verification)).toContain("refuse others, and the deploy role has the permissions a deploy needs");
+  expect(text(verification)).toContain("Worker health is not tested");
+});
+
+it("says at once, and without calling it connected, when the roles work but cannot deploy", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("open", vi.fn());
+  mutation.mockResolvedValueOnce(created(LAUNCH_URL));
+  const el = mount(<AwsConnectionFlow workspaceId="ws-test" viewerRole="admin" launch={{ oneClickReady: true }} />);
+  typeInto(field(el, "AWS account ID"), "123456789012");
+  click(button(el, "Connect AWS"));
+  await flush();
+  click(button(el, "Open AWS to create the stack"));
+  mutation.mockResolvedValueOnce({ result: { ok: false, summary: "Connected, but this connection cannot deploy yet.", error: "Update your Zenith bootstrap stack.", data: { status: "degraded", canDeploy: false } } });
+  await act(async () => { await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS); });
+  expect(text(el)).toContain("This connection cannot deploy yet");
+  expect(text(el)).toContain("Update your Zenith bootstrap stack.");
+  expect(text(el)).not.toContain("AWS connected");
+  expect(text(el)).not.toContain("Waiting for the stack");
+  const calls = mutation.mock.calls.length;
+  await act(async () => { await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS * 3); });
+  expect(mutation.mock.calls.length).toBe(calls);
+  expect(button(el, "Check now").disabled).toBe(false);
 });
 
 it("manual setup: sends the secret writer role only when one is entered", async () => {

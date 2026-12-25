@@ -232,8 +232,7 @@ live browser session. The actions mirror the connection to
 `platform.provider_connections`. To verify, Zenith assumes the observe role
 and the configured deploy role and calls `sts:GetCallerIdentity` for each;
 both must return the configured account. A new connection is not usable until
-verified. Passing this identity check does not verify deploy permissions,
-runner availability, or worker health.
+verified. Verification does not test runner availability or worker health.
 
 ### Your roles must refuse everyone else
 
@@ -261,6 +260,33 @@ The result is stored for the exact role ARNs, account, region and external ID th
 tested. **A connection verified before this test existed keeps its read access but must
 be verified again before its next deploy, teardown or secret write.** The same applies
 after any change to the connection; a rotation tests the new values before it switches.
+
+### The deploy role must have the right permissions
+
+Verification then reads the deploy role's policies, the trust policies of Zenith's three
+roles and the six workload boundary policies, and compares them with the actions Zenith's
+compiler uses. It reads those exact names only and changes nothing.
+
+| Finding | Example | Result |
+| --- | --- | --- |
+| Missing action | a policy was detached or edited | cannot deploy; the message names the actions |
+| More access than Zenith accepts | an extra policy, `*` on a whole service, a role that can create roles without the boundary | cannot deploy; remove the extra access |
+| Missing or changed boundary policy | an older stack | cannot deploy; update the stack |
+| Policies not readable | a stack created before this check | cannot deploy; update the stack |
+| Optional feature off | no `Route53HostedZoneArns` | can deploy, except environments that need it |
+
+A connection with one of the first four findings shows as **degraded**: Zenith can still read
+the account but the connection cannot deploy. The result counts for **7 days** and only for the
+exact connection values and the Zenith release's own list of actions. After that, verify again.
+
+**Existing stacks need one update.** Update the CloudFormation stack with the current template,
+or apply the current OpenTofu module, with the same parameters. It adds
+`ReadOwnBootstrapRoles` and `ReadOwnBootstrapPolicies` to the observe role: read access to
+Zenith's own roles and policies by exact name. Then select **Verify**.
+
+The check reads policy text. It does not see organization service control policies, and it
+does not prove that every resource pattern matches. If you put your own permissions boundary
+on the deploy role, the check reports it but does not evaluate it.
 
 If assuming the role is denied, work through
 [Troubleshooting `AccessDenied` on assume](../../../deploy/aws/README.md#troubleshooting-accessdenied-on-assume)

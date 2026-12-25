@@ -6,6 +6,21 @@
    ID, or a token for a connection that does not exist. An accepted decoy or an inconclusive answer leaves the connection
    unhealthy. Results are stored per exact config in `platform.aws_connection_checks`; the credential broker refuses deploy
    and secret-writer sessions without one. Connections verified earlier keep read access and must verify again to deploy.
+2. **Deploy-permission check.** Verification reads the deploy role's policies, the trust policies and the six boundaries and
+   compares them with `compiler-actions.ts`. Missing actions, excessive access, missing boundaries and unreadable policies
+   leave the connection degraded and unable to deploy. `awsDeployReadiness` (pure) and `loadAwsDeployReadiness` in
+   `src/lib/connections/aws-readiness.ts` answer "may this connection deploy now"; unknown or older than 7 days is no.
+   Existing stacks need one update with the same parameters (two read-only statements on the observe role).
+   Policy readback is used instead of `iam:SimulatePrincipalPolicy`; the reasons are in `deploy-permissions.ts`.
+   The OpenTofu module now renders the name suffix in every resource pattern, as the CloudFormation template does.
+
+## In progress
+
+3. Bind each release to its exact account, region, connection and binding version.
+
+## Next
+
+4. Session policies for apply and deploy sessions. 5. Consistent provider choices.
 
 ## Notes for the integrator
 
@@ -19,8 +34,14 @@
 
 - Mocked STS (`tests/credentials/trust-refusal.test.ts`): correct trust, missing or loose conditions, wildcard principal,
   wrong account, throttling, network and expired-token answers, discarded decoy sessions.
-- Real PGlite store and broker over mocked STS (`tests/connections/aws-trust-proof.test.ts`).
+- Real PGlite store and broker over mocked STS and IAM (`tests/connections/aws-checks.test.ts`).
+- Mocked IAM serving the policies rendered from the real template (`tests/credentials/aws/deploy-permissions.test.ts`):
+  missing and excessive actions, missing boundaries, unreadable or malformed policies.
+- Templates: `tests/credentials/bootstrap-templates.test.ts` (sizes, statement inventory, OpenTofu copies up to date).
+  `cfn-lint` and `tofu validate` were **not** run in this session.
 
 ## Only a live account can prove
 
 - The exact error AWS returns for a refused decoy in each mode, and that a freshly changed trust policy has propagated.
+- That the observe role can read the bootstrap's roles and policies with the two new statements, and that the policies as
+  read allow every call a real deploy makes (service control policies and resource patterns are not evaluated).

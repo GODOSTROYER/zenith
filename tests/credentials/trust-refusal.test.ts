@@ -1,5 +1,6 @@
 /** Mocked STS: which trust policies pass verification, and what every other answer does. No AWS account is contacted. */
 import { AssumeRoleCommand, AssumeRoleWithWebIdentityCommand, GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
+import { IAMClient } from "@aws-sdk/client-iam";
 import { mockClient } from "aws-sdk-client-mock";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AwsCredentialBroker } from "@/lib/credentials/aws";
@@ -10,6 +11,7 @@ import type { AwsConnectionConfig, CredentialEventDraft } from "@/lib/credential
 import { ACCOUNT, FAKE_CREDS, FAKE_SECRETS, ISSUER, connection, grant, makeKeys, stsError, templateTrust, trustedSts, type TrustRequest } from "./helpers";
 
 const sts = mockClient(STSClient);
+mockClient(IAMClient); // the deploy step also reads policies; tests/credentials/aws/deploy-permissions.test.ts covers that
 let signer: LocalJwkSigner;
 beforeAll(async () => { signer = LocalJwkSigner.fromJwk("T", (await makeKeys()).rsa.privateJwk, { alg: "RS256" }); });
 

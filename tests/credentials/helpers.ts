@@ -6,6 +6,7 @@
  */
 import { AssumeRoleCommand, AssumeRoleWithWebIdentityCommand, type AssumeRoleCommandInput, type AssumeRoleWithWebIdentityCommandInput } from "@aws-sdk/client-sts";
 import { decodeJwt } from "jose";
+import { DEPLOY_REQUIREMENTS_DIGEST, type DeployPermissionReport } from "@/lib/credentials/aws/deploy-permissions";
 import { generateSigningJwk, type GeneratedSigningKey } from "@/lib/credentials/signing";
 import type { CapabilityGrantClaims } from "@/lib/controlplane/types";
 import type { AwsConnectionConfig, ProviderConnection } from "@/lib/credentials/types";
@@ -102,3 +103,9 @@ export function trustedSts(sts: { on: unknown }, ok: object, trust: (r: TrustReq
     return answer({ roleArn: i.RoleArn!, subject: claims.sub, tagged: "https://aws.amazon.com/tags" in claims });
   });
 }
+
+/** A deploy role that has what a deploy needs, for tests that fake the broker. */
+export const deployPermissionsPassed: DeployPermissionReport = {
+  outcome: "passed", missing: [], optional: [], excessive: [], environments: ["*"], requirementsDigest: DEPLOY_REQUIREMENTS_DIGEST, policyVersion: "sha256:synthetic",
+  boundaries: { app: "present", build: "present", machine: "present", scheduler: "present", eksCluster: "present", eksNode: "present" },
+};

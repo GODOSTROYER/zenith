@@ -10,3 +10,4 @@ export * from "./policy-budget";
 export { actionMatches, allowedActionsOf, diffAgainstCompilerActions, type LeastPrivilegeReport } from "./least-privilege";
 export { roleSessionName, sanitizeTagKey, sanitizeTagValue, sessionTagList, sessionTagRecord } from "./tags";
 export { AWS_TRUST_CHECK_VERSION } from "./trust-refusal";
+export { AWS_DEPLOY_CHECK_TTL_SEC, AWS_DEPLOY_CHECK_VERSION, DEPLOY_REQUIREMENTS_DIGEST, deployPermissionProblem, type DeployPermissionReport } from "./deploy-permissions";

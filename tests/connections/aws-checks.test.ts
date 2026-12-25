@@ -1,10 +1,11 @@
-/** Real PGlite store and the real AWS broker over mocked STS: what a stored trust result allows. No AWS account is contacted. */
+/** Real PGlite store and the real AWS broker over mocked STS and IAM: what stored check results allow. No AWS account is contacted. */
 import { AssumeRoleCommand, GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 import { mockClient } from "aws-sdk-client-mock";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlatformDbHandle } from "@/lib/controlplane/db";
 import type { AwsConnectionConfig } from "@/lib/credentials/types";
 import { tempDataDir } from "../_support/data-dir";
+import { bootstrapIam, IAMClient, iamError, serveIam, type IamModel } from "../credentials/aws/iam-model";
 import { FAKE_CREDS, FAKE_SECRETS, grant, stsError, trustedSts, type TrustRequest } from "../credentials/helpers";
 
 tempDataDir("zenith-aws-trust-", { fast: true });
@@ -16,28 +17,34 @@ const { openPlatformDb, repos } = await import("@/lib/controlplane/db");
 const { setBridgeDepsForTests } = await import("@/lib/bridge/deps");
 const { platformCredentialBroker } = await import("@/lib/platform/credentials");
 const { AwsCredentialBroker } = await import("@/lib/credentials/aws");
+const { loadAwsDeployReadiness } = await import("@/lib/connections/aws-readiness");
 const { getAwsCheck, recordAwsCheck, trustCheckPasses, awsTrustProven } = await import("@/lib/connections/aws-checks");
 const { rotateConnection } = await import("@/lib/connections/service");
 await import("@/lib/actions/defs");
 
 const ACCOUNT = "123456789012";
 const sts = mockClient(STSClient);
+const iam = mockClient(IAMClient);
 const ok = { Credentials: { ...FAKE_CREDS, Expiration: new Date(Date.now() + 900_000) } };
 let sql: PlatformDbHandle;
 beforeAll(async () => { sql = await openPlatformDb({ kind: "pglite" }); }, 60_000);
 afterAll(async () => { await sql?.close(); });
 beforeEach(() => {
-  seed(); ensureEngine(); sts.reset();
+  seed(); ensureEngine(); sts.reset(); iam.reset();
   sts.on(GetCallerIdentityCommand).resolves({ Account: ACCOUNT });
   setBridgeDepsForTests({ connectionSql: async () => sql, credentialBroker: async (resolveConnection) => new AwsCredentialBroker({ resolveConnection }) });
 });
 afterEach(() => { setBridgeDepsForTests(null); vi.unstubAllEnvs(); });
 
+let bootstrap: IamModel;
+const serve = (config: AwsConnectionConfig) => { bootstrap = bootstrapIam(config); serveIam(iam, bootstrap); };
+const ready = (id: string, more: object = {}) => loadAwsDeployReadiness(sql, { workspaceId: ctx.workspaceId, connectionId: id, ...more });
 const run = async (action: string, input: unknown) => (await runAction(action, ctx, input, { mode: "execute" })).result!;
 async function create(): Promise<{ id: string; externalId: string }> {
   const r = await run("connection.createAws", { accountId: ACCOUNT, region: "us-east-1", mode: "aws_assume_role" });
   expect(r.ok, r.error).toBe(true);
   const data = r.data as { connectionId: string; externalId: string };
+  serve((await load(data.connectionId)).config as AwsConnectionConfig);
   return { id: data.connectionId, externalId: data.externalId };
 }
 const load = async (id: string) => (await repos.connections.get(sql, ctx.workspaceId, id))!;
@@ -111,6 +118,8 @@ describe("stored proof", () => {
     await run("connection.verifyAws", { connectionId: id });
     const next = `arn:aws:iam::${ACCOUNT}:role/ZenithDeployV2`;
     const rotate = () => rotateConnection(ctx, { connectionId: id, patch: { deployRoleArn: next }, promote: true, retirePreviousRunner: false });
+    // The rotated role carries the same policies as the current one.
+    bootstrap.roles[next] = structuredClone(bootstrap.roles[((await load(id)).config as AwsConnectionConfig).deployRoleArn]);
     trustedSts(sts, ok, (r) => r.externalId === externalId || r.roleArn === next);
     expect(await rotate()).toMatchObject({ verified: false, promoted: false, detail: expect.stringMatching(/deploy role also accepts/) });
     expect(await session(id, "deploy")).toBe("ran"); // the live access is untouched
@@ -118,5 +127,68 @@ describe("stored proof", () => {
     expect(await rotate()).toMatchObject({ verified: true, promoted: true });
     expect(await load(id)).toMatchObject({ config: { deployRoleArn: next } });
     expect(await session(id, "deploy")).toBe("ran");
+  });
+});
+
+describe("may this connection deploy now", () => {
+  const verified = async () => {
+    const made = await create();
+    trustedSts(sts, ok, trustOnly(made.externalId));
+    expect(await run("connection.verifyAws", { connectionId: made.id })).toMatchObject({ ok: true, data: { status: "healthy", canDeploy: true } });
+    return made;
+  };
+
+  it("yes after a complete verification, and no for everyone and everything else", async () => {
+    const { id } = await create();
+    expect(await ready(id)).toMatchObject({ ok: false, reason: "not_verified" });
+    const { id: good } = await verified();
+    const yes = await ready(good);
+    expect(yes).toMatchObject({ ok: true, policyVersion: expect.stringMatching(/^sha256:/) });
+    expect(await loadAwsDeployReadiness(sql, { workspaceId: "other", connectionId: good })).toMatchObject({ ok: false, reason: "not_found" });
+    expect(await ready("missing")).toMatchObject({ ok: false, reason: "not_found" });
+    expect(await ready(good, { now: new Date(Date.now() + 8 * 24 * 3600_000) })).toMatchObject({ ok: false, reason: "permissions_expired" });
+    expect(await ready(good, { resourceTypes: ["aws_ecs_service", "random_id"] })).toMatchObject({ ok: true });
+    expect(await ready(good, { resourceTypes: ["aws_route53_record"] })).toMatchObject({ ok: false, reason: "permissions_insufficient", message: expect.stringMatching(/Route53HostedZoneArns/) });
+    expect(await ready(good, { resourceTypes: ["aws_new_thing"] })).toMatchObject({ ok: false, reason: "unsupported_resource" });
+    await repos.connections.revokeAudited(sql, { workspaceId: ctx.workspaceId, id: good, actorId: ctx.actor.id });
+    expect(await ready(good)).toMatchObject({ ok: false, reason: "revoked" });
+  });
+
+  it("no when only the trust was proven, or the connection was verified before either check", async () => {
+    const { id } = await create();
+    await repos.connections.recordVerification(sql, { workspaceId: ctx.workspaceId, id, ok: true, detail: "earlier verification" });
+    expect(await ready(id)).toMatchObject({ ok: false, reason: "trust_unproven" });
+    await recordAwsCheck(sql, { workspaceId: ctx.workspaceId, connectionId: id, config: (await load(id)).config, kind: "trust", outcome: "passed", checkVersion: 1 });
+    expect(await ready(id)).toMatchObject({ ok: false, reason: "permissions_unknown" });
+  });
+
+  it("no when the stored check looked for a different set of permissions", async () => {
+    const { id } = await verified();
+    const stored = (await getAwsCheck(sql, await load(id), "deploy_permissions"))!;
+    await recordAwsCheck(sql, { workspaceId: ctx.workspaceId, connectionId: id, config: (await load(id)).config, kind: "deploy_permissions", outcome: "passed", checkVersion: stored.checkVersion, policyVersion: stored.policyVersion, detail: { ...stored.detail, requirementsDigest: "0".repeat(64) }, ttlSec: 3600 });
+    expect(await ready(id)).toMatchObject({ ok: false, reason: "permissions_unknown" });
+  });
+
+  it.each<[string, () => void, string, RegExp]>([
+    ["a missing action", () => { for (const [arn, p] of Object.entries(bootstrap.policies)) if (arn.includes("ZenithDeployCompute")) p.Statement = p.Statement.filter((s) => s.Sid !== "EcsManageZenithResources"); }, "permissions_insufficient", /ecs:/],
+    ["an excessive action", () => { for (const [arn, r] of Object.entries(bootstrap.roles)) if (arn.includes("ZenithDeployRole")) r.inline.Extra = { Version: "2012-10-17", Statement: [{ Effect: "Allow", Action: "*", Resource: "*" }] }; }, "permissions_insufficient", /more access than Zenith accepts/],
+    ["a bootstrap stack without the read permission", () => { bootstrap.errors.GetRoleCommand = iamError("AccessDenied"); }, "permissions_unreadable", /Update your Zenith bootstrap stack/],
+  ])("keeps read access but neither healthy nor deployable with %s", async (_name, change, reason, message) => {
+    const { id, externalId } = await create();
+    change();
+    trustedSts(sts, ok, trustOnly(externalId));
+    expect(await run("connection.verifyAws", { connectionId: id })).toMatchObject({ ok: false, error: expect.stringMatching(message), data: { status: "degraded", canDeploy: false } });
+    expect(q.connection(id)?.status).toBe("degraded");
+    expect(await session(id, "observe")).toBe("ran");
+    expect(await ready(id)).toMatchObject({ ok: false, reason, message: expect.stringMatching(message) });
+  });
+
+  it("limits a narrowed bootstrap to its own environments", async () => {
+    const { id, externalId } = await create();
+    serveIam(iam, bootstrapIam((await load(id)).config as AwsConnectionConfig, { EnvironmentTagValue: "env-prod" }));
+    trustedSts(sts, ok, trustOnly(externalId));
+    expect((await run("connection.verifyAws", { connectionId: id })).ok).toBe(true);
+    expect(await ready(id, { environmentId: "env-prod" })).toMatchObject({ ok: true });
+    expect(await ready(id, { environmentId: "env-staging" })).toMatchObject({ ok: false, reason: "environment_out_of_scope" });
   });
 });

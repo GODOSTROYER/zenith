@@ -61,6 +61,7 @@ import { createDirectAwsSession, createRunnerAwsSession, type SessionHandle, typ
 import { sessionPolicyFor } from "./session-policy";
 import { secretWritePolicy } from "./secret-policy";
 import { roleSessionName, sessionTagList, sessionTagRecord } from "./tags";
+import { checkDeployPermissions, type DeployPermissionReport } from "./deploy-permissions";
 import { proveTrustRefusal, trustFixMessage, type TrustRefusal } from "./trust-refusal";
 
 export const DEFAULT_SESSION_SEC = 900;
@@ -97,6 +98,8 @@ export interface AwsVerification {
   accountId?: string;
   /** whether the role refused other connections; absent when the check did not get that far */
   trust?: "exclusive" | "not_exclusive" | "inconclusive";
+  /** deploy role only: what it may do compared with what a deploy needs; `ok` does not depend on it */
+  permissions?: DeployPermissionReport;
 }
 
 /** Internal signal: converted to CredentialDeniedError + event by `deny()`. */
@@ -211,7 +214,9 @@ export class AwsCredentialBroker implements CredentialBroker {
         };
       }
       const refusal = await this.#checkRefusal(plan, base);
-      return refusal ? { ok: false, accountId, ...refusal } : { ok: true, detail: `Assumed the ${role} role in account ${accountId}; it refused other connections.`, accountId, trust: "exclusive" };
+      if (refusal) return { ok: false, accountId, ...refusal };
+      const permissions = role === "deploy" ? await checkDeployPermissions(handle.session, plan.config) : undefined;
+      return { ok: true, detail: `Assumed the ${role} role in account ${accountId}; it refused other connections.`, accountId, trust: "exclusive", ...(permissions ? { permissions } : {}) };
     } catch (e) {
       if (e instanceof CredentialDeniedError) return { ok: false, detail: e.message };
       if (e instanceof Denial) return { ok: false, detail: (await this.#denied(e, base)).message };

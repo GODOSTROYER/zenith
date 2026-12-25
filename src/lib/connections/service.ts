@@ -37,7 +37,7 @@ import { ManagedSubstrateError } from "@/lib/providers/zenith/managed-port";
 import { providerOperationBlock } from "@/lib/beta/profile";
 import { defaultManagedSubstrate } from "@/lib/platform/zenith-managed";
 import { canonical } from "@/lib/controlplane/digest";
-import { recordAwsTrust, verifyAwsRoles } from "./aws-verify";
+import { deployBlocker, recordAwsVerification, verifyAwsRoles } from "./aws-verify";
 import { RUNNER_VERIFICATION_SCOPE, verifyRunnerReadiness } from "./runner";
 import { awsDeployRoleName } from "./view-identity";
 import {
@@ -308,7 +308,7 @@ export interface VerifyOutcome {
 }
 
 const SCOPE: Record<ConnectionConfig["provider"], string> = {
-  aws: "The observe and deploy roles work for this connection and refuse others; deploy-role permissions remain unverified.",
+  aws: "The observe and deploy roles work for this connection and refuse others, and the deploy role has the permissions a deploy needs. Organization policies are not checked.",
   gcp: "Observe service account read of the configured project only; deploy permissions remain unverified.",
   azure: "Federated identity read of the configured subscription only; deploy permissions remain unverified.",
   oci: "The registered runner is active and advertises oci.http; OCI identity and permissions remain unverified.",
@@ -480,8 +480,9 @@ async function verifyCandidate(ctx: ActionContext, sql: Sql, row: ProviderConnec
       const target = { workspaceId: ctx.workspaceId, id: row.id, config: candidate };
       const result = await verifyAwsRoles(broker, target);
       // Stored under the candidate's own digest: it counts for deploys only once this exact config is promoted.
-      await recordAwsTrust(sql, target, result);
-      return result;
+      await recordAwsVerification(sql, target, result);
+      const blocked = deployBlocker(result);
+      return blocked ? { ok: false, detail: `Deploy role: ${blocked}` } : result;
     }
     const broker = await deps.providerBroker(sql, { workspaceId: ctx.workspaceId, connectionId: row.id, config: candidate });
     return await broker.verifyConnection(row.id, { workspaceId: ctx.workspaceId });

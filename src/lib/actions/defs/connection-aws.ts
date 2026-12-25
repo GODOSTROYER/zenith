@@ -17,7 +17,7 @@ import { isAccountId, isExternalId, parseRoleArn } from "@/lib/credentials/aws/a
 import { loadCredentialsConfig } from "@/lib/credentials/config";
 import { workloadSubject } from "@/lib/credentials/oidc/issuer";
 import { bridgeDeps } from "@/lib/bridge/deps";
-import { recordAwsTrust, verifyAwsRoles } from "@/lib/connections/aws-verify";
+import { deployBlocker, recordAwsVerification, verifyAwsRoles } from "@/lib/connections/aws-verify";
 import { findSecret } from "@/lib/capabilities/secret-guard";
 import { isAwsStateKmsArn, isBootstrapNameSuffix, isSupportedAwsConnectionRegion } from "@/lib/credentials/aws/naming";
 import { AwsLimitError, assertAwsBootstrapLimits } from "@/lib/credentials/aws/limits";
@@ -190,7 +190,7 @@ defineAction<z.infer<typeof Ref>>({
   id: "connection.verifyAws", title: "Verify AWS connection", category: "connection", risk: "low", requiredRole: "editor", mutates: true, input: Ref,
   plan(ctx, input) {
     const conn = requireConnection(ctx, input.connectionId);
-    return { summary: `Verify ${conn.label}.`, details: ["Assumes the observe and deploy roles with short-lived credentials and checks that each is in the configured account.", "Sends requests that carry a different identity and requires the roles to refuse them. If one is accepted, the connection is not healthy and cannot deploy until its trust policy is fixed.", "Changes nothing in your account."], costDeltaUsd: 0, risk: "low", warnings: [], requiresApproval: false, blocked: conn.provider !== "aws" || !conn.platformConnectionId ? "Use connection.createAws to create a platform-linked AWS connection first." : undefined };
+    return { summary: `Verify ${conn.label}.`, details: ["Assumes the observe and deploy roles with short-lived credentials and checks that each is in the configured account.", "Sends requests that carry a different identity and requires the roles to refuse them. If one is accepted, the connection is not healthy and cannot deploy until its trust policy is fixed.", "Reads the deploy role's policies and compares them with what a deploy needs.", "Changes nothing in your account."], costDeltaUsd: 0, risk: "low", warnings: [], requiresApproval: false, blocked: conn.provider !== "aws" || !conn.platformConnectionId ? "Use connection.createAws to create a platform-linked AWS connection first." : undefined };
   },
   async execute(ctx, input) {
     const conn = requireConnection(ctx, input.connectionId);
@@ -207,14 +207,20 @@ defineAction<z.infer<typeof Ref>>({
       const result = await verifyAwsRoles(broker, target);
       const recorded = await sql.tx(async (tx) => {
         const row = await repos.connections.recordVerification(tx, { workspaceId: ctx.workspaceId, id: target.id, ok: result.ok, detail: result.detail });
-        if (row) await recordAwsTrust(tx, target, result);
+        if (row) await recordAwsVerification(tx, target, result);
         return row;
       });
       if (!recorded) return { ok: false, summary: "Verification was not saved.", error: "The platform connection was revoked during verification; create a new connection." };
-      conn.status = result.ok ? "healthy" : "disconnected";
+      // Usable and exclusive, but not able to deploy: readable, not healthy.
+      const blocked = deployBlocker(result);
+      conn.status = !result.ok ? "disconnected" : blocked ? "degraded" : "healthy";
       conn.lastCheckedAt = new Date().toISOString();
       save();
-      return { ok: result.ok, summary: result.ok ? (result.roles.includes("deploy") ? "Observe and deploy roles verified: they work for this connection and refuse others." : "Observe role verified: it works for this connection and refuses others. This connection has no deploy role.") : "AWS verification failed.", error: result.ok ? undefined : result.detail, data: { connectionId: conn.id, status: conn.status, platformStatus: recorded.status, detail: result.detail } };
+      const summary = !result.ok ? "AWS verification failed."
+        : blocked ? "Connected, but this connection cannot deploy yet."
+        : result.roles.includes("deploy") ? "Verified: both roles work for this connection, refuse others, and the deploy role has the permissions a deploy needs."
+        : "Observe role verified: it works for this connection and refuses others. This connection has no deploy role.";
+      return { ok: result.ok && !blocked, summary, error: result.ok ? blocked : result.detail, data: { connectionId: conn.id, status: conn.status, platformStatus: recorded.status, detail: blocked ?? result.detail, canDeploy: result.ok && !blocked && result.roles.includes("deploy") } };
     } catch {
       return { ok: false, summary: "AWS verification could not be completed.", error: "Restore the platform store and credential broker, then run connection.verifyAws again." };
     }

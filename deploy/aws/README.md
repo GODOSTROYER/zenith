@@ -111,7 +111,9 @@ quick setup). Zenith assumes the observe and deploy roles in turn and checks tha
 `sts:GetCallerIdentity` returns your account ID for both. It then checks that the
 roles refuse other connections
 ([details](../../docs/platform/operations/AWS-SETUP.md#your-roles-must-refuse-everyone-else)).
-A new connection is not usable until verified. This check does not verify deploy permissions or worker
+Last, it reads the deploy role's policies and compares them with what a deploy needs
+([details](../../docs/platform/operations/AWS-SETUP.md#the-deploy-role-must-have-the-right-permissions)).
+A new connection is not usable until verified. The check does not cover worker
 health, and it does not deploy an app.
 
 ## Conventions Zenith relies on
@@ -301,15 +303,14 @@ identity, version, document, size or role ownership reports `conflict`, and
 denied or failed reads report `unavailable`. The helper writes nothing and does
 not attach or detach a boundary.
 
-This helper is not yet invoked by the default broker flow. The bootstrap observe
-policy now includes only `GetPolicy` and `GetPolicyVersion` on the exact six
+Connection verification calls this helper for the six boundaries. The bootstrap observe
+policy includes `GetPolicy` and `GetPolicyVersion` on the exact six
 family boundaries and retained legacy boundary. An existing customer stack needs
 that reviewed stack update before those reads are available. The dedicated
 `awsBootstrapPreflightSessionPolicy` factory derives a narrower policy for the
 existing broker request API, with those exact seven policy ARNs and the native
 inventory's exact role ARNs. It refuses inventories whose compact policy exceeds
-the 2,048-character session limit. Default invocation still requires an owning
-integration. An unavailable read is not a migration waiver; keep the stack-first
+the 2,048-character session limit. The role inventory part has no caller yet. An unavailable read is not a migration waiver; keep the stack-first
 sequence above and resolve those prerequisites before workload migration.
 
 IAM returns policy metadata separately from its version document; the document

@@ -1,7 +1,10 @@
 /** The switch, the operator configuration and the three-way target match: everything incomplete, missing or moved refuses. */
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { allowlistDigest } from "@/lib/execution/build-isolation";
+import { DEFAULT_BUILD_EGRESS_HOSTS } from "@/lib/providers/aws/drivers/compute/codebuild-isolation";
 import { managedAwsAvailability, readManagedAwsConfig, requireManagedAwsConfig } from "@/lib/managed-aws/config";
 import { managedKey, managedNames } from "@/lib/managed-aws/names";
 import { matchManagedTarget, reviewedTargetOf } from "@/lib/managed-aws/target";
@@ -45,6 +48,13 @@ describe("operator configuration", () => {
       const c = readManagedAwsConfig({ ...env(), [name]: value });
       expect(c, name).toMatchObject({ state: "incomplete", problems: [expect.stringContaining(name)] });
     }
+  });
+  it("shares the build allowlist, and its digest, with customer-account builds", () => {
+    const tf = (name: string) => readFileSync(path.resolve(__dirname, `../../deploy/managed-aws/${name}.tf`), "utf8");
+    const hosts = [...(/variable "build_allowed_hosts"[\s\S]*?default = \[([\s\S]*?)\]/.exec(tf("variables"))![1]).matchAll(/"([^"]+)"/g)].map(m => m[1]);
+    expect(hosts).toEqual([...new Set(DEFAULT_BUILD_EGRESS_HOSTS)].sort());
+    expect(tf("outputs")).toContain("sha256(jsonencode(sort(distinct(var.build_allowed_hosts))))");
+    expect(allowlistDigest(hosts)).toBe(createHash("sha256").update(JSON.stringify([...hosts].sort())).digest("hex"));
   });
   it("takes exactly the fields the infrastructure prints", () => {
     const out = readFileSync(path.resolve(__dirname, "../../deploy/managed-aws/outputs.tf"), "utf8");

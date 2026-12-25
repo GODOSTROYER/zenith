@@ -79,9 +79,10 @@ variable "endpoint_zone_count" {
 }
 
 variable "build_allowed_hosts" {
-  description = "Hosts a build may reach on port 443 through the proxy."
+  description = "Hosts a build may reach on port 443 through the proxy. The default is the list customer-account builds use."
   type        = list(string)
   default = [
+    "archive.ubuntu.com",
     "auth.docker.io",
     "deb.debian.org",
     "dl-cdn.alpinelinux.org",
@@ -95,6 +96,7 @@ variable "build_allowed_hosts" {
     "repo.maven.apache.org",
     "rubygems.org",
     "security.debian.org",
+    "security.ubuntu.com",
     "static.crates.io",
     "sum.golang.org",
   ]

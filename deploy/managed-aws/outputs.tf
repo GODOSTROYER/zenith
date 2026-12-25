@@ -29,6 +29,6 @@ output "zenith_managed_target" {
     buildBucket                 = aws_s3_bucket.builds.bucket
     builderImage                = var.builder_image
     buildProxyUrl               = "http://${local.proxy_name}:${local.proxy_port}"
-    buildEgressDigest           = sha256(join("\n", sort(distinct(var.build_allowed_hosts))))
+    buildEgressDigest           = sha256(jsonencode(sort(distinct(var.build_allowed_hosts))))
   }
 }

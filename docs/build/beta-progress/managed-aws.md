@@ -5,7 +5,7 @@ Zenith Managed AWS: a workspace without an AWS account deploys into one Zenith o
 
 ## Done
 
-- Operator configuration, target, durable binding and host claims (`src/lib/managed-aws/{config,target,bindings,port}.ts`, platform migration 71).
+- Operator configuration, target, durable binding and host claims (`src/lib/managed-aws/{config,target,bindings,port}.ts`, platform migration 72).
 - Operator sessions: one per step, session policy plus session tag, binding checked again before each (`session.ts`, `policies.ts`).
 - `resolveConnection` in `src/lib/execution/context.ts`: a managed environment uses its reviewed binding or refuses; a bound environment that names any other connection refuses too.
 - Resources, host rules, deployment sequence, teardown with readback (`environment.ts`, `ingress.ts`, `deploy.ts`, `teardown.ts`).
@@ -41,11 +41,12 @@ network rules, endpoint policies and the resolver firewall hold from inside a ta
 8. **Orchestrator:** after the last merge, run `node scripts/ops/env-inventory.mjs --write`; `tests/ops/env-inventory.test.ts` fails until the six new names are listed.
 9. **Orchestrator, worker schedule:** call `sweepBuildTasks` for environments with a build in the last hour.
 
+10. **Environment lifetime (`src/lib/env-lifetime`):** expiry applies to managed environments, since their provider is `aws`; removal of an expired one works only after Request 2. The inventory check does not cover them: it needs a customer connection. Never point `listTaggedResources` at the workload account for a workspace, because the call returns every workspace's resources. Use `readRemaining(op)` after teardown; an operator-only account inventory is still to be written.
+
+## What separates two workspaces
+
+The shared account is by design. The layers, and the test behind each, are in "Which test proves which layer" in the design. Two gaps no local test closes: packets between two apps, and Fargate's own isolation.
+
 ## Open questions for the owner
 
 The eight decisions at the end of the design. None blocks merging while the mode is off.
-
-## Found after merging the integration branch
-
-`tests/security/sensitive-inventory.test.ts` reports three stale columns of aws-connect's tables in `src/lib/sensitivedata/inventory.ts`:
-`aws_connection_checks.policy_version`, `aws_environment_bindings.account_id` and `.authority_digest`. Their owner should remove those column entries.

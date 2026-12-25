@@ -115,6 +115,7 @@ MIGRATIONS=(
   "0031_revoked_sessions.sql"
   "0032_reviewed_deployment_outbox.sql"
   "0033_waitlist_open_access.sql"
+  "0035_environment_lifetime_and_inventory.sql"
   "0039_waitlist_access_by_email.sql"
 )
 
@@ -349,9 +350,13 @@ PLATFORM_TABLES=(
   external_effect_events
   external_effect_resolutions
   external_effects
+  github_binding_checks
   github_binding_events
   github_discovery_sessions
+  github_import_acknowledgements
+  github_import_reviews
   github_install_intents
+  github_install_requests
   github_project_sources
   github_source_bindings
   github_webhook_deliveries

@@ -284,6 +284,8 @@ export function deployControl(args: {
   env: Pick<Environment, "name" | "class" | "policies">;
   typed: string;
   empty: boolean;
+  /** what the import review still needs before this may deploy (`importReviewBlock`), or that it is loading */
+  importBlock?: string;
 }): DeployControl {
   const { plan, planError, role, env, typed, empty } = args;
   const requiresApproval = plan?.requiresApproval ?? env.policies.approvalRequired;
@@ -304,6 +306,7 @@ export function deployControl(args: {
   if (planError) return off(planError);
   if (!plan) return off("Checking whether this can deploy…");
   if (plan.blocked) return off(plan.blocked);
+  if (args.importBlock) return off(args.importBlock);
   if (needsTyping && typed.trim() !== env.name)
     return { ...off(`Type “${env.name}” to confirm — this changes production.`), awaitingTyping: true };
   return { ...base, disabled: false };

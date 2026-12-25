@@ -35,7 +35,7 @@ installation. The API listens only on loopback; the worker publishes nothing.
 | `root` | Run every command below as root. The installer keeps its files private to the user that runs it |
 | A DNS name | It resolves to this host before step 7, so Caddy can get a certificate |
 | Supabase | One project with its Auth site URL set to your origin and `<origin>/auth/callback` allowed as a redirect |
-| Temporal | An existing namespace, reached over TLS with either an API key or a client certificate |
+| Temporal | An existing namespace, reached over TLS with an API key or client certificates |
 | Three images | API, worker and migration, from one reviewed commit, by digest |
 
 ```sh
@@ -80,12 +80,16 @@ certificates with its own root, and both database URLs must use `sslmode=verify-
 
 ### Prepare Temporal
 
+- **Dedicated server on this host** (`deploy/temporal`): install it first with
+  [TEMPORAL-SERVER.md](operations/TEMPORAL-SERVER.md). Then set `temporalNetwork` to `zenith-temporal-clients`,
+  `temporalClientDirectory` to `/etc/zenith/temporal/clients`, `ZENITH_TEMPORAL_ADDRESS` to `temporal:7233`,
+  `ZENITH_TEMPORAL_NAMESPACE` to `zenith-beta` and `ZENITH_TEMPORAL_TLS` to `true`, and remove the API key and the three
+  `ZENITH_TEMPORAL_TLS_*_FILE` fields. The API and the worker each mount only their own certificate directory, read-only.
 - The namespace must exist. The installer never creates one.
 - **API key**: set `ZENITH_TEMPORAL_API_KEY` and `ZENITH_TEMPORAL_TLS=true`.
-- **Client certificate**: set `ZENITH_TEMPORAL_TLS_CA_FILE`, `ZENITH_TEMPORAL_TLS_CERT_FILE` and
+- **One client certificate for every service**, from another server: set `ZENITH_TEMPORAL_TLS_CA_FILE`, `ZENITH_TEMPORAL_TLS_CERT_FILE` and
   `ZENITH_TEMPORAL_TLS_KEY_FILE`, and `ZENITH_TEMPORAL_TLS_SERVER_NAME` when the address differs from the certificate.
-- Exactly one of the two is accepted. TLS is always on.
-- When Temporal runs in Docker on this host, set `temporalNetwork` to its existing network name.
+- Exactly one of the three is accepted. TLS is always on.
 - The installer registers the `ZenithScheduleOwner` search attribute if it is absent. On Temporal Cloud, create it
   yourself first (type Keyword); a namespace API key usually cannot.
 
@@ -126,7 +130,8 @@ checkout, owned by root, mode `0600`, and not a symlink.
 | `ZENITH_WORKER_RECONCILE_SCHEDULE_MODE` | `provision` by default: the worker creates its durable schedules. `observe` only checks them, and the worker stays not ready until something else creates them |
 | `ZENITH_WAITLIST_ADMIN_IDS` | Supabase user UUIDs of the operators, lowercase, comma-separated |
 
-The installer reads these files once and keeps its own copies. You can remove the originals after step 4.
+The installer reads these files once and keeps its own copies, so you can remove the originals after step 4. The exception is
+`temporalClientDirectory`, which stays in use where it is.
 
 ## 4. Prepare
 
@@ -227,8 +232,8 @@ minutes to finish before the worker is replaced. The API is briefly unavailable 
 | `installation:upgrade-return-failed` | The return also failed. Fix the cause, then run `rollback` |
 | `installation:operation-interrupted` | An earlier run was killed. Run `rollback` to restore what was running |
 
-The same file can change settings: `environment` (a value of `null` removes one), `githubApp`, `temporalNetwork` and
-`databaseCaFile`. It cannot change the Supabase project or the Temporal namespace; that is a new installation.
+The same file can change settings: `environment` (a value of `null` removes one), `githubApp`, `temporalNetwork`,
+`temporalClientDirectory` and `databaseCaFile`. It cannot change the Supabase project or the Temporal namespace; that is a new installation.
 
 The backup reference is recorded, not checked. The installer never reverts the database.
 
@@ -252,6 +257,8 @@ upgrade stays. One previous release is kept, so a second `rollback` returns to t
 
 - **Rotate keys**: `rotate "$ZENITH_DIR"`, then `start "$ZENITH_DIR"`, then `readiness`. Old keys stay for reading existing
   data. Back the directory up again.
+- **Renew Temporal certificates** of the dedicated server: `certs.sh issue api` and `certs.sh issue worker`, then
+  `zenith_compose "$ZENITH_DIR" restart execution-worker api` (helper below), then `readiness`. Joined workers restart the same way.
 - **Extra worker on this host**: `prepare --join "$ZENITH_DIR/keyring.json" <new directory>`, then
   `stage-linux-binds <new directory>`, then Compose `up` as below for that directory. After an upgrade, rollback or key
   rotation, remove it with Compose `rm --stop --force` for its directory, delete that directory, and join again.
@@ -274,7 +281,7 @@ Never add `--volumes` to `down` on a production installation, and never run a gl
 ## What was proven, and what was not
 
 `scripts/deploy/proof/installation-proof.mjs` repeats the local proof. It uses the real API, worker and migration images,
-PostgreSQL 16 behind a TLS transaction pooler, PostgREST, Temporal Server with mutual TLS, and Caddy. It covers sections 4 to
+PostgreSQL 16 behind a TLS transaction pooler, PostgREST, the dedicated Temporal server from `deploy/temporal`, and Caddy. It covers sections 4 to
 10, an upgrade whose API never becomes healthy, a killed upgrade, and a refused irreversible migration. It also runs the
 product's own GitHub credential readers on the mounted files as uid 1001 and uid 10001.
 
@@ -285,7 +292,7 @@ A real host differs in these ways:
 | Private CA and private DNS names for Supabase | Supabase's own root for the database, public certificates elsewhere |
 | No Supabase Auth, so nobody signed in | Sign-in, invitations and OAuth redirects need a person to test them |
 | pgbouncer | Supabase's pooler |
-| One Temporal node on SQLite | Temporal Cloud, or your cluster with its own backups |
+| The dedicated Temporal server with no other load | The same server under real load, with backups you schedule; Temporal Cloud was not tried |
 | Mock GitHub; a locally signed webhook | A registered App and GitHub's own deliveries |
 | Caddy's internal certificates | Public certificates: DNS and ports 80 and 443 must work |
 | Later releases were the same application with new digests and test migrations | Real code changes between releases |

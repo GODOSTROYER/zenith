@@ -54,6 +54,24 @@ everything back → independent HTTPS check. Each step opens its own session, na
 | Logs and secrets | One log group and one secret prefix per environment, in ARN-scoped policies. | Limited to one environment by the session policy and again by the boundary. |
 | Browser | App domain is a separate registrable domain; platform cookies are host-only. Apps on sibling hosts of one domain can set cookies for the parent domain until it is on the Public Suffix List. | A listed domain is an owner decision below. |
 
+### Which test proves which layer
+
+Customer deployments follow one account per workspace. This mode does not: every workspace shares the workload account, so the
+layers above are the whole separation. "Model" means the in-memory account and IAM evaluator in `tests/managed-aws/_support`.
+
+| Separation | Test in `tests/managed-aws/` | Not proven until a live run |
+| --- | --- | --- |
+| Binding, review and configuration must agree | `config-and-target`, `bindings` (real PostgreSQL), `context` | — |
+| A session policy for A allows nothing on B's resources, for every step | `isolation`: "cannot act on any resource of another workspace" | AWS evaluating it |
+| The operator role alone, tagged for A, allows nothing on B's; untagged, nothing at all | `isolation`: "the operator role alone…" | AWS evaluating it |
+| A's deploy, update and removal leave B's resources unchanged; direct calls on B are denied | `isolation`: "two environments in one account" | Real service behaviour |
+| A task of A cannot be given B's execution role or secret | `isolation`: "denies direct calls…", "accepts only its own pinned image…" | AWS evaluating it |
+| An execution role's boundary stops at its own image, log and secrets | `isolation`: "an execution role inside its boundary…" | AWS evaluating it |
+| Host names: unique, never handed over, no foreign rule accepted | `bindings`, `isolation`: "host names" | Rule propagation and TLS |
+| Build links reach only A's source and this build's output; the publisher writes only A's repository | `build`: "gives the builder no identity…", "builds, verifies and publishes…" | S3 honouring them |
+| Network rules are exactly one way in and two ways out | `isolation`: "refuses an object that carries our name…" checks the read-back only | **Packets. No local test shows that two apps cannot reach each other.** |
+| Compute: kernel, memory, disk | None. This is Fargate's own isolation | AWS's boundary; not ours to prove |
+
 **Known limits, stated.** Several AWS `Describe`/`List` calls and `ecs:DeregisterTaskDefinition` accept no resource scope. Sessions
 can therefore read non-secret metadata across the workload account; code filters by exact name and never returns foreign entries.
 Task definitions hold secret *references*, never values. Deregistering is confined to the teardown step.
@@ -121,6 +139,6 @@ Logs, storage, transfer, DNS queries and tax are extra. There is no NAT gateway.
 3. App domain, and whether to list it on the Public Suffix List before inviting anyone.
 4. Accept the builder above, including the pinned maintained fork, or choose the EC2 fallback.
 5. Package hosts the build proxy allows.
-6. Whether running apps may reach the internet through the proxy. Default: no.
+6. Whether running apps may reach the internet. Default here: no. Apps in a customer's own account may, over HTTPS.
 7. One or two zones for endpoints.
 8. Approval of a time-limited live test. Until then the mode stays off.

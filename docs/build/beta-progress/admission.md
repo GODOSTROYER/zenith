@@ -21,3 +21,10 @@ MFA step-up for the operator, and `admission-check.mjs` with two real sessions.
 
 ## Last local run
 19 test files passed (the PostgreSQL contract file skipped without its variables, then run separately: 60 passed with the workspace-sharing contract); CI gate files 216 passed; `apply-supabase-migrations.sh` applied 34 migrations; path typecheck and eslint clean. The full suite was not run locally.
+
+## Follow-up: first operator and runbook rehearsal
+- A new operator (no workspace, no invitation) reaches `/account/mfa/enrol`, passes step-up and invites by email; no code change
+  was needed (`tests/waitlist/operator-first-use.test.ts`, Supabase SDK stubbed).
+- Rehearsed on a fresh local PostgreSQL 16 with stand-in roles: `supabase db push --db-url` (CLI), platform migrate and status,
+  the hook function before and after `admit-email.mjs` (admit, repeat, revoke, re-admit), `supabase-verify.mjs` 7 passed, 1 not run.
+  Not rehearsed: `supabase link`, dashboard steps, installer, a running dashboard, `admission-check.mjs` against it.

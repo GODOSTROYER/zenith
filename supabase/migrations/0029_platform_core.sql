@@ -5695,7 +5695,59 @@ insert into platform.schema_migrations (version, name, checksum)
 values (70, 'aws_environment_bindings', 'e2789be434fd7a28c6f1dbf0a1736eadeb7264cd5bfda3086cd7e8aabcbbf742')
 on conflict (version) do nothing;
 
--- ============================ migration 71: managed_aws ============================
+-- ============================ migration 71: github_import_records ============================
+
+create table if not exists platform.github_import_reviews (
+  workspace_id text not null check (length(workspace_id) between 1 and 128),
+  project_id text not null check (length(project_id) between 1 and 128),
+  service_id text not null check (length(service_id) between 1 and 128),
+  source_digest text not null check (source_digest ~ '^[0-9a-f]{64}$'),
+  binding_id text,
+  commit_sha text not null check (commit_sha ~ '^[0-9a-f]{40}$'),
+  branch text not null check (length(branch) between 1 and 250),
+  root text not null default '' check (length(root) <= 200),
+  review jsonb not null check (jsonb_typeof(review) = 'object' and octet_length(review::text) <= 524288),
+  review_digest text not null check (review_digest ~ '^[0-9a-f]{64}$'),
+  created_by text not null check (length(created_by) between 1 and 128),
+  created_at timestamptz not null default clock_timestamp(),
+  updated_at timestamptz not null default clock_timestamp(),
+  primary key (workspace_id, project_id, service_id, source_digest)
+);
+create table if not exists platform.github_import_acknowledgements (
+  workspace_id text not null check (length(workspace_id) between 1 and 128),
+  project_id text not null check (length(project_id) between 1 and 128),
+  service_id text not null check (length(service_id) between 1 and 128),
+  acknowledgement_digest text not null check (acknowledgement_digest ~ '^[0-9a-f]{64}$'),
+  actor_id text not null check (length(actor_id) between 1 and 128),
+  created_at timestamptz not null default clock_timestamp(),
+  primary key (workspace_id, project_id, service_id, acknowledgement_digest)
+);
+create table if not exists platform.github_binding_checks (
+  workspace_id text not null check (length(workspace_id) between 1 and 128),
+  binding_id text not null check (length(binding_id) between 1 and 128),
+  outcome text not null check (outcome in ('connected', 'revoked', 'unconfirmed')),
+  checked_at timestamptz not null default clock_timestamp(),
+  confirmed_at timestamptz,
+  primary key (workspace_id, binding_id),
+  foreign key (workspace_id, binding_id) references platform.github_source_bindings (workspace_id, binding_id)
+);
+create index if not exists github_binding_checks_due on platform.github_binding_checks (checked_at);
+create table if not exists platform.github_install_requests (
+  workspace_id text not null check (length(workspace_id) between 1 and 128),
+  actor_id text not null check (length(actor_id) between 1 and 128),
+  requested_at timestamptz not null default clock_timestamp(),
+  primary key (workspace_id)
+);
+alter table platform.github_import_reviews enable row level security;
+alter table platform.github_import_acknowledgements enable row level security;
+alter table platform.github_binding_checks enable row level security;
+alter table platform.github_install_requests enable row level security;
+
+insert into platform.schema_migrations (version, name, checksum)
+values (71, 'github_import_records', '98dbdd46579563c6870fb4b4414a77a0aa173ec3fd499c907ab7e7f5ca8cba83')
+on conflict (version) do nothing;
+
+-- ============================ migration 72: managed_aws ============================
 
 create table if not exists platform.managed_aws_bindings (
   workspace_id text not null check (length(workspace_id) between 1 and 128),
@@ -5727,7 +5779,7 @@ alter table platform.managed_aws_bindings enable row level security;
 alter table platform.managed_aws_hosts enable row level security;
 
 insert into platform.schema_migrations (version, name, checksum)
-values (71, 'managed_aws', '30e311dcc3334830a4e2fea7273667c592f38a2afa91b9dd5e582930eaa78cbf')
+values (72, 'managed_aws', '30e311dcc3334830a4e2fea7273667c592f38a2afa91b9dd5e582930eaa78cbf')
 on conflict (version) do nothing;
 
 -- ============================ hardening (Supabase roles) ============================

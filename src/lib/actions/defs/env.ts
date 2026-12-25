@@ -15,6 +15,7 @@ import { db, q, save } from "@/lib/db/store";
 import {
   EnvironmentClass,
   ManagementMode,
+  emptyManifest,
   id,
   type CloudConnection,
   type Deployment,
@@ -31,8 +32,9 @@ import {
   previewReviewDeadline,
   storedPreviewReviewAt,
 } from "@/lib/domain/preview-review";
-import { providerOperationBlock } from "@/lib/beta/profile";
-import { requireConnection, requireEnvironment, requireProject } from "./_shared";
+import { awsPrivateBetaEnabled, providerOperationBlock } from "@/lib/beta/profile";
+import { BETA_LIFETIME_HOURS, environmentLifetime, lifetimeApplies, lifetimeEnd, lifetimeLength, MAX_LIFETIME_HOURS } from "@/lib/env-lifetime/lifetime";
+import { assertWithinCeilings, requireConnection, requireEnvironment, requireProject } from "./_shared";
 
 /* ------------------------------- connections ------------------------------ */
 
@@ -158,6 +160,8 @@ const CreateEnv = z.object({
   copySource: z.object({ environmentId: z.string().min(1), expectedSettingsHash: z.string().min(1).max(128) }).optional(),
   /** D3: how Zenith runs it (manual, Zenith-managed, fully managed); unset = not chosen yet */
   managementMode: ManagementMode.optional(),
+  /** Private beta, AWS only: hours until new deploys stop. Never longer than the default; an admin extends it later. */
+  lifetimeHours: z.number().int().min(1).max(BETA_LIFETIME_HOURS).optional(),
 });
 type CreateEnv = z.infer<typeof CreateEnv>;
 
@@ -198,6 +202,8 @@ export function buildEnvironment(
     : ensureSandboxConnection(ctx.workspaceId, persist);
   const blocked = providerOperationBlock(conn.provider);
   if (blocked) throw new Error(blocked);
+  // A project that does not exist yet brings its whole draft with it, so the draft ceilings apply here.
+  if (!q.project(project.id)) assertWithinCeilings(emptyManifest(), project.workingManifest);
 
   return {
     connection: conn,
@@ -216,8 +222,14 @@ export function buildEnvironment(
       baseDomain: baseDomainFor(project, name, klass),
       createdAt: new Date().toISOString(),
       ...(input.managementMode ? { managementMode: input.managementMode } : {}),
+      ...newLifetime(conn.provider, input.lifetimeHours),
     },
   };
+}
+
+/** Every new AWS environment in the private beta starts with an expiry; nothing else does. */
+function newLifetime(provider: string | undefined, hours: number = BETA_LIFETIME_HOURS): Pick<Environment, "expiresAt"> {
+  return lifetimeApplies({}, provider, awsPrivateBetaEnabled()) ? { expiresAt: lifetimeEnd(hours, Date.now()) } : {};
 }
 
 export function envPlanDetails(project: Project, env: Environment, conn: CloudConnection): string[] {
@@ -233,6 +245,9 @@ export function envPlanDetails(project: Project, env: Environment, conn: CloudCo
     env.policies.budgetUsdMonthly
       ? `Budget ${fmtUsd(env.policies.budgetUsdMonthly)}/month; plans that exceed it are flagged before you deploy.`
       : "No budget set. Set one with env.setBudget to get warned before a plan gets expensive.",
+    ...(env.expiresAt
+      ? [`Expires ${env.expiresAt.slice(0, 16).replace("T", " ")} UTC. After that new deploys stop and an admin is asked to review teardown. Nothing is deleted automatically, so charges continue until someone tears it down.`]
+      : []),
     `Creating an environment costs nothing on its own — the current system would cost ${fmtUsd(estimate.totalUsd)}/month once deployed (${estimate.simulated ? "simulated, not billed" : "estimate"}).`,
   ];
 }
@@ -341,6 +356,67 @@ defineAction<SetLifetime>({
       ok: true,
       summary: at ? "Sandbox preview review scheduled. Nothing will be deleted." : "Preview review cleared. This environment stays persistent.",
       data: { environmentId: env.id, previewReviewAt: at },
+    };
+  },
+});
+
+/* ----------------------------- env.setExpiry ------------------------------ */
+
+const SetExpiry = z.object({
+  environmentId: z.string().min(1).max(200),
+  /** The expiry the admin was looking at; a different stored value means someone else changed it first. */
+  expectedExpiresAt: z.string().max(40).nullable(),
+  expiresInHours: z.number().int().min(1).max(MAX_LIFETIME_HOURS),
+}).strict();
+type SetExpiry = z.infer<typeof SetExpiry>;
+
+function expiryScope(ctx: ActionContext, input: SetExpiry) {
+  if (ctx.actor.type !== "user" || ctx.integration) throw new Error("A workspace admin must change an environment's expiry directly in Zenith.");
+  const env = requireEnvironment(ctx, input.environmentId);
+  const connection = q.connection(env.connectionId);
+  if (!lifetimeApplies(env, connection?.workspaceId === ctx.workspaceId ? connection.provider : undefined, awsPrivateBetaEnabled()))
+    throw new Error("Only AWS environments in the private beta expire.");
+  if ((env.expiresAt ?? null) !== input.expectedExpiresAt) throw new Error("This environment's expiry changed. Reload before updating it.");
+  return env;
+}
+
+const expiryLabel = (env: Environment): string => {
+  const lifetime = environmentLifetime(env, Date.now());
+  return "at" in lifetime ? `${lifetime.at.slice(0, 16).replace("T", " ")} UTC` : "not set";
+};
+
+defineAction<SetExpiry>({
+  id: "env.setExpiry",
+  title: "Change environment expiry",
+  category: "environment",
+  risk: "medium",
+  requiredRole: "admin",
+  mutates: true,
+  input: SetExpiry,
+  plan(ctx, input) {
+    const env = expiryScope(ctx, input);
+    return {
+      summary: `Let "${env.name}" run for ${lifetimeLength(input.expiresInHours)} from now.`,
+      details: [
+        `Current expiry: ${expiryLabel(env)}.`,
+        "New deploys are allowed until the new expiry. An open teardown review for the old expiry closes.",
+        "Running resources keep costing money until someone tears them down.",
+      ],
+      costDeltaUsd: 0,
+      risk: "medium",
+      warnings: [],
+      requiresApproval: false,
+    };
+  },
+  execute(ctx, input) {
+    const env = expiryScope(ctx, input);
+    const was = expiryLabel(env);
+    env.expiresAt = lifetimeEnd(input.expiresInHours, Date.now());
+    save(env.projectId);
+    return {
+      ok: true,
+      summary: `Expiry of "${env.name}" changed from ${was} to ${expiryLabel(env)}.`,
+      data: { environmentId: env.id, expiresAt: env.expiresAt },
     };
   },
 });
@@ -610,6 +686,7 @@ function envClone(ctx: ActionContext, input: CloneEnv) {
     policies: { ...src.policies },
     baseDomain: baseDomainFor(project, name, src.class),
     createdAt: new Date().toISOString(),
+    ...newLifetime(connection?.provider),
   };
   return { src, project, env, connection, blocked };
 }
@@ -734,6 +811,8 @@ defineAction<SetConnection>({
     const { env, next, blocked } = await envSetConnection(ctx, input);
     if (blocked || !next) return { ok: false, summary: `"${env.name}" was not moved.`, error: blocked };
     env.connectionId = next.id;
+    // An AWS environment always has an expiry in the beta. Moving between AWS connections never extends one.
+    if (!env.expiresAt) Object.assign(env, newLifetime(next.provider));
     save();
     return {
       ok: true,
@@ -747,6 +826,26 @@ defineAction<SetConnection>({
 
 const DeleteEnv = z.object({ environmentId: z.string().optional() });
 type DeleteEnv = z.infer<typeof DeleteEnv>;
+
+/**
+ * In the beta, Zenith keeps an environment's record until its own resource records say teardown finished: without the record
+ * nobody can tear the resources down from Zenith. `target` is what the caller is deleting. Undefined means it may go.
+ */
+export async function liveResourceBlock(ctx: ActionContext, env: Environment, target: "it" | "the project" = "it"): Promise<string | undefined> {
+  if (!awsPrivateBetaEnabled()) return undefined;
+  const aws = lifetimeApplies(env, q.connection(env.connectionId)?.provider, true);
+  const deployed = !!env.deployedRevisionId || q.deploymentsOf(env.id).length > 0;
+  try {
+    const { platformDb, repos } = await import("@/lib/controlplane/db");
+    const resources = await repos.resources.listByEnvironment(await platformDb(), ctx.workspaceId, env.id, { includeDeleted: true });
+    const left = resources.filter((r) => r.ownership === "managed" && r.status !== "deleted").length;
+    if (!left && (resources.length || !aws || !deployed)) return undefined;
+    return `${env.name} may still have cloud resources that cost money${left ? ` (${left} recorded)` : ""}. Tear it down first, then delete ${target}.`;
+  } catch {
+    if (!aws && !deployed) return undefined;
+    return `Zenith cannot check whether ${env.name} still has cloud resources. Try again when the deployment service is available.`;
+  }
+}
 
 async function envDelete(ctx: ActionContext, input: DeleteEnv) {
   const env = requireEnvironment(ctx, input.environmentId);
@@ -763,6 +862,7 @@ async function envDelete(ctx: ActionContext, input: DeleteEnv) {
       : `A deployment is ${busy.status} on ${env.name}. Wait for it to finish, or cancel it on the Deploys page, then delete the environment.`;
   else if (siblings.length === 0)
     blocked = `${env.name} is the only environment in ${project.name}, and every project screen needs one. Create another environment first, or delete the whole project in Settings → Danger zone.`;
+  else blocked = await liveResourceBlock(ctx, env);
 
   const details = [
     `Removes the environment record, its budget and its deploy policy from ${project.name}.`,

@@ -5,7 +5,7 @@
 Every environment variable Zenith's code reads, which process reads it, whether production needs it, and whether it is a secret.
 The list is produced by a static scan (`scripts/ops/env-inventory.mjs`), and `tests/ops/env-inventory.test.ts` fails when code starts reading a variable that has no row here.
 
-**Scan result:** 680 names (309 read by a runtime process: web, worker, migrator, CLI, edge, backup job, Go runner; the rest are scripts/CI/acceptance tooling).
+**Scan result:** 682 names (310 read by a runtime process: web, worker, migrator, CLI, edge, backup job, Go runner; the rest are scripts/CI/acceptance tooling).
 
 ## Production minimum (read this first)
 
@@ -52,6 +52,7 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `ZENITH_POLICY_WASM` | no | `<cwd>/policy/dist/policy.wasm` | no | cli, web, worker | Compiled policy bundle path; missing/tampered bundle = deny everything. src/lib/policy/engine.ts Files: `src/lib/policy/engine.ts` |
 | `ZENITH_SECRET_KEY` | yes | unset | **yes** | cli, scripts, web, worker | Product vault key + Temporal payload key root + plan fingerprint HKDF root. Worker refuses to start unless it is 64 hex chars (workers/execution/entrypoint.ts); web accepts 32 bytes base64/hex (src/lib/env.ts). Same value on web and every worker. Files: `scripts/acceptance/packaged-worker.mjs`, `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts` +17 |
 | `ZENITH_SERVERLESS` | when serverless (non-Vercel) | unset (`VERCEL` implies it) | no | cli, migrator, scripts, web, worker | `1` marks a serverless host: background timers off, tick routes drive work. src/lib/serverless.ts Files: `scripts/acceptance/default-stack/j4.mjs`, `scripts/acceptance/maintenance/preconditions.ts`, `src/lib/alerts/webhook-policy.ts` +1 |
+| `ZENITH_SPEND_ALERT_TOPIC_ARNS` | no† | — | no? | web | Files: `src/lib/env-lifetime/spend-stop.ts` |
 | `ZENITH_STAGING_DOMAIN_CNAME` | no† | — | no? | web | Files: `src/app/api/platform/v1/environments/[id]/domains/route.ts` |
 | `ZENITH_STEP_TIMEOUT_MS` | no | `300000` | no | cli, web, worker | Per-step deadline for a simulated/product deployment step. Files: `src/lib/engine/engine.ts`, `src/lib/env.ts` |
 | `ZENITH_STORE` | yes (platform) | `file` | no | cli, scripts, web, worker | `file` or `postgres` product store; installation.mjs sets `postgres`. src/lib/env.ts Files: `scripts/acceptance/maintenance/preconditions.ts`, `scripts/agent-acceptance.ts`, `scripts/agent-browser.ts` +13 |
@@ -77,7 +78,7 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 
 | Name | Required in prod | Default | Secret | Read by | Purpose / notes |
 |---|---|---|---|---|---|
-| `SUPABASE_DB_URL` | yes (platform) | unset | **yes** (password) | backup job, cli, migrator, scripts, web, worker | Supavisor TRANSACTION pooler URL (port 6543, `sslmode=verify-full` in prod per installation.mjs). Product/hosted Postgres store and fallback for ZENITH_PLATFORM_DB_URL; backup job fallback. Files: `deploy/backup/backup.sh`, `scripts/acceptance/default-stack/j4.mjs`, `scripts/acceptance/default-stack/pooler-probe.mjs` +18 |
+| `SUPABASE_DB_URL` | yes (platform) | unset | **yes** (password) | backup job, cli, migrator, scripts, web, worker | Supavisor TRANSACTION pooler URL (port 6543, `sslmode=verify-full` in prod per installation.mjs). Product/hosted Postgres store and fallback for ZENITH_PLATFORM_DB_URL; backup job fallback. Files: `deploy/backup/backup.sh`, `scripts/acceptance/default-stack/j4.mjs`, `scripts/acceptance/default-stack/pooler-probe.mjs` +19 |
 | `ZENITH_ALLOW_CONTRACT_MIGRATIONS` | when applying a contract migration | unset | no | cli, migrator, scripts, web, worker | Comma list of contract-migration versions the operator confirms are safe (previous release drained). Migrator. src/lib/controlplane/db/compat.ts *(added on fix/prod-infra)* Files: `scripts/platform/migrate.ts`, `src/lib/controlplane/db/compat.ts`, `src/lib/controlplane/db/migrator.ts` |
 | `ZENITH_COMPAT_BASELINE_VERSION` | no (CI/static checks) | unset | no | cli, migrator, web, worker | Previous release's schema version for the N-1 compatibility check. src/lib/controlplane/db/compat.ts *(added on fix/prod-infra)* Files: `src/lib/controlplane/db/compat.ts` |
 | `ZENITH_ENFORCE_EXPAND_ONLY` | no | unset (always enforced on Postgres) | no | cli, migrator, web, worker | `1` enforces expand-only migrations on PGlite too. src/lib/controlplane/db/migrator.ts *(added on fix/prod-infra)* Files: `src/lib/controlplane/db/migrator.ts` |
@@ -644,6 +645,7 @@ Secrets in that list: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, `ZENITH_PL
 | `ZENITH_EVAL_OUT` | n/a (tooling) | — | no? | scripts | Files: `scripts/eval/coding-agent.ts` |
 | `ZENITH_EXPECTED_GUEST_ATTEMPT` | n/a (tooling) | — | no? | scripts | Files: `scripts/ci/run-guest-file-write-gate.mjs` |
 | `ZENITH_EXPECTED_SYSTEMD_ATTEMPT` | n/a (tooling) | — | no? | scripts | Files: `scripts/ci/run-guest-file-write-gate.mjs` |
+| `ZENITH_FIXTURE_PG_BIN` | n/a (tooling) | — | no? | scripts | Files: `scripts/ops/beta-lifetime-postgres.mjs` |
 | `ZENITH_GATEWAY_CRD_MANIFEST` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/zenith-managed/runtime/kind-up.sh` |
 | `ZENITH_GATEWAY_CRD_SHA256` | n/a (tooling) | — | no? | deploy tooling | Files: `deploy/zenith-managed/runtime/kind-up.sh` |
 | `ZENITH_GUEST_ATTEMPT_ID` | n/a (tooling) | — | no? | scripts | Files: `scripts/ci/run-guest-file-write-gate.mjs` |

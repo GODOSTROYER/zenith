@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { composeArgs, composeEnvironment, generated, latestSupabaseMigration, preparedGithubApp, probeReadiness, readPrepared, readRelease, sourceBinding, stageLinuxBinds, validateInput, writeInstallation } from './installation.mjs';
-import { DATABASE_CA_PATH, TEMPORAL_TLS_PATHS, assertClientCertificate, loadCredentials, readInputCredentials, usesClientCertificate, validateGithubApp } from './credentials.mjs';
+import { DATABASE_CA_PATH, TEMPORAL_TLS_PATHS, assertTemporalCredentials, loadCredentials, readInputCredentials, validateGithubApp } from './credentials.mjs';
 import { assertPrivate, json, privateLocation, refuse, replaceFile, root, writeJson } from './private-files.mjs';
 
 /** @typedef {import('./installation.mjs').PreparedInstallation} PreparedInstallation */
@@ -20,7 +20,7 @@ import { assertPrivate, json, privateLocation, refuse, replaceFile, root, writeJ
 /** @typedef {(args:string[], timeout?:number)=>EngineResult} Engine */
 /** @typedef {{run?:Engine, fetcher?:typeof fetch, wait?:(ms:number)=>Promise<unknown>, healthAttempts?:number}} Dependencies */
 /** @typedef {{images:PreparedInstallation['images'], databaseBackupReference:string, supabaseMigrationsApplied?:string, acceptIrreversibleMigrations?:number[],
- *   environment?:Record<string,string|null>, githubApp?:import('./credentials.mjs').GithubAppInput|null, temporalNetwork?:string|null, databaseCaFile?:string|null}} UpgradeInput */
+ *   environment?:Record<string,string|null>, githubApp?:import('./credentials.mjs').GithubAppInput|null, temporalNetwork?:string|null, databaseCaFile?:string|null, temporalClientDirectory?:string|null}} UpgradeInput */
 
 /** @type {Engine} */
 const docker = (args, timeout = 120_000) => {
@@ -234,6 +234,7 @@ export async function startInstallation(directory, deps = {}) {
   const release = readRelease(dir)?.sequence ?? 1;
   openJournal(dir, 'start', release);
   try {
+    assertTemporalCredentials(config, loadCredentials(config, dir));
     checkImages(config, tools);
     stageLinuxBindsWith(config, dir, tools);
     provisionTemporal(config, dir, tools);
@@ -257,7 +258,7 @@ const stageLinuxBindsWith = (config, dir, tools) => stageLinuxBinds(config, dir,
 const FIXED = new Set(['SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL', 'ZENITH_TEMPORAL_NAMESPACE']);
 /** @param {PreparedInstallation} current @param {UpgradeInput} input @param {string} dir */
 function upgradedConfiguration(current, input, dir) {
-  const allowed = new Set(['images', 'databaseBackupReference', 'supabaseMigrationsApplied', 'acceptIrreversibleMigrations', 'environment', 'githubApp', 'temporalNetwork', 'databaseCaFile']);
+  const allowed = new Set(['images', 'databaseBackupReference', 'supabaseMigrationsApplied', 'acceptIrreversibleMigrations', 'environment', 'githubApp', 'temporalNetwork', 'databaseCaFile', 'temporalClientDirectory']);
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !allowed.has(key))) refuse('unknown-upgrade-field');
   // A reference names the backup for a human; it must not be a connection string.
   if (typeof input.databaseBackupReference !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 ._:/+-]{7,199}$/.test(input.databaseBackupReference)) refuse('databaseBackupReference');
@@ -273,15 +274,19 @@ function upgradedConfiguration(current, input, dir) {
   // New credential files are read from the operator's paths; otherwise the installation keeps its own copies.
   const tlsFields = Object.keys(TEMPORAL_TLS_PATHS), newTls = tlsFields.filter(field => typeof changes[field] === 'string');
   if (newTls.length && newTls.length !== tlsFields.length) refuse('temporal-authentication');
+  if (newTls.length && input.temporalClientDirectory) refuse('temporal-authentication');
+  const clients = input.temporalClientDirectory === null || newTls.length ? undefined : input.temporalClientDirectory ?? current.temporalClientDirectory;
+  if (input.temporalClientDirectory) Object.assign(environment, TEMPORAL_TLS_PATHS);
+  else if (current.temporalClientDirectory && !clients && !newTls.length) for (const field of tlsFields) delete environment[field];
   if (input.githubApp) validateGithubApp(input.githubApp, false);
   const incoming = readInputCredentials({ mode: current.mode, environment: newTls.length ? environment : {}, ...(input.githubApp ? { githubApp: input.githubApp } : {}), ...(input.databaseCaFile ? { databaseCaFile: input.databaseCaFile } : {}) });
   if (newTls.length) Object.assign(environment, TEMPORAL_TLS_PATHS);
-  const { githubApp: _app, temporalNetwork: _network, databaseCaFile: _ca, ...rest } = current;
+  const { githubApp: _app, temporalNetwork: _network, databaseCaFile: _ca, temporalClientDirectory: _clients, ...rest } = current;
   const app = input.githubApp === null ? undefined : input.githubApp ? preparedGithubApp(input.githubApp) : current.githubApp;
   const network = input.temporalNetwork === null ? undefined : input.temporalNetwork ?? current.temporalNetwork;
   const ca = input.databaseCaFile === null ? undefined : input.databaseCaFile ? DATABASE_CA_PATH : current.databaseCaFile;
   /** @type {PreparedInstallation} */
-  const config = { ...rest, ...(ca ? { databaseCaFile: ca } : {}), ...(app ? { githubApp: app } : {}), ...(network ? { temporalNetwork: network } : {}), images: input.images, environment, source: sourceBinding() };
+  const config = { ...rest, ...(ca ? { databaseCaFile: ca } : {}), ...(app ? { githubApp: app } : {}), ...(network ? { temporalNetwork: network } : {}), ...(clients ? { temporalClientDirectory: clients } : {}), images: input.images, environment, source: sourceBinding() };
   validateInput(config, true);
   return { config, accepted, credentials: new Map([...loadCredentials(current, dir), ...incoming]) };
 }
@@ -332,7 +337,7 @@ async function transition(dir, current, target, tools) {
   /** @type {Awaited<ReturnType<typeof probeReadiness>>['checks']} */ let before;
   try {
     // 1. Everything that can be checked without changing the installation.
-    if (usesClientCertificate(target.config)) assertClientCertificate(/** @type {Buffer} */ (target.credentials.get('temporal-tls/client.crt')), /** @type {Buffer} */ (target.credentials.get('temporal-tls/client.key')));
+    assertTemporalCredentials(target.config, target.credentials);
     checkImages(target.config, tools);
     fs.mkdirSync(candidate, { mode: 0o700 });
     write(candidate, []);

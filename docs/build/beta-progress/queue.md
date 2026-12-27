@@ -25,12 +25,7 @@ Branch `claude/beta-queue`. The contract is [GUIDED-DEPLOY-CONTRACT.md](../../GU
    ```
    and add `...(reviewed ? { reviewedClaimed: reviewed.claimed, reviewedSettled: reviewed.settled, reviewedUncertain: reviewed.uncertain, repaired: reviewed.repaired } : { reviewedFailed: 1 })` to `counts`.
    Until then only a click on the same environment moves an interrupted reservation.
-2. **`src/app/(product)/p/[slug]/deploys/status.ts` (no owner).** A held deployment has status `planning` and the screen says
-   "Planning" with a running dot. First line of `deploymentBadge`, taking `Pick<Deployment, "status" | "guidedReviewHeld">`:
-   `if (d.guidedReviewHeld && d.status === "planning") return { tone: "idle", label: "On hold" };`
-   `deploys/revision-card.tsx` line 57: use `deploymentBadge(d, false).label` instead of `STATUS_LABEL[d.status]`.
-   `src/lib/view/setup-deploy.ts`: the deploying state needs the same check ("On hold", tone `idle`, not moving).
-   The action's own answer, the review card and the cancel dialog already say so.
+2. Done: a held deployment reads "On hold", without a running dot, in the deploys screen and on the first-deploy screen.
 3. **guardrails:** an environment takes a place in the limits until its row is removed or `deployed_revision_id` is cleared.
    Teardown must clear it once the resources are proven gone.
 4. **orchestrator:** regenerate `docs/ops/ENV-INVENTORY.md` if needed; this stream adds no variable.

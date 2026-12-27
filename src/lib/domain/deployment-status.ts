@@ -6,7 +6,7 @@
  * Readers that fold the log into "the current status" ask this first, so a
  * late event can never rewind a deployment.
  */
-import type { DeploymentStatus } from "./types";
+import type { Deployment, DeploymentStatus } from "./types";
 
 const PHASE_ORDER: Record<DeploymentStatus, number> = {
   planning: 0,
@@ -31,3 +31,6 @@ export function followsStatus(current: DeploymentStatus, next: DeploymentStatus)
   if (current === "cancelled" || current === "rolled_back") return false;
   return PHASE_ORDER[next] > PHASE_ORDER[current];
 }
+
+/** A reserved deployment that waits to start. Its status already says "planning", but nothing has run and it must not look busy. */
+export const isHeldDeployment = (d: Pick<Deployment, "status" | "guidedReviewHeld">): boolean => !!d.guidedReviewHeld && d.status === "planning";

@@ -19,6 +19,8 @@ const { BrokerError } = await import("@/lib/capabilities/errors");
 const { TemporalUnavailableError, startDeploy: startTemporalDeploy } = await import("@/lib/workflows/client");
 const { createProductPort } = await import("@/lib/execution/product-port");
 const { makeHarness, scriptedEngine, allowDecision, requireApproval, closeSharedPgliteAfterAll } = await import("../capabilities/support");
+const { confirmImports } = await import("../_support/github-import");
+const { platformDb } = await import("@/lib/controlplane/db");
 closeSharedPgliteAfterAll();
 await import("@/lib/actions/defs");
 
@@ -85,6 +87,7 @@ describe("routing and proposals", () => {
   });
   it("source builds set build=true", async () => {
     q.project(ctx.projectId!)!.workingManifest.services[0].source = { type: "git", repo: "acme/web", ref: "main" };
+    await confirmImports(await platformDb(), q.project(ctx.projectId!)!);
     expect((await exec("deploy.apply")).ok).toBe(true); expect(gateway.startDeploy.mock.calls[0][0].build).toBe(true);
   });
   it("blueprint sources do not declare a git build pipeline", async () => {

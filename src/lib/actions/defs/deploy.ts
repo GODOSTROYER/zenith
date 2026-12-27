@@ -34,6 +34,7 @@ import { environmentPricer } from "@/lib/cost/environment";
 import { fmtUsd } from "@/lib/format";
 import { betaCeilingBlock } from "@/lib/env-lifetime/ceilings";
 import { environmentLifetimeBlock } from "@/lib/env-lifetime/lifetime";
+import { githubDeployBlock } from "@/lib/sources/github/deploy-gate";
 import { executionRoute, type ExecutionRoute, addWorkflowCheck, startWorkflowDeployment, startWorkflowRollback } from "@/lib/bridge/deploy";
 import { approveWorkflowDeployment, cancelWorkflowDeployment, workflowApprovalPlan } from "@/lib/bridge/lifecycle";
 import { providerBlock, connectionBlock, statefulDeletionBlock, approvalSeparation } from "@/lib/bridge/guards";
@@ -67,6 +68,10 @@ function manualModeBlock(env: Environment): string | undefined {
 const guardrailBlock = (env: Environment, manifest: AnyManifest): string | undefined =>
   environmentLifetimeBlock(env, q.connection(env.connectionId), Date.now(), awsPrivateBetaEnabled()) ?? betaCeilingBlock(manifest);
 
+/** What a draft built from GitHub still needs. The reservation's consumer asks again, about the saved revision, before it starts. */
+const importBlock = (env: Environment, project: Project): Promise<string | undefined> =>
+  githubDeployBlock({ workspaceId: project.workspaceId, projectId: project.id, manifest: project.workingManifest, deployedRevisionId: env.deployedRevisionId });
+
 async function deployBlock(env: Environment, project: Project, cs: Changeset): Promise<string | undefined> {
   // A target with durable reservations may be reviewed and reserved while dispatch is held.
   const betaBlock = reservesDeployments(env) ? undefined : privateDeployBlock(env);
@@ -77,6 +82,7 @@ async function deployBlock(env: Environment, project: Project, cs: Changeset): P
     connectionBlock(env),
     guardrailBlock(env, project.workingManifest),
     await statefulDeletionBlock(env, cs),
+    await importBlock(env, project),
     ...blockingIssues(project.workingManifest),
   ].filter((r): r is string => Boolean(r));
   return reasons.length ? reasons.join(" ") : undefined;
@@ -361,6 +367,11 @@ defineAction<ApplyInput>({
 
     if (route.kind === "workflow" && findSecret(input.message))
       return { ok: false, summary: "Deployment message refused.", error: "Remove secret material from the message; use references only." };
+    // Engine initialization can await, so it comes before the last checks.
+    const engine = reserves || route.kind === "workflow" ? undefined : await getEngine();
+    const checkedDraft = digest(working);
+    const importRefusal = await importBlock(env, project);
+    if (importRefusal) return refuse(importRefusal);
     if (reserves) {
       if (route.kind !== "workflow") return refuse("This environment is not ready for a managed deployment. Check its AWS connection, then review the change again.");
       const { holdReviewedAwsDeployment } = await import("@/lib/db/pg/reviewed-deployment");
@@ -371,10 +382,9 @@ defineAction<ApplyInput>({
         { deltaUsd: changeset.totalCostDeltaUsd, projectedMonthlyUsd: changeset.projectedMonthlyUsd },
         { changeSummary: tally(changeset), message: input.message?.trim(), reviewedTarget: reviewed.target }));
     }
-    // Acquire the engine before the final check: initialization can await, and a
-    // background completion may advance the serving revision while it does.
-    const engine = route.kind === "workflow" ? undefined : await getEngine();
-    const beforeWrite = currentBlock();
+    // The checks above can await, and a background completion may advance the
+    // serving revision, or somebody may edit the draft, while they do.
+    const beforeWrite = currentBlock() ?? (digest(requireProject(ctx, project.id).workingManifest) === checkedDraft ? undefined : staleReview);
     if (beforeWrite) return refuse(beforeWrite);
     const number = q.revisionsOf(project.id).reduce((max, r) => Math.max(max, r.number), 0) + 1;
     const changeSummary = tally(changeset);
@@ -503,8 +513,10 @@ defineAction<RequestApproval>({
     if (!changeset.items.length) return refused("There are no draft changes to request approval for.");
     const destructive = await statefulDeletionBlock(target.env, changeset);
     if (destructive) return refused(destructive);
+    const unconfirmed = await importBlock(target.env, target.project);
+    if (unconfirmed) return refused(unconfirmed);
     const engine = await getEngine();
-    // The read above yields. Look up all authority/policy and content again
+    // The reads above yield. Look up all authority/policy and content again
     // inside the single-writer gate, then stage both rows without another await.
     const { project, env } = approvalTarget(ctx);
     const latest = requestBlocked(ctx, input, project, env);

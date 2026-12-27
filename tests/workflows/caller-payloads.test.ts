@@ -23,6 +23,8 @@ const { createBroker, setPlatformBrokerForTests } = await import("@/lib/capabili
 const { productRoleResolver, productScopeResolver } = await import("@/lib/capabilities/product-adapters");
 const { makeHarness: brokerHarness, scriptedEngine, allowDecision } = await import("../capabilities/support");
 const { makeHarness: agentHarness, argsFor, ids, proposeDeploy, approve, requireApproval } = await import("../agent-v3/support");
+const { confirmImports } = await import("../_support/github-import");
+const { platformDb } = await import("@/lib/controlplane/db");
 await import("@/lib/actions/defs");
 
 function transport() {
@@ -40,7 +42,10 @@ describe("existing callers remain compatible with the scalar payload contract", 
   it.each([false, true])("bridge lifecycle forwards all deploy fields (build=%s)", async (build) => {
     seed();
     ensureEngine();
-    if (build) q.project(ctx.projectId!)!.workingManifest.services[0].source = { type: "git", repo: "acme/web", ref: "main" };
+    if (build) {
+      q.project(ctx.projectId!)!.workingManifest.services[0].source = { type: "git", repo: "acme/web", ref: "main" };
+      await confirmImports(await platformDb(), q.project(ctx.projectId!)!);
+    }
     const h = await brokerHarness({ engine: scriptedEngine("caller-compatibility", () => allowDecision()) });
     const broker = createBroker({ ...h.deps, scopes: productScopeResolver(), roles: productRoleResolver() });
     setPlatformBrokerForTests(broker);

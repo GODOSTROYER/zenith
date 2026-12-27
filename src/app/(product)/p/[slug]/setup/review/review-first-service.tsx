@@ -88,8 +88,16 @@ export function ReviewFirstService() {
   const connectionId = env?.connectionId;
   const environmentHash = env ? contentHash(env) : undefined;
   const manifestHash = data.manifestHash;
+  // Services this deployment builds from a repository: what they build, and what still has to be confirmed.
+  const gitChanges = useMemo(() => {
+    const changed = new Set(changeset?.items.filter(i => i.op !== "delete").map(i => i.nodeId));
+    return data.project.workingManifest.services.filter(s => s.source.type === "git" && changed.has(s.id)).map(s => s.id);
+  }, [changeset, data.project.workingManifest]);
+  const importReview = useImportReview({ workspaceId: data.project.workspaceId, projectId, serviceIds: gitChanges, draftKey: manifestHash, isAdmin: isWorkspaceAdmin(boot?.role ?? null, boot?.auth?.configured ?? true) });
+
   const cardToken = envId ? data.deployReviewTokens?.[envId] : undefined;
-  const cardKey = JSON.stringify([projectId, envId, cardToken, manifestHash, environmentHash, changeset]);
+  // The server refuses a plan while the import review is open, so a plan from before the confirmation is asked for again.
+  const cardKey = JSON.stringify([projectId, envId, cardToken, manifestHash, environmentHash, changeset, !importReview.block]);
   const [checked, setChecked] = useState<{ key: string; plan?: ActionPlan; error?: string }>();
   const plan = checked?.key === cardKey ? checked.plan : undefined;
   const planError = !cardToken ? "The project has not supplied a current review. Refresh to load the latest draft." : checked?.key === cardKey ? checked.error : undefined;
@@ -113,13 +121,6 @@ export function ReviewFirstService() {
       });
     return () => { alive = false; };
   }, [cardKey, cardToken, projectId, envId, manifestHash, deployedRevisionId, connectionId, environmentHash]);
-
-  // Services this deployment builds from a repository: what they build, and what still has to be confirmed.
-  const gitChanges = useMemo(() => {
-    const changed = new Set(changeset?.items.filter(i => i.op !== "delete").map(i => i.nodeId));
-    return data.project.workingManifest.services.filter(s => s.source.type === "git" && changed.has(s.id)).map(s => s.id);
-  }, [changeset, data.project.workingManifest]);
-  const importReview = useImportReview({ workspaceId: data.project.workspaceId, projectId, serviceIds: gitChanges, draftKey: manifestHash, isAdmin: isWorkspaceAdmin(boot?.role ?? null, boot?.auth?.configured ?? true) });
 
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);

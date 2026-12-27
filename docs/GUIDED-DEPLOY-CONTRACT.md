@@ -42,7 +42,7 @@ deployment. The token includes the environment's latest deployment, so a review 
 
 | State | Meaning | Leaves when |
 | --- | --- | --- |
-| `held` | Reserved. Nothing started. `wait_reason` says why: dispatch off, waiting for approval, deferred | claimed, cancelled, released (also after `hold_ttl_seconds`) |
+| `held` | Reserved. Nothing started. `wait_reason` says why: dispatch off, waiting for approval, the GitHub import no longer confirmed or readable, deferred | claimed, cancelled, released (also after `hold_ttl_seconds`) |
 | `claimed` | One consumer holds a lease and a fence number | the step ends, or the lease lapses and another consumer continues |
 | `dispatched` | Temporal's acknowledgement of the start is on record | the platform operation ends |
 | `uncertain` | A start may have been accepted and nobody can confirm it. It is only read back | the original start is read back, the operation ends, or an operator releases it |

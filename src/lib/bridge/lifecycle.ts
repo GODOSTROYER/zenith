@@ -16,6 +16,7 @@ import type { Deployment } from "@/lib/domain/types";
 import { isBackpressureError } from "@/lib/ops/errors";
 import { InvalidWorkflowInputError } from "@/lib/workflows/client";
 import { betaCeilingBlock } from "@/lib/env-lifetime/ceilings";
+import { githubDeployBlock } from "@/lib/sources/github/deploy-gate";
 import { privateWorkflowBlock } from "@/lib/bridge/guided-beta-admission";
 import { bridgeDeps } from "@/lib/bridge/deps";
 import { failDeployment, finishUnstartedDeployment, noteUnconfirmedDeployment, setProjectedStatus } from "@/lib/bridge/projection";
@@ -144,6 +145,9 @@ async function start(ctx: ActionContext, d: Deployment, record: StartRecord = pr
     if (!env || !manifest || !d.operationId) throw new Error("Missing deployment context.");
     const tooLarge = op.capability === "deployment.rollback" ? undefined : betaCeilingBlock(manifest);
     if (tooLarge) return { ok: false, summary: "Workflow was not started.", error: tooLarge, data: deploymentData(d, op) };
+    // Repository access or a confirmation can be withdrawn while a deployment waits. The operation stays approved and is asked again later.
+    const importRefusal = op.capability === "deployment.rollback" ? undefined : await githubDeployBlock({ workspaceId: ctx.workspaceId, projectId: d.projectId, manifest, deployedRevisionId: env.deployedRevisionId });
+    if (importRefusal) return { ok: false, summary: "Workflow was not started.", error: importRefusal, data: { ...deploymentData(d, op), waitReason: "import_review" } };
     const input = {
       operationId: d.operationId, workspaceId: ctx.workspaceId, projectId: d.projectId,
       environmentId: d.environmentId, revisionId: d.revisionId, deploymentId: d.id,

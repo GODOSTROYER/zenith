@@ -65,7 +65,7 @@ const state = async () => (await db`select state, outcome, reason from public.re
 const holderDies = () => db`update public.reviewed_deployment_outbox set lease_until = clock_timestamp() - interval '1 second' where lease_until is not null`;
 /** A deployment needs an unexpired environment and a current inventory of its AWS account (migration 0035). */
 const EXPIRES = "2099-01-01T00:00:00.000Z";
-const inventoried = (workspace, connection) => db`insert into public.aws_inventory_readings (workspace_id, connection_id, outcome, observed_at) values (${workspace}, ${connection}, 'complete', clock_timestamp())`;
+const inventoried = (workspace, connection) => db`insert into public.aws_inventory_readings (workspace_id, connection_id, outcome, observed_at, regions) values (${workspace}, ${connection}, 'complete', clock_timestamp(), '{us-east-1}')`;
 const count = async () => (await db`select count(*)::int as total from public.reviewed_deployment_outbox`)[0].total;
 async function fixture() {
   await db.unsafe(`update public.reviewed_deployment_limits set max_workspaces=3, max_running_environments=5, max_running_environments_per_workspace=2,
@@ -80,7 +80,7 @@ async function fixture() {
     insert into public.projects (id,workspace_id,slug,name,data) values
       ('fixture-p','fixture-w','f','Fixture','{"workingManifest":{"version":1,"services":[],"resources":[],"routes":[],"bindings":[]}}');
     insert into public.environments (id,workspace_id,project_id,class,connection_id,data) values
-      ('fixture-env','fixture-w','fixture-p','staging','fixture-aws-link','{"managementMode":"zenith_managed","policies":{"approvalRequired":true},"expiresAt":"${EXPIRES}"}');`);
+      ('fixture-env','fixture-w','fixture-p','staging','fixture-aws-link','{"managementMode":"zenith_managed","region":"us-east-1","policies":{"approvalRequired":true},"expiresAt":"${EXPIRES}"}');`);
   await inventoried("fixture-w", "fixture-aws-link");
 }
 /** Another environment, in another workspace or in the first one, whose project builds from Git. */
@@ -89,7 +89,7 @@ async function addTarget(name, { workspace = name, git = true } = {}) {
   await db`insert into public.members (id,workspace_id,role,email,data) values ('fixture-actor',${workspace},'editor','editor@example.test','{"name":"E"}') on conflict do nothing`;
   await db`insert into public.connections (id,workspace_id,provider,status,data) values (${`${name}-link`},${workspace},'aws','healthy',${db.json({ platformConnectionId: `${name}-platform` })})`;
   await db`insert into public.projects (id,workspace_id,slug,name,data) values (${`${name}-p`},${workspace},${name},${name},${db.json({ workingManifest: manifest })})`;
-  await db`insert into public.environments (id,workspace_id,project_id,class,connection_id,data) values (${`${name}-env`},${workspace},${`${name}-p`},'staging',${`${name}-link`},${db.json({ managementMode: "zenith_managed", policies: { approvalRequired: false }, expiresAt: EXPIRES })})`;
+  await db`insert into public.environments (id,workspace_id,project_id,class,connection_id,data) values (${`${name}-env`},${workspace},${`${name}-p`},'staging',${`${name}-link`},${db.json({ managementMode: "zenith_managed", region: "us-east-1", policies: { approvalRequired: false }, expiresAt: EXPIRES })})`;
   await inventoried(workspace, `${name}-link`);
   return req({ workspaceId: workspace, projectId: `${name}-p`, environmentId: `${name}-env`, witness: { ...req().witness, connectionId: `${name}-link` } });
 }

@@ -37,7 +37,7 @@ const client = productSqlClient(async (text, params) => {
 const rows = async <T = Record<string, unknown>>(text: string, params: unknown[] = []) => (await pg.query<T>(text, params)).rows;
 const projectId = "portfolio";
 const manifest = { version: 1, services: [], resources: [], routes: [], bindings: [] };
-const inventory = (connection: string) => rows("insert into public.aws_inventory_readings (workspace_id, connection_id, outcome, observed_at) values ($1,$2,'complete',clock_timestamp())", [ws, connection]);
+const inventory = (connection: string) => rows("insert into public.aws_inventory_readings (workspace_id, connection_id, outcome, observed_at, regions) values ($1,$2,'complete',clock_timestamp(),'{us-east-1}')", [ws, connection]);
 const addEnvironment = (id: string) => rows("insert into public.environments (id, workspace_id, project_id, class, connection_id, data) values ($1,$2,$3,'staging','linked-aws',$4)", [id, ws, projectId,
   JSON.stringify({ name: id, managementMode: "zenith_managed", policies: { approvalRequired: false, allowStatefulDeletion: false }, region: "us-east-1", expiresAt: "2099-01-01T00:00:00.000Z" })]);
 const environment = async (id: string) => (await rows<{ active_deployment_id: string | null; deployed_revision_id: string | null; version: number }>("select active_deployment_id, deployed_revision_id, version::int from public.environments where id=$1", [id]))[0];
@@ -256,6 +256,15 @@ describe("a place in the limits", () => {
     setReviewedDispatchDepsForTests({ startEvidence: async () => ({ state: evidence }) });
     expect(await reviewedDeploymentPass()).toMatchObject({ settled: 1, failed: 0 });
     expect(await cleared()).toEqual([expected]);
+  });
+
+  it("is given back although a later deployment was refused before its first attempt", async () => {
+    await run("one", 1, "succeeded", { started: -60, finished: -50 });
+    await teardown("one", -30);
+    await run("one", 2, "failed", { started: -20, finished: -19 }, true); // claimed, never sent, before a pass read the teardown
+    await reviewedDeploymentPass();
+    expect((await environment("one")).deployed_revision_id).toBeNull();
+    expect(await hold("two", 2)).toMatchObject({ outcome: "held" });
   });
 
   it("stays taken, and is counted, when the ledger cannot be read", async () => {

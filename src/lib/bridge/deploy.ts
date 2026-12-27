@@ -15,7 +15,7 @@ import { id, type Changeset, type CloudConnection, type Deployment, type Environ
 import { bridgeDeps } from "@/lib/bridge/deps";
 import { isRealProvider, type ExecutionReadiness, type RealProvider } from "@/lib/bridge/readiness";
 import { plannedWorkflowSteps } from "@/lib/bridge/steps";
-import { failDeployment, noteUnconfirmedDeployment, setProjectedStatus } from "@/lib/bridge/projection";
+import { failDeployment, finishUnstartedDeployment, noteUnconfirmedDeployment, setProjectedStatus } from "@/lib/bridge/projection";
 import { privateWorkflowBlock } from "@/lib/bridge/guided-beta-admission";
 import { beginWorkflow, bridgeFailure, deploymentData } from "@/lib/bridge/lifecycle";
 import { log } from "@/lib/log";
@@ -122,6 +122,13 @@ async function proposeDeployment(input: StartInput, capability: "deployment.depl
   }
 }
 
+const ENDED_UNSTARTED: Partial<Record<OperationView["status"], string>> = {
+  rejected: "An approver rejected this deployment. Nothing was started.",
+  cancelled: "This deployment was cancelled. Nothing was started.",
+  expired: "Nobody approved this deployment in time. Nothing was started; deploy again.",
+  failed: "This deployment ended before it started. Nothing was started; deploy again.",
+};
+
 /** Give the record its operation and take the step that operation allows. */
 async function bindProposal(ctx: ActionContext, d: Deployment, env: Environment, revisionNumber: number, operation: OperationView, reasons = ""): Promise<ActionResult> {
   d.operationId = operation.id;
@@ -131,6 +138,12 @@ async function bindProposal(ctx: ActionContext, d: Deployment, env: Environment,
     const error = reasons || "Platform policy denied this deployment.";
     failDeployment(d, error);
     return { ok: false, summary: "Platform policy refused the deployment.", error, data: deploymentData(d, operation) };
+  }
+  // Found again after an interruption: it ended without ever being claimed, and an ended operation takes no later start.
+  const ended = operation.startedAt ? undefined : ENDED_UNSTARTED[operation.status];
+  if (ended) {
+    finishUnstartedDeployment(d, operation.status === "cancelled" ? "cancelled" : "failed", ended);
+    return { ok: false, summary: "This deployment ended before it started.", error: ended, data: deploymentData(d, operation) };
   }
   if (operation.status === "awaiting_approval" || env.policies.approvalRequired) {
     setProjectedStatus(d, "awaiting_approval");

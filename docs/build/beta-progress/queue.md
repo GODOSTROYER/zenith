@@ -31,8 +31,7 @@ Branch `claude/beta-queue`. The contract is [GUIDED-DEPLOY-CONTRACT.md](../../GU
    `deploys/revision-card.tsx` line 57: use `deploymentBadge(d, false).label` instead of `STATUS_LABEL[d.status]`.
    `src/lib/view/setup-deploy.ts`: the deploying state needs the same check ("On hold", tone `idle`, not moving).
    The action's own answer, the review card and the cancel dialog already say so.
-3. **guardrails:** an environment takes a place in the limits until its row is removed or `deployed_revision_id` is cleared.
-   Teardown must clear it once the resources are proven gone.
+3. Done here: `src/lib/bridge/deployment-places.ts` clears `deployed_revision_id` and frees the place after a confirmed teardown.
 4. **orchestrator:** regenerate `docs/ops/ENV-INVENTORY.md` if needed; this stream adds no variable.
 
 ## Proven

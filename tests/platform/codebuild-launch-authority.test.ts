@@ -279,7 +279,7 @@ describe.skipIf(!PG_URL)("CodeBuild launch authority [postgres]", () => {
         isolation:{
           profileId:"aws.codebuild.v1",
           identity:{principal:"arn:aws:iam::123456789012:role/build",dedicated:false,deployCredentials:"unknown"},
-          metadata:{exposes:"unknown",mechanism:"buildspec drops forwarded traffic to 169.254.169.254 and 169.254.170.2 before the Dockerfile runs and aborts if the rule is missing"},
+          metadata:{exposes:"unknown",mechanism:"repository code runs only in child containers; the buildspec rejects their traffic to 169.254.169.254 and 169.254.170.2, and the daemon's to 169.254.169.254, before any of it runs and aborts if a rule is missing"},
           network:{egress:"unrestricted",mechanism:"the executed buildspec is not the Zenith generated guarded buildspec"},
           dependencies:{downloads:"direct"},filesystem:{sourceMount:"read_only"},
           resources:{timeoutSec:1800,computeClass:"BUILD_GENERAL1_MEDIUM"},

@@ -15,6 +15,7 @@ import { db, isPostgres, q, revisionManifestAsync, save } from "@/lib/db/store";
 import type { Deployment } from "@/lib/domain/types";
 import { isBackpressureError } from "@/lib/ops/errors";
 import { InvalidWorkflowInputError } from "@/lib/workflows/client";
+import { betaCeilingBlock } from "@/lib/env-lifetime/ceilings";
 import { privateWorkflowBlock } from "@/lib/bridge/guided-beta-admission";
 import { bridgeDeps } from "@/lib/bridge/deps";
 import { failDeployment, finishUnstartedDeployment, noteUnconfirmedDeployment, setProjectedStatus } from "@/lib/bridge/projection";
@@ -141,6 +142,8 @@ async function start(ctx: ActionContext, d: Deployment, record: StartRecord = pr
     if (hold) return { ok: false, summary: "Workflow was not started.", error: hold, data: deploymentData(d, op) };
     const manifest = await revisionManifestAsync(d.revisionId);
     if (!env || !manifest || !d.operationId) throw new Error("Missing deployment context.");
+    const tooLarge = op.capability === "deployment.rollback" ? undefined : betaCeilingBlock(manifest);
+    if (tooLarge) return { ok: false, summary: "Workflow was not started.", error: tooLarge, data: deploymentData(d, op) };
     const input = {
       operationId: d.operationId, workspaceId: ctx.workspaceId, projectId: d.projectId,
       environmentId: d.environmentId, revisionId: d.revisionId, deploymentId: d.id,

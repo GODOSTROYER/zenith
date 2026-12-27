@@ -33,7 +33,7 @@ import { log } from "@/lib/log";
 import { BackpressureError, isBackpressureError } from "./errors";
 import { startsWhilePaused } from "@/lib/env-lifetime/pause";
 import { assertApiWritable, assertDispatchAllowed, isControlLane, type MaintenanceState } from "./maintenance";
-import { apiSpecFor, currentMaintenance, opsRuntime, platformConfigured } from "./runtime";
+import { apiSpecFor, currentMaintenance, dispatchMaintenance, opsRuntime, platformConfigured } from "./runtime";
 import { activeOperationCount, operationCapability, type TenantQuota } from "./store";
 import { noteAdmission, noteRefusal, opsMetrics, routeClassOf, statusClassOf } from "./telemetry/catalog";
 import { tenantLabeler } from "./telemetry/metrics";
@@ -161,10 +161,10 @@ export interface DispatchAdmissionInput {
   operationId?: string;
 }
 
-/** The refusal for an unreadable quota: the client gets a fixed message, the cause only goes to the operator log. */
-function admissionUnavailable(input: DispatchAdmissionInput, cause: unknown): BackpressureError {
-  log.warn("dispatch refused: quota check unavailable", { scope: "ops", workspaceId: input.workspaceId, cause: cause instanceof Error ? cause.name : "unknown" });
-  return new BackpressureError("admission_unavailable", "dispatch", "This workspace's dispatch quota could not be checked, so the operation was not started. Retry shortly.", 5, input.workspaceId);
+/** The refusal for an unreadable pause or quota: the client gets a fixed message, the cause only goes to the operator log. */
+function admissionUnavailable(input: DispatchAdmissionInput, cause: unknown, what = "dispatch quota"): BackpressureError {
+  log.warn(`dispatch refused: ${what} check unavailable`, { scope: "ops", workspaceId: input.workspaceId, cause: cause instanceof Error ? cause.name : "unknown" });
+  return new BackpressureError("admission_unavailable", "dispatch", `The ${what} could not be checked, so the operation was not started. Retry shortly.`, 5, input.workspaceId);
 }
 
 /**
@@ -197,8 +197,17 @@ export async function assertDispatchAdmitted(input: DispatchAdmissionInput): Pro
     attributes: { "zenith.tenant.id": input.workspaceId, "zenith.operation.id": input.operationId, "zenith.operation.class": "dispatch", "zenith.dispatch.kind": input.kind },
   });
   try {
-    const maintenance = await currentMaintenance(rt);
-    if (!(await allowedDuringPause(maintenance, input, rt.store))) assertDispatchAllowed(maintenance, input.workspaceId);
+    let maintenance: MaintenanceState, unread: unknown;
+    try { maintenance = await dispatchMaintenance(rt); }
+    catch (error) {
+      // Unknown is treated as paused: only teardown and rollback may start. A read-only window already seen still refuses those.
+      unread = error;
+      maintenance = { ...rt.maintenance.peek(), mode: rt.maintenance.peek().mode === "read_only" ? "read_only" : "dispatch_paused" };
+    }
+    if (!(await allowedDuringPause(maintenance, input, rt.store))) {
+      if (unread) throw admissionUnavailable(input, unread, "maintenance pause");
+      assertDispatchAllowed(maintenance, input.workspaceId);
+    }
     const configured = platformConfigured();
     let quota: TenantQuota | null = null;
     try { quota = await rt.quotas.get(input.workspaceId, { failClosed: configured }); } catch (error) { throw admissionUnavailable(input, error); }

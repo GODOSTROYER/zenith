@@ -396,6 +396,10 @@ begin
      or jsonb_typeof(environment.data#>'{policies,approvalRequired}') is distinct from 'boolean' then
     return jsonb_build_object('outcome', 'target_unavailable');
   end if;
+  -- An expired environment, or one whose AWS inventory is unknown, takes no new deployment. Rollback is not refused.
+  if reservation_kind = 'deploy' and public.zenith_environment_start_block(w, e) is not null then
+    return jsonb_build_object('outcome', 'start_blocked', 'reason', public.zenith_environment_start_block(w, e));
+  end if;
 
   -- The reviewed cloud target must be the one these locked rows point at.
   if target is not null and (jsonb_typeof(target) <> 'object' or target->>'workspaceId' is distinct from w
@@ -600,6 +604,9 @@ begin
       select 1 from public.members m where m.workspace_id = o.workspace_id and m.id = o.approved_by and m.role = 'admin') then
       update public.reviewed_deployment_outbox set approved_by = null, approved_at = null, requires_approval = true, updated_at = moment where deployment_id = o.deployment_id;
       return jsonb_build_object('outcome', 'refused', 'reason', 'awaiting_approval');
+    end if;
+    if o.kind = 'deploy' and public.zenith_environment_start_block(o.workspace_id, o.environment_id) is not null then
+      return jsonb_build_object('outcome', 'refused', 'reason', public.zenith_environment_start_block(o.workspace_id, o.environment_id));
     end if;
     -- An approval policy switched on after the review applies to this deployment too.
     if (environment.data#>>'{policies,approvalRequired}')::boolean is distinct from false and o.approved_at is null then

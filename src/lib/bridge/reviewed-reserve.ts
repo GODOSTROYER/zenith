@@ -7,7 +7,7 @@ import type { ActionContext, ActionResult } from "@/lib/actions/core";
 import type { AwsBetaTarget } from "@/lib/beta/aws-target";
 import { bridgeDeps } from "@/lib/bridge/deps";
 import { awsPrivateBetaEnabled, cloudDispatchBlock } from "@/lib/beta/profile";
-import type { ReviewedDeployHoldReceipt, ReviewedDeploymentQuota, ReviewedReservation } from "@/lib/db/pg/reviewed-deployment";
+import type { EnvironmentStartBlock, ReviewedDeployHoldReceipt, ReviewedDeploymentQuota, ReviewedReservation } from "@/lib/db/pg/reviewed-deployment";
 import { isPostgres, q } from "@/lib/db/store";
 import type { Environment } from "@/lib/domain/types";
 
@@ -41,6 +41,16 @@ const QUOTA: Record<ReviewedDeploymentQuota, (maximum: number) => string> = {
   builds: (n) => `The beta runs ${n} build(s) at a time, and another workspace is using it. Try again in a few minutes.`,
 };
 
+const INVENTORY = "Zenith could not confirm what is running in this AWS account in the last hour, so new deploys are off. It checks again every few minutes. If this lasts, check the AWS connection.";
+const START_BLOCK: Record<EnvironmentStartBlock, (name: string) => string> = {
+  environment_missing: () => "This environment no longer exists. Reload the page.",
+  lifetime_missing: (name) => `${name} has no expiry date yet, so new deploys are off. Zenith sets one within a few minutes. Try again then.`,
+  environment_expired: (name) => `${name} has expired, so new deploys are off. An admin can extend it in Settings → Environments. Rollback and teardown still work.`,
+  inventory_missing: () => INVENTORY,
+  inventory_unreadable: () => INVENTORY,
+  inventory_stale: () => INVENTORY,
+};
+
 const stopped = (error: string, data?: unknown): ActionResult => ({ ok: false, summary: "Deployment not started.", error, ...(data ? { data } : {}) });
 
 function describe(row: ReviewedReservation, env: Environment, replayed: boolean): ActionResult {
@@ -70,6 +80,7 @@ export async function answerReservation(ctx: ActionContext, env: Environment, re
     case "stale_review": return stopped("The draft, serving revision, or deployment target changed after review. Refresh and review the current plan before deploying.");
     case "denied": return stopped("Only a signed-in editor or admin of this workspace can deploy.");
     case "target_unavailable": return stopped(`${env.name} is not connected to a healthy AWS account that Zenith manages. Check the connection, then review the change again.`);
+    case "start_blocked": return stopped(START_BLOCK[receipt.reason](env.name));
     case "invalid_input": return stopped("This change cannot be reserved as it stands. Review it again.");
     case "unavailable": return stopped("Deployment reservations are not available on this installation. Ask the operator to apply the current database migrations.");
     case "unconfirmed": return stopped("The reservation could not be confirmed. Press Deploy again: the same review never starts a second deployment.");

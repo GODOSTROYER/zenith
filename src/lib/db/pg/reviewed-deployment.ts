@@ -53,9 +53,12 @@ const State = z.enum(["held", "claimed", "dispatched", "uncertain", "settled", "
 export type ReviewedDeploymentState = z.infer<typeof State>;
 const QuotaLimit = z.enum(["workspaces", "workspace_environments", "environments", "workspace_deployments", "deployments", "workspace_builds", "builds"]);
 export type ReviewedDeploymentQuota = z.infer<typeof QuotaLimit>;
+const StartBlock = z.enum(["environment_missing", "lifetime_missing", "environment_expired", "inventory_missing", "inventory_unreadable", "inventory_stale"]);
+export type EnvironmentStartBlock = z.infer<typeof StartBlock>;
 const HoldResponse = z.discriminatedUnion("outcome", [
   z.strictObject({ outcome: z.literal("held"), state: State, replayed: z.boolean(), deploymentId: Id, revisionId: Id, revisionNumber: z.number().int().positive() }),
   z.strictObject({ outcome: z.literal("quota_exceeded"), limit: QuotaLimit, maximum: z.number().int().nonnegative() }),
+  z.strictObject({ outcome: z.literal("start_blocked"), reason: StartBlock }),
   z.strictObject({ outcome: z.enum(["denied", "invalid_input", "stale_review", "environment_busy", "target_unavailable", "unavailable"]) }),
 ]);
 

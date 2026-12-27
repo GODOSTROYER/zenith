@@ -32,6 +32,8 @@ import { sandboxRetryRefusal } from "./retry-sandbox-guard";
 import { isV2 } from "@/lib/resources/manifest-v2";
 import { environmentPricer } from "@/lib/cost/environment";
 import { fmtUsd } from "@/lib/format";
+import { betaCeilingBlock } from "@/lib/env-lifetime/ceilings";
+import { environmentLifetimeBlock } from "@/lib/env-lifetime/lifetime";
 import { executionRoute, type ExecutionRoute, addWorkflowCheck, startWorkflowDeployment, startWorkflowRollback } from "@/lib/bridge/deploy";
 import { approveWorkflowDeployment, cancelWorkflowDeployment, workflowApprovalPlan } from "@/lib/bridge/lifecycle";
 import { providerBlock, connectionBlock, statefulDeletionBlock, approvalSeparation } from "@/lib/bridge/guards";
@@ -61,6 +63,10 @@ function manualModeBlock(env: Environment): string | undefined {
   return `${env.name} is in Manual mode, so Zenith does not deploy it. Download the OpenTofu workspace from the Deploys page and run it yourself, or switch the environment to Zenith-managed.`;
 }
 
+/** Expiry and size limits of the beta. They stop a new deploy, never a rollback or a teardown. */
+const guardrailBlock = (env: Environment, manifest: AnyManifest): string | undefined =>
+  environmentLifetimeBlock(env, q.connection(env.connectionId), Date.now(), awsPrivateBetaEnabled()) ?? betaCeilingBlock(manifest);
+
 async function deployBlock(env: Environment, project: Project, cs: Changeset): Promise<string | undefined> {
   // A target with durable reservations may be reviewed and reserved while dispatch is held.
   const betaBlock = reservesDeployments(env) ? undefined : privateDeployBlock(env);
@@ -69,6 +75,7 @@ async function deployBlock(env: Environment, project: Project, cs: Changeset): P
     manualModeBlock(env),
     await providerBlock(env),
     connectionBlock(env),
+    guardrailBlock(env, project.workingManifest),
     await statefulDeletionBlock(env, cs),
     ...blockingIssues(project.workingManifest),
   ].filter((r): r is string => Boolean(r));
@@ -301,7 +308,7 @@ defineAction<ApplyInput>({
       const p = requireProject(ctx, project.id), e = requireEnvironment(ctx, env.id);
       if (e.projectId !== p.id || (input.reviewedToken && input.reviewedToken !== reviewToken(p, e))) return staleReview;
       if (e.activeDeploymentId && input.reviewedToken) return "Another deployment is active. Review its result before deploying this draft.";
-      return manualModeBlock(e) ?? (reserves ? undefined : privateDeployBlock(e));
+      return manualModeBlock(e) ?? guardrailBlock(e, p.workingManifest) ?? (reserves ? undefined : privateDeployBlock(e));
     };
     const invalidReview = currentBlock();
     if (invalidReview) return refuse(invalidReview);

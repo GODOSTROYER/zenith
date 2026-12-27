@@ -87,10 +87,14 @@ async function stopsAt(arm: (reached: () => Promise<never>) => void, body: () =>
 beforeAll(async () => {
   pg = new PGlite();
   await pg.exec("create role service_role nologin; create role anon nologin; create role authenticated nologin;");
-  for (const file of ["0001_system_of_record.sql", "0027_product_flush_atomic.sql", "0032_reviewed_deployment_outbox.sql", "0034_reviewed_deployment_lifecycle.sql"]) await pg.exec(sqlFile(file));
+  for (const file of ["0001_system_of_record.sql", "0027_product_flush_atomic.sql", "0032_reviewed_deployment_outbox.sql", "0034_reviewed_deployment_lifecycle.sql", "0035_environment_lifetime_and_inventory.sql"]) await pg.exec(sqlFile(file));
 });
 afterAll(async () => { resetPgClient(); await pg.close(); vi.unstubAllEnvs(); });
 
+const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+const inventory = (outcome: "complete" | "unreadable", age = "0 seconds") => rows(`insert into public.aws_inventory_readings (workspace_id, connection_id, outcome, observed_at) values ($1,'linked-aws',$2,clock_timestamp() - $3::interval)
+  on conflict (workspace_id, connection_id) do update set outcome = excluded.outcome, observed_at = excluded.observed_at`, [ws, outcome, age]);
+const expire = (at: string) => rows("update public.environments set data = jsonb_set(data, '{expiresAt}', to_jsonb($1::text))", [at]);
 let count = 0;
 beforeEach(async () => {
   vi.stubEnv("ZENITH_BETA_PROFILE", "aws-private");
@@ -126,10 +130,72 @@ beforeEach(async () => {
   await rows("insert into public.connections (id, workspace_id, provider, status, data) values ('linked-aws',$1,'aws','healthy',$2)", [ws, JSON.stringify({ platformConnectionId: link, label: "AWS", region: "us-east-1", grantedPermissions: [] })]);
   await rows("insert into public.projects (id, workspace_id, slug, name, data) values ($1,$2,'portfolio','Portfolio',$3)", [projectId, ws, JSON.stringify({ workingManifest: manifest, origin: { type: "blank" } })]);
   await rows("insert into public.environments (id, workspace_id, project_id, class, connection_id, data) values ($1,$2,$3,'staging','linked-aws',$4)", [environmentId, ws, projectId,
-    JSON.stringify({ name: "Beta", managementMode: "zenith_managed", policies: { approvalRequired: false, allowStatefulDeletion: false }, region: "us-east-1", baseDomain: "example.test" })]);
+    JSON.stringify({ name: "Beta", managementMode: "zenith_managed", policies: { approvalRequired: false, allowStatefulDeletion: false }, region: "us-east-1", baseDomain: "example.test", expiresAt: inHours(100) })]);
+  await inventory("complete");
 });
 afterEach(() => { delete (globalThis as PlatformHolder).__zenithPlatformDb; setBridgeDepsForTests(null); setReviewedDispatchDepsForTests(null); setPlatformBrokerForTests(null); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const requireProductApproval = () => pg.exec(`update public.environments set data = jsonb_set(data, '{policies,approvalRequired}', 'true')`);
+
+describe("beta guardrails at the start", () => {
+  const held = async () => { vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); const result = await click(); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on"); return result; };
+  it("reserves nothing for an expired environment, and works again once it is extended", async () => {
+    await expire(inHours(-1));
+    expect(await click()).toMatchObject({ ok: false, error: expect.stringContaining("has expired") });
+    expect(await reservations()).toHaveLength(0);
+    await expire(inHours(24));
+    expect(await click()).toMatchObject({ ok: true, data: { status: "dispatched" } });
+  });
+  it.each([["unreadable", "0 seconds"], ["complete", "2 hours"]] as const)("reserves nothing while the inventory is %s and %s old", async (outcome, age) => {
+    await inventory(outcome, age);
+    expect(await click()).toMatchObject({ ok: false, error: expect.stringContaining("could not confirm what is running") });
+    expect(await reservations()).toHaveLength(0);
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
+  });
+  it("does not start a waiting reservation after the environment expires, and starts it once extended", async () => {
+    expect(await held()).toMatchObject({ ok: true, data: { status: "held" } });
+    await expire(inHours(-1)); await lapse(); await runReviewedDispatch();
+    expect(await only()).toMatchObject({ state: "held" });
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
+    await expire(inHours(24)); await lapse(); await runReviewedDispatch();
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+  it("refuses a draft over the size limits, in the plan and in execute", async () => {
+    await pg.exec(`update public.projects set data = jsonb_set(data, '{workingManifest,services,0,replicas}', '9')`);
+    const plan = await request("editor", async () => (await runAction("deploy.plan", actor("editor"), {}, { mode: "plan" })).plan!);
+    expect(plan.blocked).toContain("replicas");
+    expect(await click()).toMatchObject({ ok: false, error: expect.stringContaining("replicas") });
+    expect(await reservations()).toHaveLength(0);
+  });
+  it("checks the size limits of the saved revision again before it starts", async () => {
+    await held();
+    const replicas = async (n: number) => {
+      await pg.exec(`update public.revision_manifests set manifest = jsonb_set(manifest, '{services,0,replicas}', '${n}')`);
+      stored.splice(0, stored.length, ...await rows("select * from public.revision_manifests"));
+      await lapse(); await runReviewedDispatch();
+    };
+    await replicas(9);
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
+    expect(await only()).toMatchObject({ state: "held" });
+    await replicas(1); // the same reservation, within the limits
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+    stored.length = 0;
+  });
+  it("still rolls back an expired environment with no current inventory", async () => {
+    for (const next of [1, 2]) {
+      await pg.exec(`update public.projects set data = jsonb_set(data, '{workingManifest,services,0,source,image}', '"example.local/web:${next}"')`);
+      expect(await click()).toMatchObject({ ok: true });
+      const row = (await reservations()).find((r) => r.state === "dispatched")!;
+      await workerFinishes(row.operationId!, "succeeded"); await aged(row.operationId!); await lapse(); await runReviewedDispatch();
+    }
+    gateway.startDeploy.mockClear();
+    await expire(inHours(-1)); await inventory("unreadable");
+    stored.push(...await rows("select * from public.revision_manifests"));
+    const first = (await rows<{ id: string }>("select id from public.revisions where number = 1"))[0].id;
+    expect(await act("deploy.rollback", { toRevisionId: first })).toMatchObject({ ok: true });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+    stored.length = 0;
+  });
+});
 
 describe("one reviewed click", () => {
   it("reserves, starts once with its reservation, and frees the environment when the operation ends", async () => {

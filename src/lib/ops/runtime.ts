@@ -125,6 +125,24 @@ export async function currentMaintenance(runtime: OpsRuntime = opsRuntime()): Pr
   return state;
 }
 
+const DISPATCH_READ_TIMEOUT_MS = 1_500;
+
+/**
+ * The maintenance state for STARTING new work: read from the store now, never from the cache. Throws when a configured
+ * store does not answer in time, because an unread pause is not the same as no pause.
+ */
+export async function dispatchMaintenance(runtime: OpsRuntime = opsRuntime()): Promise<MaintenanceState> {
+  if (!platformConfigured()) return currentMaintenance(runtime);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const stored = await Promise.race([
+      runtime.store().then(getMaintenance),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), DISPATCH_READ_TIMEOUT_MS); }),
+    ]);
+    return effectiveMaintenance(stored, runtime.limits.maintenanceOverride);
+  } finally { if (timer) clearTimeout(timer); }
+}
+
 /** The bucket spec for a workspace's API traffic: its override, else the default scaled by its weight. */
 export function apiSpecFor(limits: OpsLimits, quota: TenantQuota | null): { spec: BucketSpec; maxConcurrent: number } {
   const w = quota?.weight ?? 1;

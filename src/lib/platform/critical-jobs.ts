@@ -156,7 +156,7 @@ export const MAINTENANCE_JOBS = {
     // After the relay, so a start it just read back is recorded in the same run. Isolated in the same way.
     const { reviewedDeploymentPass } = await import("@/lib/bridge/reviewed-pass");
     const reviewed = await reviewedDeploymentPass({ limit: 10 }).catch(() => null);
-    const reservations = reviewed
+    const reservations: Record<string, number> = reviewed
       ? { reviewedClaimed: reviewed.claimed, reviewedSettled: reviewed.settled, reviewedUncertain: reviewed.uncertain, reviewedFailed: reviewed.failed, reviewedRepaired: reviewed.repaired }
       : { reviewedPassFailed: 1 };
     return { value: { ...r, ...(relay ?? {}) }, performed: r.ran, counts: { jobs: r.jobs, ...(relay ?? { relayFailed: 1 }), ...reservations } };

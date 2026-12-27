@@ -77,6 +77,7 @@ beforeAll(async () => {
   await pg.exec(sql("0032_reviewed_deployment_outbox.sql"));
   await pg.exec(sql("0034_reviewed_deployment_lifecycle.sql"));
   await pg.exec(sql("0034_reviewed_deployment_lifecycle.sql"));
+  await pg.exec(sql("0035_environment_lifetime_and_inventory.sql"));
 });
 afterAll(async () => { resetPgClient(); await pg.close(); });
 
@@ -94,7 +95,8 @@ beforeEach(async () => {
     [JSON.stringify({ workingManifest:draft, origin:{type:"blank"} })]);
   await pg.exec(`insert into public.environments (id, workspace_id, project_id, class, connection_id, data)
     values ('beta', 'demo-ws', 'portfolio', 'staging', 'linked-aws',
-    '{"name":"Beta","managementMode":"zenith_managed","policies":{"approvalRequired":true,"allowStatefulDeletion":false},"region":"us-east-1","baseDomain":"example.test"}')`);
+    '{"name":"Beta","managementMode":"zenith_managed","policies":{"approvalRequired":true,"allowStatefulDeletion":false},"region":"us-east-1","baseDomain":"example.test","expiresAt":"2099-01-01T00:00:00.000Z"}');
+    insert into public.aws_inventory_readings (workspace_id, connection_id, outcome, observed_at) values ('demo-ws', 'linked-aws', 'complete', clock_timestamp())`);
 });
 async function addOtherTargets() {
   await pg.exec(`insert into public.connections (id, workspace_id, provider, status, data) values

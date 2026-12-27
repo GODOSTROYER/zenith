@@ -112,6 +112,19 @@ describe.each(LANES)("platform state [$name]", (lane) => {
       expect(await repos.resources.listByEnvironment(db(), wsA, env)).toHaveLength(1);
     });
 
+    it("a deleted resource that is desired again is planned, with a new start; any other status is kept", async () => {
+      const ws = newWorkspace();
+      const at = { workspaceId: ws, environmentId: uid("env"), node: node("service/web") };
+      const r = await repos.resources.upsertDesired(db(), at);
+      await repos.resources.setStatus(db(), ws, r.id, "active");
+      expect(await repos.resources.upsertDesired(db(), at)).toMatchObject({ id: r.id, status: "active", createdAt: r.createdAt });
+      const gone = await repos.resources.setStatus(db(), ws, r.id, "deleted");
+      const again = await repos.resources.upsertDesired(db(), at);
+      expect(again).toMatchObject({ id: r.id, status: "planned" });
+      expect(Date.parse(again.createdAt)).toBeGreaterThanOrEqual(Date.parse(gone!.updatedAt));
+      expect((await repos.resources.listByEnvironment(db(), ws, at.environmentId)).map((x) => x.id)).toEqual([r.id]);
+    });
+
     it("hides deleted resources by default, validates statuses and digests, and refuses literal secrets in a spec", async () => {
       const ws = newWorkspace();
       const env = uid("env");

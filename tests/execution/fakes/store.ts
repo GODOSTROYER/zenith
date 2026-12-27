@@ -190,6 +190,13 @@ export class FakeOps implements OperationsPort {
     return this.ops.get(operationId) ?? null;
   }
 
+  /** the repo's rule without its resource preference: the latest started operation that deploys a revision */
+  async latestAttemptedRevision(workspaceId: string, environmentId: string): Promise<string | null> {
+    const ran = [...this.ops.values()].filter((op) => op.workspaceId === workspaceId && op.environmentId === environmentId && op.startedAt
+      && ["infrastructure.apply", "deployment.deploy", "deployment.rollback"].includes(op.capability)).sort((a, b) => b.startedAt!.localeCompare(a.startedAt!));
+    return ran.map((op) => (op.proposal.input as { revisionId?: string } | undefined)?.revisionId).find(Boolean) ?? null;
+  }
+
   async transition({ workspaceId, operationId, to, error }: { workspaceId: string; operationId: string; to: OperationStatus; error?: string }): Promise<OperationRecord | null> {
     if (this.failTransitions > 0) {
       this.failTransitions--;
@@ -267,7 +274,7 @@ export class FakeResources implements ResourcesPort {
       origin: node.origin,
       labels: node.labels,
       revisionId,
-      status: existing?.status ?? "planned",
+      status: !existing || existing.status === "deleted" ? "planned" : existing.status,
     };
     this.rows.set(key, row);
     return row;

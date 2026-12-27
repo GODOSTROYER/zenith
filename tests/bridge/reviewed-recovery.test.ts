@@ -37,7 +37,7 @@ const client = productSqlClient(async (text, params) => {
 const rows = async <T = Record<string, unknown>>(text: string, params: unknown[] = []) => (await pg.query<T>(text, params)).rows;
 const projectId = "portfolio";
 const manifest = { version: 1, services: [], resources: [], routes: [], bindings: [] };
-const inventory = (connection: string) => rows("insert into public.aws_inventory_readings (workspace_id, connection_id, outcome, observed_at) values ($1,$2,'complete',clock_timestamp())", [ws, connection]);
+const inventory = (connection: string) => rows("insert into public.aws_inventory_readings (workspace_id, connection_id, outcome, observed_at, regions) values ($1,$2,'complete',clock_timestamp(),'{us-east-1}')", [ws, connection]);
 const addEnvironment = (id: string) => rows("insert into public.environments (id, workspace_id, project_id, class, connection_id, data) values ($1,$2,$3,'staging','linked-aws',$4)", [id, ws, projectId,
   JSON.stringify({ name: id, managementMode: "zenith_managed", policies: { approvalRequired: false, allowStatefulDeletion: false }, region: "us-east-1", expiresAt: "2099-01-01T00:00:00.000Z" })]);
 const environment = async (id: string) => (await rows<{ active_deployment_id: string | null; deployed_revision_id: string | null; version: number }>("select active_deployment_id, deployed_revision_id, version::int from public.environments where id=$1", [id]))[0];

@@ -130,6 +130,15 @@ describe("applyInfrastructure", () => {
     expect(w.resources.byAddress("object_store/assets")?.status).toBe("deleted");
   });
 
+  it("marks a resource that was deleted before active once it is applied again", async () => {
+    const w = world();
+    await w.activities.validateDesiredState({ operationId: OP });
+    w.resources.byAddress("object_store/assets")!.status = "deleted";
+    const { lease, plan } = await planned(w);
+    await w.activities.applyInfrastructure({ operationId: OP, planDigest: plan.planDigest, lease });
+    expect(w.resources.byAddress("object_store/assets")?.status).toBe("active");
+  });
+
   it("heartbeats, renews the environment lease and extends the operation's execution lease while tofu runs", async () => {
     const w = world();
     const { lease, plan } = await planned(w);

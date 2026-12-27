@@ -114,6 +114,27 @@ export function toOperation(row: OperationRow): ReviewedOperation {
   };
 }
 
+/* ---------------------------- what last ran there --------------------------- */
+
+/**
+ * The revision of the latest deployment that ran in an environment, whatever its outcome, as one scalar subquery over SQL
+ * expressions the caller wrote (never values). One that recorded resources wins over a later one that recorded none: only
+ * the first can have made anything. Rows count when `deleted` too, so the answer holds while a teardown is being confirmed.
+ */
+export const attemptedRevisionSql = (workspace: string, environment: string): string => `(select attempt.proposal->'input'->>'revisionId' from platform.operations attempt
+  where attempt.workspace_id = ${workspace} and attempt.environment_id = ${environment} and attempt.started_at is not null
+    and attempt.capability in ('infrastructure.apply', 'deployment.deploy', 'deployment.rollback') and attempt.proposal->'input'->>'revisionId' <> ''
+  order by exists (select 1 from platform.resources made where made.workspace_id = attempt.workspace_id
+      and made.environment_id = attempt.environment_id and made.revision_id = attempt.proposal->'input'->>'revisionId') desc,
+    attempt.started_at desc, attempt.seq desc limit 1)`;
+
+/** Null when no deployment ever ran there. Read from the ledger alone; the revision is the caller's to load and to check. */
+export async function latestAttemptedRevision(sql: Sql, workspaceId: string, environmentId: string): Promise<string | null> {
+  const rows = await sql.query<{ revision_id: string | null }>(`select ${attemptedRevisionSql("$1", "$2")} as revision_id`,
+    [requireText("workspaceId", workspaceId), requireText("environmentId", environmentId)]);
+  return rows[0]?.revision_id ?? null;
+}
+
 /* ------------------------------ state machine ------------------------------ */
 
 /**

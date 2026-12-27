@@ -66,6 +66,8 @@ export function createOperationsPort(sql: Sql): OperationsPort {
       return repos.operations.getForSystem(sql, operationId);
     },
 
+    latestAttemptedRevision: (workspaceId, environmentId) => repos.operations.latestAttemptedRevision(sql, workspaceId, environmentId),
+
     async transition({ workspaceId, operationId, to, error }) {
       const op = await current(workspaceId, operationId);
       if (!op) return null;

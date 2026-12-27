@@ -84,6 +84,8 @@ export type { WorkflowOperationStatus };
 export interface OperationsPort {
   /** System-level lookup by id (see the tenancy note in the module comment). */
   get(operationId: string): Promise<OperationRecord | null>;
+  /** The revision of the latest deployment that ran in this environment, whatever its outcome; null when none ever did. */
+  latestAttemptedRevision(workspaceId: string, environmentId: string): Promise<string | null>;
   transition(input: { workspaceId: string; operationId: string; to: WorkflowOperationStatus; error?: string }): Promise<OperationRecord | null>;
   /**
    * Record that the outcome of a running operation cannot be proven (a lease

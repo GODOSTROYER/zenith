@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionContext } from "@/lib/actions/core";
-import type { CloudConnection, Environment, Project } from "@/lib/domain/types";
+import type { CloudConnection, Deployment, Environment, Project } from "@/lib/domain/types";
 import { tempDataDir } from "../_support/data-dir";
 
 tempDataDir("zenith-env-lifetime-", { fast: true });
@@ -142,6 +142,19 @@ describe("deleting an environment record", () => {
     vi.spyOn(await import("@/lib/controlplane/db"), "platformDb").mockRejectedValue(new Error("down"));
     expect((await run("env.delete", { environmentId: "e1" })).error).toContain("cannot check");
     await recorded([]);
+    expect(await run("env.delete", { environmentId: "e1" })).toMatchObject({ ok: true });
+  });
+  it("allows one whose deployments never started, and refuses once the ledger shows one that ran", async () => {
+    vi.stubEnv("ZENITH_PLATFORM_BROKER_MEMORY", "1");
+    const platform = await import("@/lib/controlplane/db");
+    let ran: string | null = "r1";
+    vi.spyOn(platform, "platformDb").mockResolvedValue({ query: async (text: string) => /platform\.operations/.test(text) ? [{ revision_id: ran }] : [] } as never);
+    const deployment = { id: "d1", projectId: "p", environmentId: "e1", revisionId: "r1", executor: "workflow", status: "cancelled", steps: [], outputs: [], actor: as("admin").actor, changeSummary: "", estCostDeltaUsd: 0, createdAt: START } as Deployment;
+    db().deployments.push(deployment);
+    expect((await run("env.delete", { environmentId: "e1" })).error).toContain("Tear it down first");
+    ran = null; deployment.executor = "engine";
+    expect((await run("env.delete", { environmentId: "e1" })).error).toContain("Tear it down first");
+    deployment.executor = "workflow";
     expect(await run("env.delete", { environmentId: "e1" })).toMatchObject({ ok: true });
   });
   it("still finds resources after the environment moved to another connection, or lost its deployment records", async () => {

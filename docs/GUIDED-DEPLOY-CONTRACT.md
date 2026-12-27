@@ -76,7 +76,9 @@ Counted inside the reservation transaction under one lock, so two reservations c
 workspace). An environment takes its place with its first reservation. A deployment that never started gives the place back at
 once. One that ran keeps it, whether it succeeded or failed, until its resources are proven gone: the platform ledger has a
 succeeded teardown that began after every other change there had ended, and no managed resource is still recorded. The scheduled
-pass then frees the place and clears the environment's deployed revision. A reservation that needs a build holds its build place
+pass then frees the place and clears the environment's deployed revision. With nothing deployed, a teardown compiles the revision
+of the latest deployment that ran there and recorded resources, by the ledger, plus every resource still recorded; with no such
+deployment it refuses, and the environment can be deleted. A reservation that needs a build holds its build place
 from the moment it is reserved. A rollback is never refused for want of a place, so it may be a second build.
 
 ### Cloud dispatch

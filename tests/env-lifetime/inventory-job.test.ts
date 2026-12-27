@@ -43,7 +43,7 @@ afterEach(() => vi.unstubAllEnvs());
 describe("the inventory pass", () => {
   it("reads due connections, longest wait first, and skips fresh ones and ones without environments", async () => {
     h.tables = { connections: ["fresh", "late", "new", "unused"].map(connection), environments: ["fresh", "late", "new"].map((c) => environment(`e-${c}`, c)),
-      aws_inventory_readings: [{ workspace_id: "ws", connection_id: "fresh", outcome: "complete", observed_at: ago(3) }, { workspace_id: "ws", connection_id: "late", outcome: "complete", observed_at: ago(40) }] };
+      aws_inventory_readings: [{ workspace_id: "ws", connection_id: "fresh", outcome: "complete", observed_at: ago(3), regions: ["eu-west-1"] }, { workspace_id: "ws", connection_id: "late", outcome: "complete", observed_at: ago(40) }] };
     expect(await inventoryHousekeeping(sql, { ports, now: () => NOW })).toEqual({ read: 2, unreadable: 0 });
     expect(seen.map((t) => t.connectionId)).toEqual(["new", "late"]);
     expect(seen[0].regions).toEqual(["eu-west-1"]);

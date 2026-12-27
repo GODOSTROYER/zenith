@@ -9,10 +9,12 @@
  *
  * A change that was claimed and never sent did not run, but only proof counts: a start
  * intent still `prepared`, or a reservation that ended as `not_started`, on an operation
- * that has ended and that no restore had to judge (the lost time may hold its start).
+ * that has ended and that no restore had to judge (the lost time may hold its start). One that a restore had to judge
+ * counts as having run, also when the restored ledger never saw it claimed.
  * Anything else, unreadable included, leaves the place taken.
  */
 import { CAPABILITIES } from "@/lib/capabilities/catalog";
+import { judgedByRestoreSql } from "@/lib/controlplane/db/repos/operations";
 import type { Sql } from "@/lib/controlplane/types";
 import { freeDeploymentPlace, readDeploymentPlaces, readReviewedDeployments, type DeploymentPlace } from "@/lib/db/pg/reviewed-deployment";
 import { log } from "@/lib/log";
@@ -38,11 +40,11 @@ async function readLedger(sql: Sql, places: readonly Where[]): Promise<Map<strin
               where r.workspace_id = p."workspaceId" and r.environment_id = p."environmentId" and r.ownership = 'managed' and r.status <> 'deleted') as recorded,
             coalesce((select jsonb_agg(jsonb_build_object('id', w.id, 'ended', w.ended)) from (
               select o.id, o.finished_at is not null and o.status in ('failed', 'cancelled', 'uncertain')
-                  and not exists (select 1 from platform.recovery_items i where i.workspace_id = o.workspace_id and i.kind = 'operation' and i.ref = o.id) as ended,
+                  and not ${judgedByRestoreSql("o")} as ended,
                 exists (select 1 from platform.workflow_start_intents s where s.workspace_id = o.workspace_id and s.operation_id = o.id and s.phase = 'prepared') as unsent
               from platform.operations o
               where o.workspace_id = p."workspaceId" and o.environment_id = p."environmentId"
-                and o.capability in (select jsonb_array_elements_text($2::text::jsonb)) and o.started_at is not null
+                and o.capability in (select jsonb_array_elements_text($2::text::jsonb)) and (o.started_at is not null or ${judgedByRestoreSql("o")})
                 and (teardown.started_at is null or o.finished_at is null or o.finished_at >= teardown.started_at)) w
               where not (w.ended and w.unsent)), '[]'::jsonb) as changes
        from jsonb_to_recordset($1::text::jsonb) as p("workspaceId" text, "environmentId" text)

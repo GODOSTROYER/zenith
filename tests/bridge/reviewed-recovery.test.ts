@@ -422,6 +422,24 @@ describe("a place in the limits", () => {
     expect(await proven()).toBe(false);
   });
 
+  it("counts a change that a restore had to judge as one that may have run, although the restored ledger never saw it claimed", async () => {
+    await run("one", 1, "failed", { started: -60, finished: -50 }, true);
+    const op = await operation("deployment.deploy", "one", { status: "cancelled", finished: -20, input: { revisionId: "r-lost" } });
+    const proven = async () => ({ empty: await nothingRanSinceTeardown(h.db!, { workspaceId: ws, environmentId: "one" }), attempted: await repos.operations.latestAttemptedRevision(h.db!, ws, "one") });
+    expect(await proven()).toEqual({ empty: true, attempted: null });
+    await restoredItem(op, "one");
+    expect(await proven()).toEqual({ empty: false, attempted: "r-lost" });
+    await teardown("one", -10);
+    expect((await proven()).empty).toBe(true);
+  });
+
+  it.each([["never sent", "prepared", false, false], ["sent", "attempted", false, true], ["judged by a restore", "prepared", true, true]] as const)("a teardown without a confirmed result that was %s", async (_name, phase, restored, stops) => {
+    const id = await operation("infrastructure.destroy", "one", { status: "uncertain", started: -30, finished: -20 });
+    await startIntent(id, phase);
+    if (restored) await restoredItem(id, "one");
+    expect((await repos.operations.environmentTeardown(h.db!, ws, "one")).unconfirmed).toBe(stops ? id : null);
+  });
+
   it("stays taken, and is counted, when the ledger cannot be read", async () => {
     await run("one", 1, "failed", { started: -60, finished: -50 });
     await teardown("one", -30);

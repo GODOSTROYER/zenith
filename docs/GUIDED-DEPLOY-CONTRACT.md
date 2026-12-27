@@ -42,7 +42,7 @@ deployment. The token includes the environment's latest deployment, so a review 
 
 | State | Meaning | Leaves when |
 | --- | --- | --- |
-| `held` | Reserved. Nothing started. `wait_reason` says why: dispatch off, waiting for approval, deferred | claimed, cancelled, released (also after `hold_ttl_seconds`) |
+| `held` | Reserved. Nothing started. `wait_reason` says why: dispatch off, waiting for approval, a temporary stop (below), deferred | claimed, cancelled, released (also after `hold_ttl_seconds`) |
 | `claimed` | One consumer holds a lease and a fence number | the step ends, or the lease lapses and another consumer continues |
 | `dispatched` | Temporal's acknowledgement of the start is on record | the platform operation ends |
 | `uncertain` | A start may have been accepted and nobody can confirm it. It is only read back | the original start is read back, the operation ends, or an operator releases it |
@@ -52,6 +52,18 @@ deployment. The token includes the environment's latest deployment, so a review 
 Every final state records a reason and who ended it, and frees the environment in the same transaction. Requester access,
 connection and target are checked again when the start is authorized. A cancellation and a start compete on that one row, so
 exactly one wins.
+
+What the check at the start finds decides what happens to the reservation:
+
+| Found | The reservation |
+| --- | --- |
+| Environment expired or without an expiry, AWS inventory missing, unreadable or over an hour old, permission check too old, over the size limits | waits with that reason and starts by itself once it has passed. It can be cancelled, and ends after `hold_ttl_seconds` |
+| Approver is no longer an admin | that approval is dropped and another admin has to approve. The platform operation's own approval never replaces it |
+| Platform operation approved, but its approval no longer satisfies the policy | released as `approval_lapsed`: the ledger takes no second approval for it, so the change is reviewed again |
+| Requester lost access, or anything shown in the review changed: environment class, name, region, domain, policies, connection, manifest, AWS account or binding version | released; the operation is closed first |
+
+An approval is not taken while cloud dispatch is off. The execution worker compares the AWS target once more before its first
+deploy session, and changes nothing when the reservation has ended.
 
 An unconfirmed start stays `running` in the platform ledger while its lease stands. In that time the durable relay reads the
 original start back, or resends the identical request that Temporal deduplicates. When the lease lapses the operation becomes
@@ -90,7 +102,7 @@ platform operation, after ten minutes. A click runs the same consumer for its ow
 | Proof | Command | Real | Not real |
 | --- | --- | --- | --- |
 | Transactions, races, limits, fencing, privileges | `ZENITH_REVIEWED_FIXTURE_PG_BIN=/path/to/postgres/bin node scripts/reviewed-deployment-postgres.mjs` | PostgreSQL 16, separate connections | killed processes are lapsed leases |
-| Whole click, killed processes, lost acknowledgement | `ZENITH_REVIEWED_FIXTURE_PG_BIN=/path/to/postgres/bin node scripts/reviewed-deployment-live.mjs` | PostgreSQL 16 with every migration, PostgREST, Temporal dev server, separate processes ended by `SIGKILL` | no worker, no cloud; AWS readiness and link status are given |
+| Whole click, killed processes, lost acknowledgement | `ZENITH_REVIEWED_FIXTURE_PG_BIN=/path/to/postgres/bin node scripts/reviewed-deployment-live.mjs` | PostgreSQL 16 with every migration, PostgREST, Temporal dev server, separate processes ended by `SIGKILL` | no worker, no cloud; the connection's stored check results and the inventory reading are written by the fixture, and worker readiness is given |
 | Every branch of the consumer, approval, rollback, operator rules | `npx vitest run tests/bridge/reviewed-dispatch.test.ts` | actions, SQL (PGlite), broker | workflow gateway and start evidence |
 
 Both scripts create and delete only their own temporary cluster and never accept a database URL.

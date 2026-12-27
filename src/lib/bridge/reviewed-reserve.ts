@@ -51,6 +51,13 @@ const START_BLOCK: Record<EnvironmentStartBlock, (name: string) => string> = {
   inventory_stale: () => INVENTORY,
 };
 
+/** What a reservation that already exists is waiting for, when it is not a person. */
+function waitsFor(reason: string | null, name: string): string | undefined {
+  if (reason === "permissions_expired") return "The last check of its AWS connection is too old. Verify the connection; the deployment then starts by itself.";
+  if (reason === "size_limits") return "It is larger than the beta allows, so it does not start. Cancel it, make the change smaller, then deploy again.";
+  return reason && Object.hasOwn(START_BLOCK, reason) ? `It has not started. ${START_BLOCK[reason as EnvironmentStartBlock](name)}` : undefined;
+}
+
 const stopped = (error: string, data?: unknown): ActionResult => ({ ok: false, summary: "Deployment not started.", error, ...(data ? { data } : {}) });
 
 function describe(row: ReviewedReservation, env: Environment, replayed: boolean): ActionResult {
@@ -62,7 +69,7 @@ function describe(row: ReviewedReservation, env: Environment, replayed: boolean)
     const hold = cloudDispatchBlock();
     return { ok: true, data, summary: hold ? `${what} is reserved for ${env.name} and on hold. Nothing has started: cloud changes are turned off on this installation.`
       : waitsForApproval ? `${what} is waiting for approval on ${env.name}. Nothing has started.`
-      : `${what} is reserved for ${env.name}. It starts as soon as it can.` };
+      : `${what} is reserved for ${env.name}. ${waitsFor(row.waitReason, env.name) ?? "It starts as soon as it can."}` };
   }
   if (row.state === "dispatched") return { ok: true, data, summary: `Deploying ${what[0].toLowerCase()}${what.slice(1)} to ${env.name}.` };
   if (row.state === "uncertain") return { ...stopped("The start could not be confirmed. It may be running, so it is only being read back and will not be sent again. Open the deployment to follow it.", data), summary: "Deployment start not confirmed." };

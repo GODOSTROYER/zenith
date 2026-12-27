@@ -46,6 +46,8 @@ export interface WorldOptions {
   releaseSafety?: import("@/lib/release-safety").ReleaseSafetyService;
   /** the approved executable-semantics store (PROD-DUR-03). On by default, like the production composition; `null` opts a test out to prove the legacy behaviour. */
   semantics?: import("@/lib/execution/semantics/store").SemanticsStore | null;
+  /** the reviewed AWS target check; absent, as in an isolated contract composition, means nothing is asked */
+  reviewedTarget?: ExecutionDeps["reviewedTarget"];
   /** seed the operation (default: an approved deployment.deploy) */
   op?: Parameters<FakeOps["seed"]>[0];
 }
@@ -180,6 +182,7 @@ export function createWorld(opts: WorldOptions = {}): World {
     provenance,
     buildIsolation: { allowOpenEgress: false },
     ...(opts.releaseSafety ? { releaseSafety: opts.releaseSafety } : {}),
+    ...(opts.reviewedTarget ? { reviewedTarget: opts.reviewedTarget } : {}),
     ...(opts.semantics === null ? {} : { semantics: opts.semantics ?? new MemorySemanticsStore() }),
     heartbeat: (detail) => heartbeats.push(detail),
     ...(opts.signal ? { activitySignal: () => opts.signal } : {}),

@@ -40,11 +40,10 @@ async function main(): Promise<unknown> {
   const [{ setBridgeDepsForTests, bridgeDeps }, { runAction }, { loadSnapshot, pgClient }, { runWithSnapshot }, { flushPendingAsync, q }, { workflowClient }] = await Promise.all([
     import("@/lib/bridge/deps"), import("@/lib/actions/core"), import("@/lib/db/postgres-store"), import("@/lib/db/request-snapshot"), import("@/lib/db/store"), import("@/lib/workflows/client")]);
   await import("@/lib/actions/defs");
-  // Two facts about a cloud and one about a browser, which this rehearsal does not have. Everything else is the default.
+  // One fact about a worker and one about a browser, which this rehearsal does not have. Everything else is the default.
   const started = bridgeDeps().workflows.startDeploy;
   setBridgeDepsForTests({
     readiness: async () => ({ provider: "aws", ready: true, checks: [], checkedAt: new Date().toISOString() }),
-    platformConnection: async () => ({ status: "verified" as const }),
     browserSession: async (ctx) => ({ method: "browser_session", subject: ctx.actor.id, verifiedAtMs: Date.now() }),
     workflows: { ...bridgeDeps().workflows, startDeploy: async (input, reservation) => {
       const result = await started(input, reservation);
@@ -74,13 +73,19 @@ async function main(): Promise<unknown> {
       const { generateSigningJwk, serializePrivateJwk } = await import("@/lib/credentials");
       return serializePrivateJwk(await generateSigningJwk("EdDSA"));
     }
+    // Stored check results only: what verifying the connection would have left behind. No AWS call.
+    case "seed-connection": {
+      const [{ seedVerifiedConnection }, { platformDb }] = await Promise.all([import("../tests/_support/aws-target"), import("@/lib/controlplane/db")]);
+      await seedVerifiedConnection(await platformDb(), workspaceId, args[0]);
+      return args[0];
+    }
     case "token": {
       const { reviewToken } = await import("@/lib/actions/defs/reviewed-deploy");
       return asMember("editor", async () => reviewToken(q.project(projectId)!, q.environment(environmentId)!));
     }
     case "click": return act("deploy.apply", { reviewedToken: args[0] });
     case "cancel": return act("deploy.cancel", { deploymentId: args[0] });
-    case "approve": return act("deploy.approve", { deploymentId: args[0] }, "admin");
+    case "approve": return act("deploy.approve", { deploymentId: args[0] }, args[1] ?? "admin");
     // The platform page's approval: the ledger alone, nothing is started from here.
     case "approve-operation": return asMember("admin", async () => {
       const broker = await bridgeDeps().broker(), op = (await broker.deps.store.getOperation(workspaceId, args[0]))!;

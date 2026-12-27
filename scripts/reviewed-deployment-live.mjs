@@ -53,11 +53,13 @@ const environment = {
   PATH: process.env.PATH, HOME: root, NODE_ENV: "test", ZENITH_DATA: path.join(root, "unused"),
   ZENITH_STORE: "postgres", ZENITH_BETA_PROFILE: "aws-private", NEXT_PUBLIC_SUPABASE_URL: `http://${host}:${proxyPort}`, SUPABASE_SERVICE_ROLE_KEY: serviceKey,
   ZENITH_PLATFORM_DB: "postgres", ZENITH_PLATFORM_DB_URL: url, ZENITH_TEMPORAL_ADDRESS: `${host}:${temporalPort}`, ZENITH_TEMPORAL_NAMESPACE: "default",
+  // The operator's AWS target settings, with invented account ids. They are only compared; nothing here calls AWS.
+  ZENITH_BETA_AWS_REGION: "us-east-1", ZENITH_BETA_AWS_CONTROL_ACCOUNT_ID: "111111111111", ZENITH_BETA_AWS_MANAGED_ACCOUNT_ID: "222222222222", ZENITH_BETA_AWS_MANAGED_TARGET_ID: "operator-target",
 };
 /** Run one product process. Resolves to its result, or to "killed". */
-const step = (args, { dispatch = "on", kill, loseAck } = {}) => new Promise((resolve, reject) => {
+const step = (args, { dispatch = "on", kill, loseAck, env } = {}) => new Promise((resolve, reject) => {
   const child = spawn(process.execPath, ["--import", "tsx", "scripts/reviewed-deployment-live-step.ts", ...args, ...(kill ? [`--kill=${kill}`] : []), ...(loseAck ? ["--lose-ack"] : [])], { cwd: repository, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...environment, ZENITH_CLOUD_DISPATCH: dispatch } });
+    env: { ...environment, ZENITH_CLOUD_DISPATCH: dispatch, ...env } });
   let out = "", err = "";
   child.stdout.on("data", (chunk) => { out += chunk; });
   child.stderr.on("data", (chunk) => { err += chunk; });
@@ -117,7 +119,8 @@ async function fixture() {
   await db`insert into public.members (id, workspace_id, email, role, data) values ('editor','live-w','editor@example.test','editor','{"name":"Editor"}'), ('admin','live-w','admin@example.test','admin','{"name":"Admin"}')`;
   await db`insert into public.connections (id, workspace_id, provider, status, data) values ('live-aws','live-w','aws','healthy',${db.json({ platformConnectionId: "platform-link", label: "AWS", region: "us-east-1", grantedPermissions: [] })})`;
   await db`insert into public.projects (id, workspace_id, slug, name, data) values ('live-p','live-w','p','P',${db.json({ workingManifest: manifest, origin: { type: "blank" } })})`;
-  await db`insert into public.environments (id, workspace_id, project_id, class, connection_id, data) values ('live-env','live-w','live-p','staging','live-aws',${db.json({ name: "Beta", managementMode: "zenith_managed", policies: { approvalRequired: false, allowStatefulDeletion: false }, region: "us-east-1", baseDomain: "example.test" })})`;
+  await db`insert into public.environments (id, workspace_id, project_id, class, connection_id, data) values ('live-env','live-w','live-p','staging','live-aws',${db.json({ name: "Beta", managementMode: "zenith_managed", policies: { approvalRequired: false, allowStatefulDeletion: false }, region: "us-east-1", baseDomain: "example.test", expiresAt: new Date(Date.now() + 100 * 3_600_000).toISOString() })})`;
+  await db`insert into public.aws_inventory_readings (workspace_id, connection_id, outcome, observed_at, account_id, regions) values ('live-w','live-aws','complete',clock_timestamp(),'333333333333','{us-east-1}')`;
   // PostgREST reconnects by itself after its database was replaced.
   for (let i = 0; ; i++) {
     const response = await fetch(`${environment.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/environments?select=id`, { headers: { authorization: `Bearer ${serviceKey}` } }).catch(() => undefined);
@@ -244,6 +247,33 @@ scenario("killed before settling: the next pass records the ledger's outcome and
   assert.deepEqual({ state: (await reservation()).state, outcome: (await reservation()).outcome, active: await active() }, { state: "settled", outcome: "succeeded", active: null });
 });
 
+scenario("the AWS inventory is too old at the start: the reservation waits, and a later pass starts it", async () => {
+  await ready();
+  await db`update public.aws_inventory_readings set observed_at = clock_timestamp() - interval '2 hours'`;
+  assert.equal((await step(["pass"])).waiting, 1);
+  assert.deepEqual({ state: (await reservation()).state, why: (await reservation()).wait_reason, operation: (await operations())[0].status }, { state: "held", why: "inventory_stale", operation: "approved" });
+  assert.equal((await db`select count(*)::int as n from platform.workflow_start_intents`)[0].n, 0);
+  await db`update public.aws_inventory_readings set observed_at = clock_timestamp()`;
+  await lapse();
+  assert.equal((await step(["pass"])).dispatched, 1);
+  await startedOnce();
+});
+scenario("the approver loses access before the start: the operation's own approval does not start it, another admin's does", async () => {
+  await reserve(); await lapse(); await step(["pass"]);
+  await pauseDispatch("dispatch_paused");
+  const { deployment_id: id } = await reservation();
+  assert.equal((await step(["approve", id])).ok, true);
+  assert.equal((await reservation()).approved_by, "admin"); assert.equal((await operations())[0].status, "approved");
+  await pauseDispatch("off");
+  await db`update public.members set role='editor' where id='admin'`; // the operation asks for an editor, so its approval still counts there
+  await lapse(); assert.equal((await step(["pass"])).waiting, 1);
+  assert.deepEqual({ state: (await reservation()).state, why: (await reservation()).wait_reason, by: (await reservation()).approved_by }, { state: "held", why: "awaiting_approval", by: null });
+  assert.equal((await db`select count(*)::int as n from platform.workflow_start_intents`)[0].n, 0);
+  await db`insert into public.members (id, workspace_id, email, role, data) values ('second','live-w','second@example.test','admin','{"name":"Second"}')`;
+  assert.equal((await step(["approve", id, "second"])).data?.status, "dispatched");
+  await startedOnce();
+});
+
 /** A consumer is suspended after its start was authorized; its lease lapses and a second consumer defers the start. */
 const outlivedLease = async () => {
   await ready();
@@ -266,9 +296,14 @@ scenario("review: a consumer that outlived its lease cannot start a cancelled de
 scenario("review: a cancellation after a late start does not report that nothing started", async () => {
   const resume = await outlivedLease();
   await resume();
-  const open = await openWorkflows();
-  const answer = await step(["cancel", (await reservation()).deployment_id]);
-  assert(!(open.length === 1 && answer.ok), JSON.stringify({ open, answer, environment: await active() }));
+  const { deployment_id: id } = await startedOnce(); // the late consumer claimed it again, so this start is its own
+  const answer = await step(["cancel", id]);
+  // It says what is true: the workflow was asked to stop, and the environment is not free while it runs.
+  assert.match(answer.summary, /^Cancellation requested/, JSON.stringify(answer)); assert.equal(answer.data.status, "planning");
+  assert.equal(answer.data.operationStatus, "running"); assert.equal(await active(), id); assert.equal((await reservation()).state, "dispatched");
+  const [workflowId] = await openWorkflows();
+  const signals = (await temporal.workflow.getHandle(workflowId).fetchHistory()).events.filter((e) => e.workflowExecutionSignaledEventAttributes || e.workflowExecutionCancelRequestedEventAttributes);
+  assert.equal(signals.length, 1, "the running workflow got the cancellation");
 });
 scenario("review: a late start leaves a reservation that still converges", async () => {
   const resume = await outlivedLease();
@@ -301,6 +336,8 @@ try {
   await admin.unsafe("create database live_template");
   await admin.end();
   execFileSync("bash", ["scripts/ci/apply-supabase-migrations.sh"], { cwd: repository, stdio: "pipe", env: { ...process.env, SUPABASE_DB_URL: url.replace("/live?", "/live_template?") } });
+  // The connection as a passed verification leaves it, with both stored checks. Every scenario's database starts with it.
+  await step(["seed-connection", "platform-link"], { env: { ZENITH_PLATFORM_DB_URL: url.replace("/live?", "/live_template?") } });
   proxy.listen(proxyPort, host);
   docker("run", "-d", "--name", containers[1], "-p", `${host}:${temporalPort}:7233`, "temporalio/temporal:latest", "server", "start-dev", "--ip", "0.0.0.0", "--headless");
   docker("run", "-d", "--name", containers[0], "--network", "host", "-e", `PGRST_DB_URI=${url}`, "-e", "PGRST_DB_SCHEMAS=public", "-e", "PGRST_DB_ANON_ROLE=anon",

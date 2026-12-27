@@ -18,6 +18,8 @@ export async function checkReviewedTarget(sql: Sql, input: AwsReleaseScope & { o
   const { operationId, deploymentId, ...scope } = input;
   const row = deploymentId ? await reviewedReservation(scope.workspaceId, deploymentId) : undefined;
   if (!row || row.operationId !== operationId) return { ok: false, message: "This deployment has no reviewed AWS target. Review the change again." };
+  // An ended reservation has given its environment back, and one that never authorized a start has nothing to run.
+  if (row.endedAt || !row.startAuthorized) return { ok: false, message: "This deployment's reservation has ended or never allowed a start. Review the change again." };
   const checked = await recheckAwsRelease(sql, scope, row.reviewedTarget);
   return checked.ok ? { ok: true } : { ok: false, message: checked.message };
 }

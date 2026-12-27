@@ -159,6 +159,40 @@ describe("beta guardrails at the start", () => {
     await expire(inHours(24)); await lapse(); await runReviewedDispatch();
     expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
   });
+  it.each([
+    ["environment_expired", () => expire(inHours(-1)), () => expire(inHours(24))],
+    ["lifetime_missing", () => pg.exec("update public.environments set data = data - 'expiresAt'"), () => expire(inHours(24))],
+    ["inventory_missing", () => pg.exec("delete from public.aws_inventory_readings"), () => inventory("complete")],
+    ["inventory_unreadable", () => inventory("unreadable"), () => inventory("complete")],
+    ["inventory_stale", () => inventory("complete", "2 hours"), () => inventory("complete")],
+  ] as const)("%s: a waiting reservation says so, keeps its environment, and starts once that has passed", async (reason, block, clear) => {
+    await held();
+    await block(); await lapse();
+    expect(await runReviewedDispatch()).toMatchObject({ claimed: 1, waiting: 1 });
+    const row = await only();
+    expect(row).toMatchObject({ state: "held", waitReason: reason, startAuthorized: false });
+    expect((await operations()).map((op) => op.status)).toEqual(["approved"]);
+    expect((await environment()).active_deployment_id).toBe(row.deploymentId);
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
+    await clear(); await lapse(); await runReviewedDispatch();
+    expect(await only()).toMatchObject({ state: "dispatched", waitReason: null });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+  it("a deployment that waits for one of them can still be cancelled", async () => {
+    await held(); await inventory("unreadable"); await lapse(); await runReviewedDispatch();
+    expect(await act("deploy.cancel", { deploymentId: (await only()).deploymentId })).toMatchObject({ ok: true });
+    expect((await operations()).map((op) => op.status)).toEqual(["cancelled"]);
+    expect((await environment()).active_deployment_id).toBeNull();
+  });
+  it("a permission check that is only too old waits for the next one", async () => {
+    const row = await held().then(only);
+    await h.db!.query("update platform.aws_connection_checks set checked_at = clock_timestamp() - interval '2 hours', expires_at = clock_timestamp() - interval '1 hour' where kind = 'deploy_permissions'");
+    await lapse(); await runReviewedDispatch();
+    expect(await only()).toMatchObject({ state: "held", waitReason: "permissions_expired" });
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
+    await proveConnection(h.db!, ws, link, customerConfig()); await lapse(); await runReviewedDispatch();
+    expect(await only()).toMatchObject({ state: "dispatched", deploymentId: row.deploymentId });
+  });
   it("refuses a draft over the size limits, in the plan and in execute", async () => {
     await pg.exec(`update public.projects set data = jsonb_set(data, '{workingManifest,services,0,replicas}', '9')`);
     const plan = await request("editor", async () => (await runAction("deploy.plan", actor("editor"), {}, { mode: "plan" })).plan!);
@@ -175,7 +209,7 @@ describe("beta guardrails at the start", () => {
     };
     await replicas(9);
     expect(gateway.startDeploy).not.toHaveBeenCalled();
-    expect(await only()).toMatchObject({ state: "held" });
+    expect(await only()).toMatchObject({ state: "held", waitReason: "size_limits" });
     await replicas(1); // the same reservation, within the limits
     expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
     stored.length = 0;
@@ -560,24 +594,105 @@ describe("what a reservation does not survive", () => {
     expect(await checkReviewedTarget(h.db!, input)).toEqual({ ok: true });
     expect(await checkReviewedTarget(h.db!, { ...input, operationId: "op-other" })).toMatchObject({ ok: false });
     expect(await checkReviewedTarget(h.db!, { ...input, deploymentId: undefined })).toMatchObject({ ok: false });
+    for (const other of [{ workspaceId: "other-ws" }, { projectId: "other" }, { environmentId: "other" }, { region: "eu-west-1" }, { connectionId: "other" }])
+      expect(await checkReviewedTarget(h.db!, { ...input, ...other }), JSON.stringify(other)).toMatchObject({ ok: false, message: expect.any(String) });
     await repos.connections.revokeAudited(h.db!, { workspaceId: ws, id: link, actorId: "admin" });
     expect(await checkReviewedTarget(h.db!, input)).toMatchObject({ ok: false });
+    vi.stubEnv("ZENITH_BETA_PROFILE", "off"); // only the beta reserves its deployments
+    expect(await checkReviewedTarget(h.db!, { ...input, deploymentId: undefined })).toEqual({ ok: true });
+  });
+
+  it("the worker changes nothing for a reservation that ended, was never authorized, or kept no target", async () => {
+    const { checkReviewedTarget } = await import("@/lib/bridge/worker-target");
+    await click();
+    const row = await only();
+    const check = () => checkReviewedTarget(h.db!, { workspaceId: ws, projectId, environmentId, connectionId: link, region: "us-east-1", operationId: row.operationId!, deploymentId: row.deploymentId });
+    expect(await check()).toEqual({ ok: true });
+    await pg.exec("update public.reviewed_deployment_outbox set state = 'held', start_authorized_at = null");
+    expect(await check()).toMatchObject({ ok: false });
+    await pg.exec("update public.reviewed_deployment_outbox set state = 'dispatched', start_authorized_at = clock_timestamp(), reviewed_target = null");
+    expect(await check()).toMatchObject({ ok: false });
+    await rows("update public.reviewed_deployment_outbox set reviewed_target = $1", [JSON.stringify(row.reviewedTarget)]);
+    expect(await check()).toEqual({ ok: true });
+    await pg.exec("update public.reviewed_deployment_outbox set state = 'released', reason = 'operator_released: x', ended_at = clock_timestamp()");
+    expect(await check()).toMatchObject({ ok: false, message: expect.stringMatching(/reservation.*ended/) });
+  });
+
+  /** Approved by an admin while the operator's pause puts the start off: the approval is recorded, and nothing is started. */
+  const approvedAndDeferred = async () => {
+    vi.spyOn(h.broker, "beginExecution").mockImplementationOnce(async () => { throw new BackpressureError("maintenance_dispatch_paused", "maintenance", "Dispatch is paused.", 5); });
+    await click();
+    const row = await only();
+    expect(await act("deploy.approve", { deploymentId: row.deploymentId }, "admin")).toMatchObject({ ok: true, summary: expect.stringMatching(/Approval recorded/) });
+    expect(await only()).toMatchObject({ state: "held", approvedBy: "admin", waitReason: "start_deferred" });
+    return row;
+  };
+  const secondAdmin = () => rows("insert into public.members (id, workspace_id, email, role, data) values ('second',$1,'second@example.test','admin','{\"name\":\"second\"}')", [ws]);
+  const role = (id: string, next: string) => rows("update public.members set role = $2 where id = $1", [id, next]);
+
+  it("an approval is not taken while cloud dispatch is off", async () => {
+    await requireProductApproval();
+    const row = await waiting();
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off");
+    expect(await act("deploy.approve", { deploymentId: row.deploymentId }, "admin")).toMatchObject({ ok: false, summary: "Approval cannot start a deployment." });
+    expect((await only()).approvedBy).toBeNull();
   });
 
   it("the approver losing access before the start: somebody else has to approve", async () => {
     await requireProductApproval();
-    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); await click();
-    const row = await only();
-    await act("deploy.approve", { deploymentId: row.deploymentId }, "admin");
-    expect((await only()).approvedBy).toBe("admin");
-    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
-    await pg.exec("update public.members set role='viewer' where id='admin'");
+    const row = await approvedAndDeferred();
+    await role("admin", "viewer");
     await lapse(); await runReviewedDispatch();
     expect(await only()).toMatchObject({ state: "held", approvedBy: null, requiresApproval: true, waitReason: "awaiting_approval" });
+    expect((await deployment(row.deploymentId)).status).toBe("awaiting_approval");
     expect(gateway.startDeploy).not.toHaveBeenCalled();
-    await rows("insert into public.members (id, workspace_id, email, role, data) values ('second',$1,'second@example.test','admin','{\"name\":\"second\"}')", [ws]);
+    await secondAdmin();
     expect(await act("deploy.approve", { deploymentId: row.deploymentId }, "second")).toMatchObject({ ok: true });
+    expect(await only()).toMatchObject({ state: "dispatched", approvedBy: "second" });
     expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+
+  it("the approver losing access before the start: the approval of the platform operation does not stand in for it", async () => {
+    // The operation needs an editor, so its own approval still counts after the admin became one. The reservation's does not.
+    h.setEngine(scriptedEngine("reviewed-v1", () => requireApproval(1, "editor")));
+    const row = await approvedAndDeferred();
+    expect((await operations()).map((op) => op.status)).toEqual(["approved"]);
+    await role("admin", "editor");
+    for (let i = 0; i < 3; i++) { await lapse(); await runReviewedDispatch(); }
+    expect(await only()).toMatchObject({ state: "held", approvedBy: null, requiresApproval: true, waitReason: "awaiting_approval", startAuthorized: false });
+    expect((await operations()).map((op) => op.status)).toEqual(["approved"]);
+    // Nor does the platform page's decision, delivered again by that same person.
+    const op = (await h.store.getOperation(ws, row.operationId!))!;
+    expect(await request("admin", () => deliverPlanApproval(op as never, { kind: "user", id: "admin", name: "admin" }))).toEqual({ delivered: false, reason: "unavailable" });
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
+    await secondAdmin();
+    expect(await act("deploy.approve", { deploymentId: row.deploymentId }, "second")).toMatchObject({ ok: true, data: { status: "dispatched" } });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+
+  it("another admin approving before anyone noticed that the first one lost access: that approval counts", async () => {
+    await requireProductApproval();
+    const row = await approvedAndDeferred();
+    await role("admin", "viewer"); await secondAdmin();
+    const { controlReviewedDeployment } = await import("@/lib/db/pg/reviewed-deployment");
+    expect(await controlReviewedDeployment({ workspaceId: ws, deploymentId: row.deploymentId, actorId: "second" }, { command: "approve" })).toMatchObject({ outcome: "approved" });
+    expect((await only()).approvedBy).toBe("second");
+    await lapse(); await runReviewedDispatch();
+    expect(await only()).toMatchObject({ state: "dispatched", approvedBy: "second" });
+  });
+
+  it("an operation whose own approval no longer counts: the environment is given back, not held until it expires", async () => {
+    h.setEngine(scriptedEngine("reviewed-v1", () => requireApproval(1, "editor")));
+    const row = await approvedAndDeferred();
+    await role("admin", "viewer"); await secondAdmin();
+    await lapse(); await runReviewedDispatch();
+    expect(await only()).toMatchObject({ state: "held", waitReason: "awaiting_approval" });
+    await act("deploy.approve", { deploymentId: row.deploymentId }, "second");
+    expect(await only()).toMatchObject({ state: "released", reason: "approval_lapsed" });
+    expect((await deployment(row.deploymentId)).data.error).toMatch(/approval.*no longer counts.*Nothing was started/i);
+    expect((await operations()).map((op) => op.status)).toEqual(["cancelled"]);
+    expect((await environment()).active_deployment_id).toBeNull();
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
   });
 
   it("the environment keeps its region and name while a reservation is open", async () => {
@@ -650,6 +765,34 @@ describe("what a reservation does not survive", () => {
     expect(await cancelReservation({ ...target, actorId: "editor" })).toBe("cancelled");
     expect((await operations()).map((op) => op.status)).toEqual(["cancelled"]);
     expect((await environment()).active_deployment_id).toBeNull();
+  });
+
+  it("an ended reservation's operation is only recorded as closed once it is, and one failure does not stop the others", async () => {
+    const ended: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const propose = h.broker.propose.bind(h.broker);
+      vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); await click(); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+      const { deploymentId } = (await reservations()).find((r) => !r.endedAt)!;
+      ended.push(deploymentId);
+      const spy = vi.spyOn(h.broker, "propose").mockImplementationOnce(async (...args) => {
+        const proposed = await propose(...args);
+        expect(await act("deploy.cancel", { deploymentId })).toMatchObject({ ok: true });
+        return proposed;
+      });
+      await runReviewedDispatch({ deploymentId }); // one deployment only, so the operations stay behind
+      spy.mockRestore();
+    }
+    const left = async () => (await readReviewedDeployments({ unclosed: true })).reservations.map((r) => r.deploymentId);
+    expect((await left()).sort()).toEqual([...ended].sort());
+    vi.spyOn(h.broker.deps.store, "cancelOperation").mockRejectedValueOnce(new Error("the ledger is away"));
+    expect(await runReviewedDispatch()).toMatchObject({ closed: 1 });
+    expect(await left()).toHaveLength(1);
+    vi.spyOn(h.broker.deps.store, "cancelOperation").mockResolvedValueOnce(null as never); // not ended, and nobody can say why
+    expect(await runReviewedDispatch()).toMatchObject({ closed: 0 });
+    expect(await left()).toHaveLength(1);
+    expect(await runReviewedDispatch()).toMatchObject({ closed: 1 });
+    expect((await operations()).map((op) => op.status)).toEqual(["cancelled", "cancelled"]);
+    expect(await left()).toEqual([]);
   });
 
   it("another workspace: it can neither read, cancel nor approve the reservation", async () => {

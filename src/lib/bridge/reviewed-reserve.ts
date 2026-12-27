@@ -15,13 +15,32 @@ import type { Environment } from "@/lib/domain/types";
 export const reservesDeployments = (env: Environment): boolean =>
   awsPrivateBetaEnabled() && isPostgres() && q.connection(env.connectionId)?.provider === "aws";
 
-/** The exact AWS account, region and connection this review is for, or why there is none. Unreadable means none. */
-export async function reviewedTarget(ctx: ActionContext, env: Environment): Promise<{ ok: true; target: Readonly<AwsBetaTarget> } | { ok: false; error: string }> {
+/** The latest teardown that ever began here, or why a teardown stops a new deployment. Unreadable stops it too. */
+async function teardownBefore(ctx: ActionContext, env: Environment): Promise<{ ok: true; lastTeardown: string | null } | { ok: false; error: string }> {
+  try {
+    const [{ platformDb }, { environmentTeardown }, { tornDownPlaces }] = await Promise.all([import("@/lib/controlplane/db"), import("@/lib/controlplane/db/repos/operations"), import("@/lib/bridge/deployment-places")]);
+    const sql = await platformDb();
+    const found = await environmentTeardown(sql, ctx.workspaceId, env.id);
+    if (found.active) return { ok: false, error: `A teardown of ${env.name} is approved or running. Wait for it to end, or cancel it, then review the change again.` };
+    if (found.unconfirmed) return { ok: false, error: `The last teardown of ${env.name} ended without a confirmed result, so nothing new is deployed there. Ask an operator to inspect it.` };
+    // Torn down, and the record still names what ran before. The scheduled pass clears it, so this ends by itself.
+    if (env.deployedRevisionId && (await tornDownPlaces(sql, [{ workspaceId: ctx.workspaceId, environmentId: env.id, environmentVersion: 1 }])).length)
+      return { ok: false, error: `${env.name} was just torn down. Its record is updated within a few minutes; review the change again then.` };
+    return { ok: true, lastTeardown: found.lastBegan };
+  } catch {
+    return { ok: false, error: `Zenith cannot check whether ${env.name} is being torn down. Try again shortly.` };
+  }
+}
+
+/** The exact AWS account, region and connection this review is for, with the environment's last teardown, or why there is none. Unreadable means none. */
+export async function reviewedTarget(ctx: ActionContext, env: Environment): Promise<{ ok: true; target: Readonly<AwsBetaTarget>; lastTeardown: string | null } | { ok: false; error: string }> {
   const connectionId = q.connection(env.connectionId)?.platformConnectionId;
   if (!connectionId) return { ok: false, error: `${env.name} is not linked to a verified AWS connection. Check the connection, then review the change again.` };
+  const teardown = await teardownBefore(ctx, env);
+  if (!teardown.ok) return teardown;
   try {
     const checked = await bridgeDeps().releaseTarget.review({ workspaceId: ctx.workspaceId, projectId: env.projectId, environmentId: env.id, connectionId, region: env.region });
-    return checked.ok ? { ok: true, target: checked.reviewed } : { ok: false, error: checked.message };
+    return checked.ok ? { ok: true, target: checked.reviewed, lastTeardown: teardown.lastTeardown } : { ok: false, error: checked.message };
   } catch {
     return { ok: false, error: "The AWS target could not be checked. Try again shortly." };
   }
@@ -54,6 +73,7 @@ const START_BLOCK: Record<EnvironmentStartBlock, (name: string) => string> = {
 /** What a reservation that already exists is waiting for, when it is not a person. */
 function waitsFor(reason: string | null, name: string): string | undefined {
   if (reason === "permissions_expired") return "The last check of its AWS connection is too old. Verify the connection; the deployment then starts by itself.";
+  if (reason === "teardown_active") return "A teardown of this environment is approved or running, and goes first. Once it has begun, this deployment ends and the change needs a new review.";
   if (reason === "size_limits") return "It is larger than the beta allows, so it does not start. Cancel it, make the change smaller, then deploy again.";
   return reason && Object.hasOwn(START_BLOCK, reason) ? `It has not started. ${START_BLOCK[reason as EnvironmentStartBlock](name)}` : undefined;
 }

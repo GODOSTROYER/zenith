@@ -9,6 +9,8 @@ import { platformBroker } from "@/lib/capabilities/platform";
 import { getDestroyReview, requestDestroyReview } from "@/lib/capabilities/destroy-review";
 import { bridgeDeps } from "@/lib/bridge/deps";
 
+/** A deployment that is only reserved must never keep a teardown waiting: it can be cancelled at any time. */
+const deploymentFirst = "Wait for the environment's active deployment to finish. One that has not started yet can be cancelled on the Deploys page.";
 const Input = z.object({ environmentId: z.string().min(1).max(200) }).strict();
 const ReviewInput = Input.extend({ idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/), refresh: z.boolean().optional() });
 defineAction<z.infer<typeof ReviewInput>>({
@@ -17,14 +19,14 @@ defineAction<z.infer<typeof ReviewInput>>({
   async plan(ctx, input) {
     const env = requireEnvironment(ctx, input.environmentId);
     const busy = await environmentBusy(ctx, env.id);
-    const blocked = busy ? (busy.status === "authority_unavailable" ? activityUnavailableMessage : "Wait for the environment's active deployment to finish.") : await teardownSettling(ctx, env);
+    const blocked = busy ? (busy.status === "authority_unavailable" ? activityUnavailableMessage : deploymentFirst) : await teardownSettling(ctx, env);
     return { summary: `Review teardown of "${env.name}".`, details: ["Run a read-only destroy plan under observe credentials and record a proposal for separate human approval."],
       costDeltaUsd: 0, risk: "low", warnings: [], requiresApproval: false, ...(blocked ? { blocked } : {}) };
   },
   async execute(ctx, input) {
     const env = requireEnvironment(ctx, input.environmentId);
     const busy = await environmentBusy(ctx, env.id);
-    if (busy) return { ok: false, summary: "Teardown review refused.", error: busy.status === "authority_unavailable" ? activityUnavailableMessage : "Wait for the environment's active deployment to finish." };
+    if (busy) return { ok: false, summary: "Teardown review refused.", error: busy.status === "authority_unavailable" ? activityUnavailableMessage : deploymentFirst };
     const settling = await teardownSettling(ctx, env);
     if (settling) return { ok: false, summary: "Teardown review refused.", error: settling };
     const data = await requestDestroyReview(await platformBroker(), { workspaceId: ctx.workspaceId, projectId: env.projectId, environmentId: env.id },
@@ -39,14 +41,14 @@ defineAction<z.infer<typeof Input>>({
     const env = requireEnvironment(ctx, input.environmentId);
     const plan = await teardownPlan(ctx, env);
     const busy = await environmentBusy(ctx, env.id);
-    if (busy) plan.blocked = busy.status === "authority_unavailable" ? activityUnavailableMessage : "Wait for the environment's active deployment to finish before proposing teardown.";
+    if (busy) plan.blocked = busy.status === "authority_unavailable" ? activityUnavailableMessage : deploymentFirst;
     else { const settling = await teardownSettling(ctx, env); if (settling) plan.blocked = settling; }
     return plan;
   },
   async execute(ctx, input) {
     const env = requireEnvironment(ctx, input.environmentId);
     const busy = await environmentBusy(ctx, env.id);
-    if (busy) return { ok: false, summary: "Teardown refused.", error: busy.status === "authority_unavailable" ? activityUnavailableMessage : "Wait for the environment's active deployment to finish." };
+    if (busy) return { ok: false, summary: "Teardown refused.", error: busy.status === "authority_unavailable" ? activityUnavailableMessage : deploymentFirst };
     const settling = await teardownSettling(ctx, env);
     if (settling) return { ok: false, summary: "Teardown refused.", error: settling };
     const broker = await bridgeDeps().broker();

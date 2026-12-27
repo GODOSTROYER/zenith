@@ -42,7 +42,7 @@ deployment. The token includes the environment's latest deployment, so a review 
 
 | State | Meaning | Leaves when |
 | --- | --- | --- |
-| `held` | Reserved. Nothing started. `wait_reason` says why: dispatch off, waiting for approval, a temporary stop (below), the GitHub import no longer confirmed or readable, deferred | claimed, cancelled, released (also after `hold_ttl_seconds`) |
+| `held` | Reserved. Nothing started. `wait_reason` says why: dispatch off, waiting for approval, an approved teardown, a temporary stop (below), the GitHub import no longer confirmed or readable, deferred | claimed, cancelled, released (also after `hold_ttl_seconds`) |
 | `claimed` | One consumer holds a lease and a fence number | the step ends, or the lease lapses and another consumer continues |
 | `dispatched` | Temporal's acknowledgement of the start is on record | the platform operation ends |
 | `uncertain` | A start may have been accepted and nobody can confirm it. It is only read back | the original start is read back, the operation ends, or an operator releases it |
@@ -62,12 +62,37 @@ What the check at the start finds decides what happens to the reservation:
 | Platform operation approved, but its approval no longer satisfies the policy | released as `approval_lapsed`: the ledger takes no second approval for it, so the change is reviewed again |
 | Requester lost access, or anything shown in the review changed: environment class, name, region, domain, policies, connection, manifest, AWS account or binding version | released; the operation is closed first |
 
+An operation reopened after a restore waits for its new approval like the first one, and starts from it.
+
 An approval is not taken while cloud dispatch is off. The execution worker compares the AWS target once more before its first
 deploy session, and changes nothing when the reservation has ended.
 
 An unconfirmed start stays `running` in the platform ledger while its lease stands. In that time the durable relay reads the
 original start back, or resends the identical request that Temporal deduplicates. When the lease lapses the operation becomes
 `uncertain`, which is final there: nothing is sent again.
+
+### Teardown of the same environment
+
+Teardowns live in the platform ledger and reservations in the product store, so no single transaction covers both. A reservation
+therefore records the latest teardown that ever began in its environment, by operation id. The two are compared again at the
+start, without comparing clocks.
+
+| The ledger shows | A new deployment or rollback | A reservation that has not started |
+| --- | --- | --- |
+| A teardown is approved or running | refused, in the plan and in execute | waits as `teardown_active` |
+| Another teardown than the recorded one began, and ended with any result | reserved, and records that teardown | released as `target_changed`; the operation is closed first |
+| The last teardown has no confirmed result, and no change was confirmed since | refused until an operator has looked | released, as above |
+| The environment was torn down and its record still names the old revision | refused until the scheduled pass has cleared the record | released, as above |
+| Nothing readable | refused | does not start; tried again |
+
+The ledger decides once more in the transaction that claims the deployment's operation. It locks the teardowns that wait for an
+approval or a start, then refuses the claim if one is approved or began. If the teardown's approval commits first, the deployment
+does not start. If the claim commits first, the deployment runs and holds the environment lease, and the worker refuses the
+teardown before it changes anything; it can be reviewed again after the deployment.
+
+An approved teardown never waits for a reservation: it starts, and the reservation ends. Reviewing or proposing a new teardown
+is refused while a deployment is reserved. The reservation can be cancelled at any time and ends by itself after
+`hold_ttl_seconds`. An approved teardown that nobody starts stops counting when its approval period ends, or when it is cancelled.
 
 ### Limits
 
@@ -94,7 +119,8 @@ the stored reservation whose workspace, project, environment, deployment and rev
 - `GET` lists reservations and the current limits. `?open=1` keeps the unfinished ones.
 - `PUT` changes limits by version.
 - `POST {workspaceId, deploymentId, note}` releases a reservation. It is refused while the platform operation may still act,
-  while the workflow runs, and when Temporal gives no answer. It says nothing about the cloud account: inspect that first.
+  while the workflow runs, and when Temporal gives no answer. It asks about the workflow named in the retained start, whose id
+  carries the recovery epoch after a restore. It says nothing about the cloud account: inspect that first.
 
 ### Schedule
 

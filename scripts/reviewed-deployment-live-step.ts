@@ -96,6 +96,12 @@ async function main(): Promise<unknown> {
     case "propose-unbound": return asMember(args[1], async () => (await (await bridgeDeps().broker()).propose({
       capability: "deployment.deploy", scope: { workspaceId, projectId, environmentId }, input: { revisionId: args[2], deploymentId: args[0] }, idempotencyKey: `bridge-deploy-${args[0]}`,
     }, { kind: "user", id: args[1], name: args[1] }, { via: "ui" })).operation.id);
+    // A teardown that waits for its approval, in the platform ledger alone: no destroy plan and no worker exist here.
+    case "propose-teardown": {
+      const { platformDb, repos } = await import("@/lib/controlplane/db");
+      return (await repos.operations.create(await platformDb(), { workspaceId, principal: { kind: "user", id: "admin", name: "admin" }, status: "awaiting_approval", approvalRequired: true,
+        proposal: { capability: "infrastructure.destroy", scope: { workspaceId, projectId, environmentId }, input: { environmentId }, summary: "Teardown", details: [], risk: "high" } })).operation.id;
+    }
     case "pass": return (await import("@/lib/bridge/reviewed-pass")).reviewedDeploymentPass();
     case "relay": return (await import("@/lib/controlplane/outbox/temporal")).runIntentRelay({ adoptGraceMs: 0 });
     // Stands in for the execution worker's last write: no worker and no cloud run here.

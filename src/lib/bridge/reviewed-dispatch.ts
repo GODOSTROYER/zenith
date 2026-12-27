@@ -9,6 +9,7 @@
  *
  *   the operation is …                      the reservation becomes …
  *   absent, waiting for an approval         held again, with the reason
+ *   not started, a teardown is under way    held; released once that teardown began, whatever its result
  *   approved, never claimed                 started, once `authorize` agrees; held while something temporary stops it
  *   approved, but the approval lapsed       released
  *   claimed, start acknowledged             dispatched
@@ -30,7 +31,7 @@ import { plannedWorkflowSteps } from "@/lib/bridge/steps";
 import { principalFromAction } from "@/lib/capabilities/action-bridge";
 import { isBrokerError, type BrokerErrorCode } from "@/lib/capabilities/errors";
 import { scrubSecrets } from "@/lib/capabilities/secret-guard";
-import { approvalRoundOf } from "@/lib/controlplane/db/repos/operation-review";
+import { environmentTeardown, type EnvironmentTeardown } from "@/lib/controlplane/db/repos/operations";
 import { digest } from "@/lib/controlplane/digest";
 import type { OperationRecord, OperationStatus, Principal } from "@/lib/controlplane/types";
 import { advanceReviewedDeployment, claimReviewedDeployments, controlReviewedDeployment, readReviewedDeployments, reservationIds,
@@ -63,6 +64,8 @@ export interface ReviewedDispatchDeps {
   startEvidence(workspaceId: string, operationId: string): Promise<{ state: "never_sent" | "unconfirmed" } | { state: "acknowledged"; startedAt?: string }>;
   /** Take the newest fence for this reservation in the platform store. From then on no earlier consumer can claim its operation. */
   takeGuard(row: { workspaceId: string; deploymentId: string }): Promise<{ scope: string; fenceToken: number }>;
+  /** What the ledger says about teardowns of this environment. Throws when it cannot be read, so nothing starts. */
+  teardown(row: { workspaceId: string; environmentId: string }): Promise<EnvironmentTeardown>;
 }
 const defaults: ReviewedDispatchDeps = {
   async findOperation(workspaceId, idempotencyKey) {
@@ -85,6 +88,10 @@ const defaults: ReviewedDispatchDeps = {
     const lease = await repos.leases.acquire(await platformDb(), { scope, holder: scope, workspaceId, ttlMs: LEASE_SECONDS * 1000 });
     if (!lease) throw new Error("The reservation's fence was not granted.");
     return { scope, fenceToken: lease.fenceToken };
+  },
+  async teardown({ workspaceId, environmentId }) {
+    const { platformDb } = await import("@/lib/controlplane/db");
+    return environmentTeardown(await platformDb(), workspaceId, environmentId);
   },
 };
 type G = typeof globalThis & { __zenithReviewedDispatchDeps?: Partial<ReviewedDispatchDeps> };
@@ -142,6 +149,7 @@ const REFUSED = {
   authority_revoked: "The person who confirmed this deployment can no longer deploy in this workspace. Nothing was started; review it again.",
   target_changed: "The environment or its AWS connection changed after the review. Nothing was started; review the change again.",
   approval_lapsed: "The approval recorded on this deployment's platform operation no longer counts. Nothing was started; review the change again.",
+  torn_down: "A teardown of this environment began after the review, so what the review compared with may be gone. Nothing was started; review the change again.",
   hold_expired: "This reservation was not started within its time limit. Nothing was started; review the change again.",
 } as const;
 
@@ -233,16 +241,20 @@ async function bindOperation(row: Row): Promise<{ op: OperationRecord } | { done
 async function dispatchClaimed(row: Row, held: boolean): Promise<ReviewedStep> {
   // First, so that whatever is read below stays true: a consumer whose lease lapsed can no longer claim the operation.
   const guard = await deps().takeGuard(row);
+  const known = async () => { const id = row.operationId ?? await deps().findOperation(row.workspaceId, storedKey(row)); return id ? readOperation(row, id) : null; };
   if (row.startAuthorized && row.operationId) {
     // An earlier process got as far as authorizing the start. Only an operation that
     // is still approved proves it never claimed; everything else is read back.
     const op = await readOperation(row, row.operationId);
     if (!op || op.startedAt || !["approved", "queued"].includes(op.status)) return follow(row, op);
     if (row.expired || held) return row.expired ? abandon(row, "hold_expired", REFUSED.hold_expired, op) : wait(row, "dispatch_held", RETRY.held);
-  } else if (row.expired) {
-    const id = row.operationId ?? await deps().findOperation(row.workspaceId, storedKey(row));
-    return abandon(row, "hold_expired", REFUSED.hold_expired, id ? await readOperation(row, id) : null);
-  } else if (held) return wait(row, "dispatch_held", RETRY.held);
+  } else if (row.expired) return abandon(row, "hold_expired", REFUSED.hold_expired, await known());
+  else if (held) return wait(row, "dispatch_held", RETRY.held);
+
+  // An approved teardown goes first and never waits for a reservation. Once one began, whatever its result, the review no longer holds.
+  const teardown = await deps().teardown(row);
+  if (teardown.lastBegan !== row.lastTeardown && teardown.lastBegan !== teardown.active) return abandon(row, "target_changed", REFUSED.torn_down, await known());
+  if (teardown.active) return wait(row, "teardown_active", RETRY.approval);
 
   const bound = await bindOperation(row);
   if ("done" in bound) return bound.done;
@@ -250,7 +262,8 @@ async function dispatchClaimed(row: Row, held: boolean): Promise<ReviewedStep> {
   if (op.startedAt || !["approved", "queued", "awaiting_approval", "proposed"].includes(op.status)) return follow(row, op);
   // Both gates are people: the platform operation's own approval, and the environment's approval policy.
   if (op.status === "awaiting_approval" || op.status === "proposed" || (row.requiresApproval && !row.approvedBy)) {
-    return approvalRoundOf(op) > 0 ? follow(row, op) : wait(row, "awaiting_approval", RETRY.approval);
+    // Also an operation that was reopened after a restore: it never started, and its new round waits for a person like the first one.
+    return wait(row, "awaiting_approval", RETRY.approval);
   }
 
   let refusal: string | undefined, changed: string | undefined;
@@ -266,7 +279,7 @@ async function dispatchClaimed(row: Row, held: boolean): Promise<ReviewedStep> {
     if (!target.ok) { refusal = "target_changed"; changed = `${target.message} Nothing was started.`; return undefined; }
     return beginReservedWorkflow(ctx, d, {
       reservation: reservationIds(row),
-      guard,
+      guard, lastTeardown: row.lastTeardown,
       authorize: async () => {
         const verdict = await advanceReviewedDeployment(row, { step: "authorize" });
         if (verdict.outcome === "authorized") return undefined;
@@ -278,6 +291,8 @@ async function dispatchClaimed(row: Row, held: boolean): Promise<ReviewedStep> {
     });
   });
   if (refusal === "lost") return "lost";
+  // It was approved after the check above. The next pass reads it and decides.
+  if (refusal === "environment_teardown") return wait(row, "teardown_active", RETRY.soon);
   if (refusal === "awaiting_approval" || refusal && WAITS.has(refusal)) return wait(row, refusal, RETRY.approval);
   if (refusal === "environment_missing") refusal = "target_changed";
   if (refusal === "authority_revoked" || refusal === "target_changed" || refusal === "approval_lapsed") return abandon(row, refusal, changed ?? REFUSED[refusal], op);

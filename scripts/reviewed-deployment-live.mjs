@@ -327,6 +327,50 @@ scenario("review: one unreadable interrupted deployment does not stop the repair
   assert.equal((await db`select status from public.deployments where id='d-editor'`)[0].status, "failed", outcome);
 });
 
+/** The consumer found no teardown; one was approved before its claim. Nothing starts, and the reservation ends once that teardown began. */
+async function teardownWon(id) {
+  const row = await reservation();
+  assert.deepEqual({ state: row.state, why: row.wait_reason, authorized: row.start_authorized_at }, { state: "held", why: "teardown_active", authorized: null });
+  assert.equal((await db`select count(*)::int as n from platform.workflow_start_intents`)[0].n, 0);
+  await db`update platform.operations set status='running', started_at=clock_timestamp(), lease_holder='rehearsal', lease_until=clock_timestamp() + interval '1 hour' where id=${id}`;
+  await lapse(); assert.equal((await step(["pass"])).waiting, 1);
+  await db`update platform.operations set status='succeeded', finished_at=clock_timestamp(), lease_holder=null, lease_until=null where id=${id}`;
+  await lapse(); assert.equal((await step(["pass"])).released, 1);
+  assert.deepEqual({ state: (await reservation()).state, reason: (await reservation()).reason, active: await active() }, { state: "released", reason: "target_changed", active: null });
+  assert.deepEqual((await operations()).map((o) => o.status).sort(), ["cancelled", "succeeded"]);
+}
+scenario("a teardown approved after the start was authorized: the ledger refuses the claim", async () => {
+  await ready();
+  const id = await step(["propose-teardown"]);
+  const resume = await suspended(["pass"], "after:advance_reviewed_deployment:authorize");
+  await db`update platform.operations set status='approved' where id=${id}`;
+  assert.equal((await resume()).waiting, 1);
+  await teardownWon(id);
+});
+scenario("a teardown being approved while the start claims: the claim waits for that transaction and sees it", async () => {
+  await ready();
+  const id = await step(["propose-teardown"]);
+  const approver = postgres(url, { max: 1, onnotice: () => {} });
+  try {
+    let pass;
+    await approver.begin(async (tx) => {
+      await tx`update platform.operations set status='approved' where id=${id}`;
+      pass = step(["pass"]);
+      for (let i = 0; !(await db`select 1 from pg_stat_activity where datname='live' and wait_event_type='Lock' and query like '%infrastructure.destroy%for share%'`).length; i++) { assert(i < 240, "the claim did not wait"); await wait(250); }
+    });
+    assert.equal((await pass).waiting, 1);
+  } finally { await approver.end(); }
+  await teardownWon(id);
+});
+scenario("the claim commits before a teardown is approved: the deployment starts, once", async () => {
+  await ready();
+  await step(["propose-teardown"]);
+  assert.equal((await step(["pass"])).dispatched, 1);
+  const row = await reservation();
+  assert.equal(row.state, "dispatched");
+  assert.equal((await openWorkflows()).length, 1);
+});
+
 const failures = [];
 try {
   pgTool("initdb", ["-D", path.join(root, "data"), "-U", "fixture", "-A", "trust", "--locale=C", "--encoding=UTF8"]);

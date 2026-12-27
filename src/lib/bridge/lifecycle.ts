@@ -82,9 +82,11 @@ export interface StartRecord {
   readonly reservation?: DeploymentReservation;
   /** The consumer's fence in the platform store. The ledger claims the operation only while it is the newest one. */
   readonly guard?: { scope: string; fenceToken: number };
+  /** The latest teardown the review knew of (null: none). The ledger refuses the claim once another one was approved or began. */
+  readonly lastTeardown?: string | null;
   /** The last durable check, after admission and before the claim. A returned reason refuses the start; nothing was claimed. */
   authorize?(): Promise<string | undefined>;
-  /** Why the start was refused before the claim: `size_limits`, or the code of the platform's refusal. */
+  /** Why the start was refused before the claim: `size_limits`, `environment_teardown`, or the code of the platform's refusal. */
   refused?(code: string): void;
   started(d: Deployment): void;
   unconfirmed(d: Deployment, message: string): void;
@@ -164,14 +166,15 @@ async function start(ctx: ActionContext, d: Deployment, record: StartRecord = pr
     const refusal = await record.authorize?.();
     if (refusal) return { ok: false, summary: "Workflow was not started.", error: refusal, data: deploymentData(d, op) };
     // Never return, log or save the compact grant.
-    await broker.beginExecution({ workspaceId: ctx.workspaceId, operationId: d.operationId, holder: `workflow:${d.operationId}`, audience: "worker", leaseMs: 5 * 60_000, ...(record.guard ? { guard: record.guard } : {}) });
+    await broker.beginExecution({ workspaceId: ctx.workspaceId, operationId: d.operationId, holder: `workflow:${d.operationId}`, audience: "worker", leaseMs: 5 * 60_000, ...(record.guard ? { guard: record.guard } : {}),
+      ...(record.lastTeardown !== undefined ? { lastTeardown: record.lastTeardown } : {}) });
     claimed = true;
     startAttempted = true;
     await (record.reservation ? deps.workflows.startDeploy(input, record.reservation) : deps.workflows.startDeploy(input));
     record.started(d);
     return { ok: true, summary: "Deployment workflow started; the worker will project progress here.", data: deploymentData(d) };
   } catch (error) {
-    if (authorityRead && !claimed && (isBrokerError(error) || isBackpressureError(error))) record.refused?.(error.code);
+    if (authorityRead && !claimed && (isBrokerError(error) || isBackpressureError(error))) record.refused?.(isBrokerError(error) && error.details?.reason === "environment_teardown" ? "environment_teardown" : error.code);
     // A failed initial authority read cannot prove that an earlier start was
     // absent. Do not settle the operation or release its product writer here.
     if (authorityRead && !claimed && isBackpressureError(error)) {

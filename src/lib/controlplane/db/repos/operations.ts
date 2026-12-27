@@ -135,6 +135,45 @@ export async function latestAttemptedRevision(sql: Sql, workspaceId: string, env
   return rows[0]?.revision_id ?? null;
 }
 
+/* ------------------------- teardowns of an environment ------------------------- */
+
+/** What the ledger says about the teardowns of one environment. Operation ids, so a caller can compare them without comparing clocks. */
+export interface EnvironmentTeardown {
+  /** One that a person approved, or that runs. It ends by itself: an approval that nobody used expires. */
+  active: string | null;
+  /** The latest one that ever began, however it ended. Whatever was read before it may no longer be there. */
+  lastBegan: string | null;
+  /** One whose result nobody could confirm, with no change confirmed since. */
+  unconfirmed: string | null;
+}
+export async function environmentTeardown(sql: Sql, workspaceId: string, environmentId: string): Promise<EnvironmentTeardown> {
+  const rows = await sql.query<{ active: string | null; last_began: string | null; unconfirmed: string | null }>(
+    `with teardown as (select * from platform.operations where workspace_id = $1 and environment_id = $2 and capability = 'infrastructure.destroy')
+     select (select t.id from teardown t where t.status = 'running' or (t.expires_at > clock_timestamp()
+                and (t.status in ('approved','queued') or (t.status = 'awaiting_approval' and t.started_at is not null))) order by t.seq limit 1) as active,
+            (select t.id from teardown t where t.started_at is not null order by t.started_at desc, t.seq desc limit 1) as last_began,
+            (select t.id from teardown t where t.status = 'uncertain' and not exists (select 1 from platform.operations later
+                where later.workspace_id = $1 and later.environment_id = $2 and later.status = 'succeeded' and later.started_at > t.started_at
+                  and later.capability in ('infrastructure.destroy', 'infrastructure.apply', 'deployment.deploy', 'deployment.rollback')) order by t.seq desc limit 1) as unconfirmed`,
+    [requireText("workspaceId", workspaceId), requireText("environmentId", environmentId)]);
+  return { active: rows[0].active, lastBegan: rows[0].last_began, unconfirmed: rows[0].unconfirmed };
+}
+
+/**
+ * Refuses a claim once a teardown of its environment is approved or began after the one the caller knows of. The teardowns that
+ * could still be approved or claimed are locked first, so whichever of the two commits first is seen by the other.
+ */
+async function assertNoTeardownSince(tx: Sql, workspaceId: string, id: string, last: string | null): Promise<void> {
+  const target = await tx.query<{ environment_id: string | null }>("select environment_id from platform.operations where workspace_id = $1 and id = $2", [workspaceId, id]);
+  const environmentId = target[0]?.environment_id;
+  if (!environmentId) throw new ControlStoreError("invalid_state", "This operation names no environment whose teardowns could be checked.", { id });
+  await tx.query(`select id from platform.operations where workspace_id = $1 and environment_id = $2 and capability = 'infrastructure.destroy'
+    and status in ('awaiting_approval','approved','queued') order by seq for share`, [workspaceId, environmentId]);
+  const found = await environmentTeardown(tx, workspaceId, environmentId);
+  if (found.active || found.lastBegan !== last)
+    throw new ControlStoreError("conflict", "A teardown of this environment was approved or began after this change was reviewed.", { id, reason: "environment_teardown" });
+}
+
 /* ------------------------------ state machine ------------------------------ */
 
 /**
@@ -457,6 +496,8 @@ export interface ClaimInput {
   lease?: { scope: string; fenceToken: number };
   /** a second lease that decides who may claim, asserted live in the same transaction and not recorded on the operation */
   guard?: { scope: string; fenceToken: number };
+  /** the latest teardown of this environment that the caller knows of (null: none). Any other one, begun or approved, refuses the claim in the same transaction */
+  lastTeardown?: string | null;
   /** when given, the approval(s) must have been granted under exactly this policy bundle */
   expectedPolicyVersion?: string;
 }
@@ -480,10 +521,13 @@ export async function claimForExecution(sql: Sql, input: ClaimInput): Promise<Op
   const leaseMs = boundedMs("leaseMs", input.leaseMs ?? 60_000, 1000, 24 * 60 * 60 * 1000);
   const lease = input.lease ? { scope: input.lease.scope, fenceToken: input.lease.fenceToken } : undefined;
   const guard = input.guard ? { scope: input.guard.scope, fenceToken: input.guard.fenceToken } : undefined;
+  const lastTeardown = input.lastTeardown;
   const expectedPolicyVersion = input.expectedPolicyVersion;
 
   return sql.tx(async (tx) => {
     if (guard) await assertFence(tx, guard.scope, guard.fenceToken);
+    // Before this operation's own row, so that a teardown being claimed at the same time never waits for this claim while this one waits for it.
+    if (lastTeardown !== undefined) await assertNoTeardownSince(tx, workspaceId, id, lastTeardown);
     // Live fence first: all fenced writers retain the same lock order. A stale fence takes failure priority.
     if (lease) await assertFence(tx, lease.scope, lease.fenceToken);
     const locked = await tx.query<OperationRow & { is_expired: boolean; is_stale: boolean }>(

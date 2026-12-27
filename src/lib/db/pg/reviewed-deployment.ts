@@ -45,6 +45,8 @@ const HoldRequest = z.strictObject({
   witness: Witness.nullable(),
   /** The exact cloud target of this review (`reviewAwsRelease`), stored unchanged and compared again before the start. */
   reviewedTarget: z.record(z.string(), z.union([z.string().max(200), z.number()])).optional(),
+  /** The latest teardown that ever began there, from the platform ledger; null for none. Compared again before the start. */
+  lastTeardown: Id.nullable().optional(),
   kind: z.enum(["deploy", "rollback"]).optional(),
   /** Rollback only: the existing revision to return to. */
   revisionId: Id.optional(),
@@ -113,7 +115,7 @@ function witnessed(
 
 /** Advisory cost of the reviewed plan. Stored, so every retry proposes the same operation. */
 export interface ReservationCost { deltaUsd: number; projectedMonthlyUsd?: number }
-export interface ReservationText { changeSummary?: string; message?: string; reviewedTarget?: Readonly<AwsBetaTarget> }
+export interface ReservationText { changeSummary?: string; message?: string; reviewedTarget?: Readonly<AwsBetaTarget>; lastTeardown?: string | null }
 
 async function reserve(
   ctx: ActionContext, reviewedToken: string, cost: ReservationCost, text: ReservationText,
@@ -135,6 +137,7 @@ async function reserve(
     ...(rollbackTo ? { kind: "rollback" as const, revisionId: rollbackTo } : {}),
     ...(text.changeSummary ? { changeSummary: text.changeSummary.slice(0, 300) } : {}),
     ...(text.message ? { message: text.message.slice(0, 500) } : {}),
+    ...(text.lastTeardown !== undefined ? { lastTeardown: text.lastTeardown } : {}),
     ...(text.reviewedTarget ? { reviewedTarget: { ...text.reviewedTarget } } : {}),
   }, async request => (await call(HOLD_REVIEWED_DEPLOYMENT_RPC, request)) ?? { outcome: "unavailable" });
 }
@@ -171,7 +174,7 @@ const View = z.object({
   fence: z.number().int().nonnegative(), attempts: z.number().int().nonnegative(), requestedBy: Id, connectionId: Id, operationId: Id.nullable(),
   requiresApproval: z.boolean(), approvedBy: Id.nullable(), requiresBuild: z.boolean(),
   costDeltaUsd: z.number(), projectedMonthlyUsd: z.number().nullable(), startAuthorized: z.boolean(),
-  waitReason: z.string().nullable(), reviewedTarget: z.record(z.string(), z.unknown()).nullable(), outcome: z.enum(["succeeded", "failed", "cancelled"]).nullable(), reason: z.string().nullable(), endedBy: z.string().nullable(),
+  waitReason: z.string().nullable(), reviewedTarget: z.record(z.string(), z.unknown()).nullable(), lastTeardown: Id.nullable(), outcome: z.enum(["succeeded", "failed", "cancelled"]).nullable(), reason: z.string().nullable(), endedBy: z.string().nullable(),
   operationClosed: z.boolean(), resourcesCleared: z.enum(["not_started", "teardown"]).nullable(), deploymentStatus: z.string().nullable(), createdAt: z.string(), endedAt: z.string().nullable(),
 });
 export type ReviewedReservation = z.infer<typeof View>;

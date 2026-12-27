@@ -254,3 +254,39 @@ describe("the operator's look at Temporal", () => {
     expect((await environment()).active_deployment_id).toBe(row.deploymentId);
   });
 });
+
+describe("a deployment whose start was lost by a restore of the platform ledger", () => {
+  /** The backup holds the operation as approved; it was claimed, sent and acknowledged after that. The operator then abandons it. */
+  async function restored() {
+    await click();
+    const row = await only();
+    expect(row).toMatchObject({ state: "dispatched" });
+    await h.db!.query("update platform.operations set status='approved', started_at=null, lease_holder=null, lease_until=null, lease_scope=null, fence_token=null where id=$1", [row.operationId]);
+    await h.db!.query("insert into platform.recovery_items (id, workspace_id, epoch, kind, ref, environment_id, prior_state, allowed) values ($1,$2,0,'operation',$3,$4,'approved','{resume,abandon}')",
+      [`ri_${row.operationId!.replace(/[^a-f0-9]/g, "").padEnd(40, "0").slice(0, 40)}`, ws, row.operationId, environmentId]);
+    expect(await h.store.cancelOperation({ workspaceId: ws, id: row.operationId!, reason: "Abandoned after a restore.", actor: { kind: "user", id: "operator", name: "operator" } })).toBeTruthy();
+    evidence = "never_sent"; // the restored ledger has no trace of the attempt either
+    await lapse(); await runReviewedDispatch();
+    return only();
+  }
+  it("keeps its place: the ledger cannot prove that nothing started", async () => {
+    expect((await restored()).resourcesCleared).toBeNull();
+  });
+  it("does not leave the environment free to delete, and can still be torn down", async () => {
+    await rows("insert into public.environments (id, workspace_id, project_id, class, connection_id, data) select 'other', workspace_id, project_id, class, connection_id, data || '{\"name\":\"Other\"}' from public.environments where id=$1", [environmentId]);
+    const row = await restored();
+    const { nothingRanSinceTeardown } = await import("@/lib/bridge/deployment-places");
+    expect.soft(await nothingRanSinceTeardown(h.db!, { workspaceId: ws, environmentId })).toBe(false);
+    expect.soft(await repos.operations.latestAttemptedRevision(h.db!, ws, environmentId)).toBe(row.revisionId);
+    expect.soft(await act("env.delete", { environmentId }, "admin")).toMatchObject({ ok: false });
+  });
+});
+
+describe("an approved teardown that was interrupted before its workflow was sent", () => {
+  it("changed nothing, so it does not stop the environment's next deployment for good", async () => {
+    const id = await ledger("infrastructure.destroy", { status: "uncertain", started: -30, finished: -20 });
+    await h.db!.query("insert into platform.workflow_start_intents (workspace_id, operation_id, binding, binding_digest) values ($1,$2,$3::text::jsonb,$4)",
+      [ws, id, JSON.stringify({ format: "zenith.workflow-start.v1", arguments: { workspaceId: ws, operationId: id }, workflowId: `op-${id}` }), "b".repeat(64)]);
+    expect(await click()).toMatchObject({ ok: true });
+  });
+});

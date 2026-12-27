@@ -8,7 +8,7 @@
  * Every secret and provider id is generated at run time. Stripe is never contacted.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PlatformDbHandle } from "@/lib/controlplane/db";
+import { repos, type PlatformDbHandle } from "@/lib/controlplane/db";
 import { BackpressureError } from "@/lib/ops/errors";
 import { assertDispatchAdmitted } from "@/lib/ops/admission";
 import { opsLimitsFromEnv } from "@/lib/ops/config";
@@ -16,7 +16,7 @@ import { buildRuntime, setOpsRuntimeForTests } from "@/lib/ops/runtime";
 import { assertBillingAdmitted, invalidateBillingState } from "@/lib/billing/admission";
 import { buildTenantExport } from "@/lib/billing/export";
 import { generateInvoice } from "@/lib/billing/invoice";
-import { collectUsage } from "@/lib/billing/metering";
+import { activePeriods, collectUsage } from "@/lib/billing/metering";
 import { periodOf } from "@/lib/billing/period";
 import { billingView, runBillingTick } from "@/lib/billing/service";
 import { reconcileStanding, reinstateWorkspace, runDunning, suspendWorkspace } from "@/lib/billing/standing";
@@ -99,6 +99,28 @@ describe.each(LANES)("separable metering and billing [$name]", (lane) => {
       expect(second).toMatchObject({ written: 0, unchanged: first.written });
       const after = await db().query<{ n: string }>("select count(*) as n from platform.billing_usage_events where workspace_id = $1", [ws]);
       expect(after[0].n).toBe(before[0].n);
+    });
+
+    it("keeps the hours a resource ran before its teardown when it is deployed again", async () => {
+      const ws = newWorkspace(), environmentId = `env_${ws}`, now = () => new Date(Date.now() + 1000);
+      const node = { address: "object_store/assets", kind: "object_store", provider: "aws", region: "us-east-1", nativeType: "aws:s3_bucket", ownership: "managed", spec: {}, origin: [], dependsOn: [], specDigest: "a".repeat(64), labels: {} } as const;
+      const desire = () => repos.resources.upsertDesired(db(), { workspaceId: ws, environmentId, node: { ...node, origin: [], dependsOn: [] } });
+      const hours = async () => {
+        let sum = 0;
+        for (const period of activePeriods(now())) {
+          await collectUsage(db(), ws, period, now());
+          sum += (await aggregateUsage(db(), ws, period)).find((t) => t.meter === "managed_resource_hours")?.quantity ?? 0;
+        }
+        return sum;
+      };
+      const { id } = await desire();
+      await repos.resources.setStatus(db(), ws, id, "active");
+      await db().query("update platform.resources set created_at = clock_timestamp() - interval '48 hours' where id = $1", [id]);
+      await repos.resources.setStatus(db(), ws, id, "deleted");
+      expect(await hours()).toBeCloseTo(48, 1);
+      await desire();
+      await repos.resources.setStatus(db(), ws, id, "active");
+      expect(await hours()).toBeCloseTo(48, 1);
     });
 
     it("keeps the period in progress current as time passes", async () => {

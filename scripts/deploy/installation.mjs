@@ -12,7 +12,7 @@ import { DATABASE_CA_PATH, TEMPORAL_CLIENT_FILES, TEMPORAL_TLS_PATHS, assertCred
 export { assertPrivate, privateLocation, writeJson };
 
 /** @typedef {import('./credentials.mjs').GithubAppInput} GithubAppInput */
-/** @typedef {{mode:'production'|'disposable', apiPort:number, images:{api:string,worker:string,migration:string}, environment:Record<string,string>, githubApp?:GithubAppInput, temporalNetwork?:string, databaseCaFile?:string}} InstallationInput */
+/** @typedef {{mode:'production'|'disposable', apiPort:number, images:{api:string,worker:string,migration:string}, environment:Record<string,string>, githubApp?:GithubAppInput, temporalNetwork?:string, databaseCaFile?:string, temporalClientDirectory?:string}} InstallationInput */
 /** @typedef {InstallationInput & {schemaVersion:2,installationId:string,projectName:string,workerId?:string,source:{head:string,contentSha256:string,dirty:boolean}}} PreparedInstallation */
 const compose = path.join(root, 'deploy/self-hosted/compose.yml');
 const overlay = path.join(root, 'deploy/self-hosted/compose.disposable.yml');
@@ -153,11 +153,13 @@ function assertPrivateBetaInput(mode, env) {
 }
 
 const temporalCredentials = Object.freeze(['ZENITH_TEMPORAL_API_KEY', ...Object.keys(TEMPORAL_TLS_PATHS), 'ZENITH_TEMPORAL_TLS_SERVER_NAME']);
-/** Exactly one of an API key over TLS, or a CA with a client certificate and key.
- * @param {Record<string,string>} env @param {boolean} prepared */
-function assertTemporalAuthentication(env, prepared) {
+/** Exactly one of an API key over TLS, a CA with a client certificate and key, or per-service client directories.
+ * @param {Record<string,string>} env @param {boolean} prepared @param {boolean} perService */
+function assertTemporalAuthentication(env, prepared, perService) {
   const tls = Object.entries(TEMPORAL_TLS_PATHS), supplied = tls.some(([field]) => env[field] !== undefined);
-  if (!supplied) {
+  if (perService && (prepared ? !supplied : supplied || env.ZENITH_TEMPORAL_API_KEY !== undefined)) refuse('temporal-authentication');
+  if (perService && !prepared) { /* the directories are checked when they are read */ }
+  else if (!supplied) {
     if (text(env.ZENITH_TEMPORAL_API_KEY, 'ZENITH_TEMPORAL_API_KEY').length < 20) refuse('ZENITH_TEMPORAL_API_KEY');
   } else {
     if (env.ZENITH_TEMPORAL_API_KEY !== undefined) refuse('temporal-authentication');
@@ -173,7 +175,7 @@ function assertTemporalAuthentication(env, prepared) {
 export function validateInput(input, prepared = false) {
   if (prepared) assertPreparedVersion(input);
   if (!input || typeof input !== 'object' || Array.isArray(input) || !['production', 'disposable'].includes(input.mode)) refuse('mode');
-  const allowed = new Set(['mode', 'apiPort', 'images', 'environment', 'githubApp', 'temporalNetwork', 'databaseCaFile', ...(prepared ? ['schemaVersion', 'installationId', 'projectName', 'source', 'workerId'] : [])]);
+  const allowed = new Set(['mode', 'apiPort', 'images', 'environment', 'githubApp', 'temporalNetwork', 'databaseCaFile', 'temporalClientDirectory', ...(prepared ? ['schemaVersion', 'installationId', 'projectName', 'source', 'workerId'] : [])]);
   if (Object.keys(input).some(key => !allowed.has(key))) refuse('unknown-installation-field');
   if (!Number.isInteger(input.apiPort) || input.apiPort < 1024 || input.apiPort > 65535) refuse('apiPort');
   if (!input.images || typeof input.images !== 'object' || Array.isArray(input.images)) refuse('images');
@@ -190,9 +192,10 @@ export function validateInput(input, prepared = false) {
   }
   assertPrivateBetaInput(input.mode, env);
   for (const [field, values] of Object.entries(switches)) if (env[field] !== undefined && !values.includes(env[field])) refuse(field);
-  if (input.mode !== 'production' && (input.githubApp !== undefined || input.temporalNetwork !== undefined || input.databaseCaFile !== undefined)) refuse('production-only-field');
+  if (input.mode !== 'production' && (input.githubApp !== undefined || input.temporalNetwork !== undefined || input.databaseCaFile !== undefined || input.temporalClientDirectory !== undefined)) refuse('production-only-field');
   if (input.databaseCaFile !== undefined && (prepared ? input.databaseCaFile !== DATABASE_CA_PATH : typeof input.databaseCaFile !== 'string' || !path.isAbsolute(input.databaseCaFile))) refuse('databaseCaFile');
   validateGithubApp(input.githubApp, prepared);
+  if (input.temporalClientDirectory !== undefined && (typeof input.temporalClientDirectory !== 'string' || !path.isAbsolute(input.temporalClientDirectory) || privateLocation(input.temporalClientDirectory) !== input.temporalClientDirectory)) refuse('temporalClientDirectory');
   if (input.temporalNetwork !== undefined && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(input.temporalNetwork)) refuse('temporalNetwork');
   if (env.ZENITH_PLUGIN_TRUSTED_PUBLISHERS !== undefined) trustedPublishers(env.ZENITH_PLUGIN_TRUSTED_PUBLISHERS);
   const site = webUrl(env.NEXT_PUBLIC_SITE_URL, 'NEXT_PUBLIC_SITE_URL', input.mode === 'production');
@@ -226,7 +229,7 @@ export function validateInput(input, prepared = false) {
     if (!address.port || address.pathname !== '/' || address.username || address.password || address.search || address.hash) refuse('ZENITH_TEMPORAL_ADDRESS');
     if (input.mode === 'production') {
       if (loopback(address.hostname) || env.ZENITH_TEMPORAL_TLS !== 'true') refuse('ZENITH_TEMPORAL_TLS');
-      assertTemporalAuthentication(env, prepared);
+      assertTemporalAuthentication(env, prepared, input.temporalClientDirectory !== undefined);
     } else if (address.host !== 'temporal:7233' || env.ZENITH_TEMPORAL_TLS !== 'true'
       || temporalCredentials.some(key => env[key])) refuse('disposable-engine-binding');
   } else if (['ZENITH_TEMPORAL_ADDRESS', 'ZENITH_TEMPORAL_NAMESPACE', 'ZENITH_TEMPORAL_TLS', ...temporalCredentials].some(key => env[key])) {
@@ -268,7 +271,7 @@ function localMigrationUrl(product) {
 export function installationEnvironment(input) {
   validateInput(input);
   const environment = { ...input.environment, ZENITH_PLATFORM_DB_URL: input.environment.SUPABASE_DB_URL };
-  if (usesClientCertificate(input)) Object.assign(environment, TEMPORAL_TLS_PATHS);
+  if (usesClientCertificate(input) || input.temporalClientDirectory) Object.assign(environment, TEMPORAL_TLS_PATHS);
   if (input.mode === 'disposable') Object.assign(environment, {
     ZENITH_PLATFORM_MIGRATION_URL: localMigrationUrl(new URL(environment.SUPABASE_DB_URL)),
     ZENITH_TEMPORAL_ADDRESS: 'temporal:7233', ZENITH_TEMPORAL_NAMESPACE: 'zenith-disposable', ZENITH_TEMPORAL_TLS: 'true',
@@ -582,7 +585,7 @@ export function composeArgs(config, directory) {
 
 export const PRIVATE_BINDS_FILE = 'private-binds.compose.json';
 /** @param {PreparedInstallation} config */
-const hasBinds = config => Boolean(Object.keys(credentialDirectories(config)).length || config.temporalNetwork);
+const hasBinds = config => Boolean(Object.keys(credentialDirectories(config)).length || config.temporalNetwork || config.temporalClientDirectory);
 /** Production credential mounts and the optional existing Temporal network, as a Compose override.
  * @param {PreparedInstallation} config @param {string} dir */
 function privateBinds(config, dir) {

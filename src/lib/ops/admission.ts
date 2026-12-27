@@ -19,7 +19,8 @@
  *    and its workflow started (bridge deploy/destroy, MCP execute, portability
  *    start). Refusing here changes nothing: the operation stays approved and
  *    the caller retries. It applies maintenance (pause), the workspace's
- *    dispatch token bucket and its active-operation quota.
+ *    dispatch token bucket and its active-operation quota. A pause (not
+ *    read-only maintenance) still starts teardown and rollback.
  *
  * Admission is protection, never a dependency: when the control store cannot
  * be read, quotas fall back to the last known value or the defaults, and the
@@ -27,11 +28,13 @@
  * absolute refusals are the ones an operator asked for.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { Sql } from "@/lib/controlplane/types";
 import { log } from "@/lib/log";
 import { BackpressureError, isBackpressureError } from "./errors";
-import { assertApiWritable, assertDispatchAllowed, isControlLane } from "./maintenance";
+import { startsWhilePaused } from "@/lib/env-lifetime/pause";
+import { assertApiWritable, assertDispatchAllowed, isControlLane, type MaintenanceState } from "./maintenance";
 import { apiSpecFor, currentMaintenance, opsRuntime, platformConfigured } from "./runtime";
-import { activeOperationCount, type TenantQuota } from "./store";
+import { activeOperationCount, operationCapability, type TenantQuota } from "./store";
 import { noteAdmission, noteRefusal, opsMetrics, routeClassOf, statusClassOf } from "./telemetry/catalog";
 import { tenantLabeler } from "./telemetry/metrics";
 import { formatTraceparent, tracer, type Span } from "./telemetry/tracing";
@@ -165,6 +168,22 @@ function admissionUnavailable(input: DispatchAdmissionInput, cause: unknown): Ba
 }
 
 /**
+ * True when this start is allowed during the current pause. A rollback is recognised from the stored operation, because its
+ * callers start it as a deploy. An operation that cannot be read is treated as new work, so it stays paused.
+ */
+async function allowedDuringPause(state: MaintenanceState, input: DispatchAdmissionInput, store: () => Promise<Sql>): Promise<boolean> {
+  if (startsWhilePaused(state.mode, input.kind)) return true;
+  if (state.mode !== "dispatch_paused" || !input.operationId || !platformConfigured()) return false;
+  try {
+    const capability = await operationCapability(await store(), input.workspaceId, input.operationId);
+    return startsWhilePaused(state.mode, capability === "deployment.rollback" ? "rollback" : capability === "infrastructure.destroy" ? "destroy" : input.kind);
+  } catch (error) {
+    log.warn("paused dispatch: the operation could not be read", { scope: "ops", workspaceId: input.workspaceId, cause: error instanceof Error ? error.name : "unknown" });
+    return false;
+  }
+}
+
+/**
  * Admit (or refuse) the START of new work. Throws only BackpressureError. Fails closed: when the
  * platform store is configured and the tenant quota or active-operation count cannot be read, the
  * dispatch is refused with `admission_unavailable` and nothing is claimed. Unconfigured installs keep
@@ -178,7 +197,8 @@ export async function assertDispatchAdmitted(input: DispatchAdmissionInput): Pro
     attributes: { "zenith.tenant.id": input.workspaceId, "zenith.operation.id": input.operationId, "zenith.operation.class": "dispatch", "zenith.dispatch.kind": input.kind },
   });
   try {
-    assertDispatchAllowed(await currentMaintenance(rt), input.workspaceId);
+    const maintenance = await currentMaintenance(rt);
+    if (!(await allowedDuringPause(maintenance, input, rt.store))) assertDispatchAllowed(maintenance, input.workspaceId);
     const configured = platformConfigured();
     let quota: TenantQuota | null = null;
     try { quota = await rt.quotas.get(input.workspaceId, { failClosed: configured }); } catch (error) { throw admissionUnavailable(input, error); }

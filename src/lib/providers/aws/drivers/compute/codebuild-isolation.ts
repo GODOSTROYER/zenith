@@ -2,23 +2,38 @@
  * Egress and metadata guard for CodeBuild source builds (PROD-LIFE-09).
  *
  * CodeBuild runs the build in a privileged container with its own Docker
- * daemon. Hostile Dockerfile `RUN` steps execute in child containers whose
- * traffic is FORWARDED by that container's kernel; the buildspec's own
- * commands, the daemon's image pulls and `docker push` leave through OUTPUT
- * and are unaffected. The guard therefore installs a first-position FORWARD
- * chain, before the Dockerfile runs, that
+ * daemon. Code from the repository runs ONLY in child containers of that
+ * daemon: Dockerfile `RUN` steps, and the npm steps of a static site. Their
+ * traffic is FORWARDED by the privileged container's kernel. The buildspec's
+ * own commands and the daemon (image pulls, `ADD <url>`, `docker push`) leave
+ * through OUTPUT. The guard is installed before any repository code runs:
  *
- *   - rejects the EC2 instance metadata address (169.254.169.254) and the
- *     container credentials endpoint (169.254.170.2);
- *   - allows replies, DNS, and TCP 443 only to the IP addresses the allowlisted
- *     host names resolve to at build start;
- *   - rejects everything else;
+ *   FORWARD (repository code)
+ *     rejects metadata (169.254.169.254) and the container credentials
+ *     endpoint (169.254.170.2), then every private, shared and link-local
+ *     range, so a host name that resolves to one is refused too; allows TCP 443
+ *     to the addresses the allowlisted names resolved to at build start;
+ *     rejects everything else, DNS included.
+ *   INPUT (repository code → the privileged container itself)
+ *     rejects everything arriving from the Docker bridge.
+ *   OUTPUT (the daemon and Zenith's own commands)
+ *     rejects metadata and the same private ranges; allows the configured
+ *     resolvers and the credentials endpoint the AWS CLI needs.
  *
- * and then ABORTS the build if the chain is not the first FORWARD rule. The
- * allowlist is IP based and resolved once per build, so a host served from a
- * shared CDN admits its neighbours; DNS itself is open (a covert channel).
- * Those limits are written into the profile's `mechanism` text and the
- * limitations list, not hidden.
+ * and then ABORTS the build if a chain is not the first rule of its hook.
+ *
+ * DNS, deliberately: repository code gets NO resolver. The allowlisted names
+ * are resolved once and pinned into each child container with `--add-host`
+ * (`$ZENITH_PINS`), so the build also cannot be handed an address the guard
+ * never admitted, and a name lookup cannot carry data out.
+ *
+ * What stays open, and is written into the profile's `mechanism` text:
+ *   - the allowlist is by address, so a host on a shared CDN admits the other
+ *     sites on that address, and an allowlisted registry can itself be written to;
+ *   - the daemon may pull `FROM` and `ADD` sources from any PUBLIC address;
+ *   - the daemon can reach the credentials endpoint, which answers only to a
+ *     per-build path that child containers are never given;
+ *   - only TCP 443 is allowed, so package mirrors on plain HTTP fail.
  *
  * The buildspec is the evidence: `hostsFromBuildspec` recovers the allowlist
  * from an executed buildspec so the build adapter can prove the executed text
@@ -62,28 +77,51 @@ export function egressHosts(extra: readonly string[] | undefined): string[] {
 const quote = (s: string): string => `'${s.replace(/'/g, "''")}'`;
 const MARK = "ZENITH_EGRESS_HOSTS=";
 
+const METADATA = ["169.254.169.254", "169.254.170.2"] as const;
+
+/** Never a legitimate destination of a build: RFC 1918, carrier-grade NAT, link-local, "this network" and multicast/reserved. */
+export const BUILD_DENIED_RANGES: readonly string[] = ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/3"];
+
+/** The shell variable holding `--add-host name:address` for every admitted address. */
+export const PINNED_HOSTS = "$ZENITH_PINS";
+
+const firstRule = (hook: string, rule: string): string => `test "$(iptables -S ${hook} | sed -n 2p)" = "-A ${hook} ${rule}"`;
+
 /** buildspec `commands:` entries (already YAML-quoted, two-space indented under pre_build). */
 export function egressGuardCommands(hosts: readonly string[]): string[] {
   for (const h of hosts) if (!HOST.test(h)) throw new Error("egress host is not a plain DNS name.");
   const cmds = [
     `${MARK}"${hosts.join(" ")}"`,
+    'ZENITH_PINS=""',
+    // repository code: forwarded by this container's kernel
     "iptables -N ZENITH_EGRESS",
-    "iptables -A ZENITH_EGRESS -d 169.254.169.254 -j REJECT",
-    "iptables -A ZENITH_EGRESS -d 169.254.170.2 -j REJECT",
+    ...METADATA.map((ip) => `iptables -A ZENITH_EGRESS -d ${ip} -j REJECT`),
     "iptables -A ZENITH_EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
-    "iptables -A ZENITH_EGRESS -p udp --dport 53 -j ACCEPT",
-    "iptables -A ZENITH_EGRESS -p tcp --dport 53 -j ACCEPT",
-    `for h in $ZENITH_EGRESS_HOSTS; do for ip in $(getent ahostsv4 "$h" | awk '{print $1}' | sort -u); do iptables -A ZENITH_EGRESS -d "$ip" -p tcp --dport 443 -j ACCEPT; done; done`,
+    ...BUILD_DENIED_RANGES.map((range) => `iptables -A ZENITH_EGRESS -d ${range} -j REJECT`),
+    `for h in $ZENITH_EGRESS_HOSTS; do for ip in $(getent ahostsv4 "$h" | awk '{print $1}' | sort -u); do iptables -A ZENITH_EGRESS -d "$ip" -p tcp --dport 443 -j ACCEPT; ZENITH_PINS="$ZENITH_PINS --add-host $h:$ip"; done; done`,
     "iptables -A ZENITH_EGRESS -j REJECT",
     "iptables -I FORWARD 1 -j ZENITH_EGRESS",
-    `test "$(iptables -S FORWARD | sed -n 2p)" = "-A FORWARD -j ZENITH_EGRESS"`,
+    "iptables -I INPUT 1 -i docker0 -j REJECT",
+    // Docker's default bridge has no IPv6; if forwarding was switched on, close it as a whole
+    `test "$(cat /proc/sys/net/ipv6/conf/all/forwarding 2>/dev/null || echo 0)" = 0 || ip6tables -I FORWARD 1 -j REJECT`,
+    // the daemon and Zenith's own commands
+    "iptables -N ZENITH_HOST",
+    "iptables -A ZENITH_HOST -o lo -j RETURN",
+    "iptables -A ZENITH_HOST -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN",
+    `for ns in $(awk '/^nameserver/ {print $2}' /etc/resolv.conf | grep -v :); do iptables -A ZENITH_HOST -d "$ns" -p udp --dport 53 -j RETURN; iptables -A ZENITH_HOST -d "$ns" -p tcp --dport 53 -j RETURN; done`,
+    `iptables -A ZENITH_HOST -d ${METADATA[1]} -p tcp --dport 80 -j RETURN`,
+    ...BUILD_DENIED_RANGES.map((range) => `iptables -A ZENITH_HOST -d ${range} -j REJECT`),
+    "iptables -I OUTPUT 1 -j ZENITH_HOST",
+    firstRule("FORWARD", "-j ZENITH_EGRESS"),
+    firstRule("OUTPUT", "-j ZENITH_HOST"),
+    firstRule("INPUT", "-i docker0 -j REJECT --reject-with icmp-port-unreachable"),
   ];
   return cmds.map((c) => `      - ${quote(c)}`);
 }
 
 /** The build context directory an executed Docker buildspec builds from ("." when it builds the root). */
 export function contextDirFromBuildspec(buildspec: string | undefined): string {
-  const m = typeof buildspec === "string" ? /docker build -f "[$]ZENITH_DOCKERFILE" -t "[$]ZENITH_REPO_URL:src-[$]ZENITH_SOURCE_DIGEST" (?:'([A-Za-z0-9._/-]{1,200})'|[.])\s*$/m.exec(buildspec) : null;
+  const m = typeof buildspec === "string" ? /docker build -f "[$]ZENITH_DOCKERFILE" -t "[$]ZENITH_REPO_URL:src-[$]ZENITH_SOURCE_DIGEST" [$]ZENITH_PINS (?:'([A-Za-z0-9._/-]{1,200})'|[.])\s*$/m.exec(buildspec) : null;
   return m?.[1] ?? ".";
 }
 

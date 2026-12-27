@@ -8,8 +8,9 @@
  * Region, Secrets (per environment by construction), Database (each
  * environment provisions its own, nothing copies data), the plan and apply.
  * Per-node prices use the same server-side pricing model as a deploy plan.
- * New staging environments stay persistent. Service/capacity overlays are
- * unavailable; only existing isolated Sandbox previews may opt into a review.
+ * AWS environments in the private beta get an expiry, chosen here up to the
+ * default; every other environment stays persistent. Service/capacity overlays
+ * are unavailable.
  */
 import { useEffect, useMemo, useState } from "react";
 import { GitBranch, Plus } from "lucide-react";
@@ -33,6 +34,7 @@ import { roleShortfall } from "@/lib/domain/roles";
 import { serviceKind } from "@/lib/view/service-kind";
 import { money } from "@/lib/view/cost";
 import { isAwsBetaTarget } from "@/lib/beta/profile";
+import { BETA_LIFETIME_HOURS, lifetimeApplies, lifetimeLength } from "@/lib/env-lifetime/lifetime";
 import {
   buildCreateInput,
   checkEnvName,
@@ -45,6 +47,7 @@ import {
 
 const TITLE = "Create environment";
 const SUBTITLE = "Production data and secrets stay separate.";
+const LIFETIME_CHOICES = [24, 72, BETA_LIFETIME_HOURS];
 const EMPTY_PLACEMENT = { connectionId: "", region: "" };
 
 /** Why a connection cannot be deployed through — the settings form's rule (settings/shared.ts). */
@@ -135,7 +138,9 @@ function Loaded({
   };
 
   const nameCheck = checkEnvName(name, taken);
-  const input = buildCreateInput(start, { name, ...placement }, source);
+  const [lifetimeHours, setLifetimeHours] = useState(BETA_LIFETIME_HOURS);
+  const expires = lifetimeApplies({}, connections.find(({ c }) => c.id === placement.connectionId)?.c.provider, awsOnly);
+  const input = { ...buildCreateInput(start, { name, ...placement }, source), ...(expires ? { lifetimeHours } : {}) };
 
   // Role (D5): the registry's answer for env.create, editor by default.
   const required = requiredRoleOf(shell?.catalog ?? [], "env.create", "editor");
@@ -356,7 +361,20 @@ function Loaded({
             <KeyValueRow label="Database" value={awsOnly ? "Not provisioned on create" : "New empty database"} />
             <KeyValueRow label="Variables" value="Same as the project" />
             <KeyValueRow label="Secrets" value="Set separately" />
-            <KeyValueRow label="Lifetime" value="Persistent" />
+            <KeyValueRow
+              label="Lifetime"
+              value={expires ? (
+                <Select
+                  aria-label="Lifetime"
+                  aria-describedby="env-create-lifetime-help"
+                  className="w-[200px] max-w-full"
+                  value={String(lifetimeHours)}
+                  disabled={readOnly}
+                  onChange={(e) => setLifetimeHours(Number(e.target.value))}
+                  options={LIFETIME_CHOICES.map((hours) => ({ value: String(hours), label: `Expires in ${lifetimeLength(hours)}` }))}
+                />
+              ) : "Persistent"}
+            />
           </KeyValueList>
           {awsOnly && (
             <p id="env-create-beta-hosting" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] leading-5 text-ink-mute">
@@ -369,8 +387,13 @@ function Loaded({
           )}
           <p className="-mt-2 text-[12.5px] leading-5 text-ink-mute">
             {awsOnly ? "Creating an environment does not deploy or copy data." : "Nothing copies data: each environment provisions its own databases."}{" "}
-            Variables come from the project&apos;s shared configuration; secrets are set per environment. New staging environments stay persistent.
+            Variables come from the project&apos;s shared configuration; secrets are set per environment.
           </p>
+          {expires && (
+            <p id="env-create-lifetime-help" className="-mt-2 text-[12.5px] leading-5 text-ink-mute">
+              When it expires, new deploys stop and an admin is asked to review teardown. Nothing is deleted automatically, so AWS keeps charging until someone tears it down. An admin can extend it.
+            </p>
+          )}
         </div>
       </PanelBody>
 

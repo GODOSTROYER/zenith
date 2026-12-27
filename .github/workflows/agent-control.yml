@@ -45,7 +45,7 @@ jobs:
       - name: Typecheck
         # The complete current source graph exceeds Node's default heap.
         env:
-          NODE_OPTIONS: --max-old-space-size=5120
+          NODE_OPTIONS: --max-old-space-size=8192
         run: npm run typecheck
       - run: node scripts/test-agent-reader.mjs
       # `tests/agent-control` is a path filter, not a file: it matches the

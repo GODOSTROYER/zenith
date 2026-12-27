@@ -95,9 +95,13 @@ function credential(raw: unknown): string {
   return raw;
 }
 
+export type GithubInstallationAccess =
+  | { state: "active"; repositoryIds: ReadonlySet<number>; /** false: the list was cut short, so an absent repository proves nothing */ complete: boolean }
+  | { state: "suspended" | "deleted" | "unknown" };
+
 export function createGithubApp(config: GithubAppConfig, deps: { fetchImpl?: typeof fetch; now?: () => number } = {}) {
   const now = deps.now ?? Date.now;
-  async function request(path: string, bearer?: string, body?: unknown, signal?: AbortSignal, oauth = false, array = false, method?: "DELETE"): Promise<Record<string, unknown>> {
+  async function request(path: string, bearer?: string, body?: unknown, signal?: AbortSignal, oauth = false, array = false, method?: "DELETE", absent = false): Promise<Record<string, unknown>> {
     const deadline = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(15_000)]);
     let res: Response | undefined;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
@@ -111,6 +115,8 @@ export function createGithubApp(config: GithubAppConfig, deps: { fetchImpl?: typ
       void pending.then((late) => { if (deadline.aborted) void late.body?.cancel().catch(() => undefined); }, () => undefined);
       res = await bounded(pending, deadline);
       if (method === "DELETE") { if (res.status !== 204) throw new GithubSourceError("unavailable"); return {}; }
+      // Only a caller that asks may read a 404 as "GitHub says this does not exist"; everyone else fails closed.
+      if (absent && res.status === 404) return { absent: true };
       if (!res.ok || !res.body || Number(res.headers.get("content-length")) > MAX_JSON) throw new GithubSourceError("unavailable");
       reader = res.body.getReader(); const chunks: Uint8Array[] = []; let bytes = 0;
       for (;;) {
@@ -187,6 +193,35 @@ export function createGithubApp(config: GithubAppConfig, deps: { fetchImpl?: typ
     finally { authorization = undefined; }
   }
   const app = {
+    /**
+     * What GitHub says about an installation right now, for reconciliation. A lost connection is only ever reported
+     * from an explicit answer to an App identity GitHub has just accepted; anything else is "unknown", never a loss.
+     */
+    async installationAccess(installationId: number, signal?: AbortSignal): Promise<GithubInstallationAccess> {
+      numericId(installationId);
+      let token: string | undefined;
+      try {
+        const jwt = await appJwt(config, now());
+        if (String((await request("/app", jwt, undefined, signal)).id) !== config.appId) return { state: "unknown" };
+        const found = await request(`/app/installations/${installationId}`, jwt, undefined, signal, false, false, undefined, true);
+        if (found.absent === true) return { state: "deleted" };
+        if (found.id !== installationId || String(found.app_id) !== config.appId) return { state: "unknown" };
+        if (typeof found.suspended_at === "string" && Number.isFinite(Date.parse(found.suspended_at))) return { state: "suspended" };
+        if (found.suspended_at !== null) return { state: "unknown" };
+        const minted = await request(`/app/installations/${installationId}/access_tokens`, jwt, { permissions: { metadata: "read" } }, signal);
+        token = credential(minted.token);
+        const repositoryIds = new Set<number>();
+        for (let page = 1; page <= 10; page++) {
+          const listed = await request(`/installation/repositories?per_page=100&page=${page}`, token, undefined, signal);
+          if (!Array.isArray(listed.repositories) || listed.repositories.length > 100 || typeof listed.total_count !== "number") return { state: "unknown" };
+          for (const raw of listed.repositories) repositoryIds.add(numericId(object(raw).id));
+          if (repositoryIds.size === listed.total_count) return { state: "active", repositoryIds, complete: true };
+          if (listed.repositories.length < 100) break;
+        }
+        return { state: "active", repositoryIds, complete: false };
+      } catch { return { state: "unknown" }; }
+      finally { if (token) await request("/installation/token", token, undefined, AbortSignal.timeout(5_000), false, false, "DELETE").catch(() => undefined); token = undefined; }
+    },
     async installUrl(state: string, signal?: AbortSignal): Promise<string> {
       const result = await request("/app", await appJwt(config, now()), undefined, signal);
       if (String(result.id) !== config.appId || typeof result.slug !== "string" || !/^[a-z0-9-]{1,100}$/.test(result.slug)) throw new GithubSourceError("unavailable");
@@ -253,7 +288,7 @@ export function createGithubApp(config: GithubAppConfig, deps: { fetchImpl?: typ
         finally { bytes.fill(0); token = undefined; }
       }
     },
-    async branches(binding: GithubSourceBinding, page = 1, signal?: AbortSignal, includeDefault = false): Promise<{ defaultBranch?: string; branches: { name: string; commitSha: string; protected: boolean }[]; nextCursor: string | null }> {
+    async branches(binding: GithubSourceBinding, page = 1, signal?: AbortSignal, includeDefault = false): Promise<{ defaultBranch?: string; archived?: boolean; branches: { name: string; commitSha: string; protected: boolean }[]; nextCursor: string | null }> {
       if (!Number.isSafeInteger(page) || page < 1 || page > 1000) throw new GithubSourceError("invalid");
       return app.withRepositoryAccess(binding, async token => {
         const result = await request(`/repos/${binding.owner}/${binding.repo}/branches?per_page=100&page=${page}`, token, undefined, signal, false, true);
@@ -264,13 +299,14 @@ export function createGithubApp(config: GithubAppConfig, deps: { fetchImpl?: typ
           return { name: branch.name, commitSha: commit.sha, protected: branch.protected };
         });
         // The default is repository metadata, not the alphabetically first branch or a guessed name.
-        let defaultBranch: string | undefined;
+        let defaultBranch: string | undefined, archived = false;
         if (includeDefault && page === 1 && branches.length) {
           const info = await request(`/repos/${binding.owner}/${binding.repo}`, token, undefined, signal);
           if (info.id !== binding.repositoryId || typeof info.full_name !== "string" || info.full_name.toLowerCase() !== `${binding.owner}/${binding.repo}`.toLowerCase()) throw new GithubSourceError("refused");
           if (typeof info.default_branch === "string" && info.default_branch.length > 0 && info.default_branch.length <= 250) defaultBranch = info.default_branch;
+          archived = info.archived === true;
         }
-        return { branches, ...(defaultBranch ? { defaultBranch } : {}), nextCursor: branches.length === 100 && page < 1000 ? String(page + 1) : null };
+        return { branches, ...(defaultBranch ? { defaultBranch } : {}), ...(archived ? { archived: true } : {}), nextCursor: branches.length === 100 && page < 1000 ? String(page + 1) : null };
       }, signal);
     },
     async withRepositoryAccess<T>(binding: GithubSourceBinding, fn: (token?: string) => Promise<T>, signal?: AbortSignal): Promise<T> {

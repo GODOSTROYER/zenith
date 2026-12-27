@@ -28,7 +28,7 @@ vi.mock("@/components/shell/shell-context", () => ({useShell: () => ({ boot: { r
 vi.mock("@/components/ui/toast", () => ({useToasts: () => ({ push: vi.fn() })}));
 vi.mock("@/components/screens/use-run-action", () => ({useRefreshAfterAction: () => state.refresh, errorText: (e: Error) => ({message: e.message})}));
 vi.mock("@/components/shell/use-project-href", () => ({useProjectHref: () => (part: string) => `/p/portfolio/${part}`}));
-vi.mock("@/lib/client/api", () => ({ planAction: state.plan }));
+vi.mock("@/lib/client/api", async original => ({ ...await original<typeof import("@/lib/client/api")>(), planAction: state.plan }));
 vi.mock("@/lib/client/setup-first-service", () => ({ runInline: state.run }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root, host: HTMLDivElement;
@@ -87,5 +87,56 @@ describe("stopped first-service recovery", () => {
     await act(async () => { root.render(<RetryPanel/>); });
     expect(host.querySelector("button")!.disabled).toBe(true);
     expect(host.textContent).toContain("No eligible local Sandbox.");
+  });
+});
+
+describe("what an imported service builds", () => {
+  const commit = "c".repeat(40), image = manifest.services[0];
+  const question = { id: "port", kind: "assumption", text: "Port 3000 is a default.", evidence: [] };
+  const service = (over: object = {}) => ({ serviceId: "web", name: "Portfolio", repository: "acme/shop", ref: commit, commitSha: commit, branch: "main", dockerfile: "apps/web/Dockerfile", contextDir: "apps/web", port: 3000, status: "inspected",
+    findings: { format: "zenith.github-import.v1", envVars: [{ name: "API_KEY", classification: "secret", evidence: [{ path: "apps/web/server.js", line: 4 }] }], datastores: [], migrations: [], context: { basis: "convention", evidence: [] }, risks: ["Runs as root."], unknowns: [], truncated: false },
+    suppliedEnv: [], questions: [question], acknowledgementDigest: "d".repeat(64), access: { state: "connected" }, ...over });
+  let answers: { get: () => Response | Promise<Response>; post: (path: string, body: object) => Response };
+  const ok = (services: object[]) => new Response(JSON.stringify({ services }), { status: 200, headers: { "content-type": "application/json" } });
+  const labelled = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.includes(text))!;
+  beforeEach(() => {
+    manifest.services[0] = { ...image, source: { type: "git", repo: "https://github.com/acme/shop", ref: commit, dockerfile: "apps/web/Dockerfile", contextDir: "apps/web" } };
+    vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => init?.method === "POST" ? answers.post(String(url), JSON.parse(String(init.body))) : answers.get()));
+  });
+  afterEach(() => { manifest.services[0] = image; vi.unstubAllGlobals(); });
+
+  it("shows the exact source and every open point, and deploys only after an explicit confirmation", async () => {
+    const accepted = service({ acknowledged: { actorId: "me", at: new Date().toISOString() } });
+    let saved = false;
+    answers = { get: () => ok([saved ? accepted : service()]), post: (path, body) => { expect(path).toContain("step=acknowledge"); expect(body).toEqual({ projectId: "p", serviceId: "web", digest: "d".repeat(64) }); saved = true; return ok([accepted]); } };
+    state.run.mockResolvedValue({ ok: true, summary: "Started.", data: { deploymentId: "dep" } });
+    await draw();
+    for (const text of [commit.slice(0, 12), "from main", "apps/web/Dockerfile", "Port 3000 is a default.", "API_KEY", "apps/web/server.js:4", "Runs as root.", "Assumed"]) expect(host.textContent).toContain(text);
+    expect(confirm().disabled).toBe(true); expect(host.textContent).toContain("Review what Zenith is unsure about in Portfolio");
+    await act(async () => labelled("I've read").click());
+    expect(confirm().disabled).toBe(false);
+    await act(async () => confirm().click());
+    expect(state.run).toHaveBeenCalledTimes(1);
+  });
+  it("stops when access is withdrawn while the page is open, and says what revoking leaves behind", async () => {
+    const accepted = service({ acknowledged: { actorId: "me", at: new Date().toISOString() } });
+    let reads = 0;
+    answers = { get: () => ok([reads++ === 0 ? accepted : { ...accepted, access: { state: "revoked", revokedReason: "repositories_removed" } }]), post: () => { throw new Error("unexpected"); } };
+    await draw();
+    expect(confirm().disabled).toBe(false);
+    await act(async () => confirm().click());
+    expect(state.run).not.toHaveBeenCalled(); expect(confirm().disabled).toBe(true);
+    expect(host.textContent).toContain("can no longer read acme/shop");
+    expect(host.textContent).toContain("already running keep running"); expect(host.textContent).toContain("Source already uploaded");
+  });
+  it("keeps Deploy off when the review can't be read, and inspects an unchecked commit by itself for an admin", async () => {
+    answers = { get: () => new Response("{}", { status: 503 }), post: () => { throw new Error("unexpected"); } };
+    await draw();
+    expect(confirm().disabled).toBe(true); expect(labelled("Retry")).toBeTruthy();
+    const inspected: string[] = [];
+    answers = { get: () => ok([service({ status: "missing", findings: undefined, questions: [{ ...question, id: "not-inspected" }] })]), post: path => { inspected.push(path); return ok([service()]); } };
+    await act(async () => labelled("Retry").click());
+    expect(inspected).toEqual([expect.stringContaining("step=inspect")]);
+    expect(host.textContent).toContain("Port 3000 is a default."); expect(confirm().disabled).toBe(true);
   });
 });

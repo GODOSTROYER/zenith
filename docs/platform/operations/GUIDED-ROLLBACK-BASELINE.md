@@ -30,6 +30,10 @@ prove, is stored with the evidence (`PROOF_STATEMENT` in `src/lib/release-safety
 | A link could not be read, or changed during the check | unknown | none |
 | The provider has no way to establish it | reachability result only | none |
 
+A web service on a DNS record you manage yourself, with TLS off, or with no public route stays unverified. The deployment
+says that the app may be running, why Zenith could not confirm it, and which setting would let it. The product shows an
+address as a link only when a `url` output exists for exactly that address.
+
 A configured known response is extra evidence: a different one withdraws the proof, a matching one never supplies it.
 
 ## What is recorded when a release is verified
@@ -41,10 +45,13 @@ has not changed since the oldest running task started; otherwise the record says
 
 ## The rollback decision
 
-`decideRollback` (`src/lib/release-safety/rollback-decision.ts`) runs before the first rollout change and returns either
-the exact target or one reason that contains no secret. It refuses when:
+`decideRollback` (`src/lib/release-safety/rollback-decision.ts`) runs before the infrastructure apply and again before the
+first rollout change, and returns either the exact target or one reason that contains no secret. A refusal at the first of
+these leaves the environment as it was. It refuses when:
 
-- the release has no verified readback, no recorded configuration, or its hostname was never proven;
+- the environment has a scheduled job, because AWS does not report which image a scheduled job runs;
+- the release has no verified readback, no recorded configuration (every release verified before Zenith recorded it), or
+  its hostname was never proven;
 - a migration that the older code may not understand has run since;
 - a secret is missing or scheduled for deletion, or the recorded version is unknown, revoked or retired;
 - the image or the task definition is missing, or the configuration no longer matches its record;
@@ -70,8 +77,9 @@ not a rollback action or a statement about what serves now. For one managed web 
 - the recorded running configuration with every secret version;
 - a hostname proof made by that same operation after the readback.
 
-When something is absent the card holds with a reason, and `missing` names the part: `runtime_configuration`,
-`secret_versions` or `hostname_proof`. Releases verified before this evidence existed are held. The response has digests,
+The card then shows where and when that release was confirmed, how many secrets are recorded at their exact version, and
+the digests. When something is absent it says which evidence was not recorded (`missing`: `runtime_configuration`,
+`secret_versions` or `hostname_proof`). Releases verified before this evidence existed are held. The response has digests,
 hostnames and a count of pinned secret versions, and no secret reference. Two successful runs of the same previous
 revision are ambiguous and are held.
 

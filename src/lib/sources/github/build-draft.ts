@@ -21,6 +21,11 @@ interface ReadPorts {
   readProject: (workspaceId: string, projectId: string) => Project | undefined;
   readAttachment: (workspaceId: string, projectId: string) => Promise<ActiveAttachment | null>;
   inspect: (input: SourceInspectionRequest) => Promise<SourceInspection>;
+  /**
+   * Where this service was imported from. A project keeps one attachment, so the second service of a monorepo has
+   * its own branch and app folder here; without a record the attachment's are used.
+   */
+  readImport?: (workspaceId: string, projectId: string, serviceId: string) => Promise<{ branch: string; root: string } | null>;
 }
 
 const SHA = /^[a-f0-9]{40}$/;
@@ -58,7 +63,9 @@ export function createGithubBuildDraftReview(deps: ReadPorts) {
     if (!service) return { preview: blocked("Select a draft web service already using this GitHub repository.") };
     const [owner, repo] = source.repository.split("/");
     const identity = repository(owner, repo);
-    const root = context(source.root), contextDir = context(source.contextDir);
+    const imported = await deps.readImport?.(scope.workspaceId, scope.projectId, scope.serviceId) ?? null;
+    const trackedRef = imported?.branch ?? source.ref;
+    const root = context(imported ? imported.root : source.root), contextDir = context(imported ? service.source.contextDir : source.contextDir);
     if ((root && !localPath(root)) || (contextDir && !localPath(contextDir))) {
       return { preview: blocked("The attached app folder or build context is not supported by this Dockerfile build path.") };
     }
@@ -67,7 +74,8 @@ export function createGithubBuildDraftReview(deps: ReadPorts) {
     }
     if (signal?.aborted) throw new GithubSourceError("unavailable");
     const inspection = await deps.inspect({
-      ...identity, workspaceId: scope.workspaceId, ref: source.ref, root, contextDir, accessKind: "installed", signal,
+      ...identity, workspaceId: scope.workspaceId, ref: trackedRef, root, contextDir, accessKind: "installed", signal,
+      ...(imported && service.source.dockerfile ? { dockerfile: service.source.dockerfile } : {}),
     });
     if (signal?.aborted) throw new GithubSourceError("unavailable");
     if (
@@ -84,7 +92,7 @@ export function createGithubBuildDraftReview(deps: ReadPorts) {
       return { preview: blocked("No supported Dockerfile was found for the attached app folder. Add one or choose a different folder in Repository.") };
     }
     if (
-      !localPath(proof.dockerfile) || (root && !proof.dockerfile.startsWith(`${root}/`)) || proof.dockerfile !== chosen.dockerfile ||
+      !localPath(proof.dockerfile) || (root && !imported && !proof.dockerfile.startsWith(`${root}/`)) || proof.dockerfile !== chosen.dockerfile ||
       !SHA.test(proof.ref) || proof.ref !== inspection.commitSha || !HASH.test(proof.contextDigest) ||
       proof.contextDir !== contextDir || githubBuildRepository(proof.repo) !== githubBuildRepository(source.repository)
     ) throw new GithubSourceError("refused", "The Dockerfile proof does not match the inspected commit and build context.");
@@ -96,10 +104,10 @@ export function createGithubBuildDraftReview(deps: ReadPorts) {
       context(service.source.contextDir) === pinned.contextDir && service.source.contextDigest === pinned.contextDigest;
     return { attachmentDigest, preview: {
       kind: same ? "current" : "review",
-      serviceId: service.id, repository: source.repository, trackedRef: source.ref, appRoot: root,
+      serviceId: service.id, repository: source.repository, trackedRef, appRoot: root,
       before: { ref: service.source.ref, dockerfile: service.source.dockerfile, contextDir: service.source.contextDir },
       pinned, draftDigest,
-      reviewDigest: digest({ format: "zenith.github-build-draft.v1", ...scope, draftDigest, attachmentDigest, pinned }),
+      reviewDigest: digest({ format: "zenith.github-build-draft.v1", ...scope, draftDigest, attachmentDigest, ...(imported ? { imported } : {}), pinned }),
     } };
   }
   return {

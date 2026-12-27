@@ -82,7 +82,11 @@ describe("aws:ecs_service compile", () => {
     expect(sg).not.toHaveProperty("ingress");
     expect(sg).not.toHaveProperty("egress");
     expect(sg.vpc_id).toBe(`\${local.${refLocalName("network/main", "id")}}`);
-    expect(res(fragment, "aws_vpc_security_group_egress_rule", "container_service_web_sg_https")).toMatchObject({ from_port: 443, to_port: 443, cidr_ipv4: "0.0.0.0/0" });
+    expect(res(fragment, "aws_vpc_security_group_egress_rule", "container_service_web_sg_https")).toMatchObject({ from_port: 443, to_port: 443 });
+    for (const rule of Object.values(fragment.resource!.aws_vpc_security_group_egress_rule)) {
+      expect(rule).toMatchObject({ ip_protocol: "tcp", from_port: 443, to_port: 443 });
+      expect(rule.cidr_ipv4).not.toMatch(/^(0\.0\.0\.0\/0|10\.|192\.168\.|169\.254\.)/);
+    }
     expect(fragment.locals).toHaveProperty(refLocalName("container_service/web", "security_group_id"), "${aws_security_group.container_service_web_sg.id}");
     expect(fragment.locals).toHaveProperty(refLocalName("container_service/web", "arn"), "${aws_ecs_service.container_service_web.arn}");
   });

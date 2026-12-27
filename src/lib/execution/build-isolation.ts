@@ -49,8 +49,8 @@ export const BUILD_ISOLATION_PROFILES: Readonly<Record<BuildProviderKey, BuildIs
     identityPattern: /^arn:aws:iam::\d{12}:role\/zenith-[A-Za-z0-9+=,.@_-]{0,100}-build$/,
     mechanisms: {
       identity: "dedicated CodeBuild service role under the ZenithBuildBoundary permissions boundary; never the deploy role",
-      metadata: "buildspec drops forwarded traffic to 169.254.169.254 and 169.254.170.2 before the Dockerfile runs and aborts if the rule is missing",
-      network: "host firewall in the privileged build container: forwarded (Dockerfile RUN) traffic may reach only DNS and TCP 443 to the resolved allowlisted hosts; the executed buildspec is read back from the build and must equal the generated one",
+      metadata: "repository code runs only in child containers; the buildspec rejects their traffic to 169.254.169.254 and 169.254.170.2, and the daemon's to 169.254.169.254, before any of it runs and aborts if a rule is missing",
+      network: "host firewall in the privileged build container: child container traffic may reach only TCP 443 on the addresses the allowlisted hosts resolved to at build start; private ranges and DNS are rejected and names are pinned. The match is by address, and the Docker daemon may still pull base images and ADD sources from any public address. The executed buildspec is read back from the build and must equal the generated one",
       dependencies: "package registry hosts are an explicit allowlist (defaults plus spec.isolation.allowedHosts); everything else is rejected",
       filesystem: "S3 source object is read-only to the role (GetObject only); the bundle is addressed by digest",
       resources: "fixed compute class, 30 minute build timeout, 30 minute queue timeout, no auto retry",

@@ -28,7 +28,12 @@ export const POST = route({ workspaceRole: "admin" }, async req => {
   const caller = await browserCaller(req, true);
   try {
     const body = await readSmallJson(req);
-    onlyKeys(body, ["session", "repositoryId", "returnTo"]);
+    onlyKeys(body, ["session", "repositoryId", "returnTo", "dismissApproval"]);
+    if (body.dismissApproval !== undefined) {
+      if (body.dismissApproval !== true || Object.keys(body).length !== 1) throw new GithubSourceError("invalid");
+      await currentAdminMutation(req, caller, true, store => store.clearApproval(caller.workspaceId));
+      return jsonResponse({ dismissed: true });
+    }
     const config = githubAppConfig();
     if (!config?.clientId || !/^[A-Za-z0-9._-]{1,100}$/.test(config.clientId) || !config.clientSecretFile) throw new GithubSourceError("unavailable");
     const callback = callbackUrl(req);

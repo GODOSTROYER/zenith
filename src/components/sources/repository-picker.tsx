@@ -1,5 +1,6 @@
 "use client";
 
+import type { EvidenceRef, ImportFindings } from "@/lib/view/setup-import-review";
 import type { SourcePlan } from "@/lib/analysis/summary";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
@@ -53,6 +54,10 @@ export interface SourceInspection {
   buildSource?: { repo: string; ref: string; dockerfile: string; contextDir: string; contextDigest: string };
   /** Browser-safe deploy plan (names only, never env values); see `@/lib/analysis/summary`. */
   plan?: SourcePlan;
+  /** Import detail (`detail=1`): every Dockerfile, the suggested build folder, and the findings with file and line. */
+  dockerfiles?: string[];
+  suggestedContext?: { dir: string; basis: "copy_sources" | "convention"; evidence: EvidenceRef[] };
+  importFindings?: ImportFindings;
 }
 
 export interface RepositorySelection {
@@ -81,7 +86,7 @@ export function sourceError(error: unknown): string {
   if (error instanceof ApiError) {
     // Readable GitHub outcomes (not found, private, rate limited, too large) are composed by the
     // server from validated coordinates only; show them as they are.
-    if ([403, 404, 413, 429, 503].includes(error.status) && isGithubFailureMessage(error.message)) return error.message;
+    if ([403, 404, 409, 413, 429, 503].includes(error.status) && isGithubFailureMessage(error.message)) return error.message;
     if (error.status === 429) return "GitHub rate limit reached; try again in a few minutes.";
     if (error.status === 413) return "The repository archive is larger than Zenith's size limit.";
     if (error.status === 401) return "Sign in again, then reload before retrying.";
@@ -275,7 +280,7 @@ export function RepositoryPicker({ workspaceId, initialBindings, initialNextCurs
       if (request === serial.current && !controller.signal.aborted) {
         const view = classifySourceError(failure, "inspect");
         // Readable GitHub outcomes are composed by the server from validated coordinates: keep their exact text.
-        const serverText = failure instanceof ApiError && [403, 404, 413, 429, 503].includes(failure.status) && isGithubFailureMessage(failure.message) ? failure.message : undefined;
+        const serverText = failure instanceof ApiError && [403, 404, 409, 413, 429, 503].includes(failure.status) && isGithubFailureMessage(failure.message) ? failure.message : undefined;
         // Only a finite server code selects the shared vocabulary; a bare status keeps this picker's own wording.
         const coded = failure instanceof ApiError && failure.code !== undefined && view.kind !== "unknown";
         setError(serverText ?? (coded ? view.message : sourceError(failure)));

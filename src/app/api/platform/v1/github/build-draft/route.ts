@@ -6,6 +6,7 @@ import { ApiError } from "@/lib/server/errors";
 import { route } from "@/lib/server/request";
 import { buildCtx } from "@/lib/server/scope";
 import { createGithubBuildDraftReview } from "@/lib/sources/github/build-draft";
+import { latestImport } from "@/lib/sources/github/import-review";
 import { createGithubSourceInspector } from "@/lib/sources/github/inspect";
 import { getProjectRepository } from "@/lib/sources/github/project-source";
 import { createGithubSourceStore } from "@/lib/sources/github/store";
@@ -13,6 +14,7 @@ import { GithubSourceError } from "@/lib/sources/github/types";
 import { runLifecycle } from "../../_lib/connections";
 import { browserCaller, safeFailure } from "../_lib/admin";
 import { githubErrorResponse, jsonResponse, readSmallJson } from "../_lib/json";
+import { acknowledgeImportReview, inspectForImport, readImportReview } from "./import-review";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -32,12 +34,13 @@ const review = createGithubBuildDraftReview({
       `${state.binding.owner}/${state.binding.repo}` !== source.repository) return null;
     return { source, bindingVersion: state.binding.version };
   },
+  readImport: async (workspaceId, projectId, serviceId) => latestImport(await platformDb(), workspaceId, projectId, serviceId),
   // A reviewed change needs a current branch/ref observation, not a short-lived
   // cache hit. The inspected archive itself is still bound to an exact commit.
   inspect: createGithubSourceInspector({ db: platformDb, cache: null }),
 });
 
-export const GET = route({ workspaceRole: "admin" }, async req => {
+const previewRefresh = route({ workspaceRole: "admin" }, async req => {
   const caller = await browserCaller(req, false);
   try {
     const query = req.nextUrl.searchParams;
@@ -53,7 +56,7 @@ export const GET = route({ workspaceRole: "admin" }, async req => {
   }
 });
 
-export const POST = route({ workspaceRole: "admin" }, async req => {
+const stageRefresh = route({ workspaceRole: "admin" }, async req => {
   const caller = await browserCaller(req, true);
   try {
     const body = Stage.safeParse(await readSmallJson(req));
@@ -84,3 +87,11 @@ export const POST = route({ workspaceRole: "admin" }, async req => {
     return safeFailure(error);
   }
 });
+
+/** Each request resolves to one guarded handler with its own role; an unknown shape falls to the admin one, which refuses it. */
+export const GET: typeof previewRefresh = (req, ctx) =>
+  (req.nextUrl.searchParams.has("serviceId") ? previewRefresh : readImportReview)(req, ctx);
+export const POST: typeof stageRefresh = (req, ctx) => {
+  const step = req.nextUrl.searchParams.get("step");
+  return (step === "inspect" ? inspectForImport : step === "acknowledge" ? acknowledgeImportReview : stageRefresh)(req, ctx);
+};

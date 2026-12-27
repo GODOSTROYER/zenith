@@ -10,6 +10,7 @@ import { route } from "@/lib/server/request";
 import { createGithubApp, githubAppConfig } from "@/lib/sources/github/app";
 import { createGithubSourceStore, digest, type GithubBindingState } from "@/lib/sources/github/store";
 import { GithubSourceError, identifier, numericId, repository } from "@/lib/sources/github/types";
+import { REVOKE_KEEPS, REVOKE_STOPS } from "@/lib/view/setup-import-review";
 import { browserCaller, callbackUrl, cookieOptions, currentAdminMutation, safeFailure, GITHUB_CALLBACK_PATH, GITHUB_INSTALL_COOKIE } from "../_lib/admin";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ const HEADERS = {
   "content-security-policy": "default-src 'none'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'",
 };
 const html = (value: string | number): string => String(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const REVOKE_NOTE = "<p>Revoke new source access in this workspace. Existing deployments keep running; an existing fetch may finish. The GitHub App installation remains in GitHub.</p>";
+const REVOKE_NOTE = `<p>Revoke new source access in this workspace. ${REVOKE_STOPS} ${REVOKE_KEEPS} The GitHub App stays installed on GitHub until you remove it there.</p>`;
 /** One revoke form per active binding; each pins its bindingId and CAS version. */
 function revokeForm(current: GithubBindingState): string {
   const name = `${current.binding.owner}/${current.binding.repo}`;
@@ -37,7 +38,9 @@ function form(page: { bindings: GithubBindingState[]; nextCursor: string | null 
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect GitHub source</title><main><h1>Connect GitHub source</h1>${status}${revoke}<p>Install the Zenith GitHub App, then authorize access to the repository. Only selected repositories are granted. A GitHub repository administrator must approve sharing code with this workspace.</p><form method="post" action="${PATH}"><label>Repository (owner/name) <input name="repository" required maxlength="140" autocomplete="off"></label><button type="submit">Install and bind repository</button></form></main></html>`;
 }
 const success = `<!doctype html><html lang="en"><meta charset="utf-8"><title>GitHub source connected</title><main><h1>GitHub source connected</h1><p>The workspace source binding was saved.</p><a href="/platform">Return to Zenith</a></main></html>`;
-const revoked = `<!doctype html><html lang="en"><meta charset="utf-8"><title>GitHub source revoked</title><main><h1>GitHub source revoked</h1><p>New source access is blocked. Existing deployments keep running.</p><a href="${PATH}">Connect a repository</a></main></html>`;
+const revoked = `<!doctype html><html lang="en"><meta charset="utf-8"><title>GitHub source revoked</title><main><h1>GitHub source revoked</h1><p>${REVOKE_STOPS} ${REVOKE_KEEPS}</p><a href="${PATH}">Connect a repository</a></main></html>`;
+/** GitHub asked an organization owner to approve the App; nothing is connected until they do. */
+const awaiting = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Waiting for approval</title><main><h1>Waiting for your organization</h1><p>GitHub asked an owner of the organization to approve the Zenith GitHub App. No repository is connected yet.</p><p>When they approve it, open your project's import page and continue from there.</p><a href="/overview">Return to your projects</a></main></html>`;
 
 function parameter(req: NextRequest, key: string): string | undefined {
   const values = req.nextUrl.searchParams.getAll(key);
@@ -50,6 +53,9 @@ export const GET = route({ workspaceRole: "admin" }, async (req) => {
   try {
     const state = parameter(req, "state");
     if (state === undefined) {
+      // GitHub can return a pending organization approval without our state. Nothing proves who started it, so
+      // nothing is stored: the page only explains the wait.
+      if (parameter(req, "setup_action") === "request" && [...req.nextUrl.searchParams.keys()].every(key => ["setup_action", "code"].includes(key))) return new NextResponse(awaiting, { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8" } });
       if (req.nextUrl.searchParams.size) throw new GithubSourceError("invalid");
       const page = await createGithubSourceStore(await platformDb()).listStatesPage(caller.workspaceId, { limit: 100 });
       return new NextResponse(form(page), { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8" } });
@@ -61,6 +67,14 @@ export const GET = route({ workspaceRole: "admin" }, async (req) => {
     const input = { workspaceId: caller.workspaceId, actorId: caller.principal.id, state, browserProof };
     const code = parameter(req, "code"); const installation = parameter(req, "installation_id");
     if (parameter(req, "error") !== undefined || (code !== undefined && installation !== undefined)) throw new GithubSourceError("refused");
+    // The organization has to approve the App. No installation exists yet, and any code here is never redeemed.
+    if (parameter(req, "setup_action") === "request") {
+      if (installation !== undefined) throw new GithubSourceError("invalid");
+      await currentAdminMutation(req, caller, false, current => current.awaitApproval(input));
+      const out = new NextResponse(awaiting, { headers: { ...HEADERS, "content-type": "text/html; charset=utf-8" } });
+      out.cookies.set(COOKIE, "", { ...cookieOptions(req), maxAge: 0 });
+      return out;
+    }
     if (code === undefined) {
       if (!installation || !/^[1-9]\d{0,15}$/.test(installation) || !["install", "update"].includes(parameter(req, "setup_action") ?? "install")) throw new GithubSourceError("invalid");
       const installationId = numericId(Number(installation));

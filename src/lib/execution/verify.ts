@@ -202,6 +202,9 @@ export function routeTargets(graph: ResourceGraph): RouteTarget[] {
   return out.sort((a, b) => (a.host < b.host ? -1 : a.host > b.host ? 1 : 0));
 }
 
+/** `detail` says, for a person, why the result is unknown and what would settle it. */
+export type ExplainedVerification = VerifyStepResult & { detail?: string };
+
 export interface UnverifiedService {
   address: string;
   /** `no_https_route`: public, but none of its hosts is probed over HTTPS. `no_public_route`: nothing routes to it. */
@@ -218,6 +221,23 @@ export function unverifiedWebServices(graph: ResourceGraph, checkedHosts: Readon
       if (own.some((r) => checkedHosts.has(r.host.toLowerCase()))) return [];
       return [{ address: n.address, reason: own.length > 0 ? "no_https_route" : "no_public_route" }];
     });
+}
+
+/**
+ * Why a web service stays unverified, and what would let Zenith confirm it. The infrastructure checks have passed by
+ * then, so the app may well be running: this says what is not known, never that the app is down.
+ */
+export function unverifiedMessage(graph: ResourceGraph, service: UnverifiedService): string {
+  const name = safeText(service.address.replace(/^.*\//, ""), 80);
+  const says = (why: string, fix: string) => `${name} may be running, but Zenith could not verify it: ${why}. To let Zenith confirm it, ${fix} and deploy again.`;
+  if (service.reason === "no_public_route") return says("no public route leads to it", "add a route with TLS and managed DNS and connect it to the service");
+  const own = graph.nodes.filter((n) => n.kind === "load_balancer").flatMap((n) => (n.spec as Partial<LoadBalancerSpec>).routes ?? []).filter((r) => r.target === service.address);
+  const host = own.map((r) => r.host.toLowerCase()).sort()[0] ?? "its route";
+  const tls = graph.nodes.some((n) => n.kind === "tls_certificate" && String((n.spec as { domain?: string }).domain ?? "").toLowerCase() === host);
+  const dns = graph.nodes.some((n) => n.kind === "dns_record" && String((n.spec as Partial<DnsRecordSpec>).name ?? "").toLowerCase() === host);
+  if (dns) return says(`HTTPS is off for ${host}`, "turn on TLS for that route");
+  const mine = `you manage the DNS for ${host} yourself, so Zenith cannot tie that name to this service`;
+  return tls ? says(mine, "turn on managed DNS for that route") : says(`${mine}, and HTTPS is off for it`, "turn on managed DNS and TLS for that route");
 }
 
 const probeOk = (p: ProbeResult): boolean => p.outcome === "responded" && p.status !== undefined && p.status >= 200 && p.status < 400;
@@ -323,6 +343,13 @@ export function createVerifyActivities(rt: Runtime): VerifyActivities {
       const probeable = targets.filter((t) => t.tls);
       const skipped = targets.filter((t) => !t.tls).map((t) => ({ host: t.host, reason: "tls_off" }));
       const unverifiedServices = unverifiedWebServices(desired.graph, new Set(probeable.map((t) => t.host)));
+      const explained = unverifiedServices.map((s) => ({ ...s, message: unverifiedMessage(desired.graph!, s) }));
+      // Shown on the deployment as text. An internal service beside a verified public one is recorded, not reported.
+      const notes = (only: (s: UnverifiedService) => boolean): Output[] => explained.filter(only).slice(0, MAX_LISTED).map((s) => ({ key: `unverified:${s.address}`, label: s.message, value: s.message, kind: "text", simulated: false }));
+      const recordOutputs = async (outputs: Output[]): Promise<void> => {
+        if (!ec.deploymentId || outputs.length === 0) return;
+        await rt.d.product.recordOutputs({ workspaceId: ec.workspaceId, environmentId: ec.environmentId, deploymentId: ec.deploymentId, outputs }).catch((err) => rt.log("warn", "could not record outputs", { error: errorText(err) }));
+      };
       const identity = {
         projectId: ec.product.project.id, environmentId: ec.environmentId,
         deploymentId: ec.deploymentId ?? null, intendedRevisionId: ec.product.revision?.id ?? null,
@@ -331,9 +358,13 @@ export function createVerifyActivities(rt: Runtime): VerifyActivities {
       if (probeable.length === 0) {
         if (targets.length === 0 && unverifiedServices.length === 0) return { status: "passed", checks: 0, failed: 0 };
         // Something serves HTTP here and nothing checked it. That is unknown, never a pass.
-        const body = { scope: "no-https-route", ...identity, checks: 0, failed: 0, unknown: Math.max(1, unverifiedServices.length), hosts: [], skipped, unverifiedServices };
+        const outputs = notes(() => true);
+        const detail = outputs[0]?.label;
+        const body = { scope: "no-https-route", ...(detail ? { message: detail } : {}), ...identity, checks: 0, failed: 0, unknown: Math.max(1, unverifiedServices.length), hosts: [], skipped, unverifiedServices };
         const evidence = await rt.evidence(ec.scope, { kind: "http_probe", digest: digest(body), summary: body, simulated: false, key: `app:none:${digest(body).slice(0, 16)}` }, { critical: false });
-        return { status: "unknown", checks: 0, failed: 0, ...(evidence ? { evidenceId: evidence.id } : {}) };
+        await recordOutputs(outputs);
+        const result: ExplainedVerification = { status: "unknown", checks: 0, failed: 0, ...(detail ? { detail } : {}), ...(evidence ? { evidenceId: evidence.id } : {}) };
+        return result;
       }
       const allowed = new Set(targets.map((t) => t.host));
       const { probes, proofs } = await withKeepAlive(rt, { detail: "verify application", operation: { workspaceId: ec.workspaceId, operationId: ec.op.id } }, async (signal) => {
@@ -383,23 +414,24 @@ export function createVerifyActivities(rt: Runtime): VerifyActivities {
       // Without stored evidence there is nothing to show for the claim, so no URL is published then.
       const proven = evidence ? proofs.filter((p) => p.result === "proven") : [];
       const provenHosts = new Set(proven.map((p) => p.host));
-      if (ec.deploymentId) {
-        const outputs: Output[] = [
-          ...proven.map((p): Output => ({ key: p.primary ? `url:${p.host}` : `url:${p.url.slice("https://".length)}`, label: `Verified address: ${p.url.slice("https://".length).replace(/\/$/, "")}`, value: p.url, kind: "url", targetId: `dns_record/${p.host}`, simulated: false })),
-          // URL outputs are opened as links, which claims this revision is live. Reachability is diagnostic text.
-          ...rows.filter((r) => r.result === "passed" && !provenHosts.has(r.host)).map((r): Output => ({ key: `url:${r.host}`, label: `Reported HTTPS address (revision unverified): ${r.host}`, value: `https://${r.host}/`, kind: "text", targetId: `dns_record/${r.host}`, simulated: false })),
-        ];
-        if (outputs.length > 0) await rt.d.product.recordOutputs({ workspaceId: ec.workspaceId, environmentId: ec.environmentId, deploymentId: ec.deploymentId, outputs }).catch((err) => rt.log("warn", "could not record outputs", { error: errorText(err) }));
-      }
+      const held = notes((s) => s.reason === "no_https_route");
+      await recordOutputs([
+        ...proven.map((p): Output => ({ key: p.primary ? `url:${p.host}` : `url:${p.url.slice("https://".length)}`, label: `Verified address: ${p.url.slice("https://".length).replace(/\/$/, "")}`, value: p.url, kind: "url", targetId: `dns_record/${p.host}`, simulated: false })),
+        // URL outputs are opened as links, which claims this revision is live. Reachability is diagnostic text.
+        ...rows.filter((r) => r.result === "passed" && !provenHosts.has(r.host)).map((r): Output => ({ key: `url:${r.host}`, label: `Reported HTTPS address (revision unverified): ${r.host}`, value: `https://${r.host}/`, kind: "text", targetId: `dns_record/${r.host}`, simulated: false })),
+        ...held,
+      ]);
       // The workflow displays `url` as the result, so it is given only when the whole step passed.
       const url = status === "passed" ? (proven.find((p) => p.primary) ?? proven[0])?.url : undefined;
-      return {
+      const result: ExplainedVerification = {
         status,
         checks: probes.length,
         failed,
+        ...(status === "unknown" && held[0] ? { detail: held[0].label } : {}),
         ...(url ? { url } : {}),
         ...(evidence ? { evidenceId: evidence.id } : {}),
-      } satisfies VerifyStepResult;
+      };
+      return result;
     },
 
     async observeEnvironment({ operationId }) {

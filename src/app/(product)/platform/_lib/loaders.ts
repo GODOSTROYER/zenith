@@ -18,6 +18,7 @@ import { RunbookError, classifyRunbook } from "@/lib/machines/runbooks";
 import { describeSchedule, diffRunbookSteps, type RunbookStepSpec } from "@/lib/platform/operator-journey";
 import { executionPlaneReadiness, isRealProvider, REAL_PROVIDERS, type ExecutionReadiness } from "@/lib/bridge/readiness";
 import { effectView, type EffectView } from "@/lib/effects/view";
+import { workspaceLifetimes } from "@/lib/env-lifetime/workspace-lifetimes";
 import { publicData, readResources, readDrift, readIncidents, ENVIRONMENT_ID, type ReadCaller } from "./read-models";
 
 export interface PageContext extends ReadCaller {
@@ -146,13 +147,16 @@ export function loadDeployment(id: string) {
 
 export function loadEnvironment(id: string, cursor?: string) {
   return loadPage(async (context, broker) => {
-    const [resources, drift, autonomy] = await Promise.all([
+    const [resources, drift, autonomy, lifetimes] = await Promise.all([
       readResources(context, id, 100, cursor), readDrift(context, id),
       broker.getAutonomy({ ...context, environmentId: id }),
+      workspaceLifetimes(context.workspaceId),
     ]);
-    return { resources, drift, autonomy };
+    return { resources, drift, autonomy, lifetime: lifetimes.environments[id] };
   });
 }
+
+export function loadEnvironments() { return loadPage((context) => workspaceLifetimes(context.workspaceId)); }
 
 export function loadInvestigations(id: string) { return loadPage((context) => readIncidents(context, id)); }
 /** Standing grants with their usage history, newest use first. Public fields only. */

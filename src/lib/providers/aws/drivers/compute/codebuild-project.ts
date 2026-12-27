@@ -42,7 +42,8 @@
  * build's exported variables (an API field), never by scraping logs.
  *
  * Static-site output (`output.staticSite`): EXPERIMENTAL conventional Node
- * build (`npm ci` or `npm install`, `npm run build`, sync `dist|build|out|public`
+ * build in a child container behind the same egress guard (`npm ci` or
+ * `npm install`, `npm run build`, sync `dist|build|out|public`
  * — refused unless the execution layer sets `ctx.allowExperimentalAws`, from
  * the operator's `ZENITH_AWS_ALLOW_EXPERIMENTAL=1` —
  * to the site's bucket, invalidate CloudFront). A repository that needs
@@ -73,10 +74,10 @@ import {
   tfLabel,
 } from "@/lib/providers/aws/drivers/shared";
 import { contextDirOf } from "@/lib/execution/build-isolation";
-import { egressGuardCommands, egressHosts } from "./codebuild-isolation";
+import { PINNED_HOSTS, egressGuardCommands, egressHosts } from "./codebuild-isolation";
 import { emitPrivateBucket } from "./support/bucket";
 import { compileNode, specOf } from "./support/driver-util";
-import { ComputeCompileError, Frag, TfCat, TfRef, arnOf, assumeRoleJson, attr, boundaryArn, cat, environmentData, policyJson, refOf, tagsFor, type PolicyStatement } from "./support/tf";
+import { ComputeCompileError, Frag, TfCat, TfRef, TfText, arnOf, assumeRoleJson, attr, boundaryArn, cat, environmentData, policyJson, refOf, renderJsonText, tagsFor, type Env, type PolicyStatement } from "./support/tf";
 import { failureOf, findByTags, lowerTagMap, type AwsCtx } from "./support/sdk";
 import { DRIVER_IDS } from "./types";
 
@@ -120,7 +121,7 @@ export function dockerBuildspec(allowedHosts: readonly string[] = egressHosts(un
     "  build:",
     "    on-failure: ABORT",
     "    commands:",
-    `      - docker build -f "$ZENITH_DOCKERFILE" -t "$ZENITH_REPO_URL:src-$ZENITH_SOURCE_DIGEST" ${contextDir === "." ? "." : `'${contextDir}'`}`,
+    `      - docker build -f "$ZENITH_DOCKERFILE" -t "$ZENITH_REPO_URL:src-$ZENITH_SOURCE_DIGEST" ${PINNED_HOSTS} ${contextDir === "." ? "." : `'${contextDir}'`}`,
     "  post_build:",
     "    on-failure: ABORT",
     "    commands:",
@@ -132,28 +133,40 @@ export function dockerBuildspec(allowedHosts: readonly string[] = egressHosts(un
   ].join("\n");
 }
 
-export function staticBuildspec(): string {
+/**
+ * The Node toolchain a static site builds in: the same image and digest the execution worker uses, from the
+ * public ECR mirror of the Docker official images.
+ */
+export const STATIC_BUILD_IMAGE = "public.ecr.aws/docker/library/node:22.23.3-slim@sha256:43ac6c60b8f89723f746e8a92ce91abd5017e627ce1ddfe4238355d3a30b772c";
+
+/**
+ * The static-site buildspec. `npm` runs repository and dependency scripts, so it never runs in the
+ * CodeBuild container, where it would hold the build role and could rewrite the firewall. It runs as an
+ * unprivileged user in a child container behind the same egress guard as a Dockerfile build, without the
+ * role's credentials, the Docker socket or any Zenith variable. Only its output directory comes back;
+ * links in it are not followed, so the published files are files the build wrote.
+ */
+export function staticBuildspec(allowedHosts: readonly string[] = egressHosts(undefined)): string {
   return [
     "version: 0.2",
     "phases:",
-    "  install:",
-    "    runtime-versions:",
-    "      nodejs: 22",
     "  pre_build:",
     "    on-failure: ABORT",
     "    commands:",
     '      - test -n "$ZENITH_SITE_BUCKET"',
-    "      - if [ -f package-lock.json ]; then npm ci; else npm install; fi",
+    `      - docker pull -q ${STATIC_BUILD_IMAGE}`,
+    ...egressGuardCommands(allowedHosts),
+    "      - mkdir /tmp/zenith-site && cp -R . /tmp/zenith-site && chown -hR 1000:1000 /tmp/zenith-site",
     "  build:",
     "    on-failure: ABORT",
     "    commands:",
-    "      - npm run build",
+    `      - docker run --rm --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 4096 ${PINNED_HOSTS} -e CI=true -e HOME=/tmp -v /tmp/zenith-site:/site -w /site ${STATIC_BUILD_IMAGE} sh -c 'if [ -f package-lock.json ]; then npm ci; else npm install; fi && npm run build'`,
     "  post_build:",
     "    on-failure: ABORT",
     "    commands:",
-    '      - OUT=""; for d in dist build out public; do if [ -z "$OUT" ] && [ -d "$d" ]; then OUT="$d"; fi; done',
+    '      - OUT=""; for d in dist build out public; do p="/tmp/zenith-site/$d"; if [ -z "$OUT" ] && [ -d "$p" ] && [ ! -L "$p" ]; then OUT="$p"; fi; done',
     '      - test -n "$OUT"',
-    '      - aws s3 sync "$OUT" "s3://$ZENITH_SITE_BUCKET/" --delete',
+    '      - aws s3 sync "$OUT" "s3://$ZENITH_SITE_BUCKET/" --delete --no-follow-symlinks',
     '      - aws cloudfront create-invalidation --distribution-id "$ZENITH_DISTRIBUTION_ID" --paths "/*"',
     "",
   ].join("\n");
@@ -165,6 +178,23 @@ export function buildExpectsImage(node: ResourceNode): boolean {
 }
 
 /* --------------------------------- compile -------------------------------- */
+
+/**
+ * CodeBuild may assume the role only on behalf of THIS project of this account (`aws:SourceArn` and
+ * `aws:SourceAccount`, the keys AWS documents for CodeBuild service roles), so no other build project,
+ * whoever owns it, can run with it.
+ */
+function buildTrustJson(env: Env, projectName: string, ctx: CompileContext): TfText {
+  const { text } = assumeRoleJson("codebuild.amazonaws.com", ctx);
+  const doc = JSON.parse(text) as { Version: string; Statement: Record<string, unknown>[] };
+  return renderJsonText({
+    ...doc,
+    Statement: doc.Statement.map((st) => ({
+      ...st,
+      Condition: { StringEquals: { "aws:SourceAccount": env.account, "aws:SourceArn": arnOf(env, "codebuild", `project/${projectName}`) } },
+    })),
+  });
+}
 
 const compile = (node: ResourceNode, ctx: CompileContext) =>
   compileNode(node, () => {
@@ -205,7 +235,7 @@ const compile = (node: ResourceNode, ctx: CompileContext) =>
     const roleName = `${cloudName(ctx.namePrefix, name, 64 - BUILD_ROLE_SUFFIX.length)}${BUILD_ROLE_SUFFIX}`;
     const role = b.resource("aws_iam_role", label, {
       name: roleName,
-      assume_role_policy: assumeRoleJson("codebuild.amazonaws.com", ctx),
+      assume_role_policy: buildTrustJson(env, projectName, ctx),
       permissions_boundary: boundaryArn(env, "build", ctx),
       tags: tagsFor(ctx, node, roleName),
     });
@@ -244,7 +274,7 @@ const compile = (node: ResourceNode, ctx: CompileContext) =>
       service_role: attr(role, "arn"),
       build_timeout: BUILD_TIMEOUT_MINUTES,
       queued_timeout: 30,
-      source: [{ type: "S3", location: cat(src.name, `/${sourcePrefix}bootstrap.zip`), buildspec: registry ? dockerBuildspec(allowedHosts, contextDirOf(spec, "aws")) : staticBuildspec() }],
+      source: [{ type: "S3", location: cat(src.name, `/${sourcePrefix}bootstrap.zip`), buildspec: registry ? dockerBuildspec(allowedHosts, contextDirOf(spec, "aws")) : staticBuildspec(allowedHosts) }],
       artifacts: [{ type: "NO_ARTIFACTS" }],
       environment: [
         {

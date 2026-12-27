@@ -61,6 +61,68 @@ describe("system.updateService", () => {
     expect(nameConflict.ok).toBe(false); expect(nameConflict.error).toContain("different draft item");
     expect(q.environmentsOf(projectId)[0]?.deployedRevisionId).toBe(revision);
   });
+  it("refuses an import with no exact commit and Dockerfile, so no draft tracks a branch name", async () => {
+    const before = structuredClone(manifest());
+    const base = { name: "unpinned", kind: "web", repo: "https://github.com/acme/portfolio" };
+    for (const input of [
+      { ...base, ref: "production", githubImport: { bindingId: "git-a", root: "svc", branch: "production" } },
+      { ...base, ref: "production", dockerfile: "Dockerfile", githubImport: { bindingId: "git-a", root: "svc", branch: "production", proof: { contextDir: "", contextDigest: "1".repeat(64) } } },
+      { ...base, ref: "a".repeat(40), githubImport: { bindingId: "git-a", root: "svc", branch: "production", proof: { contextDir: "", contextDigest: "1".repeat(64) } } },
+    ]) {
+      const out = await exec("system.addService", input);
+      expect(out.ok).toBe(false);
+      expect(out.error).toContain("without a Dockerfile can't be built");
+    }
+    expect(manifest()).toEqual(before);
+  });
+  it("updates the reviewed service when the same repository is imported on another branch", async () => {
+    const current = service("portfolio");
+    await exec("system.updateService", { serviceId: current.id, size: "standard" });
+    const next = { name: "portfolio", kind: "web", repo: "https://github.com/acme/portfolio", ref: "b".repeat(40), dockerfile: "Dockerfile", port: 4000, healthPath: "/healthz",
+      githubImport: { bindingId: "git-a", root: "", branch: "release", proof: { contextDir: "", contextDigest: "2".repeat(64) }, replaces: { serviceId: current.id, ref: "a".repeat(40) } } };
+    const out = await exec("system.addService", next);
+    expect(out).toMatchObject({ ok: true, data: { serviceId: current.id, updated: true } });
+    expect(manifest().services.filter(s => s.name.startsWith("portfolio"))).toHaveLength(1);
+    expect(service("portfolio")).toMatchObject({ id: current.id, size: "standard", port: 4000, healthPath: "/healthz", source: { ref: "b".repeat(40), contextDigest: "2".repeat(64) } });
+    // A lost response is safe to repeat; a review of an older draft is not.
+    expect(await exec("system.addService", next)).toMatchObject({ ok: true, data: { alreadyImported: true } });
+    const stale = await exec("system.addService", { ...next, ref: "c".repeat(40) });
+    expect(stale.ok).toBe(false); expect(stale.error).toContain("changed after this import was reviewed");
+    const wrong = await exec("system.addService", { ...next, githubImport: { ...next.githubImport, replaces: { serviceId: service("api").id, ref: "x" } } });
+    expect(wrong.ok).toBe(false); expect(wrong.error).toContain("not a web service built from this repository");
+    const gone = await exec("system.addService", { ...next, githubImport: { ...next.githubImport, replaces: { serviceId: "missing", ref: "x" } } });
+    expect(gone.ok).toBe(false); expect(gone.error).toContain("no longer in the draft");
+  });
+  it("keeps one source repository per project and allows several services from it", async () => {
+    const other = await exec("system.addService", { name: "other", kind: "worker", repo: "https://github.com/acme/billing", ref: "main" });
+    expect(other.ok).toBe(false); expect(other.error).toContain("already builds portfolio from acme/portfolio");
+    expect((await plan("system.addService", { name: "other", kind: "worker", repo: "acme/billing" })).blocked).toContain("one source repository");
+    // The same repository in another spelling, for a second app folder.
+    expect((await exec("system.addService", { name: "worker", kind: "worker", repo: "github.com/Acme/portfolio.git", ref: "main" })).ok).toBe(true);
+    const moved = await exec("system.updateService", { serviceId: service("worker").id, repo: "https://github.com/acme/billing" });
+    expect(moved.ok).toBe(false); expect(moved.error).toContain("one source repository");
+    const image = await exec("system.updateService", { serviceId: service("api").id, repo: "https://github.com/acme/billing" });
+    expect(image.ok).toBe(false); expect(image.error).toContain("one source repository");
+    expect((await exec("system.removeService", { serviceId: service("worker").id })).ok).toBe(true);
+    // The only service from a repository may move to another one.
+    expect((await plan("system.updateService", { serviceId: service("portfolio").id, repo: "https://github.com/acme/billing" })).blocked).toBeUndefined();
+  });
+  it("keeps the Dockerfile and build folder when the branch changes, and drops only the stale proof", async () => {
+    const id = service("portfolio").id;
+    await exec("system.updateService", { serviceId: id, dockerfile: "apps/web/Dockerfile", contextDir: "apps/web", contextDigest: "3".repeat(64) });
+    expect(service("portfolio").source).toEqual({ type: "git", repo: "https://github.com/acme/portfolio", ref: "b".repeat(40), dockerfile: "apps/web/Dockerfile", contextDir: "apps/web", contextDigest: "3".repeat(64) });
+    // Same source again: nothing is lost.
+    await exec("system.updateService", { serviceId: id, repo: "https://github.com/acme/portfolio", ref: "b".repeat(40) });
+    expect(service("portfolio").source).toMatchObject({ contextDigest: "3".repeat(64) });
+    const branch = await plan("system.updateService", { serviceId: id, repo: "https://github.com/acme/portfolio", ref: "release" });
+    expect(branch.warnings.join(" ")).toContain("have not been checked at release");
+    await exec("system.updateService", { serviceId: id, repo: "https://github.com/acme/portfolio", ref: "release" });
+    expect(service("portfolio").source).toEqual({ type: "git", repo: "https://github.com/acme/portfolio", ref: "release", dockerfile: "apps/web/Dockerfile", contextDir: "apps/web" });
+    const repo = await plan("system.updateService", { serviceId: id, repo: "https://github.com/acme/billing" });
+    expect(repo.warnings.join(" ")).toContain("another repository");
+    await exec("system.updateService", { serviceId: id, repo: "https://github.com/acme/billing" });
+    expect(service("portfolio").source).toEqual({ type: "git", repo: "https://github.com/acme/billing", ref: "main" });
+  });
   it("clears a port with an explicit null, and leaves it alone when the field is absent", async () => {
     expect(service("jobs").port).toBe(9000);
 

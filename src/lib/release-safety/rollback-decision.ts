@@ -42,7 +42,7 @@ export interface RestoreTarget {
 }
 
 export type RollbackRefusal =
-  | "no_recorded_release" | "release_not_verified" | "hostname_not_proven" | "configuration_not_recorded" | "unsafe_migration"
+  | "scheduled_job" | "no_recorded_release" | "release_not_verified" | "hostname_not_proven" | "configuration_not_recorded" | "unsafe_migration"
   | "secret_version_not_recorded" | "secret_missing" | "secret_version_unavailable" | "image_missing"
   | "configuration_missing" | "configuration_changed" | "incompatible_target" | "hostname_changed" | "state_unknown";
 
@@ -69,6 +69,9 @@ export interface RollbackDecisionInput {
 export function recordedRelease(input: Omit<RollbackDecisionInput, "facts">): { ok: true; effective: EffectiveRelease } | Extract<RollbackDecision, { ok: false }> {
   const no = (code: RollbackRefusal, reason: string) => ({ ok: false as const, code, reason });
   const { restore: run, scope } = input;
+  if (scope.serviceAddress.startsWith("scheduled_job/")) {
+    return no("scheduled_job", "This environment has a scheduled job. AWS does not report which image a scheduled job runs, so Zenith has no known-good version of it to go back to. Deploy the version you want as a new deployment instead.");
+  }
   if (!run || run.workspaceId !== scope.workspaceId || run.environmentId !== scope.environmentId || run.serviceAddress !== scope.serviceAddress || (input.revisionId !== undefined && run.revisionId !== input.revisionId)) {
     return no("no_recorded_release", "No release of this service is recorded for that revision in this environment.");
   }
@@ -77,7 +80,7 @@ export function recordedRelease(input: Omit<RollbackDecisionInput, "facts">): { 
   }
   const effective = run.readback.effective;
   if (!effective || effective.format !== "zenith.effective-release.v1" || effective.imageDigest !== run.imageDigest || effective.serviceAddress !== run.serviceAddress || !effective.hosts) {
-    return no("configuration_not_recorded", "The configuration that release ran with was not recorded, so it cannot be restored exactly.");
+    return no("configuration_not_recorded", "Zenith did not record the configuration and secret versions that release ran with, so it cannot restore it exactly. This applies to every release verified before Zenith began recording them. Deploy that version as a new deployment instead.");
   }
   if (effective.hosts.length > 0 && input.proof !== "proven") return no("hostname_not_proven", "That release was never proven to serve its hostname, so it is not a known-good release.");
   if (!input.code.allowed) return no("unsafe_migration", "A migration that the older code may not understand has run since that release. A rollback does not undo it.");

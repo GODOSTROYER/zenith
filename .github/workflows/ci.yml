@@ -641,7 +641,7 @@ jobs:
       - name: Typecheck
         # The complete current source graph exceeds Node's default heap.
         env:
-          NODE_OPTIONS: --max-old-space-size=5120
+          NODE_OPTIONS: --max-old-space-size=8192
         run: node scripts/ci/run-gate.mjs core --run --step typecheck
 
       - name: Lint
@@ -908,7 +908,7 @@ jobs:
       - name: Build
         # next build type-checks the complete source graph, which exceeds Node's default heap.
         env:
-          NODE_OPTIONS: --max-old-space-size=5120
+          NODE_OPTIONS: --max-old-space-size=8192
         run: npm run build
 
       - name: Verify every server function fits Vercel's size limit

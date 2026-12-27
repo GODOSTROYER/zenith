@@ -23,12 +23,20 @@ type Candidate = {
   stepId?: unknown;
   stream?: unknown;
   line?: unknown;
-  service?: unknown;
   src?: unknown;
 };
 
-/** Serialize only known log fields. Labels, log bodies and old provider notes are not instructions. */
-export function readJournalLine(row: Candidate): DeploymentJournalLine | undefined {
+/** Lines copied from a provider's build carry their position in it. Zenith's own notes do not. */
+export const isBuildOutput = (row: { src?: unknown }): boolean => row.src !== undefined && row.src !== null;
+
+/**
+ * Serialize only known log fields. Labels, log bodies and old provider notes are not instructions.
+ *
+ * Copied build output comes back only with `buildOutput`, which a caller sets from `buildLogAccess` for the person
+ * asking. Without it the line is withheld.
+ */
+export function readJournalLine(row: Candidate, access: { buildOutput?: boolean } = {}): DeploymentJournalLine | undefined {
+  if (isBuildOutput(row) && access.buildOutput !== true) return;
   const { seq, ts, stepId, stream, line } = row;
   if (
     typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0 ||
@@ -42,7 +50,7 @@ export function readJournalLine(row: Candidate): DeploymentJournalLine | undefin
     ? "[Oversized journal line omitted]"
     : redactText(line.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, c => c === "\n" || c === "\t" ? c : "")).text;
   const clipped = truncateUtf8(text, MAX_LINE_BYTES - 3);
-  const from = row.service ?? (row.src as { service?: unknown } | null | undefined)?.service;
+  const from = (row.src as { service?: unknown } | null | undefined)?.service;
   const service = typeof from === "string" ? /^[a-z_]+\/([A-Za-z0-9_.-]{1,128})$/.exec(from)?.[1] : undefined;
   return { seq, ts: new Date(ts).toISOString(), stepId, stream, line: clipped.text + (clipped.truncated ? "…" : ""), ...(service ? { service } : {}) };
 }
@@ -53,7 +61,7 @@ const page = (values: Map<number, DeploymentJournalLine>, incomplete: boolean, m
   return { limited: incomplete || more, older: more ? lines[0]?.seq ?? oldest : null, lines };
 };
 
-async function fromFile(deploymentId: string, view: DeploymentLogView, before: number | undefined, signal: AbortSignal): Promise<Rows> {
+async function fromFile(deploymentId: string, view: DeploymentLogView, before: number | undefined, buildOutput: boolean, signal: AbortSignal): Promise<Rows> {
   // The file backend is for local work. Do not rehydrate the unbounded event
   // log or the event-tail cache just to open a recent view. Count this as a
   // partial window even if the omitted bytes might be from another run.
@@ -86,7 +94,8 @@ async function fromFile(deploymentId: string, view: DeploymentLogView, before: n
       if (row?.deploymentId !== deploymentId || row.type !== "log" ||
         (view === "build" && row.stepId !== BUILD_STEP) ||
         (before !== undefined && typeof row.seq === "number" && row.seq >= before)) continue;
-      const line = readJournalLine(row);
+      if (!buildOutput && isBuildOutput(row)) continue;
+      const line = readJournalLine(row, { buildOutput });
       if (line) lines.set(line.seq, line);
       else limited = true;
     }
@@ -96,12 +105,12 @@ async function fromFile(deploymentId: string, view: DeploymentLogView, before: n
   }
 }
 
-async function fromPostgres(workspaceId: string, deploymentId: string, view: DeploymentLogView, before: number | undefined, signal: AbortSignal): Promise<Rows> {
+async function fromPostgres(workspaceId: string, deploymentId: string, view: DeploymentLogView, before: number | undefined, buildOutput: boolean, signal: AbortSignal): Promise<Rows> {
   const { restAsync } = await import("@/lib/db/pg/sync-rest");
   // Service-role REST is not a workspace grant. Require both owning ids in the
   // query, then recheck the returned rows before rendering any log text.
   const query = new URLSearchParams({
-    select: "deployment_id,workspace_id,seq,ts,step_id:body->>stepId,stream:body->>stream,line:body->>line,service:body->src->>service",
+    select: "deployment_id,workspace_id,seq,ts,step_id:body->>stepId,stream:body->>stream,line:body->>line,src:body->src",
     deployment_id: `eq.${deploymentId}`,
     workspace_id: `eq.${workspaceId}`,
     "body->>type": "eq.log",
@@ -110,17 +119,18 @@ async function fromPostgres(workspaceId: string, deploymentId: string, view: Dep
   });
   if (before !== undefined) query.set("seq", `lt.${before}`);
   if (view === "build") query.set("body->>stepId", `eq.${BUILD_STEP}`);
+  if (!buildOutput) query.set("body->src", "is.null");
   const { rows } = await restAsync({
     method: "GET", table: "deployment_events", op: "read deployment log",
     path: `deployment_events?${query}`,
   }, { signal, timeoutMs: 5000, maxResponseBytes: MAX_SOURCE_BYTES });
   if (rows.length > DEPLOYMENT_LOG_LIMIT + 1 || rows.some(row =>
     row?.workspace_id !== workspaceId || row.deployment_id !== deploymentId ||
-    (view === "build" && row.step_id !== BUILD_STEP)
+    (view === "build" && row.step_id !== BUILD_STEP) || (!buildOutput && isBuildOutput(row))
   )) throw new Error("The journal did not match the requested deployment.");
   const lines = new Map<number, DeploymentJournalLine>();
   for (const row of rows) {
-    const line = readJournalLine({ ...row, stepId: row.step_id });
+    const line = readJournalLine({ ...row, stepId: row.step_id }, { buildOutput });
     if (line) lines.set(line.seq, line);
   }
   return page(lines, rows.length !== lines.size, rows.length > DEPLOYMENT_LOG_LIMIT, Number(rows.at(-1)?.seq) || 0);
@@ -209,11 +219,15 @@ export async function appendBuildLogRows(workspaceId: string, deploymentId: stri
   }
 }
 
-/** Call only after scoping the deployment to the authenticated workspace. No provider adapter is involved. */
+/**
+ * Call only after scoping the deployment to the authenticated workspace. No provider adapter is involved.
+ * `buildOutput` is the reader's `logs.read` decision (`buildLogAccess`); copied output is left out without it.
+ */
 export async function readDeploymentLogSnapshot(workspaceId: string, d: Deployment, view: DeploymentLogView, signal: AbortSignal,
-  options: { before?: number; output?: ProviderOutput } = {}): Promise<DeploymentLogSnapshot> {
+  options: { before?: number; output?: ProviderOutput; buildOutput?: boolean } = {}): Promise<DeploymentLogSnapshot> {
   signal.throwIfAborted();
-  const rows = isPostgres() ? await fromPostgres(workspaceId, d.id, view, options.before, signal) : await fromFile(d.id, view, options.before, signal);
+  const buildOutput = options.buildOutput === true;
+  const rows = isPostgres() ? await fromPostgres(workspaceId, d.id, view, options.before, buildOutput, signal) : await fromFile(d.id, view, options.before, buildOutput, signal);
   return {
     deploymentId: d.id,
     view,

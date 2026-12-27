@@ -1,0 +1,180 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RequireEnvironmentTagPresent",
+      "Effect": "Deny",
+      "Action": "*",
+      "Resource": "*",
+      "Condition": {
+        "Null": {
+          "aws:PrincipalTag/zenith:key": "true"
+        }
+      }
+    },
+    {
+      "Sid": "RequireEnvironmentTag",
+      "Effect": "Deny",
+      "Action": "*",
+      "Resource": "*",
+      "Condition": {
+        "StringNotLikeIfExists": {
+          "aws:PrincipalTag/zenith:key": "zmt-????????????????????"
+        }
+      }
+    },
+    {
+      "Sid": "Ecs",
+      "Effect": "Allow",
+      "Action": [
+        "ecs:CreateCluster",
+        "ecs:DeleteCluster",
+        "ecs:DescribeClusters",
+        "ecs:CreateService",
+        "ecs:UpdateService",
+        "ecs:DeleteService",
+        "ecs:DescribeServices",
+        "ecs:DescribeTasks",
+        "ecs:StopTask"
+      ],
+      "Resource": [
+        "arn:aws:ecs:${region}:${account_id}:cluster/$${aws:PrincipalTag/zenith:key}",
+        "arn:aws:ecs:${region}:${account_id}:service/$${aws:PrincipalTag/zenith:key}/$${aws:PrincipalTag/zenith:key}",
+        "arn:aws:ecs:${region}:${account_id}:task/$${aws:PrincipalTag/zenith:key}/*"
+      ]
+    },
+    {
+      "Sid": "EcsDefinitions",
+      "Effect": "Allow",
+      "Action": [
+        "ecs:RegisterTaskDefinition",
+        "ecs:DeleteTaskDefinitions"
+      ],
+      "Resource": [
+        "arn:aws:ecs:${region}:${account_id}:task-definition/$${aws:PrincipalTag/zenith:key}-app:*",
+        "arn:aws:ecs:${region}:${account_id}:task-definition/$${aws:PrincipalTag/zenith:key}-build:*"
+      ]
+    },
+    {
+      "Sid": "EcsRunBuild",
+      "Effect": "Allow",
+      "Action": "ecs:RunTask",
+      "Resource": "arn:aws:ecs:${region}:${account_id}:task-definition/$${aws:PrincipalTag/zenith:key}-build:*",
+      "Condition": {
+        "ArnEquals": {
+          "ecs:cluster": "arn:aws:ecs:${region}:${account_id}:cluster/$${aws:PrincipalTag/zenith:key}"
+        }
+      }
+    },
+    {
+      "Sid": "EcsTag",
+      "Effect": "Allow",
+      "Action": "ecs:TagResource",
+      "Resource": [
+        "arn:aws:ecs:${region}:${account_id}:cluster/$${aws:PrincipalTag/zenith:key}",
+        "arn:aws:ecs:${region}:${account_id}:service/$${aws:PrincipalTag/zenith:key}/$${aws:PrincipalTag/zenith:key}",
+        "arn:aws:ecs:${region}:${account_id}:task/$${aws:PrincipalTag/zenith:key}/*",
+        "arn:aws:ecs:${region}:${account_id}:task-definition/$${aws:PrincipalTag/zenith:key}-app:*",
+        "arn:aws:ecs:${region}:${account_id}:task-definition/$${aws:PrincipalTag/zenith:key}-build:*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/zenith:key": "$${aws:PrincipalTag/zenith:key}"
+        }
+      }
+    },
+    {
+      "Sid": "EcsList",
+      "Effect": "Allow",
+      "Action": "ecs:ListTasks",
+      "Resource": "*",
+      "Condition": {
+        "ArnEquals": {
+          "ecs:cluster": "arn:aws:ecs:${region}:${account_id}:cluster/$${aws:PrincipalTag/zenith:key}"
+        }
+      }
+    },
+    {
+      "Sid": "EcsUnscoped",
+      "Effect": "Allow",
+      "Action": [
+        "ecs:DescribeTaskDefinition",
+        "ecs:ListTaskDefinitions",
+        "ecs:DeregisterTaskDefinition"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "PassExecutionRoles",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": [
+        "arn:aws:iam::${account_id}:role/zenith-managed/$${aws:PrincipalTag/zenith:key}-run",
+        "arn:aws:iam::${account_id}:role/zenith-managed/$${aws:PrincipalTag/zenith:key}-build"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": "ecs-tasks.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "RunRole",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:PutRolePolicy"
+      ],
+      "Resource": "arn:aws:iam::${account_id}:role/zenith-managed/$${aws:PrincipalTag/zenith:key}-run",
+      "Condition": {
+        "StringEquals": {
+          "iam:PermissionsBoundary": "${run_boundary_arn}"
+        }
+      }
+    },
+    {
+      "Sid": "BuildRole",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:PutRolePolicy"
+      ],
+      "Resource": "arn:aws:iam::${account_id}:role/zenith-managed/$${aws:PrincipalTag/zenith:key}-build",
+      "Condition": {
+        "StringEquals": {
+          "iam:PermissionsBoundary": "${build_boundary_arn}"
+        }
+      }
+    },
+    {
+      "Sid": "RoleTags",
+      "Effect": "Allow",
+      "Action": "iam:TagRole",
+      "Resource": [
+        "arn:aws:iam::${account_id}:role/zenith-managed/$${aws:PrincipalTag/zenith:key}-run",
+        "arn:aws:iam::${account_id}:role/zenith-managed/$${aws:PrincipalTag/zenith:key}-build"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/zenith:key": "$${aws:PrincipalTag/zenith:key}"
+        }
+      }
+    },
+    {
+      "Sid": "Roles",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole",
+        "iam:GetRolePolicy",
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies",
+        "iam:DeleteRolePolicy",
+        "iam:DeleteRole"
+      ],
+      "Resource": [
+        "arn:aws:iam::${account_id}:role/zenith-managed/$${aws:PrincipalTag/zenith:key}-run",
+        "arn:aws:iam::${account_id}:role/zenith-managed/$${aws:PrincipalTag/zenith:key}-build"
+      ]
+    }
+  ]
+}

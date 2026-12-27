@@ -35,6 +35,7 @@ import { NewEnvironmentForm } from "./new-environment-form";
  */
 export type Pending =
   | { kind: "budget"; env: Environment; value: number | null }
+  | { kind: "expiry"; env: Environment; expiresInHours: number }
   | { kind: "lifetime"; env: Environment; reviewInHours: number | null; expectedReviewAt: string | null }
   | { kind: "approval"; env: Environment; value: boolean }
   | { kind: "stateful"; env: Environment; value: boolean }
@@ -115,6 +116,19 @@ export function EnvironmentsSection({
               : `Set a ${fmtUsd(pending.value)}/month budget on ${pending.env.name}`
           }
           confirmLabel="Apply"
+          onDone={done}
+        />
+      )}
+
+      {pending?.kind === "expiry" && (
+        <ActionConfirm
+          open
+          onClose={() => setPending(null)}
+          actionId="env.setExpiry"
+          input={{ environmentId: pending.env.id, expectedExpiresAt: pending.env.expiresAt ?? null, expiresInHours: pending.expiresInHours }}
+          scope={{ projectId, environmentId: pending.env.id }}
+          title={`Change when ${pending.env.name} expires`}
+          confirmLabel="Change expiry"
           onDone={done}
         />
       )}

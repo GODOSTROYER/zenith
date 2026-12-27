@@ -15,6 +15,7 @@ import { FlowActions, FocusedFlow } from "@/components/flow/focused-flow";
 import { useProjectData } from "@/components/shell/project-context";
 import { useShell } from "@/components/shell/shell-context";
 import { useProjectHref } from "@/components/shell/use-project-href";
+import { ApprovalWaiting } from "@/components/sources/approval-waiting";
 import { sourceError } from "@/components/sources/repository-picker";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -173,7 +174,7 @@ function ConsentStep({
                 disabledReason={disabledReason}
                 onClick={() => void authorize()}
               >
-                Authorize GitHub
+                {model.pendingApproval ? "Continue after approval" : "Authorize GitHub"}
                 <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </Button>
             }
@@ -220,6 +221,7 @@ function ConsentStep({
             {model.errorMessage}
           </Callout>
         )}
+        {model.pendingApproval && <ApprovalWaiting workspaceId={workspaceId} requestedAt={model.pendingApproval.requestedAt} onDismissed={onRetry} />}
         {pagination}
         {model.revokedNote && <Callout tone="warn">{model.revokedNote}</Callout>}
         {!ready ? (

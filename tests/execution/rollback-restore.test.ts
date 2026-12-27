@@ -72,7 +72,7 @@ describe("a rollback to a recorded release", () => {
     ["a revoked secret version", { facts: { secrets: { [SECRET]: { state: "present", versions: [V2] } } } }, /revoked or retired/],
     ["a missing image", { facts: { image: "missing" } }, /no longer has the image/],
     ["a release that never proved its hostname", { proven: false }, /never proven/],
-    ["a release whose configuration was not recorded", { recorded: false }, /not recorded/],
+    ["a release whose configuration was not recorded", { recorded: false }, /did not record the configuration/],
   ])("is refused for %s with nothing changed", async (_name, opts, message) => {
     const r = await rollback(opts);
     const error = await r.deploy().catch((e: unknown) => e);
@@ -81,6 +81,33 @@ describe("a rollback to a recorded release", () => {
     expect(r.restored).toHaveLength(0);
     expect(r.w.workloads.deployed).toHaveLength(0);
     expect(await r.svc.list(WS, { operationId: OP })).toHaveLength(0);
+  });
+
+  it.each<[string, Parameters<typeof rollback>[0], RegExp]>([
+    ["a revoked secret version", { facts: { secrets: { [SECRET]: { state: "present", versions: [V2] } } } }, /revoked or retired/],
+    ["a release whose configuration was not recorded", { recorded: false }, /did not record the configuration/],
+  ])("leaves the infrastructure untouched when refused for %s", async (_name, opts, message) => {
+    const r = await rollback(opts);
+    const { planDigest } = await r.w.activities.planInfrastructure({ operationId: OP, lease: r.lease });
+    const [sessions, events] = [r.w.credentials.sessions.length, r.w.events.events.length];
+    const error = await r.w.activities.applyInfrastructure({ operationId: OP, planDigest, lease: r.lease }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(StepFailedError);
+    expect((error as Error).message).toMatch(message);
+    expect(r.w.tofu.applyCalls).toHaveLength(0);
+    expect(r.w.evidence.ofKind("tofu_apply")).toHaveLength(0);
+    expect(r.w.events.events.slice(events).filter((e) => e.type.startsWith("resource."))).toHaveLength(0);
+    expect(r.w.credentials.sessions.slice(sessions).map((s) => s.purpose)).not.toContain("deploy");
+  });
+
+  it("applies the infrastructure only after the rollback is accepted, and decides again before the rollout", async () => {
+    const r = await rollback();
+    const { planDigest } = await r.w.activities.planInfrastructure({ operationId: OP, lease: r.lease });
+    await r.w.activities.applyInfrastructure({ operationId: OP, planDigest, lease: r.lease });
+    expect(r.w.tofu.applyCalls).toHaveLength(1);
+    expect(r.purposes).toEqual(["observe"]);
+    await r.deploy();
+    expect(r.purposes).toEqual(["observe", "observe"]);
+    expect(r.restored).toHaveLength(1);
   });
 
   it("is not verified when the tasks run with another secret version than the one restored", async () => {

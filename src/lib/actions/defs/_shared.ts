@@ -10,6 +10,7 @@ import type { ActionContext, ActionPlan, Risk } from "@/lib/actions/core";
 import { channelsOf, maskTarget } from "@/lib/alerts";
 import { v1View, v2OnlySections } from "@/lib/resources/upgrade";
 import { monthlyCostUsd } from "@/lib/cost/pricing";
+import { betaCeilingEditBlock } from "@/lib/env-lifetime/ceilings";
 import { db, q, save } from "@/lib/db/store";
 import { diffManifests } from "@/lib/domain/graph";
 import { fmtUsd } from "@/lib/format";
@@ -211,6 +212,7 @@ export function planFromDiff(
   extra: { details?: string[]; warnings?: string[]; pricer?: Parameters<typeof diffManifests>[2] } = {}
 ): ActionPlan {
   const cs = diffManifests(before, after, extra.pricer);
+  const tooLarge = betaCeilingEditBlock(before, after);
   return {
     summary,
     details: [
@@ -224,11 +226,19 @@ export function planFromDiff(
     risk: maxRisk(cs.items.map((i) => i.risk)),
     warnings: [...(extra.warnings ?? []), ...cs.warnings],
     requiresApproval: false,
+    ...(tooLarge ? { blocked: tooLarge } : {}),
   };
+}
+
+/** Refuse an edit that takes the draft above the private-beta ceilings. Call before anything is written. */
+export function assertWithinCeilings(before: AnyManifest, after: AnyManifest): void {
+  const tooLarge = betaCeilingEditBlock(before, after);
+  if (tooLarge) throw new Error(tooLarge);
 }
 
 /** Persist a new working manifest. runAction also saves; this keeps direct callers safe. */
 export function commit(project: Project, next: AnyManifest): void {
+  assertWithinCeilings(project.workingManifest, next);
   project.workingManifest = next;
   save();
 }

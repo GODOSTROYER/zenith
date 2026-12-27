@@ -1,0 +1,234 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RequireEnvironmentTagPresent",
+      "Effect": "Deny",
+      "Action": "*",
+      "Resource": "*",
+      "Condition": {
+        "Null": {
+          "aws:PrincipalTag/zenith:key": "true"
+        }
+      }
+    },
+    {
+      "Sid": "RequireEnvironmentTag",
+      "Effect": "Deny",
+      "Action": "*",
+      "Resource": "*",
+      "Condition": {
+        "StringNotLikeIfExists": {
+          "aws:PrincipalTag/zenith:key": "zmt-????????????????????"
+        }
+      }
+    },
+    {
+      "Sid": "Repository",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:CreateRepository",
+        "ecr:DeleteRepository",
+        "ecr:DescribeRepositories",
+        "ecr:PutLifecyclePolicy",
+        "ecr:TagResource",
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:InitiateLayerUpload",
+        "ecr:UploadLayerPart",
+        "ecr:CompleteLayerUpload",
+        "ecr:PutImage",
+        "ecr:BatchGetImage",
+        "ecr:DescribeImages"
+      ],
+      "Resource": "arn:aws:ecr:${region}:${account_id}:repository/zenith-managed/$${aws:PrincipalTag/zenith:key}"
+    },
+    {
+      "Sid": "Logs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:PutRetentionPolicy",
+        "logs:TagResource",
+        "logs:DeleteLogGroup",
+        "logs:GetLogEvents",
+        "logs:FilterLogEvents",
+        "logs:DescribeLogStreams"
+      ],
+      "Resource": [
+        "arn:aws:logs:${region}:${account_id}:log-group:/zenith-managed/$${aws:PrincipalTag/zenith:key}/*"
+      ]
+    },
+    {
+      "Sid": "SecretsCreate",
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:CreateSecret",
+        "secretsmanager:TagResource"
+      ],
+      "Resource": "arn:aws:secretsmanager:${region}:${account_id}:secret:zenith-managed/$${aws:PrincipalTag/zenith:key}/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/zenith:key": "$${aws:PrincipalTag/zenith:key}"
+        }
+      }
+    },
+    {
+      "Sid": "Secrets",
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:PutSecretValue",
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:DeleteSecret"
+      ],
+      "Resource": "arn:aws:secretsmanager:${region}:${account_id}:secret:zenith-managed/$${aws:PrincipalTag/zenith:key}/*"
+    },
+    {
+      "Sid": "BuildObjects",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": "${build_bucket_arn}/builds/$${aws:PrincipalTag/zenith:key}/*"
+    },
+    {
+      "Sid": "BuildObjectList",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "${build_bucket_arn}",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": "builds/$${aws:PrincipalTag/zenith:key}/*"
+        }
+      }
+    },
+    {
+      "Sid": "SecurityGroupInNetwork",
+      "Effect": "Allow",
+      "Action": "ec2:CreateSecurityGroup",
+      "Resource": "arn:aws:ec2:${region}:${account_id}:vpc/${vpc_id}"
+    },
+    {
+      "Sid": "SecurityGroupCreate",
+      "Effect": "Allow",
+      "Action": "ec2:CreateSecurityGroup",
+      "Resource": "arn:aws:ec2:${region}:${account_id}:security-group/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/zenith:key": "$${aws:PrincipalTag/zenith:key}"
+        }
+      }
+    },
+    {
+      "Sid": "SecurityGroupTag",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": "arn:aws:ec2:${region}:${account_id}:security-group/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/zenith:key": "$${aws:PrincipalTag/zenith:key}",
+          "ec2:CreateAction": "CreateSecurityGroup"
+        }
+      }
+    },
+    {
+      "Sid": "SecurityGroupChange",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:AuthorizeSecurityGroupIngress",
+        "ec2:AuthorizeSecurityGroupEgress",
+        "ec2:RevokeSecurityGroupIngress",
+        "ec2:RevokeSecurityGroupEgress",
+        "ec2:DeleteSecurityGroup"
+      ],
+      "Resource": "arn:aws:ec2:${region}:${account_id}:security-group/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/zenith:key": "$${aws:PrincipalTag/zenith:key}"
+        }
+      }
+    },
+    {
+      "Sid": "TargetGroupCreate",
+      "Effect": "Allow",
+      "Action": [
+        "elasticloadbalancing:CreateTargetGroup",
+        "elasticloadbalancing:AddTags"
+      ],
+      "Resource": "arn:aws:elasticloadbalancing:${region}:${account_id}:targetgroup/$${aws:PrincipalTag/zenith:key}-*/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/zenith:key": "$${aws:PrincipalTag/zenith:key}"
+        }
+      }
+    },
+    {
+      "Sid": "TargetGroupChange",
+      "Effect": "Allow",
+      "Action": [
+        "elasticloadbalancing:ModifyTargetGroup",
+        "elasticloadbalancing:ModifyTargetGroupAttributes",
+        "elasticloadbalancing:DeleteTargetGroup"
+      ],
+      "Resource": "arn:aws:elasticloadbalancing:${region}:${account_id}:targetgroup/$${aws:PrincipalTag/zenith:key}-*/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/zenith:key": "$${aws:PrincipalTag/zenith:key}"
+        }
+      }
+    },
+    {
+      "Sid": "RuleCreate",
+      "Effect": "Allow",
+      "Action": "elasticloadbalancing:CreateRule",
+      "Resource": "${listener_arn}",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/zenith:key": "$${aws:PrincipalTag/zenith:key}"
+        }
+      }
+    },
+    {
+      "Sid": "RuleTag",
+      "Effect": "Allow",
+      "Action": "elasticloadbalancing:AddTags",
+      "Resource": "${listener_rule_arn}/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/zenith:key": "$${aws:PrincipalTag/zenith:key}"
+        }
+      }
+    },
+    {
+      "Sid": "RuleChange",
+      "Effect": "Allow",
+      "Action": [
+        "elasticloadbalancing:ModifyRule",
+        "elasticloadbalancing:DeleteRule"
+      ],
+      "Resource": "${listener_rule_arn}/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/zenith:key": "$${aws:PrincipalTag/zenith:key}"
+        }
+      }
+    },
+    {
+      "Sid": "ReadUnscoped",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeSecurityGroupRules",
+        "ec2:DescribeNetworkInterfaces",
+        "elasticloadbalancing:DescribeTargetGroups",
+        "elasticloadbalancing:DescribeTargetHealth",
+        "elasticloadbalancing:DescribeRules",
+        "elasticloadbalancing:DescribeTags",
+        "logs:DescribeLogGroups",
+        "secretsmanager:ListSecrets"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

@@ -88,7 +88,7 @@ export function OverviewScreen() {
   );
   const domainLink = domain && (
     <span className="inline-flex items-center gap-2">
-      <a
+      {domain.url ? <a
         href={domain.url}
         target="_blank"
         rel="noreferrer noopener"
@@ -97,7 +97,7 @@ export function OverviewScreen() {
         {domain.host}
         <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
         <span className="sr-only">(opens in a new tab)</span>
-      </a>
+      </a> : <span>{domain.host} · not verified</span>}
       {domain.simulated && <SimulatedChip title="This address was invented by the simulated provider." />}
     </span>
   );

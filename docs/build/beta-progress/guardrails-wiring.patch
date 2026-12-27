@@ -1,0 +1,259 @@
+diff --git a/src/lib/actions/defs/deploy.ts b/src/lib/actions/defs/deploy.ts
+index 9927acf9..f3a2af48 100644
+--- a/src/lib/actions/defs/deploy.ts
++++ b/src/lib/actions/defs/deploy.ts
+@@ -31,6 +31,8 @@ import { sandboxRetryRefusal } from "./retry-sandbox-guard";
+ import { isV2 } from "@/lib/resources/manifest-v2";
+ import { environmentPricer } from "@/lib/cost/environment";
+ import { fmtUsd } from "@/lib/format";
++import { betaCeilingBlock } from "@/lib/env-lifetime/ceilings";
++import { environmentLifetimeBlock } from "@/lib/env-lifetime/lifetime";
+ import { executionRoute, addWorkflowCheck, startWorkflowDeployment, startWorkflowRollback } from "@/lib/bridge/deploy";
+ import { approveWorkflowDeployment, cancelWorkflowDeployment, workflowApprovalPlan } from "@/lib/bridge/lifecycle";
+ import { providerBlock, connectionBlock, statefulDeletionBlock, approvalSeparation } from "@/lib/bridge/guards";
+@@ -60,6 +62,10 @@ function manualModeBlock(env: Environment): string | undefined {
+   return `${env.name} is in Manual mode, so Zenith does not deploy it. Download the OpenTofu workspace from the Deploys page and run it yourself, or switch the environment to Zenith-managed.`;
+ }
+ 
++/** Expiry and size limits of the beta. They stop a new deploy, never a rollback or a teardown. */
++const guardrailBlock = (env: Environment, manifest: AnyManifest): string | undefined =>
++  environmentLifetimeBlock(env, q.connection(env.connectionId), Date.now(), awsPrivateBetaEnabled()) ?? betaCeilingBlock(manifest);
++
+ async function deployBlock(env: Environment, project: Project, cs: Changeset): Promise<string | undefined> {
+   // A target with durable reservations may be reviewed and reserved while dispatch is held.
+   const betaBlock = reservesDeployments(env) ? undefined : privateDeployBlock(env);
+@@ -68,6 +74,7 @@ async function deployBlock(env: Environment, project: Project, cs: Changeset): P
+     manualModeBlock(env),
+     await providerBlock(env),
+     connectionBlock(env),
++    guardrailBlock(env, project.workingManifest),
+     await statefulDeletionBlock(env, cs),
+     ...blockingIssues(project.workingManifest),
+   ].filter((r): r is string => Boolean(r));
+@@ -273,7 +280,7 @@ defineAction<ApplyInput>({
+       const p = requireProject(ctx, project.id), e = requireEnvironment(ctx, env.id);
+       if (e.projectId !== p.id || (input.reviewedToken && input.reviewedToken !== reviewToken(p, e))) return staleReview;
+       if (e.activeDeploymentId && input.reviewedToken) return "Another deployment is active. Review its result before deploying this draft.";
+-      return manualModeBlock(e) ?? (reserves ? undefined : privateDeployBlock(e));
++      return manualModeBlock(e) ?? guardrailBlock(e, p.workingManifest) ?? (reserves ? undefined : privateDeployBlock(e));
+     };
+     const invalidReview = currentBlock();
+     if (invalidReview) return refuse(invalidReview);
+diff --git a/src/lib/bridge/lifecycle.ts b/src/lib/bridge/lifecycle.ts
+index 876b5c7b..de23d67c 100644
+--- a/src/lib/bridge/lifecycle.ts
++++ b/src/lib/bridge/lifecycle.ts
+@@ -15,6 +15,7 @@ import { db, isPostgres, q, revisionManifestAsync, save } from "@/lib/db/store";
+ import type { Deployment } from "@/lib/domain/types";
+ import { isBackpressureError } from "@/lib/ops/errors";
+ import { InvalidWorkflowInputError } from "@/lib/workflows/client";
++import { betaCeilingBlock } from "@/lib/env-lifetime/ceilings";
+ import { privateWorkflowBlock } from "@/lib/bridge/guided-beta-admission";
+ import { bridgeDeps } from "@/lib/bridge/deps";
+ import { failDeployment, finishUnstartedDeployment, noteUnconfirmedDeployment, setProjectedStatus } from "@/lib/bridge/projection";
+@@ -139,6 +140,8 @@ async function start(ctx: ActionContext, d: Deployment, record: StartRecord = pr
+     if (hold) return { ok: false, summary: "Workflow was not started.", error: hold, data: deploymentData(d, op) };
+     const manifest = await revisionManifestAsync(d.revisionId);
+     if (!env || !manifest || !d.operationId) throw new Error("Missing deployment context.");
++    const tooLarge = op.capability === "deployment.rollback" ? undefined : betaCeilingBlock(manifest);
++    if (tooLarge) return { ok: false, summary: "Workflow was not started.", error: tooLarge, data: deploymentData(d, op) };
+     const input = {
+       operationId: d.operationId, workspaceId: ctx.workspaceId, projectId: d.projectId,
+       environmentId: d.environmentId, revisionId: d.revisionId, deploymentId: d.id,
+diff --git a/src/lib/bridge/reviewed-reserve.ts b/src/lib/bridge/reviewed-reserve.ts
+index 1d30487f..ce338551 100644
+--- a/src/lib/bridge/reviewed-reserve.ts
++++ b/src/lib/bridge/reviewed-reserve.ts
+@@ -5,7 +5,7 @@
+  */
+ import type { ActionContext, ActionResult } from "@/lib/actions/core";
+ import { awsPrivateBetaEnabled, cloudDispatchBlock } from "@/lib/beta/profile";
+-import type { ReviewedDeployHoldReceipt, ReviewedDeploymentQuota, ReviewedReservation } from "@/lib/db/pg/reviewed-deployment";
++import type { EnvironmentStartBlock, ReviewedDeployHoldReceipt, ReviewedDeploymentQuota, ReviewedReservation } from "@/lib/db/pg/reviewed-deployment";
+ import { isPostgres, q } from "@/lib/db/store";
+ import type { Environment } from "@/lib/domain/types";
+ 
+@@ -27,6 +27,16 @@ const QUOTA: Record<ReviewedDeploymentQuota, (maximum: number) => string> = {
+   builds: (n) => `The beta runs ${n} build(s) at a time, and another workspace is using it. Try again in a few minutes.`,
+ };
+ 
++const INVENTORY = "Zenith could not confirm what is running in this AWS account in the last hour, so new deploys are off. It checks again every few minutes. If this lasts, check the AWS connection.";
++const START_BLOCK: Record<EnvironmentStartBlock, (name: string) => string> = {
++  environment_missing: () => "This environment no longer exists. Reload the page.",
++  lifetime_missing: (name) => `${name} has no expiry date yet, so new deploys are off. Zenith sets one within a few minutes. Try again then.`,
++  environment_expired: (name) => `${name} has expired, so new deploys are off. An admin can extend it in Settings → Environments. Rollback and teardown still work.`,
++  inventory_missing: () => INVENTORY,
++  inventory_unreadable: () => INVENTORY,
++  inventory_stale: () => INVENTORY,
++};
++
+ const stopped = (error: string, data?: unknown): ActionResult => ({ ok: false, summary: "Deployment not started.", error, ...(data ? { data } : {}) });
+ 
+ function describe(row: ReviewedReservation, env: Environment, replayed: boolean): ActionResult {
+@@ -56,6 +66,7 @@ export async function answerReservation(ctx: ActionContext, env: Environment, re
+     case "stale_review": return stopped("The draft, serving revision, or deployment target changed after review. Refresh and review the current plan before deploying.");
+     case "denied": return stopped("Only a signed-in editor or admin of this workspace can deploy.");
+     case "target_unavailable": return stopped(`${env.name} is not connected to a healthy AWS account that Zenith manages. Check the connection, then review the change again.`);
++    case "start_blocked": return stopped(START_BLOCK[receipt.reason](env.name));
+     case "invalid_input": return stopped("This change cannot be reserved as it stands. Review it again.");
+     case "unavailable": return stopped("Deployment reservations are not available on this installation. Ask the operator to apply the current database migrations.");
+     case "unconfirmed": return stopped("The reservation could not be confirmed. Press Deploy again: the same review never starts a second deployment.");
+diff --git a/src/lib/db/pg/reviewed-deployment.ts b/src/lib/db/pg/reviewed-deployment.ts
+index 14afd7e7..3448d83b 100644
+--- a/src/lib/db/pg/reviewed-deployment.ts
++++ b/src/lib/db/pg/reviewed-deployment.ts
+@@ -50,9 +50,12 @@ const State = z.enum(["held", "claimed", "dispatched", "uncertain", "settled", "
+ export type ReviewedDeploymentState = z.infer<typeof State>;
+ const QuotaLimit = z.enum(["workspaces", "workspace_environments", "environments", "workspace_deployments", "deployments", "workspace_builds", "builds"]);
+ export type ReviewedDeploymentQuota = z.infer<typeof QuotaLimit>;
++const StartBlock = z.enum(["environment_missing", "lifetime_missing", "environment_expired", "inventory_missing", "inventory_unreadable", "inventory_stale"]);
++export type EnvironmentStartBlock = z.infer<typeof StartBlock>;
+ const HoldResponse = z.discriminatedUnion("outcome", [
+   z.strictObject({ outcome: z.literal("held"), state: State, replayed: z.boolean(), deploymentId: Id, revisionId: Id, revisionNumber: z.number().int().positive() }),
+   z.strictObject({ outcome: z.literal("quota_exceeded"), limit: QuotaLimit, maximum: z.number().int().nonnegative() }),
++  z.strictObject({ outcome: z.literal("start_blocked"), reason: StartBlock }),
+   z.strictObject({ outcome: z.enum(["denied", "invalid_input", "stale_review", "environment_busy", "target_unavailable", "unavailable"]) }),
+ ]);
+ 
+diff --git a/supabase/migrations/0034_reviewed_deployment_lifecycle.sql b/supabase/migrations/0034_reviewed_deployment_lifecycle.sql
+index 17710fc3..e99622b5 100644
+--- a/supabase/migrations/0034_reviewed_deployment_lifecycle.sql
++++ b/supabase/migrations/0034_reviewed_deployment_lifecycle.sql
+@@ -372,6 +372,10 @@ begin
+      or jsonb_typeof(environment.data#>'{policies,approvalRequired}') is distinct from 'boolean' then
+     return jsonb_build_object('outcome', 'target_unavailable');
+   end if;
++  -- An expired environment, or one whose AWS inventory is unknown, takes no new deployment. Rollback is not refused.
++  if reservation_kind = 'deploy' and public.zenith_environment_start_block(w, e) is not null then
++    return jsonb_build_object('outcome', 'start_blocked', 'reason', public.zenith_environment_start_block(w, e));
++  end if;
+ 
+   if reservation_kind = 'rollback' then
+     revision := p_request->>'revisionId';
+@@ -559,6 +563,9 @@ begin
+        or environment.data->>'managementMode' is distinct from 'zenith_managed' then
+       return jsonb_build_object('outcome', 'refused', 'reason', 'target_changed');
+     end if;
++    if o.kind = 'deploy' and public.zenith_environment_start_block(o.workspace_id, o.environment_id) is not null then
++      return jsonb_build_object('outcome', 'refused', 'reason', public.zenith_environment_start_block(o.workspace_id, o.environment_id));
++    end if;
+     -- An approval policy switched on after the review applies to this deployment too.
+     if (environment.data#>>'{policies,approvalRequired}')::boolean is distinct from false and o.approved_at is null then
+       update public.reviewed_deployment_outbox set requires_approval = true, updated_at = moment where deployment_id = o.deployment_id;
+diff --git a/tests/bridge/reviewed-dispatch.test.ts b/tests/bridge/reviewed-dispatch.test.ts
+index 2860d703..60bf954c 100644
+--- a/tests/bridge/reviewed-dispatch.test.ts
++++ b/tests/bridge/reviewed-dispatch.test.ts
+@@ -81,10 +81,14 @@ async function stopsAt(arm: (reached: () => Promise<never>) => void, body: () =>
+ beforeAll(async () => {
+   pg = new PGlite();
+   await pg.exec("create role service_role nologin; create role anon nologin; create role authenticated nologin;");
+-  for (const file of ["0001_system_of_record.sql", "0027_product_flush_atomic.sql", "0032_reviewed_deployment_outbox.sql", "0034_reviewed_deployment_lifecycle.sql"]) await pg.exec(sqlFile(file));
++  for (const file of ["0001_system_of_record.sql", "0027_product_flush_atomic.sql", "0032_reviewed_deployment_outbox.sql", "0034_reviewed_deployment_lifecycle.sql", "0035_environment_lifetime_and_inventory.sql"]) await pg.exec(sqlFile(file));
+ });
+ afterAll(async () => { resetPgClient(); await pg.close(); vi.unstubAllEnvs(); });
+ 
++const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
++const inventory = (outcome: "complete" | "unreadable", age = "0 seconds") => rows(`insert into public.aws_inventory_readings (workspace_id, connection_id, outcome, observed_at) values ($1,'linked-aws',$2,clock_timestamp() - $3::interval)
++  on conflict (workspace_id, connection_id) do update set outcome = excluded.outcome, observed_at = excluded.observed_at`, [ws, outcome, age]);
++const expire = (at: string) => rows("update public.environments set data = jsonb_set(data, '{expiresAt}', to_jsonb($1::text))", [at]);
+ let count = 0;
+ beforeEach(async () => {
+   vi.stubEnv("ZENITH_BETA_PROFILE", "aws-private");
+@@ -116,11 +120,73 @@ beforeEach(async () => {
+   await rows("insert into public.connections (id, workspace_id, provider, status, data) values ('linked-aws',$1,'aws','healthy',$2)", [ws, JSON.stringify({ platformConnectionId: "platform-link", label: "AWS", region: "us-east-1", grantedPermissions: [] })]);
+   await rows("insert into public.projects (id, workspace_id, slug, name, data) values ($1,$2,'portfolio','Portfolio',$3)", [projectId, ws, JSON.stringify({ workingManifest: manifest, origin: { type: "blank" } })]);
+   await rows("insert into public.environments (id, workspace_id, project_id, class, connection_id, data) values ($1,$2,$3,'staging','linked-aws',$4)", [environmentId, ws, projectId,
+-    JSON.stringify({ name: "Beta", managementMode: "zenith_managed", policies: { approvalRequired: false, allowStatefulDeletion: false }, region: "us-east-1", baseDomain: "example.test" })]);
++    JSON.stringify({ name: "Beta", managementMode: "zenith_managed", policies: { approvalRequired: false, allowStatefulDeletion: false }, region: "us-east-1", baseDomain: "example.test", expiresAt: inHours(100) })]);
++  await inventory("complete");
+ });
+ afterEach(() => { delete (globalThis as PlatformHolder).__zenithPlatformDb; setBridgeDepsForTests(null); setReviewedDispatchDepsForTests(null); setPlatformBrokerForTests(null); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+ const requireProductApproval = () => pg.exec(`update public.environments set data = jsonb_set(data, '{policies,approvalRequired}', 'true')`);
+ 
++describe("beta guardrails at the start", () => {
++  const held = async () => { vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); const result = await click(); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on"); return result; };
++  it("reserves nothing for an expired environment, and works again once it is extended", async () => {
++    await expire(inHours(-1));
++    expect(await click()).toMatchObject({ ok: false, error: expect.stringContaining("has expired") });
++    expect(await reservations()).toHaveLength(0);
++    await expire(inHours(24));
++    expect(await click()).toMatchObject({ ok: true, data: { status: "dispatched" } });
++  });
++  it.each([["unreadable", "0 seconds"], ["complete", "2 hours"]] as const)("reserves nothing while the inventory is %s and %s old", async (outcome, age) => {
++    await inventory(outcome, age);
++    expect(await click()).toMatchObject({ ok: false, error: expect.stringContaining("could not confirm what is running") });
++    expect(await reservations()).toHaveLength(0);
++    expect(gateway.startDeploy).not.toHaveBeenCalled();
++  });
++  it("does not start a waiting reservation after the environment expires, and starts it once extended", async () => {
++    expect(await held()).toMatchObject({ ok: true, data: { status: "held" } });
++    await expire(inHours(-1)); await lapse(); await runReviewedDispatch();
++    expect(await only()).toMatchObject({ state: "held" });
++    expect(gateway.startDeploy).not.toHaveBeenCalled();
++    await expire(inHours(24)); await lapse(); await runReviewedDispatch();
++    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
++  });
++  it("refuses a draft over the size limits, in the plan and in execute", async () => {
++    await pg.exec(`update public.projects set data = jsonb_set(data, '{workingManifest,services,0,replicas}', '9')`);
++    const plan = await request("editor", async () => (await runAction("deploy.plan", actor("editor"), {}, { mode: "plan" })).plan!);
++    expect(plan.blocked).toContain("replicas");
++    expect(await click()).toMatchObject({ ok: false, error: expect.stringContaining("replicas") });
++    expect(await reservations()).toHaveLength(0);
++  });
++  it("checks the size limits of the saved revision again before it starts", async () => {
++    await held();
++    const replicas = async (n: number) => {
++      await pg.exec(`update public.revision_manifests set manifest = jsonb_set(manifest, '{services,0,replicas}', '${n}')`);
++      stored.splice(0, stored.length, ...await rows("select * from public.revision_manifests"));
++      await lapse(); await runReviewedDispatch();
++    };
++    await replicas(9);
++    expect(gateway.startDeploy).not.toHaveBeenCalled();
++    expect(await only()).toMatchObject({ state: "held" });
++    await replicas(1); // the same reservation, within the limits
++    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
++    stored.length = 0;
++  });
++  it("still rolls back an expired environment with no current inventory", async () => {
++    for (const next of [1, 2]) {
++      await pg.exec(`update public.projects set data = jsonb_set(data, '{workingManifest,services,0,source,image}', '"example.local/web:${next}"')`);
++      expect(await click()).toMatchObject({ ok: true });
++      const row = (await reservations()).find((r) => r.state === "dispatched")!;
++      await workerFinishes(row.operationId!, "succeeded"); await aged(row.operationId!); await lapse(); await runReviewedDispatch();
++    }
++    gateway.startDeploy.mockClear();
++    await expire(inHours(-1)); await inventory("unreadable");
++    stored.push(...await rows("select * from public.revision_manifests"));
++    const first = (await rows<{ id: string }>("select id from public.revisions where number = 1"))[0].id;
++    expect(await act("deploy.rollback", { toRevisionId: first })).toMatchObject({ ok: true });
++    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
++    stored.length = 0;
++  });
++});
++
+ describe("one reviewed click", () => {
+   it("reserves, starts once with its reservation, and frees the environment when the operation ends", async () => {
+     const token = await tokenNow();
+diff --git a/tests/db/contract/reviewed-deployment.test.ts b/tests/db/contract/reviewed-deployment.test.ts
+index 18ad37f4..8c4f6929 100644
+--- a/tests/db/contract/reviewed-deployment.test.ts
++++ b/tests/db/contract/reviewed-deployment.test.ts
+@@ -77,6 +77,7 @@ beforeAll(async () => {
+   await pg.exec(sql("0032_reviewed_deployment_outbox.sql"));
+   await pg.exec(sql("0034_reviewed_deployment_lifecycle.sql"));
+   await pg.exec(sql("0034_reviewed_deployment_lifecycle.sql"));
++  await pg.exec(sql("0035_environment_lifetime_and_inventory.sql"));
+ });
+ afterAll(async () => { resetPgClient(); await pg.close(); });
+ 
+@@ -94,7 +95,8 @@ beforeEach(async () => {
+     [JSON.stringify({ workingManifest:draft, origin:{type:"blank"} })]);
+   await pg.exec(`insert into public.environments (id, workspace_id, project_id, class, connection_id, data)
+     values ('beta', 'demo-ws', 'portfolio', 'staging', 'linked-aws',
+-    '{"name":"Beta","managementMode":"zenith_managed","policies":{"approvalRequired":true,"allowStatefulDeletion":false},"region":"us-east-1","baseDomain":"example.test"}')`);
++    '{"name":"Beta","managementMode":"zenith_managed","policies":{"approvalRequired":true,"allowStatefulDeletion":false},"region":"us-east-1","baseDomain":"example.test","expiresAt":"2099-01-01T00:00:00.000Z"}');
++    insert into public.aws_inventory_readings (workspace_id, connection_id, outcome, observed_at) values ('demo-ws', 'linked-aws', 'complete', clock_timestamp())`);
+ });
+ async function addOtherTargets() {
+   await pg.exec(`insert into public.connections (id, workspace_id, provider, status, data) values

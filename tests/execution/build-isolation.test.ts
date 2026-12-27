@@ -3,11 +3,12 @@
  * provider attestations. Pure: no cloud, no database.
  */
 import type { Build } from "@aws-sdk/client-codebuild";
+import yaml from "js-yaml";
 import { describe, expect, it } from "vitest";
 import { BUILD_ISOLATION_PROFILES, BuildIsolationError, assertBuildIsolation, boundedTimeoutSec, contextDirOf, normalizeContextDir, profileFor, type ObservedBuildIsolation } from "@/lib/execution/build-isolation";
-import { DEFAULT_BUILD_EGRESS_HOSTS, contextDirFromBuildspec, egressGuardCommands, egressHosts, hostsFromBuildspec } from "@/lib/providers/aws/drivers/compute/codebuild-isolation";
+import { BUILD_DENIED_RANGES, DEFAULT_BUILD_EGRESS_HOSTS, contextDirFromBuildspec, egressGuardCommands, egressHosts, hostsFromBuildspec } from "@/lib/providers/aws/drivers/compute/codebuild-isolation";
 import { awsBuildAttestation } from "@/lib/providers/aws/drivers/compute/codebuild-builds";
-import { dockerBuildspec } from "@/lib/providers/aws/drivers/compute/codebuild-project";
+import { dockerBuildspec, staticBuildspec } from "@/lib/providers/aws/drivers/compute/codebuild-project";
 import { validateBuildInput } from "@/lib/providers/gcp/drivers/build/build-api";
 import { awsIsolation } from "./fakes/provenance";
 
@@ -88,10 +89,10 @@ describe("build context directory and builder admission", () => {
   });
   it("puts the context directory in the AWS buildspec and recovers it from an executed one", () => {
     const spec = dockerBuildspec(undefined, "apps/web");
-    expect(spec).toContain("\"$ZENITH_REPO_URL:src-$ZENITH_SOURCE_DIGEST\" 'apps/web'");
+    expect(spec).toContain("\"$ZENITH_REPO_URL:src-$ZENITH_SOURCE_DIGEST\" $ZENITH_PINS 'apps/web'");
     expect(contextDirFromBuildspec(spec)).toBe("apps/web");
     expect(contextDirFromBuildspec(dockerBuildspec())).toBe(".");
-    expect(dockerBuildspec()).toContain('SOURCE_DIGEST" .');
+    expect(dockerBuildspec()).toContain('SOURCE_DIGEST" $ZENITH_PINS .');
   });
 });
 
@@ -107,6 +108,25 @@ describe("AWS egress and metadata guard", () => {
     expect(spec).toContain('test "$(iptables -S FORWARD | sed -n 2p)"');
     expect(spec.match(/on-failure: ABORT/g)).toHaveLength(3);
     expect(spec).not.toContain("${");
+  });
+
+  it("gives repository code no resolver, no private range and no way back into the build container", () => {
+    const cmds = egressGuardCommands(["registry.npmjs.org"]).flatMap((line) => yaml.load(line) as string[]);
+    const forward = cmds.filter((c) => c.startsWith("iptables -A ZENITH_EGRESS"));
+    const loop = cmds.findIndex((c) => c.startsWith("for h in"));
+    for (const range of BUILD_DENIED_RANGES) expect(cmds.indexOf(`iptables -A ZENITH_EGRESS -d ${range} -j REJECT`), range).toBeLessThan(loop);
+    expect(BUILD_DENIED_RANGES).toEqual(expect.arrayContaining(["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10"]));
+    expect(forward.join("\n")).not.toMatch(/dport 53/);
+    expect(forward.at(-1)).toBe("iptables -A ZENITH_EGRESS -j REJECT");
+    expect(cmds).toContain("iptables -I INPUT 1 -i docker0 -j REJECT");
+    // names are pinned to the admitted addresses, and the build uses the pins
+    expect(cmds[loop]).toContain('ZENITH_PINS="$ZENITH_PINS --add-host $h:$ip"');
+    // the daemon keeps its resolver and the credentials endpoint, and loses metadata and private ranges
+    const host = cmds.filter((c) => c.startsWith("iptables -A ZENITH_HOST"));
+    expect(host.indexOf("iptables -A ZENITH_HOST -d 169.254.170.2 -p tcp --dport 80 -j RETURN")).toBeLessThan(host.indexOf("iptables -A ZENITH_HOST -d 169.254.0.0/16 -j REJECT"));
+    expect(host.indexOf("iptables -A ZENITH_HOST -d 169.254.0.0/16 -j REJECT")).toBeGreaterThan(-1);
+    // each chain is checked to be first after it was inserted
+    for (const hook of ["FORWARD", "OUTPUT", "INPUT"]) expect(cmds.slice(-3).some((c) => c.startsWith(`test "$(iptables -S ${hook} | sed -n 2p)"`)), hook).toBe(true);
   });
 
   it("recovers exactly the allowlist an executed buildspec declares", () => {
@@ -152,6 +172,14 @@ describe("AWS build attestation", () => {
     expect(() => assertBuildIsolation("aws", tampered.isolation, closed)).toThrow(/egress was not restricted/);
     const noGuard = awsBuildAttestation(build({ source: { type: "S3", buildspec: "version: 0.2\nphases:\n  build:\n    commands:\n      - docker build .\n" } }));
     expect(noGuard.isolation.dependencies.downloads).toBe("direct");
+  });
+
+  it("attests a static-site build only when it ran the generated guarded buildspec", () => {
+    const att = awsBuildAttestation(build({ source: { type: "S3", buildspec: staticBuildspec(egressHosts(["npm.acme.example"])) } }));
+    expect(att.isolation.network).toMatchObject({ egress: "allowlisted", verifiedBy: "provider_read" });
+    expect(assertBuildIsolation("aws", att.isolation, closed)).toEqual({ exceptions: [] });
+    const direct = awsBuildAttestation(build({ source: { type: "S3", buildspec: staticBuildspec().replace("sh -c 'if", "true; sh -c 'if") } }));
+    expect(direct.isolation.network.egress).toBe("unrestricted");
   });
 
   it("does not call a service role other than the build role dedicated", () => {

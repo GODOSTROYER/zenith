@@ -28,7 +28,7 @@ export function useDeploymentLog(deploymentId: string, view: DeploymentLogView):
   const [growing, setGrowing] = useState(true);
   const { data, error, loading, refresh } = useJson<DeploymentLogSnapshot>(url, growing ? POLL_MS : 0);
   const snapshot = data?.deploymentId === deploymentId && data.view === view ? data : undefined;
-  const [shown, setShown] = useState<{ url: string; lines: DeploymentJournalLine[]; older: number | null }>({ url, lines: [], older: null });
+  const [shown, setShown] = useState<{ url: string; lines: DeploymentJournalLine[]; older: number | null }>({ url: "", lines: [], older: null });
   const [older, setOlder] = useState<{ url: string; state: "idle" | "loading" | "failed" }>({ url, state: "idle" });
   const current = useRef(url);
   current.current = url;
@@ -36,7 +36,8 @@ export function useDeploymentLog(deploymentId: string, view: DeploymentLogView):
   useEffect(() => {
     if (!snapshot) { setGrowing(true); return; }
     setGrowing(!isTerminalStatus(snapshot.runStatus) || snapshot.providerOutput === "collecting" || !!snapshot.providerReason?.retryable);
-    setShown((was) => ({ url, ...(was.url === url ? mergeJournal(was, snapshot) : { lines: snapshot.lines, older: snapshot.older ?? null }) }));
+    // Access to logs that has ended also ends what is on screen.
+    setShown((was) => ({ url, ...(was.url === url && snapshot.providerReason?.code !== "not_permitted" ? mergeJournal(was, snapshot) : { lines: snapshot.lines, older: snapshot.older ?? null }) }));
   }, [snapshot, url]);
 
   const mine = shown.url === url ? shown : undefined, state = older.url === url ? older.state : "idle", before = mine?.older ?? null;

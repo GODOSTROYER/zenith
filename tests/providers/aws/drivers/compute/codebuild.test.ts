@@ -8,8 +8,10 @@ import { AccountDiscoveryDisabledError } from "@/lib/providers/aws/drivers/share
 import { GetResourcesCommand, ResourceGroupsTaggingAPIClient } from "@aws-sdk/client-resource-groups-tagging-api";
 import { mockClient } from "aws-sdk-client-mock";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import yaml from "js-yaml";
 import type { TofuFragment } from "@/lib/drivers/types";
-import { BUILD_TIMEOUT_MINUTES, CODEBUILD_IMAGE, buildExpectsImage, codebuildProjectDriver as driver, dockerBuildspec, staticBuildspec } from "@/lib/providers/aws/drivers/compute/codebuild-project";
+import { egressGuardCommands, egressHosts } from "@/lib/providers/aws/drivers/compute/codebuild-isolation";
+import { BUILD_TIMEOUT_MINUTES, CODEBUILD_IMAGE, buildExpectsImage, STATIC_BUILD_IMAGE, codebuildProjectDriver as driver, dockerBuildspec, staticBuildspec } from "@/lib/providers/aws/drivers/compute/codebuild-project";
 import { startBuild, stopBuild, waitForBuild } from "@/lib/providers/aws/drivers/compute/codebuild-builds";
 import { DriverCompileError, refLocalName } from "@/lib/providers/aws/drivers/shared";
 import { buildFullFixture, mkCompileContext, mkDriverContext, zenithTagList } from "./fixtures";
@@ -99,7 +101,7 @@ describe("compile: registry output", () => {
     const spec = dockerBuildspec();
     expect(spec).toContain("version: 0.2");
     expect(spec).toContain("exported-variables:\n    - ZENITH_IMAGE_DIGEST");
-    expect(spec).toContain('docker build -f "$ZENITH_DOCKERFILE" -t "$ZENITH_REPO_URL:src-$ZENITH_SOURCE_DIGEST" .');
+    expect(spec).toContain('docker build -f "$ZENITH_DOCKERFILE" -t "$ZENITH_REPO_URL:src-$ZENITH_SOURCE_DIGEST" $ZENITH_PINS .');
     expect(spec).toContain('docker push "$ZENITH_REPO_URL:src-$ZENITH_SOURCE_DIGEST"');
     expect(spec).toContain("ZENITH_IMAGE_DIGEST=$(aws ecr describe-images");
     expect(spec).toContain('echo "ZENITH_IMAGE_DIGEST=$ZENITH_IMAGE_DIGEST"'); // the machine-readable line
@@ -169,6 +171,12 @@ describe("compile: registry output", () => {
   it("the role is a boundary-carrying CodeBuild role and the logs go to a tofu-owned group", () => {
     const role = res(docker, "aws_iam_role", "build_pipeline_web");
     expect(JSON.parse(role.assume_role_policy as string).Statement[0].Principal).toEqual({ Service: "codebuild.amazonaws.com" });
+    // only this project of this account may use it
+    expect(JSON.parse(role.assume_role_policy as string).Statement).toHaveLength(1);
+    expect(JSON.parse(role.assume_role_policy as string).Statement[0].Condition).toEqual({ StringEquals: {
+      "aws:SourceAccount": "${data.aws_caller_identity.build_pipeline_web.account_id}",
+      "aws:SourceArn": `arn:\${data.aws_partition.build_pipeline_web.partition}:codebuild:eu-west-1:\${data.aws_caller_identity.build_pipeline_web.account_id}:project/${BOUNDARY_PREFIX}-web`,
+    } });
     expect(role.permissions_boundary).toMatch(/ZenithBuildBoundary$/);
     const logs = res(docker, "aws_cloudwatch_log_group", "build_pipeline_web_logs");
     expect(logs).toMatchObject({ name: `/aws/codebuild/${BOUNDARY_PREFIX}-web`, retention_in_days: 30 });
@@ -215,8 +223,28 @@ describe("compile: static-site output (experimental)", () => {
     expect(JSON.stringify(statements)).not.toContain("ecr:");
     const spec = staticBuildspec();
     expect(spec).toContain("npm run build");
-    expect(spec).toContain('aws s3 sync "$OUT" "s3://$ZENITH_SITE_BUCKET/" --delete');
+    expect(spec).toContain('aws s3 sync "$OUT" "s3://$ZENITH_SITE_BUCKET/" --delete --no-follow-symlinks');
     expect(spec).not.toContain("${");
+  });
+
+  it("runs npm only in an unprivileged child container behind the egress guard, never beside the role's credentials", () => {
+    const hosts = ["registry.npmjs.org"];
+    const spec = staticBuildspec(hosts);
+    const phases = (yaml.load(spec) as { phases: Record<string, { commands: string[] }> }).phases;
+    expect(Object.keys(phases)).toEqual(["pre_build", "build", "post_build"]);
+    const guard = egressGuardCommands(hosts).map((line) => yaml.load(line) as string[]).flat();
+    expect(phases.pre_build.commands).toEqual(expect.arrayContaining(guard));
+    const npm = Object.values(phases).flatMap((p) => p.commands).filter((c) => /\bnpm\b/.test(c));
+    expect(npm).toEqual(phases.build.commands);
+    expect(npm).toHaveLength(1);
+    expect(npm[0]).toMatch(/^docker run --rm --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges /);
+    expect(npm[0]).toContain(" $ZENITH_PINS ");
+    expect(npm[0]).toContain(STATIC_BUILD_IMAGE);
+    // no socket, no host namespace, no variable that names the role, the bucket or its credentials
+    expect(npm[0]).not.toMatch(/docker\.sock|--privileged|--network|--pid[ =]|AWS_|ZENITH_SITE|env-file/);
+    // the operator's extra hosts reach the static build too
+    const extra = driver.compile!({ ...fx.siteBuild, spec: { ...fx.siteBuild.spec, isolation: { allowedHosts: ["npm.acme.example"] } } }, ctx());
+    expect(((res(extra, "aws_codebuild_project", "build_pipeline_docs").source as Body[])[0]).buildspec).toBe(staticBuildspec(egressHosts(["npm.acme.example"])));
   });
 
   it.each([

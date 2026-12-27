@@ -33,6 +33,16 @@ describe("bounded Postgres journal transport (synthetic results)", () => {
     expect(query.get("limit")).toBe("101");
   });
 
+  it("leaves copied build output out of the query unless this reader may see it, and refuses it if it comes back anyway", async () => {
+    const copied = { ...row, src: { build: "p:1", service: "container_service/api", at: 1 } };
+    const fetch = syntheticDatabase(Response.json([copied]));
+    await expect(read()).rejects.toThrow("journal did not match");
+    expect(new URL((fetch.mock.calls[0] as unknown as [string])[0]).searchParams.get("body->src")).toBe("is.null");
+    const allowed = syntheticDatabase(Response.json([copied]));
+    expect((await readDeploymentLogSnapshot("workspace-a", d, "build", new AbortController().signal, { buildOutput: true })).lines).toMatchObject([{ seq: 2, service: "api" }]);
+    expect(new URL((allowed.mock.calls[0] as unknown as [string])[0]).searchParams.has("body->src")).toBe(false);
+  });
+
   it("treats mismatched readback as unavailable instead of rendering those rows", async () => {
     syntheticDatabase(Response.json([{ ...row, workspace_id: "workspace-b" }]));
     await expect(read()).rejects.toThrow("journal did not match");

@@ -11,7 +11,8 @@ import { diffManifests } from "@/lib/domain/graph";
 import { contentHash, type AnyManifest, type Project } from "@/lib/domain/types";
 import { parseEditableManifest } from "./_manifest";
 import { save } from "@/lib/db/store";
-import { manifestLossNote, requireProject } from "./_shared";
+import { betaCeilingEditBlock } from "@/lib/env-lifetime/ceilings";
+import { assertWithinCeilings, manifestLossNote, requireProject } from "./_shared";
 
 /**
  * The optimistic-concurrency token for a working copy.
@@ -157,6 +158,7 @@ defineAction<Input>({
           : "low",
       warnings: cs.warnings,
       requiresApproval: false,
+      blocked: betaCeilingEditBlock(project.workingManifest, manifest),
     };
   },
   execute(ctx, input) {
@@ -182,6 +184,7 @@ defineAction<Input>({
         error: stale,
       };
     const cs = diffManifests(project.workingManifest, manifest);
+    assertWithinCeilings(project.workingManifest, manifest);
     const loss = manifestLossNote(project.workingManifest, manifest);
     project.workingManifest = manifest;
     save();

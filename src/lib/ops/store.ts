@@ -181,6 +181,13 @@ export async function activeOperationCount(sql: Sql, workspaceId: string, exclud
   return rows[0]?.n ?? 0;
 }
 
+/** What an operation of this workspace does, or undefined when the workspace has no such operation. */
+export async function operationCapability(sql: Sql, workspaceId: string, operationId: string): Promise<string | undefined> {
+  const rows = await sql.query<{ capability: string }>("select capability from platform.operations where workspace_id = $1 and id = $2",
+    [requireText("workspaceId", workspaceId), requireText("operationId", operationId)]);
+  return rows[0]?.capability;
+}
+
 export async function queuedJobCount(sql: Sql, workspaceId: string): Promise<{ workspace: number; global: number }> {
   const rows = await sql.query<{ in_workspace: number; in_total: number }>(
     `select (count(*) filter (where workspace_id = $1))::int as in_workspace, count(*)::int as in_total

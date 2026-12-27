@@ -1,0 +1,46 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ZenithSpendStopNoNewPaidResources",
+      "Effect": "Deny",
+      "Action": [
+        "autoscaling:CreateAutoScalingGroup",
+        "cloudfront:CreateDistribution*",
+        "codebuild:CreateProject",
+        "codebuild:StartBuild",
+        "ec2:AllocateAddress",
+        "ec2:CreateFlowLogs",
+        "ec2:CreateNatGateway",
+        "ec2:CreateVolume",
+        "ec2:CreateVpcEndpoint",
+        "ec2:RunInstances",
+        "ec2:StartInstances",
+        "ecr:CreateRepository",
+        "ecs:CreateCapacityProvider",
+        "ecs:CreateCluster",
+        "ecs:CreateService",
+        "ecs:RunTask",
+        "eks:CreateAddon",
+        "eks:CreateCluster",
+        "eks:CreateNodegroup",
+        "elasticache:CreateCacheCluster",
+        "elasticache:CreateReplicationGroup",
+        "elasticache:IncreaseReplicaCount",
+        "elasticloadbalancing:CreateLoadBalancer",
+        "kms:CreateKey",
+        "lambda:CreateFunction",
+        "rds:CreateDBCluster",
+        "rds:CreateDBInstance",
+        "rds:CreateDBInstanceReadReplica",
+        "rds:RestoreDB*",
+        "rds:StartDBInstance",
+        "s3:CreateBucket",
+        "secretsmanager:CreateSecret",
+        "sns:CreateTopic",
+        "sqs:CreateQueue"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

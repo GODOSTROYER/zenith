@@ -334,6 +334,8 @@ const REVIEWED: Record<string, Review> = {
   "src/lib/portability/engines/s3.ts": "guarded",
   // Only the operator's configured S3 template URL on *.amazonaws.com: bounded, no redirects, digest-checked.
   "src/lib/credentials/aws/template-check.ts": "operator-config",
+  // Only sns.<region>.amazonaws.com of a topic in the operator's own list; certificate path fixed by pattern, no redirects, 5 s.
+  "src/lib/env-lifetime/sns-message.ts": "operator-config",
   "src/lib/observability/sources/http.ts": "operator-config",
   "src/lib/ops/telemetry/otlp.ts": "operator-config",
   "src/lib/cost/catalog-fetch.ts": "operator-config",

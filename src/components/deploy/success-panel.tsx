@@ -16,14 +16,19 @@ import { CostBasisChips, isSimulatedProvider } from "@/components/cost/cost-prov
 import { pendingChangeCount } from "@/components/cost/running-cost-model";
 import { cx, fmtUsd } from "@/lib/format";
 import type { Deployment, Output, Revision } from "@/lib/domain/types";
+import type { SignalUnavailable } from "@/lib/view/project-views-signals";
 import { copyTarget, isSimulated, openLabel } from "./output-link";
 
 interface HealthPayload {
   simulated: boolean;
   services: Record<
     string,
-    { status: "ok" | "degraded"; replicasReady: number; replicasDesired: number; latencyMs: number }
+    { status: "ok" | "degraded"; replicasReady: number; replicasDesired: number; /** absent when it was not measured */ latencyMs?: number }
   >;
+  /** why nothing could be read, in words for the reader */
+  unavailable?: SignalUnavailable | null;
+  /** deployed services with no answer */
+  unknown?: Record<string, SignalUnavailable>;
 }
 
 /** `web — https://web--staging.atlas.zenith.app` → the two halves. */
@@ -200,6 +205,7 @@ export function SuccessPanel({
 
       <div className="flex flex-wrap items-center gap-2">
         {healthError && <span className="text-[12px] text-ink-mute">Health unavailable · Open Observe for details.</span>}
+        {!healthError && health?.unavailable && <span className="text-[12px] text-ink-mute">{health.unavailable.message}</span>}
         {health?.services &&
           Object.entries(health.services).map(([serviceId, h]) => {
             const name = services.find((s) => s.id === serviceId)?.name ?? serviceId;
@@ -209,12 +215,15 @@ export function SuccessPanel({
                 key={serviceId}
                 tone={h.status === "ok" ? "ok" : "warn"}
                 icon={<StatusDot status={dot} size={6} />}
-                title={`${h.replicasReady}/${h.replicasDesired} ready · ${h.latencyMs}ms${health.simulated ? " — simulated health" : ""}.`}
+                title={`${h.replicasReady}/${h.replicasDesired} ready${h.latencyMs === undefined ? "" : ` · ${h.latencyMs}ms`}${health.simulated ? " — simulated health" : ""}.`}
               >
                 {name} {h.replicasReady}/{h.replicasDesired}{health.simulated ? " · simulated" : ""}
               </Chip>
             );
           })}
+        {Object.entries(health?.unknown ?? {}).map(([serviceId, reason]) => (
+          <Chip key={serviceId} title={reason.message}>{services.find((s) => s.id === serviceId)?.name ?? serviceId} · health unknown</Chip>
+        ))}
         <span className="tnum ml-auto text-right font-mono text-[12.5px] text-ink-mute">
           {liveCost === undefined ? (
             settled && pending && !pending.cost ? (

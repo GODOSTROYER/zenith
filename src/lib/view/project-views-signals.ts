@@ -55,6 +55,7 @@ export function signalUnavailable(kind: SignalKind, code: SignalCode, provider =
     case "throttled":
       return one(`${what} right now: reads from ${provider} are being limited.`, "Zenith tries again on its own. This says nothing about your service.", true);
     case "not_permitted":
+      if (kind === "logs" || kind === "build") return one(`${what}: you don't have access to logs in this environment.`, "Ask a workspace admin to review the policy.");
       return one(`${what}: this workspace's policy does not allow you to read ${THEM[kind]}.`, "Ask a workspace admin to review the policy.");
     case "too_many":
       return one(`${what} for every service at once.`, "Choose this service on its own.");

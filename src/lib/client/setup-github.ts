@@ -2,13 +2,12 @@
 /**
  * 33 Connect GitHub — browser calls over the existing GitHub App routes
  * (`/api/platform/v1/github/*`, all `workspaceRole: "admin"`, same-origin
- * session only). Nothing here is new backend: the same requests
- * `components/sources/repository-picker.tsx`, `p/[slug]/repository` and
- * `platform/source/source-panel.tsx` make, with the workspace header.
+ * session only), with the workspace header.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
 import type { SourceInspection } from "@/components/sources/repository-picker";
+import type { ImportReviewList } from "@/lib/view/setup-import-review";
 import type { GithubBindingRead, GithubBindingSummary } from "@/lib/view/setup-github";
 
 const BASE = "/api/platform/v1/github";
@@ -21,6 +20,8 @@ export interface BindingList {
   appConfigured: boolean;
   bindings: GithubBindingSummary[];
   nextCursor: string | null;
+  /** An organization owner still has to approve the GitHub App. */
+  pendingApproval?: { requestedAt: string };
 }
 
 export function readBindings(workspaceId: string, signal?: AbortSignal, cursor?: string): Promise<BindingList> {
@@ -38,7 +39,7 @@ export function readBranches(
   bindingId: string,
   signal?: AbortSignal,
   cursor?: string
-): Promise<{ branches: GithubBranch[]; defaultBranch?: string; nextCursor?: string | null }> {
+): Promise<{ branches: GithubBranch[]; defaultBranch?: string; archived?: boolean; nextCursor?: string | null }> {
   const query = new URLSearchParams({ bindingId, ...(cursor ? { cursor } : { includeDefault: "1" }) });
   return api(`${BASE}/branches?${query}`, init(workspaceId, { signal }));
 }
@@ -46,20 +47,42 @@ export function readBranches(
 /** Use the same browser-safe result (including the optional infrastructure plan) as Source. */
 export type GithubInspection = SourceInspection;
 
-/** Static build detection on a connected repository at a ref (nothing is executed). */
+/**
+ * Static build detection on a connected repository at a ref (nothing is executed). An absent folder, Dockerfile or
+ * build folder is left for the server to detect; naming one asks for exactly that one.
+ */
 export function inspectRepository(
   workspaceId: string,
-  input: { repository: string; ref: string; root?: string; commit?: string },
+  input: { repository: string; ref: string; root?: string; commit?: string; dockerfile?: string; contextDir?: string },
   signal?: AbortSignal
 ): Promise<GithubInspection> {
   const query = new URLSearchParams({
     repository: input.repository,
     accessKind: "installed",
+    detail: "1",
     ref: input.commit ?? input.ref,
-    root: input.root ?? "",
-    contextDir: "",
+    ...(input.root !== undefined ? { root: input.root } : {}),
+    ...(input.dockerfile !== undefined ? { dockerfile: input.dockerfile } : {}),
+    ...(input.contextDir !== undefined ? { contextDir: input.contextDir } : {}),
   });
   return api<GithubInspection>(`${BASE}/inspect?${query}`, init(workspaceId, { signal }));
+}
+
+/** What the draft builds from GitHub, with its open questions and source access. */
+export function readImportReview(workspaceId: string, projectId: string, signal?: AbortSignal): Promise<ImportReviewList> {
+  return api(`${BASE}/build-draft?${new URLSearchParams({ projectId })}`, init(workspaceId, { signal }));
+}
+/** Inspect one service's pinned commit and keep the findings with the draft. Admins only. */
+export function inspectImport(workspaceId: string, body: { projectId: string; serviceId: string; branch?: string; root?: string }): Promise<ImportReviewList> {
+  return api(`${BASE}/build-draft?step=inspect`, init(workspaceId, { method: "POST", body: JSON.stringify(body) }));
+}
+/** Accept exactly the questions that were shown. */
+export function acknowledgeImport(workspaceId: string, body: { projectId: string; serviceId: string; digest: string }): Promise<ImportReviewList> {
+  return api(`${BASE}/build-draft?step=acknowledge`, init(workspaceId, { method: "POST", body: JSON.stringify(body) }));
+}
+/** Stop waiting for an organization owner's approval. */
+export function dismissApproval(workspaceId: string): Promise<{ dismissed: boolean }> {
+  return api(`${BASE}/discovery`, init(workspaceId, { method: "POST", body: JSON.stringify({ dismissApproval: true }) }));
 }
 
 export interface ProjectSourceView {
@@ -138,7 +161,7 @@ export function useGithubBindings(
       .then((out) => {
         if (controller.signal.aborted) return;
         setNext(out.nextCursor);
-        setRead({ status: "ready", appConfigured: out.appConfigured, bindings: out.bindings, hasMore: Boolean(out.nextCursor) });
+        setRead({ status: "ready", appConfigured: out.appConfigured, bindings: out.bindings, hasMore: Boolean(out.nextCursor), ...(out.pendingApproval ? { pendingApproval: out.pendingApproval } : {}) });
       })
       .catch((error: unknown) => { if (!controller.signal.aborted) setRead({ status: "error", message: describe(error) }); });
     return () => controller.abort();

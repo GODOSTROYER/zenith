@@ -156,6 +156,15 @@ describe("GitHub webhook authentication and custody", () => {
     expect((await createGithubWebhookHandler({ db, env: env() })(request(JSON.stringify(data(action)), { event }))).status).toBe(204);
     expect(db).not.toHaveBeenCalled();
   });
+  it("accepts a genuine user authorization withdrawal, changes nothing, and refuses a forged or malformed one", async () => {
+    const db = vi.fn(async (): Promise<Sql> => { throw new Error("SQL must not open"); });
+    const send = (body: object, headers: Record<string, string> = {}) => createGithubWebhookHandler({ db, env: env() })(request(JSON.stringify(body), { event: "github_app_authorization", headers }));
+    expect((await send({ action: "revoked", sender: { id: 55, login: "someone" } })).status).toBe(204);
+    expect((await send({ action: "revoked", sender: { id: 55 } }, { "x-hub-signature-256": "sha256=" + "0".repeat(64) })).status).toBe(403);
+    expect((await send({ action: "granted", sender: { id: 55 } })).status).toBe(400);
+    expect((await send({ action: "revoked" })).status).toBe(400);
+    expect(db).not.toHaveBeenCalled();
+  });
 });
 
 function contracts(kind: "pglite" | "postgres") {

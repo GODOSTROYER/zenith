@@ -8,7 +8,8 @@
  *   - `Deployment.outputs` (`kind: "url" | "hostname" | "connection"`,
  *     `targetId`, `simulated`) — what the environment's provider actually
  *     reported, which is what the environment serves (sandbox invents
- *     `<service>--<env>.<baseDomain>`)
+ *     `<service>--<env>.<baseDomain>`). Only a `url` output carries a link: the
+ *     worker records one when it has proven what the address serves
  *   - `ServiceSource` for services with no address (repo path or image)
  *
  * A *private* network address (`web.atlas.internal`) has no field anywhere and
@@ -20,8 +21,8 @@ import type { ManifestGraph } from "./manifest-shape";
 export interface HostView {
   /** bare host plus a non-root path prefix: `api.atlas.app`, `atlas.app/api` */
   host: string;
-  /** full URL when known (outputs carry one; a route implies https when `tls`) */
-  url: string;
+  /** link, only from a `url` output. Absent means nothing has shown what this address serves. */
+  url?: string;
   /** where it came from: the manifest's route, or the provider's deployment output */
   source: "route" | "output";
   /** true when the provider invented it (`Output.simulated`) */
@@ -40,9 +41,9 @@ export function routesFor(m: ManifestGraph, serviceId: string) {
 
 /**
  * The address the design shows for a service. A provider output for this
- * service wins (it is what this environment serves); otherwise the first bound
- * route, custom domains before Zenith-managed ones. `null` when neither exists
- * — a worker, or a service nothing routes to.
+ * service, or a verified URL of one of its routes, wins; otherwise the first
+ * bound route, custom domains before Zenith-managed ones. `null` when neither
+ * exists — a worker, or a service nothing routes to.
  */
 export function primaryHost(
   manifest: ManifestGraph,
@@ -52,17 +53,15 @@ export function primaryHost(
   const out = outputs?.find((o) => o.targetId === serviceId && (o.kind === "url" || o.kind === "hostname"));
   if (out) {
     const host = stripScheme(out.value);
-    return { host, url: out.kind === "url" ? out.value : `https://${host}`, source: "output", simulated: out.simulated === true };
+    return { host, ...(out.kind === "url" ? { url: out.value } : {}), source: "output", simulated: out.simulated === true };
   }
-  const route = routesFor(manifest, serviceId)[0];
-  if (!route) return null;
-  const path = route.pathPrefix && route.pathPrefix !== "/" ? route.pathPrefix : "";
-  return {
-    host: `${route.host}${path}`,
-    url: `${route.tls === false ? "http" : "https"}://${route.host}${path}`,
-    source: "route",
-    simulated: false,
-  };
+  const addresses = routesFor(manifest, serviceId).map((r) => `${r.host}${r.pathPrefix && r.pathPrefix !== "/" ? r.pathPrefix : ""}`);
+  for (const host of addresses) {
+    // The worker verifies hostnames, so its output names the DNS record, not the service. The whole address must match.
+    const verified = outputs?.find((o) => o.kind === "url" && o.value.replace(/\/$/, "").toLowerCase() === `https://${host}`.toLowerCase());
+    if (verified) return { host, url: verified.value, source: "output", simulated: verified.simulated === true };
+  }
+  return addresses.length > 0 ? { host: addresses[0], source: "route", simulated: false } : null;
 }
 
 /** What a service is built from, for cards with no address: repo path, repo, image or blueprint. Reads `Service.source`. */

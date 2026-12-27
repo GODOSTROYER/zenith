@@ -342,9 +342,12 @@ describe("verifyApplication", () => {
     expect(result).toMatchObject({ status: "unknown", checks: 0, failed: 0 });
     expect(result).not.toHaveProperty("url");
     expect(w.prober.calls).toHaveLength(0);
-    expect(w.product.outputs).toHaveLength(0);
+    // Said on the deployment, with what would change it, and never as an address to open.
+    const message = "web may be running, but Zenith could not verify it: HTTPS is off for app.atlas.zenith.test. To let Zenith confirm it, turn on TLS for that route and deploy again.";
+    expect(w.product.outputs).toEqual([expect.objectContaining({ kind: "text", label: message })]);
+    expect(result).toMatchObject({ detail: message });
     expect(w.evidence.ofKind("http_probe")[0].summary).toMatchObject({
-      scope: "no-https-route", checks: 0, skipped: [{ host: "app.atlas.zenith.test", reason: "tls_off" }],
+      message, scope: "no-https-route", checks: 0, skipped: [{ host: "app.atlas.zenith.test", reason: "tls_off" }],
       unverifiedServices: [{ address: "container_service/web", reason: "no_https_route" }],
     });
   });
@@ -357,6 +360,7 @@ describe("verifyApplication", () => {
     w.product.setManifest(m);
     expect(await w.activities.verifyApplication({ operationId: OP })).toMatchObject({ status: "unknown", checks: 0, failed: 0 });
     expect(w.evidence.ofKind("http_probe")[0].summary).toMatchObject({ unverifiedServices: [{ address: "container_service/web", reason: "no_public_route" }] });
+    expect(w.product.outputs.map((o) => o.label)).toEqual([expect.stringMatching(/^web may be running, but Zenith could not verify it: no public route leads to it\. To let Zenith confirm it, .*deploy again\.$/)]);
   });
 
   it("passes with zero checks only when nothing serves HTTP (workers)", async () => {
@@ -388,6 +392,8 @@ describe("verifyApplication", () => {
     w.product.setManifest(m);
     expect(await w.activities.verifyApplication({ operationId: OP })).toMatchObject({ status: "passed", checks: 1 });
     expect(w.evidence.ofKind("http_probe")[0].summary).toMatchObject({ unverifiedServices: [{ address: "container_service/api", reason: "no_public_route" }] });
+    // An internal service beside a verified public one is not a problem to report.
+    expect(w.product.outputs.filter((o) => o.label.includes("api"))).toHaveLength(0);
   });
 
   it("does not probe a host that is not a dns record of the graph (managed DNS off), and does not pass it either", async () => {
@@ -397,6 +403,7 @@ describe("verifyApplication", () => {
     w.product.setManifest(m);
     expect((await w.activities.verifyApplication({ operationId: OP })).status).toBe("unknown");
     expect(w.prober.calls).toHaveLength(0);
+    expect(w.product.outputs).toEqual([expect.objectContaining({ kind: "text", label: expect.stringMatching(/^web may be running, .*: you manage the DNS for app\.atlas\.zenith\.test yourself.*turn on managed DNS for that route and deploy again\.$/) })]);
   });
 
   it("refuses a manifest it cannot read", async () => {

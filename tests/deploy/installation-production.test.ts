@@ -95,6 +95,46 @@ describe('production Temporal authentication', () => {
   });
 });
 
+describe('client certificates issued per service by a dedicated Temporal server', () => {
+  // deploy/temporal/certs.sh writes these directories, owned by the container user that reads each.
+  const root = process.getuid?.() === 0;
+  const clients = (name: string) => {
+    const base = path.join(temp, name);
+    for (const [service, uid] of [['api', 1001], ['worker', 10001]] as const) {
+      const at = path.join(base, service); fs.mkdirSync(at, { recursive: true });
+      for (const [file, source] of [['ca.crt', tls.ca], ['client.crt', tls.cert], ['client.key', tls.key]]) { fs.copyFileSync(source, path.join(at, file)); fs.chmodSync(path.join(at, file), 0o400); if (root) fs.chownSync(path.join(at, file), uid, uid); }
+      fs.chmodSync(at, 0o500); if (root) fs.chownSync(at, uid, uid);
+    }
+    return base;
+  };
+  const dedicated = (base: string) => input(v => { delete v.environment.ZENITH_TEMPORAL_API_KEY; v.temporalClientDirectory = base; v.temporalNetwork = 'zenith-temporal-clients'; v.environment.ZENITH_TEMPORAL_ADDRESS = 'temporal:7233'; });
+  it.runIf(root)('mounts each service its own directory in place, so a renewed certificate needs only a restart', () => {
+    const base = clients('clients'), dir = directory('per-service'), config = prepare(dedicated(base), dir);
+    const { services } = JSON.parse(fs.readFileSync(path.join(dir, 'private-binds.compose.json'), 'utf8'));
+    expect(services.api).toEqual({ volumes: [`${base}/api:/run/zenith-temporal:ro`], networks: ['temporal'] });
+    expect(services['execution-worker']).toEqual({ volumes: [`${base}/worker:/run/zenith-temporal:ro`], networks: ['temporal'] });
+    expect(services['temporal-provision'].volumes).toEqual([`${base}/api:/run/zenith-temporal:ro`]);
+    expect(linuxPrivateBinds(config, dir, 'linux').copies).toEqual([]); expect(fs.existsSync(path.join(dir, 'temporal-tls'))).toBe(false);
+    for (const name of ['api.env', 'worker.env']) expect(environmentsFor(config, dir)[name]).toMatchObject({ ZENITH_TEMPORAL_TLS_CERT_FILE: '/run/zenith-temporal/client.crt', ZENITH_TEMPORAL_TLS_KEY_FILE: '/run/zenith-temporal/client.key' });
+    expect(readPrepared(dir)).toEqual(config); expect(planFor(config).temporalAuthentication).toBe('client-certificate');
+    const joined = directory('per-service-joined'); prepareJoin(path.join(dir, 'keyring.json'), joined);
+    expect(fs.readFileSync(path.join(joined, 'worker.compose.json'), 'utf8')).toContain(`${base}/worker:/run/zenith-temporal:ro`);
+  });
+  it.runIf(root)('refuses files the container user could not use or others could read', () => {
+    const base = clients('loose'); fs.chmodSync(path.join(base, 'worker/client.key'), 0o440);
+    expect(() => prepare(dedicated(base), directory('loose'))).toThrow('installation:temporalClientDirectory');
+    fs.chmodSync(path.join(base, 'worker/client.key'), 0o400); fs.chownSync(path.join(base, 'api/client.key'), 0, 0);
+    expect(() => prepare(dedicated(base), directory('loose'))).toThrow('installation:temporalClientDirectory');
+  });
+  it('is one alternative to an API key and to single certificate files, never a mixture', () => {
+    const base = '/etc/zenith/temporal/clients';
+    expect(() => validateInput(dedicated(base))).not.toThrow();
+    expect(() => validateInput({ ...dedicated(base), temporalClientDirectory: 'clients' })).toThrow('temporalClientDirectory');
+    expect(() => validateInput(input(v => { v.temporalClientDirectory = base; }))).toThrow('temporal-authentication');
+    expect(() => validateInput(input(v => { mtls(v); v.temporalClientDirectory = base; }))).toThrow('temporal-authentication');
+  });
+});
+
 describe('database certificate authority', () => {
   it('reaches exactly the three services that open the database, as an additional trust root', () => {
     const dir = directory('database-ca'), config = prepare(input(v => { v.databaseCaFile = tls.ca; }), dir), files = environmentsFor(config, dir);

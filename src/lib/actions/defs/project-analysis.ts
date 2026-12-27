@@ -128,8 +128,8 @@ defineAction<Input>({
     const origin = originOf(input.source);
     if (existing) {
       const loss = manifestLossNote(existing.workingManifest, manifest);
-      existing.origin = origin;
       commit(existing, manifest);
+      existing.origin = origin;
       return {
         ok: true,
         summary: `Applied the analysed plan from ${repoLabel(input.source)} to ${existing.name}: ${summaryOf(manifest)}. Deploy to apply it.${loss}`,

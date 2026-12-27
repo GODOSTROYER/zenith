@@ -19,6 +19,7 @@ import {
 import { nodeName } from "@/lib/domain/graph";
 import { parseEditableManifest } from "../_manifest";
 import {
+  assertWithinCeilings,
   clone,
   commit,
   editSummary,
@@ -97,6 +98,7 @@ export function manifestAction<I extends { projectId?: string }>(def: {
       validateBuilt(built);
       if (built.blocked)
         return { ok: false, summary: `${def.title} was not applied.`, error: built.blocked };
+      assertWithinCeilings(before, built.next);
       // Store first, manifest second: if this throws, nothing is committed.
       await built.apply?.();
       commit(project, built.next);

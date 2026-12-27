@@ -1,14 +1,14 @@
 /**
  * Local proof of the production installer with the real images, in Docker, on one Linux machine. Run as root.
  *
- * Real: the API, worker and migration images, PostgreSQL behind a TLS transaction pooler, PostgREST, Temporal Server
- * with mutual TLS, Caddy, and every installer command. Stand-ins: private DNS names and a private CA replace Supabase's
+ * Real: the API, worker and migration images, PostgreSQL behind a TLS transaction pooler, PostgREST, the
+ * dedicated Temporal server of deploy/temporal, Caddy, and every installer command. Stand-ins: private DNS names and a private CA replace Supabase's
  * hosts, there is no Supabase Auth (so no sign-in), and releases 2 and later are the same application with other digests.
  * Nothing here contacts a cloud, GitHub or a hosted service.
  *
  *   node scripts/deploy/proof/installation-proof.mjs <work directory> <phase>
  *
- * Phases, in order: backends, install, data, custody, caddy, upgrade, failed-upgrade, rollback, irreversible,
+ * Phases, in order: backends, install, temporal, data, custody, caddy, upgrade, failed-upgrade, rollback, irreversible,
  * rotate-and-join, interrupted, down.
  * Build the three images first with ORIGIN, SUPABASE and PUBLISHABLE below as the API's NEXT_PUBLIC_* build arguments, and
  * tag them zproof/{api,worker,migration}:1. `127.0.0.1 zenith.beta.test other.beta.test` must be in /etc/hosts, and
@@ -23,7 +23,7 @@ import { root } from '../private-files.mjs';
 
 const REF = 'zenithbetaprooflocal', SUPABASE = `https://${REF}.supabase.co`, PUBLISHABLE = 'sb_publishable_local_proof_key_0001', ORIGIN = 'https://zenith.beta.test';
 const POOLER = 'aws-0-local.pooler.supabase.com', DIRECT = `db.${REF}.supabase.co`, NAMESPACE = 'zenith-beta';
-const SERVER = 'temporalio/server@sha256:c3e752127759616bb1615e0f9ba0e21635aeb5fdeb922de4f371c350955f46ae', CLI = 'temporalio/temporal@sha256:ad4c82c97bd12b417d1ea942610dbcd511afb250c4d5ed26c694009533df447e';
+const CLI = 'temporalio/temporal@sha256:ad4c82c97bd12b417d1ea942610dbcd511afb250c4d5ed26c694009533df447e';
 const [work, phase] = process.argv.slice(2);
 if (!work || !path.isAbsolute(work) || !phase) throw new Error('usage');
 const at = (/** @type {string[]} */ ...names) => path.join(work, ...names), dir = at('installation');
@@ -34,6 +34,8 @@ function run(command, args, { input, allow, env } = {}) {
   if (r.status !== 0 && !allow) throw new Error(`${command} ${args.slice(0, 4).join(' ')} exited ${r.status}\n${(r.stderr ?? '').slice(-1500)}`);
   return { status: r.status, out: (r.stdout ?? '').trim(), err: r.stderr ?? '' };
 }
+// Its own project name: this proof never touches a Temporal server that the machine already runs.
+const temporalServer = () => ({ ...process.env, ZENITH_TEMPORAL_PRIVATE_DIR: at('temporal'), ZENITH_TEMPORAL_PROJECT: 'zproof-temporal', ZENITH_TEMPORAL_NAMESPACE: NAMESPACE });
 const docker = (/** @type {string[]} */ ...args) => run('docker', args).out;
 const caRoots = () => ({ ...process.env, NODE_EXTRA_CA_CERTS: at('caddy-root.crt') });
 /** The installer exactly as an operator runs it. @param {string[]} args @param {boolean} [allow] */
@@ -81,8 +83,8 @@ function facts() {
 }
 /** @param {string[]} args */
 function temporal(...args) {
-  return docker('run', '--rm', '--network', 'zproof-temporal', '--user', '0:0', '-v', `${at('tls')}:/tls:ro`, '--entrypoint', 'temporal', CLI, ...args, '--namespace', NAMESPACE, '--address', 'temporal.proof.internal:7233',
-    '--tls-ca-path', '/tls/ca.crt', '--tls-cert-path', '/tls/client.crt', '--tls-key-path', '/tls/client.key', '--tls-server-name', 'temporal.proof.internal');
+  return docker('run', '--rm', '--network', 'zproof-temporal-clients', '--user', '1000:1000', '-v', `${at('temporal/clients/operator')}:/tls:ro`, '--entrypoint', 'temporal', CLI, ...args, '--namespace', NAMESPACE, '--address', 'temporal:7233',
+    '--tls-ca-path', '/tls/ca.crt', '--tls-cert-path', '/tls/client.crt', '--tls-key-path', '/tls/client.key', '--tls-server-name', 'temporal');
 }
 const sites = async () => {
   const fetchSite = (/** @type {string} */ url) => run(process.execPath, ['-e', `fetch(${JSON.stringify(url)},{redirect:'manual'}).then(async r=>console.log(r.status,(await r.text()).slice(0,40)))`], { env: caRoots(), allow: true }).out;
@@ -101,7 +103,7 @@ const phases = {
     fs.mkdirSync(at('tls'), { recursive: true, mode: 0o700 });
     const openssl = (/** @type {string[]} */ ...args) => run('openssl', args.map(arg => arg.replace('@', `${at('tls')}/`)));
     openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '7', '-subj', '/CN=Zenith proof CA', '-addext', 'basicConstraints=critical,CA:TRUE', '-keyout', '@ca.key', '-out', '@ca.crt');
-    for (const [name, usage, names] of [['supabase', 'serverAuth', [POOLER, DIRECT, `${REF}.supabase.co`]], ['temporal', 'serverAuth,clientAuth', ['temporal.proof.internal']], ['client', 'clientAuth', ['client']]].map(row => /** @type {[string, string, string[]]} */ (row))) {
+    for (const [name, usage, names] of [['supabase', 'serverAuth', [POOLER, DIRECT, `${REF}.supabase.co`]]].map(row => /** @type {[string, string, string[]]} */ (row))) {
       fs.writeFileSync(at('tls', `${name}.ext`), `basicConstraints=critical,CA:FALSE\nextendedKeyUsage=${usage}\nsubjectAltName=${names.map(item => `DNS:${item}`).join(',')}\n`);
       openssl('req', '-new', '-newkey', 'rsa:2048', '-nodes', '-subj', `/CN=${name}`, '-keyout', `@${name}.key`, '-out', `@${name}.csr`);
       openssl('x509', '-req', '-days', '7', '-in', `@${name}.csr`, '-CA', '@ca.crt', '-CAkey', '@ca.key', '-CAcreateserial', '-extfile', `@${name}.ext`, '-out', `@${name}.crt`);
@@ -109,7 +111,7 @@ const phases = {
     const password = randomBytes(24).toString('hex'), jwtSecret = randomBytes(32).toString('hex');
     const part = (/** @type {unknown} */ value) => Buffer.from(JSON.stringify(value)).toString('base64url'), body = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ role: 'service_role', exp: Math.floor(Date.now() / 1000) + 7 * 86400 })}`;
     privateFile('secrets.json', JSON.stringify({ password, serviceKey: `${body}.${createHmac('sha256', jwtSecret).update(body).digest('base64url')}` }));
-    for (const network of ['zproof-supabase', 'zproof-temporal']) docker('network', 'create', network);
+    docker('network', 'create', 'zproof-supabase');
     docker('run', '-d', '--name', 'zproof-registry', '-p', '127.0.0.1:5000:5000', 'registry:2');
     // Containers run under their own uid, so each gets its own copy of the server key.
     docker('run', '-d', '--name', 'zproof-db', '--network', 'zproof-supabase', '-e', `POSTGRES_PASSWORD=${password}`, '-v', `${at('tls')}:/tls:ro`, '--entrypoint', 'sh', 'postgres:16-alpine', '-c',
@@ -125,27 +127,20 @@ const phases = {
     docker('run', '-d', '--name', 'zproof-postgrest', '--network', 'zproof-supabase', '-e', `PGRST_DB_URI=postgres://authenticator:${password}@zproof-db:5432/postgres`, '-e', 'PGRST_DB_SCHEMAS=public', '-e', 'PGRST_DB_ANON_ROLE=anon', '-e', `PGRST_JWT_SECRET=${jwtSecret}`, 'postgrest/postgrest:v12.2.3');
     privateFile('Supabase.caddyfile', `{\n\tadmin off\n}\nhttps://${REF}.supabase.co {\n\ttls /tls/supabase.crt /tls/supabase.key\n\thandle_path /rest/v1/* {\n\t\treverse_proxy zproof-postgrest:3000\n\t}\n\thandle {\n\t\trespond "not part of this proof" 503\n\t}\n}\n`);
     docker('run', '-d', '--name', 'zproof-edge', '--network', 'zproof-supabase', '-v', `${at('tls')}:/tls:ro`, '-v', `${at('Supabase.caddyfile')}:/etc/caddy/Caddyfile:ro`, 'caddy:2-alpine');
-    const yaml = fs.readFileSync(path.join(root, 'deploy/self-hosted/temporal-disposable.yaml'), 'utf8').replaceAll('serverName: temporal,', 'serverName: temporal.proof.internal,');
-    fs.writeFileSync(at('temporal.yaml'), yaml, { mode: 0o644 });
-    docker('run', '-d', '--name', 'zproof-temporal', '--network', 'zproof-temporal', '--network-alias', 'temporal.proof.internal', '--user', '0:0', '-v', `${at('tls')}:/tls:ro`, '-v', `${at('temporal.yaml')}:/etc/zenith.yaml:ro`, '--entrypoint', 'sh', SERVER, '-c',
-      'mkdir -p /run/zenith-temporal && cp /tls/ca.crt /run/zenith-temporal/ && cp /tls/temporal.crt /run/zenith-temporal/server.crt && cp /tls/temporal.key /run/zenith-temporal/server.key && exec temporal-server --config-file /etc/zenith.yaml start');
-    await until('temporal namespace', () => { try { temporal('operator', 'namespace', 'create', '--retention', '24h'); return true; } catch { return false; } });
-    const refused = run('docker', ['run', '--rm', '--network', 'zproof-temporal', '-v', `${at('tls')}:/tls:ro`, '--user', '0:0', '--entrypoint', 'temporal', CLI, 'operator', 'cluster', 'health', '--address', 'temporal.proof.internal:7233', '--tls-ca-path', '/tls/ca.crt', '--tls-server-name', 'temporal.proof.internal', '--command-timeout', '10s'], { allow: true });
-    check('Temporal refuses a client without a certificate', refused.status !== 0);
+    run('deploy/temporal/temporal.sh', ['init'], { env: temporalServer() }); run('deploy/temporal/temporal.sh', ['up'], { env: temporalServer() });
   },
   install() {
     const { password, serviceKey } = secrets(), images = Object.fromEntries(['api', 'worker', 'migration'].map(name => [name, publish(name, '1')]));
     fs.writeFileSync(at('published.json'), JSON.stringify({ 1: images }));
-    for (const name of ['ca.crt', 'client.crt', 'client.key']) fs.chmodSync(at('tls', name), 0o600);
+    fs.chmodSync(at('tls/ca.crt'), 0o600);
     const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
     const webhook = randomBytes(32).toString('hex'); privateFile('webhook.txt', `${webhook}\n`);
-    privateFile('input.json', JSON.stringify({ mode: 'production', apiPort: 36400, images, databaseCaFile: at('tls/ca.crt'), temporalNetwork: 'zproof-temporal',
+    privateFile('input.json', JSON.stringify({ mode: 'production', apiPort: 36400, images, databaseCaFile: at('tls/ca.crt'), temporalNetwork: 'zproof-temporal-clients', temporalClientDirectory: at('temporal/clients'),
       githubApp: { appId: '123456', clientId: 'Iv1.proof0123456789', privateKeyFile: privateFile('app.pem', pem), clientSecretFile: privateFile('client-secret.txt', randomBytes(20).toString('hex')), webhookSecretFile: at('webhook.txt') },
       environment: { NEXT_PUBLIC_SITE_URL: ORIGIN, SUPABASE_URL: SUPABASE, NEXT_PUBLIC_SUPABASE_URL: SUPABASE, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE, SUPABASE_SERVICE_ROLE_KEY: serviceKey,
         SUPABASE_DB_URL: `postgresql://postgres.${REF}:${password}@${POOLER}:6543/postgres?sslmode=verify-full`, ZENITH_PLATFORM_MIGRATION_URL: `postgresql://postgres:${password}@${DIRECT}:5432/postgres?sslmode=verify-full`,
         ZENITH_BETA_PROFILE: 'aws-private', ZENITH_HOSTED_MODE: '1', ZENITH_WAITLIST_GATE_ENABLED: '1', ZENITH_WAITLIST_ADMIN_IDS: randomUUID(), ZENITH_CLOUD_DISPATCH: 'off',
-        ZENITH_TEMPORAL_ADDRESS: 'temporal.proof.internal:7233', ZENITH_TEMPORAL_NAMESPACE: NAMESPACE, ZENITH_TEMPORAL_TLS: 'true', ZENITH_TEMPORAL_TLS_SERVER_NAME: 'temporal.proof.internal',
-        ZENITH_TEMPORAL_TLS_CA_FILE: at('tls/ca.crt'), ZENITH_TEMPORAL_TLS_CERT_FILE: at('tls/client.crt'), ZENITH_TEMPORAL_TLS_KEY_FILE: at('tls/client.key') } }));
+        ZENITH_TEMPORAL_ADDRESS: 'temporal:7233', ZENITH_TEMPORAL_NAMESPACE: NAMESPACE, ZENITH_TEMPORAL_TLS: 'true', ZENITH_TEMPORAL_TLS_SERVER_NAME: 'temporal' } }));
     show('plan', installer(['prepare', dir, at('input.json')]).report);
     // Stand-in for public DNS: Supabase's names resolve inside the installation network.
     installer(['stage-linux-binds', dir]); compose('run', '--rm', '--no-deps', '-T', 'temporal-provision');
@@ -153,6 +148,19 @@ const phases = {
     docker('network', 'connect', '--alias', DIRECT, network, 'zproof-db'); docker('network', 'connect', '--alias', POOLER, network, 'zproof-pooler'); docker('network', 'connect', '--alias', `${REF}.supabase.co`, network, 'zproof-edge');
     const { status, error, report } = installer(['start', dir], true);
     show('start', report); check('installation started and every local check passed', status === 0 && report?.result === 'started'); if (error) console.log(error);
+  },
+  async temporal() {
+    const checks = run('deploy/temporal/temporal.sh', ['check', published()[1].worker], { env: temporalServer(), allow: true }); console.log(checks.out || checks.err.slice(-800));
+    check('the server passes its five access and smoke checks with the installed worker', checks.status === 0);
+    for (const service of ['api', 'execution-worker']) check(`${service} holds cloud dispatch and agent access off`, compose('exec', '-T', service, 'printenv', 'ZENITH_CLOUD_DISPATCH', 'ZENITH_AGENT_CONTROL').out === 'off\n0');
+    const mounted = (/** @type {string} */ service) => compose('exec', '-T', service, 'sha256sum', '/run/zenith-temporal/client.crt').out.split(' ')[0];
+    check('each service holds its own certificate', mounted('api') !== mounted('execution-worker'));
+    const before = mounted('execution-worker');
+    for (const name of ['api', 'worker']) run('deploy/temporal/certs.sh', ['issue', name], { env: temporalServer() });
+    check('a renewed certificate reaches the running container', mounted('execution-worker') !== before);
+    compose('restart', 'execution-worker', 'api');
+    await until('services after renewal', () => runningIds().every(line => line.endsWith(' healthy')), 180);
+    const local = installer(['readiness', dir], true).report?.local; check('both services are ready on the renewed certificates', local && Object.values(local).every(value => value === 'passed'));
   },
   async data() {
     const { serviceKey } = secrets();
@@ -286,8 +294,9 @@ const phases = {
       compose('--profile', 'maintenance', 'down', '--volumes', '--timeout', '20');
       docker('volume', 'ls', '-q', '--filter', `label=io.zenith.installation=${readPrepared(dir).installationId}`).split('\n').filter(Boolean).forEach(volume => docker('volume', 'rm', volume));
     }
-    for (const name of ['registry', 'db', 'pooler', 'postgrest', 'edge', 'temporal', 'caddy']) run('docker', ['rm', '-f', '-v', `zproof-${name}`], { allow: true });
-    for (const network of ['zproof-supabase', 'zproof-temporal']) run('docker', ['network', 'rm', network], { allow: true });
+    for (const name of ['registry', 'db', 'pooler', 'postgrest', 'edge', 'caddy']) run('docker', ['rm', '-f', '-v', `zproof-${name}`], { allow: true });
+    run('docker', ['network', 'rm', 'zproof-supabase'], { allow: true });
+    if (fs.existsSync(at('temporal'))) { run('deploy/temporal/temporal.sh', ['down'], { env: temporalServer(), allow: true }); run('docker', ['volume', 'rm', 'zproof-temporal_postgres-data'], { allow: true }); }
   },
 };
 function spawnWatcher() {

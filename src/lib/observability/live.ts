@@ -144,6 +144,14 @@ interface Prepared { graph: ResourceGraph; observations: readonly Observation[];
 
 type Scope = Pick<LiveRequest, "workspaceId" | "principal"> & { environment: Pick<LiveRequest["environment"], "id" | "projectId" | "connectionId"> };
 
+/** The policy decision for exactly this environment. Throws `not_permitted` when policy says no. */
+export async function decideRead(deps: LiveDeps, req: Scope, capability: ReadCapability): Promise<CapabilityGrantClaims> {
+  const { environment: env, workspaceId } = req;
+  const claims = await deps.authorize(capability, { workspaceId, projectId: env.projectId, environmentId: env.id }, req.principal);
+  if (!claims || claims.ws !== workspaceId || claims.proj !== env.projectId || claims.env !== env.id || claims.cap !== capability) throw new Refusal("not_permitted");
+  return claims;
+}
+
 /**
  * One policy decision, one verified connection of this workspace, one observe-role session. `prepare` sees the
  * connection before the session opens and may return the policy that narrows it.
@@ -151,8 +159,7 @@ type Scope = Pick<LiveRequest, "workspaceId" | "principal"> & { environment: Pic
 export async function observeSession<T>(deps: LiveDeps, req: Scope, capability: ReadCapability, region: string, prepare: (config: AwsConnectionConfig) => Promise<Record<string, unknown> | undefined>, fn: (session: AwsSession, signal: AbortSignal) => Promise<T>): Promise<T> {
   const { createConnectionsPort } = await import("@/lib/execution/platform");
   const { environment: env, workspaceId } = req;
-  const claims = await deps.authorize(capability, { workspaceId, projectId: env.projectId, environmentId: env.id }, req.principal);
-  if (!claims || claims.ws !== workspaceId || claims.proj !== env.projectId || claims.env !== env.id || claims.cap !== capability) throw new Refusal("not_permitted");
+  const claims = await decideRead(deps, req, capability);
   // Never falls through to another connection: a revoked one resolves to nothing.
   const connection = await createConnectionsPort(deps.sql).resolve({ workspaceId, connectionId: env.connectionId });
   if (!connection || connection.workspaceId !== workspaceId || connection.status !== "verified") throw new Refusal("connection_revoked");

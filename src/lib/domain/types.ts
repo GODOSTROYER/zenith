@@ -344,6 +344,8 @@ export interface Environment {
   target?: EnvironmentTarget;
   /** Explicit Sandbox preview review deadline. Absent means persistent; due never means delete. */
   previewReviewAt?: string;
+  /** When new deploys stop and a teardown review opens (private beta, AWS). Canonical UTC instant; never deletes. */
+  expiresAt?: string;
   createdAt: string;
 }
 

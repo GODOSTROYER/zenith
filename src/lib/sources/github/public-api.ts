@@ -51,6 +51,8 @@ export function githubResponseFailure(response: Response, context: { repository:
   }
   if (response.status === 404 || (response.status === 422 && context.scope === "ref")) return githubFailure("not_found", context);
   if (response.status === 403) return githubFailure("no_access", context);
+  // "Git Repository is empty": there is no commit to resolve the ref to.
+  if (response.status === 409 && context.scope === "ref") return githubFailure("empty", context);
   return undefined;
 }
 

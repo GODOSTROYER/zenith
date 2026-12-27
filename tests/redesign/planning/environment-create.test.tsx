@@ -123,7 +123,7 @@ describe("new environment hosting", () => {
     expect(host.textContent).toContain("Creating an environment does not deploy or copy data.");
     await click(button("Create environment"));
     expect(state.plan.mock.calls[0]?.[1].input).toEqual({ class: "staging", name: "qa",
-      connectionId: aws.id, region: aws.region,
+      connectionId: aws.id, region: aws.region, lifetimeHours: 168,
       copySource: { environmentId: original.id, expectedSettingsHash: environmentCopyHash(original) } });
   });
 
@@ -164,5 +164,21 @@ describe("new environment hosting", () => {
     await click(button("Confirm and create"));
     expect(state.execute).not.toHaveBeenCalled();
     expect(state.estimate).toHaveBeenLastCalledWith("p1", "draft", undefined, undefined);
+  });
+});
+
+describe("AWS beta lifetime", () => {
+  it("shows when the environment expires before creation and sends the chosen lifetime", async () => {
+    await draw();
+    expect(host.textContent).toContain("Persistent");
+    await click(hosting());
+    await click(option("Team AWS"));
+    const lifetime = host.querySelector<HTMLButtonElement>('button[role="combobox"][aria-label="Lifetime"]')!;
+    expect(lifetime.textContent).toBe("Expires in 7 days");
+    expect(host.textContent).toContain("Nothing is deleted automatically");
+    await click(lifetime);
+    await click(option("Expires in 24 hours"));
+    await click(button("Create environment"));
+    expect(state.plan).toHaveBeenCalledWith("env.create", expect.objectContaining({ input: expect.objectContaining({ connectionId: "aws", lifetimeHours: 24 }) }));
   });
 });

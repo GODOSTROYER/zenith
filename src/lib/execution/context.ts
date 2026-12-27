@@ -13,6 +13,8 @@
 import type { OperationRecord } from "@/lib/controlplane/types";
 import type { ProviderConnection } from "@/lib/credentials/types";
 import { ManagedSubstrateError } from "@/lib/providers/zenith/managed-port";
+import { ManagedAwsError } from "@/lib/managed-aws/errors";
+import { isManagedAwsConnectionId, managedAwsConnection } from "@/lib/managed-aws/port";
 import { z } from "zod";
 import { errorCode, StepFailedError } from "./errors";
 import type { ConsumedInput } from "./typed-inputs";
@@ -111,8 +113,42 @@ function managedConnection(rt: Runtime, ec: Pick<ExecContext, "workspaceId" | "p
   };
 }
 
-/** The provider connection behind the environment; it must be verified. */
-export async function resolveConnection(rt: Runtime, ec: Pick<ExecContext, "workspaceId" | "product">): Promise<ProviderConnection> {
+/** Zenith Managed AWS: the operator's own AWS account. Neither the customer's cloud nor the Kubernetes `zenith` provider. */
+export const isManagedAwsEnvironment = (ec: Pick<ExecContext, "product">): boolean => isManagedAwsConnectionId(ec.product.environment.connectionId);
+
+type ConnectionScope = Pick<ExecContext, "workspaceId" | "product"> & { op?: Partial<Pick<OperationRecord, "id" | "proposal" | "capability">> };
+
+/**
+ * The descriptor of a managed AWS environment. The reviewed target comes from the operation's stored proposal
+ * (`input.awsTarget`), never from the current binding, so a binding that moved after the review refuses.
+ */
+async function managedAwsEnvironmentConnection(rt: Runtime, ec: ConnectionScope): Promise<ProviderConnection> {
+  const { environment, project } = ec.product;
+  const port = rt.d.managedAws;
+  if (!port) throw new StepFailedError("This worker has no Zenith Managed AWS account composed, so this environment cannot be operated.");
+  if (environment.provider !== "aws" || environment.connectionId !== `zenith-managed-aws:${environment.id}`) throw new StepFailedError("This environment's hosting mode and connection disagree; nothing was changed.");
+  const input = ec.op?.proposal?.input;
+  const reviewed = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>).awsTarget : undefined;
+  try {
+    const target = await port.match({
+      scope: { workspaceId: ec.workspaceId, projectId: project.id, environmentId: environment.id },
+      reviewed,
+      phase: ec.op?.capability === "infrastructure.destroy" ? "teardown" : "deploy",
+    });
+    if (environment.region !== target.config.region) throw new StepFailedError("This environment's region differs from its managed AWS target; nothing was changed.");
+    return managedAwsConnection(target);
+  } catch (err) {
+    if (err instanceof ManagedAwsError) throw new StepFailedError(err.message);
+    throw err;
+  }
+}
+
+/** The provider connection behind the environment; it must be verified. A hosting mode never falls back to another. */
+export async function resolveConnection(rt: Runtime, ec: ConnectionScope): Promise<ProviderConnection> {
+  if (isManagedAwsEnvironment(ec)) return managedAwsEnvironmentConnection(rt, ec);
+  if (rt.d.managedAws && await rt.d.managedAws.bound({ workspaceId: ec.workspaceId, environmentId: ec.product.environment.id })) {
+    throw new StepFailedError("This environment is bound to Zenith Managed AWS but names another connection; nothing was changed.");
+  }
   if (isManagedEnvironment(ec)) return managedConnection(rt, ec);
   const connection = await rt.d.connections.resolve({ workspaceId: ec.workspaceId, connectionId: ec.product.environment.connectionId });
   if (!connection) throw new StepFailedError("This environment has no usable provider connection (it is missing, belongs to another workspace, or was revoked).");

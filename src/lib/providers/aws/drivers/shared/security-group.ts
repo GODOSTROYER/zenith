@@ -31,9 +31,20 @@
  *       by the firewall rule for each (LB → workload); datastores never initiate.
  *       EKS adds its explicit self and HTTPS rules in its own driver.
  *   container_service, scheduled_job, compute_instance
- *       tcp/443 to 0.0.0.0/0 (ECR, CloudWatch, Secrets Manager, STS and other
- *       AWS APIs through NAT, plus outbound HTTPS). Egress to datastores and
- *       other workloads is added per firewall rule, not opened here.
+ *       tcp/443 to PUBLIC addresses only (ECR, CloudWatch, Secrets Manager, STS
+ *       and other AWS APIs through NAT, plus outbound HTTPS). A security group
+ *       has no deny rule, so this is the internet minus the private, shared and
+ *       link-local ranges, one rule per block of {@link PUBLIC_HTTPS_RANGES}.
+ *       Datastores and other workloads of the SAME environment are reached
+ *       through the firewall driver's group-to-group rules, never by address, so
+ *       a VPC peering or transit route a customer adds later (including one to
+ *       another environment) opens nothing by itself.
+ *
+ * What a security group cannot do: AWS does not filter link-local traffic
+ * (instance metadata, the ECS task endpoints, the VPC resolver) with security
+ * groups. The metadata range is left out of the allowed blocks anyway; what
+ * protects it is that Fargate offers no instance metadata, and that instances
+ * require IMDSv2 with a hop limit of 1. DNS through the VPC resolver stays open.
  *
  * Group names are `<namePrefix>-<kind>-<name>` (≤ 255, cloudName rules) and
  * descriptions are constant per address (a description change forces
@@ -52,7 +63,37 @@ import type { TofuFragment } from "@/lib/drivers/types";
 
 export const SECURITY_GROUP_KINDS: readonly PortableKind[] = ["load_balancer", "container_service", "scheduled_job", "compute_instance", "postgres", "mysql", "redis", "kubernetes_cluster"];
 
-export type SecurityGroupEgress = "none" | "https_anywhere";
+export type SecurityGroupEgress = "none" | "https_public";
+
+/** Destinations a workload may never reach by address: RFC 1918, carrier-grade NAT and link-local (metadata). */
+export const PRIVATE_EGRESS_RANGES: readonly string[] = ["10.0.0.0/8", "100.64.0.0/10", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"];
+
+/** Multicast and reserved space: not private, never routable, so not worth a rule. */
+const UNROUTABLE_RANGES: readonly string[] = ["224.0.0.0/3"];
+
+const toInt = (ip: string): number => ip.split(".").reduce((n, octet) => n * 256 + Number(octet), 0);
+const toIp = (n: number): string => [24, 16, 8, 0].map((shift) => Math.floor(n / 2 ** shift) % 256).join(".");
+
+/** The smallest list of IPv4 blocks that covers everything outside `excluded`, in address order. */
+export function complementRanges(excluded: readonly string[]): string[] {
+  const holes = excluded.map((cidr) => { const [ip, bits] = cidr.split("/"); const start = toInt(ip); return [start, start + 2 ** (32 - Number(bits))] as const; });
+  const out: string[] = [];
+  const walk = (start: number, bits: number): void => {
+    const end = start + 2 ** (32 - bits);
+    if (holes.some(([a, b]) => a <= start && end <= b)) return;
+    if (!holes.some(([a, b]) => a < end && start < b)) { out.push(`${toIp(start)}/${bits}`); return; }
+    walk(start, bits + 1);
+    walk(start + 2 ** (31 - bits), bits + 1);
+  };
+  walk(0, 0);
+  return out;
+}
+
+/**
+ * Every public IPv4 address, as blocks. AWS allows 60 outbound rules per security group by default; this leaves
+ * room for the group-to-group rules the firewall driver adds.
+ */
+export const PUBLIC_HTTPS_RANGES: readonly string[] = complementRanges([...PRIVATE_EGRESS_RANGES, ...UNROUTABLE_RANGES]);
 
 export const isSecurityGroupKind = (kind: string): boolean => (SECURITY_GROUP_KINDS as readonly string[]).includes(kind);
 
@@ -62,7 +103,7 @@ export const isSecurityGroupNode = (node: Pick<ResourceNode, "kind" | "nativeTyp
 
 /** The baseline egress for a node kind (see the module comment). */
 export function defaultSecurityGroupEgress(kind: string): SecurityGroupEgress {
-  return kind === "container_service" || kind === "scheduled_job" || kind === "compute_instance" ? "https_anywhere" : "none";
+  return kind === "container_service" || kind === "scheduled_job" || kind === "compute_instance" ? "https_public" : "none";
 }
 
 /** The tofu label of the node's `aws_security_group`. */
@@ -95,16 +136,20 @@ export function addSecurityGroup(b: FragmentBuilder, node: ResourceNode, ctx: Co
     tags,
   });
   const egress = opts.egress ?? defaultSecurityGroupEgress(node.kind);
-  if (egress === "https_anywhere") {
-    b.resource("aws_vpc_security_group_egress_rule", `${label}_https`, {
+  if (egress === "https_public") {
+    const rule = (cidr: string) => ({
       security_group_id: `\${aws_security_group.${label}.id}`,
       ip_protocol: "tcp",
       from_port: 443,
       to_port: 443,
-      cidr_ipv4: "0.0.0.0/0",
-      description: "HTTPS to AWS APIs, the image registry and the internet through NAT",
+      cidr_ipv4: cidr,
+      description: "HTTPS to public addresses through NAT; private ranges are not allowed",
       tags: resourceTags(ctx.tags, node.address),
     });
+    const [last, ...others] = [...PUBLIC_HTTPS_RANGES].reverse();
+    const rest = others.reverse().map((cidr) => b.resource("aws_vpc_security_group_egress_rule", `${label}_https_${cidr.replace(/[./]/g, "_")}`, rule(cidr)));
+    // Drivers wait for `<label>_https` before starting a task, so it is created after every other block.
+    b.resource("aws_vpc_security_group_egress_rule", `${label}_https`, { ...rule(last), depends_on: rest });
   }
   b.expose(REF.securityGroupId, `aws_security_group.${label}.id`);
   return address;

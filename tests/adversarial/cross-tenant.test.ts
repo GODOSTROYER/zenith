@@ -34,6 +34,12 @@ process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "test-publishable-key";
 
 const session = vi.hoisted(() => ({ user: null as SessionUser | null }));
 vi.mock("@/lib/supabase/route", () => ({ sessionUserFromRequest: async () => session.user }));
+// The identity provider is the one remote dependency of a mutating request. This stand-in says the attacker is really signed
+// in, with a verified second factor; without it every mutation is refused before the tenancy checks these attacks are about.
+vi.mock("@supabase/ssr", () => ({ createServerClient: () => ({ auth: {
+  getClaims: async () => ({ data: { claims: { sub: session.user?.id, aal: "aal2", exp: Date.now() / 1000 + 600, amr: [{ method: "totp", timestamp: Date.now() / 1000 - 5 }] } }, error: null }),
+  getUser: async () => ({ data: { user: session.user ? { id: session.user.id, email_confirmed_at: "2026-01-01T00:00:00.000Z", factors: [{ factor_type: "totp", status: "verified" }] } : null }, error: null }),
+} }) }));
 vi.mock("@/lib/server/boot", () => ({ ensureBoot: async () => undefined }));
 vi.mock("@/lib/waitlist/enforcement", () => ({ requireProductRequestAccess: async () => undefined }));
 
@@ -217,17 +223,21 @@ describe("every product route, attacked with every identifier of another tenant"
     const leaks: string[] = [];
     const successes: string[] = [];
     const oracles: string[] = [];
+    const unreached: string[] = [];
     for (const attack of attacks) {
       for (const ids of idCombos(attack)) {
         const label = `${attack.method} ${attack.file} ${ids.join(",")}`;
         const result = await invoke(attack, ids);
         if (result.status >= 200 && result.status < 300) successes.push(`${label} -> ${result.status}`);
+        // a 401 means the attacker was treated as signed out, which proves nothing about tenancy
+        if (result.status === 401) unreached.push(label);
         for (const canary of alpha.canaries.all) if (result.text.includes(canary)) leaks.push(`${label} leaked a canary`);
         if (result.text.includes(alpha.workspaceId)) leaks.push(`${label} named the foreign workspace`);
         const ghost = await invoke(attack, ids.map((_, i) => phantomId(["prj", "env", "dep", "rev", "svc"][i] ?? "x")));
         if (ghost.status !== result.status) oracles.push(`${label}: foreign ${result.status} vs missing ${ghost.status}`);
       }
     }
+    expect(unreached, "refused before the tenancy check").toEqual([]);
     expect(successes, "a foreign identifier was accepted").toEqual([]);
     expect(leaks).toEqual([]);
     expect(oracles, "a foreign id is distinguishable from a nonexistent one").toEqual([]);

@@ -42,6 +42,11 @@ describe("useDeploymentLog", () => {
     expect(seen).toMatchObject({ olderFailed: true, loadingOlder: false });
     expect(seen.lines).toHaveLength(205);
   });
+  it("drops build output from the screen once the reader may no longer see it", async () => {
+    await render(snap({ lines: range(0, 3) }));
+    await render(snap({ lines: [line(0)], providerOutput: "unavailable", providerReason: { code: "not_permitted", message: "", fix: "", retryable: false } }));
+    expect(seen.lines.map((l) => l.seq)).toEqual([0]);
+  });
   it("never shows one deployment's lines under another", async () => {
     await render(snap({ lines: range(0, 3) }));
     await render(snap({ lines: range(0, 3) }), "d2");

@@ -66,33 +66,57 @@ export function platformInventoryPorts(db: Sql, credentials: CredentialBroker, e
 
 export interface InventoryPass { read: number; unreadable: number }
 
+/** When this process last read a connection but could not store the reading. Nothing else remembers that attempt, so without it the connection would stay first. */
+const unsavedAt = new Map<string, number>();
+
 /**
  * Bounded by time as well as count: the whole maintenance pass has 100 seconds. Two workers may both read the same account; the newer reading wins in SQL, so that costs
  * a few extra list calls and nothing else. Undefined when the beta profile is off or there is no shared database.
+ * One connection never holds back another: those no environment uses take no place, and a reading that can't be stored moves its connection to the back.
  */
 export async function inventoryHousekeeping(db: Sql, options: { limit?: number; now?: () => Date; ports?: InventoryPorts; budgetMs?: number } = {}): Promise<InventoryPass | undefined> {
   if (!awsPrivateBetaEnabled() || !isPostgres()) return undefined;
   const now = options.now ?? (() => new Date());
   const deadline = Date.now() + (options.budgetMs ?? 10_000);
   const connections = await allRows<{ id: string; workspace_id: string; data: { region?: string } | null }>((from, to) => pgClient().from("connections").select("id, workspace_id, data").eq("provider", "aws").order("id").range(from, to));
-  const readings = await allRows<{ workspace_id: string; connection_id: string; outcome: string; observed_at: string }>((from, to) => pgClient().from("aws_inventory_readings").select("workspace_id, connection_id, outcome, observed_at").order("workspace_id").order("connection_id").range(from, to));
-  const last = new Map(readings.map((r) => [`${r.workspace_id}\n${r.connection_id}`, { outcome: r.outcome, observedAt: r.observed_at }]));
-  const keyOf = (c: { workspace_id: string; id: string }) => `${c.workspace_id}\n${c.id}`;
-  // The connection that has waited longest goes first, so a busy pass never starves one.
-  const due = connections.filter((c) => inventoryDue(last.get(keyOf(c)), now())).sort((a, b) => (Date.parse(last.get(keyOf(a))?.observedAt ?? "") || 0) - (Date.parse(last.get(keyOf(b))?.observedAt ?? "") || 0));
-  const pass: InventoryPass = { read: 0, unreadable: 0 };
-  for (const connection of due.slice(0, options.limit ?? 10)) {
-    if (Date.now() >= deadline) break;
-    const environments = await allRows<EnvironmentRow>((from, to) => pgClient().from("environments").select("id, workspace_id, project_id, connection_id, data")
-      .eq("workspace_id", connection.workspace_id).eq("connection_id", connection.id).order("id").range(from, to));
-    if (!environments.length) continue; // nothing can be deployed through it, and an observe grant is always for one environment
-    const ports = options.ports ?? platformInventoryPorts(db, platformCredentialBroker(db), { projectId: environments[0].project_id, environmentId: environments[0].id });
-    const regions = [...new Set([connection.data?.region, ...environments.flatMap((e) => [e.data?.region, e.data?.target?.region])].filter((r): r is string => typeof r === "string" && r !== ""))];
-    const reading = await takeInventory({ workspaceId: connection.workspace_id, connectionId: connection.id, regions }, ports, { now });
-    await recordInventory(reading);
-    pass.read++;
-    if (reading.outcome === "unreadable") pass.unreadable++;
+  const readings = await allRows<{ workspace_id: string; connection_id: string; outcome: string; observed_at: string; regions?: string[] | null }>((from, to) => pgClient().from("aws_inventory_readings").select("workspace_id, connection_id, outcome, observed_at, regions").order("workspace_id").order("connection_id").range(from, to));
+  const keyOf = (workspaceId: string, connectionId: string | null) => `${workspaceId}\n${connectionId}`;
+  const last = new Map(readings.map((r) => [keyOf(r.workspace_id, r.connection_id), { outcome: r.outcome, observedAt: r.observed_at, regions: r.regions }]));
+  const environmentsOf = new Map<string, EnvironmentRow[]>();
+  for (let i = 0; i < connections.length; i += 100) {
+    const ids = connections.slice(i, i + 100).map((c) => c.id);
+    for (const e of await allRows<EnvironmentRow>((from, to) => pgClient().from("environments").select("id, workspace_id, project_id, connection_id, data").in("connection_id", ids).order("id").range(from, to))) {
+      const key = keyOf(e.workspace_id, e.connection_id), known = environmentsOf.get(key);
+      if (known) known.push(e); else environmentsOf.set(key, [e]);
+    }
   }
+  const due = connections.flatMap((c) => {
+    const key = keyOf(c.workspace_id, c.id), environments = environmentsOf.get(key), reading = last.get(key);
+    if (!environments) return []; // nothing can be deployed through it, and an observe grant is always for one environment
+    const used = [...new Set(environments.flatMap((e) => [e.data?.region, e.data?.target?.region]).filter((r): r is string => typeof r === "string" && r !== ""))];
+    // A region that an environment started using is read now: until then the last reading holds its deployments.
+    const uncovered = reading?.outcome === "complete" && used.some((r) => !reading.regions?.includes(r));
+    if (!uncovered && !inventoryDue(reading, now())) return [];
+    return [{ connection: c, key, environments, regions: [...new Set([...(c.data?.region ? [c.data.region] : []), ...used])], waitedSince: Math.max(Date.parse(reading?.observedAt ?? "") || 0, unsavedAt.get(key) ?? 0) }];
+  }).sort((a, b) => a.waitedSince - b.waitedSince); // the one that has waited longest goes first
+  const pass: InventoryPass = { read: 0, unreadable: 0 };
+  let unsaved = 0;
+  for (const { connection, key, environments, regions } of due.slice(0, options.limit ?? 10)) {
+    if (Date.now() >= deadline) break;
+    try {
+      const ports = options.ports ?? platformInventoryPorts(db, platformCredentialBroker(db), { projectId: environments[0].project_id, environmentId: environments[0].id });
+      const reading = await takeInventory({ workspaceId: connection.workspace_id, connectionId: connection.id, regions }, ports, { now });
+      await recordInventory(reading);
+      unsavedAt.delete(key);
+      pass.read++;
+      if (reading.outcome === "unreadable") pass.unreadable++;
+    } catch {
+      unsavedAt.set(key, now().getTime());
+      unsaved++;
+    }
+  }
+  // Every other connection had its turn; the job still reports the ones it could not store.
+  if (unsaved) throw new Error(`${unsaved} inventory reading(s) could not be stored.`);
   return pass;
 }
 

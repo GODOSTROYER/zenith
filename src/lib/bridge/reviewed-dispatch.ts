@@ -285,7 +285,7 @@ async function dispatchClaimed(row: Row, held: boolean): Promise<ReviewedStep> {
   // Refused or deferred before the claim (pause, quota, an unreadable authority): nothing started, try again later.
   if (after && !after.startedAt && ["approved", "queued"].includes(after.status)) {
     log.warn("reviewed deployment start deferred", { scope: "reviewed-dispatch", deploymentId: row.deploymentId, reason: safe(result?.error) });
-    return wait(row, "start_deferred", RETRY.approval);
+    return wait(row, (result?.data as { waitReason?: string } | undefined)?.waitReason ?? "start_deferred", RETRY.approval);
   }
   return follow(row, after, result?.ok === true);
 }

@@ -4,6 +4,7 @@
  * list, the detail header and the filter all read the same tables.
  */
 import type { DotStatus } from "@/components/ui/status-dot";
+import { isHeldDeployment } from "@/lib/domain/deployment-status";
 import type { Deployment, DeploymentStatus } from "@/lib/domain/types";
 
 export const STREAM_EVENTS = ["status", "step", "log", "output"];
@@ -43,7 +44,8 @@ export const isLive = (s: DeploymentStatus) => !TERMINAL.includes(s);
  * The badge one deployment wears on 08: "Live" for the one that put the
  * environment's running revision there, otherwise its status word.
  */
-export function deploymentBadge(d: Pick<Deployment, "status">, isLiveRelease: boolean): { tone: DotStatus; label: string } {
+export function deploymentBadge(d: Pick<Deployment, "status" | "guidedReviewHeld">, isLiveRelease: boolean): { tone: DotStatus; label: string } {
+  if (isHeldDeployment(d)) return { tone: "idle", label: "On hold" };
   if (isLiveRelease) return { tone: "ok", label: "Live" };
   return { tone: STATUS_DOT[d.status], label: STATUS_LABEL[d.status] };
 }

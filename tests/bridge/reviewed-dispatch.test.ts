@@ -13,6 +13,7 @@ import { tempDataDir } from "../_support/data-dir";
 import { productSqlClient } from "../_support/product-sql-client";
 import { BETA_TARGET_ENV, customerConfig, CUSTOMER_ACCOUNT, proveConnection, seedVerifiedConnection } from "../_support/aws-target";
 import { BackpressureError } from "@/lib/ops/errors";
+import { confirmImports, connectRepository, loseRepository } from "../_support/github-import";
 
 tempDataDir("zenith-reviewed-dispatch-");
 vi.stubEnv("ZENITH_STORE", "postgres");
@@ -92,7 +93,7 @@ beforeAll(async () => {
 afterAll(async () => { resetPgClient(); await pg.close(); vi.unstubAllEnvs(); });
 
 const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
-const inventory = (outcome: "complete" | "unreadable", age = "0 seconds") => rows(`insert into public.aws_inventory_readings (workspace_id, connection_id, outcome, observed_at) values ($1,'linked-aws',$2,clock_timestamp() - $3::interval)
+const inventory = (outcome: "complete" | "unreadable", age = "0 seconds") => rows(`insert into public.aws_inventory_readings (workspace_id, connection_id, outcome, observed_at, regions) values ($1,'linked-aws',$2,clock_timestamp() - $3::interval,'{us-east-1}')
   on conflict (workspace_id, connection_id) do update set outcome = excluded.outcome, observed_at = excluded.observed_at`, [ws, outcome, age]);
 const expire = (at: string) => rows("update public.environments set data = jsonb_set(data, '{expiresAt}', to_jsonb($1::text))", [at]);
 let count = 0;
@@ -228,6 +229,73 @@ describe("beta guardrails at the start", () => {
     expect(await act("deploy.rollback", { toRevisionId: first })).toMatchObject({ ok: true });
     expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
     stored.length = 0;
+  });
+});
+
+describe("a reviewed GitHub import", () => {
+  const source = { type: "git", repo: "https://github.com/acme/web", ref: "c".repeat(40), dockerfile: "Dockerfile" };
+  const draft = () => request("editor", async () => structuredClone(q.project(projectId)!));
+  const saveManifests = async () => stored.splice(0, stored.length, ...await rows("select * from public.revision_manifests"));
+  beforeEach(async () => {
+    await rows("update public.projects set data = jsonb_set(data, '{workingManifest,services,0,source}', $1::jsonb)", [JSON.stringify(source)]);
+    await connectRepository(h.db!, ws);
+  });
+  afterEach(async () => { stored.length = 0; await h.db!.query("delete from platform.github_source_bindings where workspace_id = $1", [ws]); });
+  const waiting = async () => {
+    await confirmImports(h.db!, await draft());
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off");
+    expect(await click()).toMatchObject({ ok: true, data: { status: "held" } });
+    vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on"); await saveManifests();
+  };
+
+  it("reserves nothing before the open points are confirmed, in the plan and in execute", async () => {
+    const plan = await request("editor", async () => (await runAction("deploy.plan", actor("editor"), {}, { mode: "plan" })).plan!);
+    expect(plan.blocked).toContain("Review what Zenith is unsure about in web");
+    expect(await click()).toMatchObject({ ok: false, error: expect.stringContaining("Review what Zenith is unsure about in web") });
+    expect(await reservations()).toHaveLength(0);
+    await confirmImports(h.db!, await draft());
+    expect(await click()).toMatchObject({ ok: true, data: { status: "dispatched" } });
+  });
+  it.each([
+    ["repository access", () => loseRepository(h.db!, ws), () => loseRepository(h.db!, ws, false)],
+    ["the confirmation", () => h.db!.query("delete from platform.github_import_acknowledgements where workspace_id = $1", [ws]), async () => confirmImports(h.db!, await draft())],
+  ])("keeps a waiting reservation on hold while %s is withdrawn, and starts it once it is back", async (_what, withdraw, restore) => {
+    await waiting();
+    await withdraw(); await lapse(); await runReviewedDispatch();
+    expect(await only()).toMatchObject({ state: "held", waitReason: "import_review", startAuthorized: false });
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
+    await restore(); await lapse(); await runReviewedDispatch();
+    expect(await only()).toMatchObject({ state: "dispatched" });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+  it("decides about the saved revision, not about a draft edited since", async () => {
+    await waiting();
+    await pg.exec(`update public.projects set data = jsonb_set(data, '{workingManifest,services,0,source,ref}', '"${"d".repeat(40)}"')`);
+    await lapse(); await runReviewedDispatch();
+    expect(await only()).toMatchObject({ state: "dispatched" });
+  });
+});
+
+describe("a reservation while the operator's pause can't be read", () => {
+  it("stays held, and starts once the pause is readable and off", async () => {
+    const { buildRuntime, setOpsRuntimeForTests } = await import("@/lib/ops/runtime");
+    const { opsLimitsFromEnv } = await import("@/lib/ops/config");
+    let readable = false;
+    const sql = new Proxy(h.db!, { get: (target, key) => key !== "query" ? Reflect.get(target, key) : async (text: string, params?: unknown[]) => {
+      if (!readable && text.includes("platform.ops_maintenance")) throw new Error("unreadable");
+      return target.query(text, params);
+    } });
+    vi.stubEnv("ZENITH_PLATFORM_DB", "pglite");
+    setOpsRuntimeForTests(buildRuntime(opsLimitsFromEnv({}), async () => sql));
+    try {
+      expect(await click()).toMatchObject({ ok: true, data: { status: "held" } });
+      await lapse(); await runReviewedDispatch();
+      expect(await only()).toMatchObject({ state: "held", waitReason: "start_deferred", startAuthorized: false });
+      expect(gateway.startDeploy).not.toHaveBeenCalled();
+      readable = true; await lapse(); await runReviewedDispatch();
+      expect(await only()).toMatchObject({ state: "dispatched" });
+      expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+    } finally { setOpsRuntimeForTests(undefined); vi.stubEnv("ZENITH_PLATFORM_DB", undefined); }
   });
 });
 

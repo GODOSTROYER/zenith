@@ -52,7 +52,7 @@ async function reset(count) {
     insert into public.connections (id,workspace_id,provider,status) values ('aws','w','aws','healthy'),('sandbox','w','sandbox','healthy');
     insert into public.projects (id,workspace_id,slug,name) values ('p','w','p','P');`);
   for (let i = 0; i < count; i++) {
-    await db`insert into public.environments (id,workspace_id,project_id,class,connection_id,data) values (${`e${i}`},'w','p','staging','aws',${db.json({ name: `env ${i}`, expiresAt: at(-1) })})`;
+    await db`insert into public.environments (id,workspace_id,project_id,class,connection_id,data) values (${`e${i}`},'w','p','staging','aws',${db.json({ name: `env ${i}`, region: "ap-south-1", expiresAt: at(-1) })})`;
     await db`insert into public.revisions (id,workspace_id,project_id,number) values (${`r${i}`},'w','p',${i + 1})`;
     await db`insert into public.deployments (id,workspace_id,project_id,environment_id,revision_id,status) values (${`d${i}`},'w','p',${`e${i}`},${`r${i}`},'failed')`;
   }
@@ -107,6 +107,9 @@ try {
   assert.equal(await block("e0"), "inventory_missing");
   assert.equal(await record({}), true);
   assert.equal(await block("e0"), null);
+  assert.equal(await record({ regions: ["eu-west-1"] }), true);
+  assert.equal(await block("e0"), "inventory_missing", "a reading of another region does not count");
+  assert.equal(await record({}), true);
   assert.equal(await record({ outcome: "unreadable", reason: "access_denied", observedAt: new Date(Date.now() + 1000).toISOString() }), true);
   assert.equal(await block("e0"), "inventory_unreadable");
   assert.equal(await record({}), false, "an older complete reading does not replace a newer unreadable one");

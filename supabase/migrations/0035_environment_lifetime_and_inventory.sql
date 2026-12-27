@@ -107,6 +107,11 @@ begin
      or reading.observed_at <= moment - make_interval(secs => least(greatest(coalesce(p_inventory_max_age_seconds, 3600), 60), 86400)) then
     return 'inventory_stale';
   end if;
+  -- A reading answers only for the regions it covered. Without the environment's own region, this one says nothing about it.
+  if coalesce(environment.data->>'region', environment.data#>>'{target,region}') is null
+     or not reading.regions @> array_remove(array[environment.data->>'region', environment.data#>>'{target,region}'], null) then
+    return 'inventory_missing';
+  end if;
   return null;
 end;
 $$;

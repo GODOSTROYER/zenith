@@ -22,17 +22,22 @@
  *    dispatch token bucket and its active-operation quota. A pause (not
  *    read-only maintenance) still starts teardown and rollback.
  *
- * Admission is protection, never a dependency: when the control store cannot
- * be read, quotas fall back to the last known value or the defaults, and the
- * maintenance state to the last known value (see runtime.ts). The only
- * absolute refusals are the ones an operator asked for.
+ * For requests, admission is protection, never a dependency: when the control
+ * store cannot be read, quotas and the maintenance state fall back to the last
+ * known value or the defaults (see runtime.ts).
+ *
+ * Starting work fails closed. Every start reads the pause from the store. When
+ * it cannot be read, or not in time, only teardown and rollback may start: an
+ * unread pause is treated as a pause, whatever this process saw earlier. A
+ * read-only window that was seen earlier, or that this host sets, still
+ * refuses those too. An unreadable quota or operation count refuses any start.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Sql } from "@/lib/controlplane/types";
 import { log } from "@/lib/log";
 import { BackpressureError, isBackpressureError } from "./errors";
 import { startsWhilePaused } from "@/lib/env-lifetime/pause";
-import { assertApiWritable, assertDispatchAllowed, isControlLane, type MaintenanceState } from "./maintenance";
+import { assertApiWritable, assertDispatchAllowed, effectiveMaintenance, isControlLane, type MaintenanceState } from "./maintenance";
 import { apiSpecFor, currentMaintenance, dispatchMaintenance, opsRuntime, platformConfigured } from "./runtime";
 import { activeOperationCount, operationCapability, type TenantQuota } from "./store";
 import { noteAdmission, noteRefusal, opsMetrics, routeClassOf, statusClassOf } from "./telemetry/catalog";
@@ -201,8 +206,9 @@ export async function assertDispatchAdmitted(input: DispatchAdmissionInput): Pro
     try { maintenance = await dispatchMaintenance(rt); }
     catch (error) {
       // Unknown is treated as paused: only teardown and rollback may start. A read-only window already seen still refuses those.
-      unread = error;
-      maintenance = { ...rt.maintenance.peek(), mode: rt.maintenance.peek().mode === "read_only" ? "read_only" : "dispatch_paused" };
+      const known = effectiveMaintenance(rt.maintenance.peek(), rt.limits.maintenanceOverride);
+      if (known.mode !== "read_only") unread = error;
+      maintenance = unread ? { ...known, mode: "dispatch_paused" } : known;
     }
     if (!(await allowedDuringPause(maintenance, input, rt.store))) {
       if (unread) throw admissionUnavailable(input, unread, "maintenance pause");

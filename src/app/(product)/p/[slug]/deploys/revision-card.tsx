@@ -5,13 +5,15 @@
  * a horizontal two-up row, so the message gives way to "Live · 16m ago".
  */
 import { CircleCheck, CircleSlash, CircleX, Clock, Undo2 } from "lucide-react";
+import { isHeldDeployment } from "@/lib/domain/deployment-status";
 import type { Deployment } from "@/lib/domain/types";
 import { cx, fmtDate } from "@/lib/format";
 import { cardAgo } from "@/lib/view/deploys-history";
-import { isLive, STATUS_LABEL } from "./status";
+import { deploymentBadge, isLive } from "./status";
 
-export function DeploymentStatusIcon({ status, className }: { status: Deployment["status"]; className?: string }) {
+export function DeploymentStatusIcon({ status, held, className }: { status: Deployment["status"]; held?: boolean; className?: string }) {
   const cls = cx("h-[18px] w-[18px] shrink-0", className);
+  if (held) return <Clock aria-hidden="true" className={cx(cls, "text-ink-mute")} />;
   switch (status) {
     case "succeeded":
       return <CircleCheck aria-hidden="true" className={cx(cls, "text-ok")} />;
@@ -54,7 +56,8 @@ function Ago({ iso }: { iso: string }) {
 
 export function RevisionCard({ deployment: d, revisionNumber, message, selected, liveRelease, onSelect }: RevisionCardProps) {
   const title = `Revision ${revisionNumber ?? "?"}`;
-  const word = liveRelease ? "Live" : d.status === "succeeded" ? undefined : STATUS_LABEL[d.status];
+  const word = liveRelease ? "Live" : d.status === "succeeded" ? undefined : deploymentBadge(d, false).label;
+  const held = isHeldDeployment(d);
   const text = message || d.changeSummary;
   return (
     <button
@@ -69,7 +72,7 @@ export function RevisionCard({ deployment: d, revisionNumber, message, selected,
       )}
     >
       <span className="flex min-w-0 items-center gap-2.5">
-        <DeploymentStatusIcon status={d.status} />
+        <DeploymentStatusIcon status={d.status} held={held} />
         <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">{title}</span>
         <span className="hidden shrink-0 text-[13px] text-ink-mute lg:inline">
           <Ago iso={d.endedAt ?? d.createdAt} />
@@ -78,7 +81,7 @@ export function RevisionCard({ deployment: d, revisionNumber, message, selected,
       {/* desktop: the message; a status word only when it is not a plain success */}
       <span className="mt-3 hidden break-words text-[14px] leading-5 text-ink-mute lg:block">{text}</span>
       {word && !liveRelease && (
-        <span className={cx("mt-2 hidden text-[12.5px] font-medium lg:block", d.status === "failed" ? "text-err" : isLive(d.status) ? "text-signal-text" : "text-ink-mute")}>
+        <span className={cx("mt-2 hidden text-[12.5px] font-medium lg:block", d.status === "failed" ? "text-err" : isLive(d.status) && !held ? "text-signal-text" : "text-ink-mute")}>
           {word}
         </span>
       )}

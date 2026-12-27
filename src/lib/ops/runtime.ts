@@ -6,7 +6,9 @@
  * Everything here is bounded and best effort in how it READS the control store:
  * a slow or unreachable store yields the last known value or the platform
  * default, never an error on the request path. (Writes - the operator routes -
- * do report store failures.)
+ * do report store failures.) Starting new work is the exception: its pause is
+ * read from the store each time, and a read that fails is reported to the
+ * caller (`dispatchMaintenance`).
  */
 import { log } from "@/lib/log";
 import { ConcurrencyGate } from "./concurrency";
@@ -116,7 +118,7 @@ export function setOpsRuntimeForTests(runtime: OpsRuntime | undefined): void {
   (globalThis as G)[key] = runtime;
 }
 
-/** Effective maintenance state: stored state merged with the host-level override. Never throws. */
+/** Effective maintenance state for REQUESTS: the last known stored state merged with the host-level override. Never throws. */
 export async function currentMaintenance(runtime: OpsRuntime = opsRuntime()): Promise<MaintenanceState> {
   const stored = platformConfigured() || runtime.maintenance.peek().version > 0 ? await runtime.maintenance.get() : runtime.maintenance.peek();
   const state = effectiveMaintenance(stored, runtime.limits.maintenanceOverride);
@@ -139,6 +141,8 @@ export async function dispatchMaintenance(runtime: OpsRuntime = opsRuntime()): P
       runtime.store().then(getMaintenance),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), DISPATCH_READ_TIMEOUT_MS); }),
     ]);
+    // What a start saw also counts for requests, and for a later start that can't read. An older answer never replaces a newer one.
+    if (stored.version >= runtime.maintenance.peek().version) runtime.maintenance.prime(stored);
     return effectiveMaintenance(stored, runtime.limits.maintenanceOverride);
   } finally { if (timer) clearTimeout(timer); }
 }

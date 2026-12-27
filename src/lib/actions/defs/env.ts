@@ -99,7 +99,7 @@ export function inFlight(environmentId: string): Deployment | undefined {
  * platform operation, are decided from the product store. Without an open
  * platform store (local memory mode) the product record is all there is.
  */
-export async function environmentBusy(ctx: { workspaceId: string }, environmentId: string): Promise<{ status: string; source: "authority" | "product" } | undefined> {
+export async function environmentBusy(ctx: { workspaceId: string }, environmentId: string, options: { forTeardown?: boolean } = {}): Promise<{ status: string; source: "authority" | "product" } | undefined> {
   const product = inFlight(environmentId);
   // A reserved deployment that has not started has no platform operation yet, or none that is active. The product record says so.
   const simulated = product && (product.executor !== "workflow" || product.guidedReviewHeld) ? product : undefined;
@@ -107,7 +107,7 @@ export async function environmentBusy(ctx: { workspaceId: string }, environmentI
     const { isMemoryStoreEnabled } = await import("@/lib/capabilities/platform");
     if (isMemoryStoreEnabled()) return product ? { status: product.status, source: "product" } : undefined;
     const [{ platformDb }, { environmentActivity }] = await Promise.all([import("@/lib/controlplane/db"), import("@/lib/controlplane/authority")]);
-    const active = await environmentActivity(await platformDb(), ctx.workspaceId, environmentId);
+    const active = await environmentActivity(await platformDb(), ctx.workspaceId, environmentId, options);
     if (active[0]) return { status: active[0].status, source: "authority" };
     return simulated ? { status: simulated.status, source: "product" } : undefined;
   } catch {
@@ -115,6 +115,9 @@ export async function environmentBusy(ctx: { workspaceId: string }, environmentI
     return { status: "authority_unavailable", source: "authority" };
   }
 }
+
+/** Before a teardown, always together with `teardownSettling`: an operation whose outcome is unknown stops counting once both prove that it stopped. */
+export const teardownBusy = (ctx: { workspaceId: string }, environmentId: string) => environmentBusy(ctx, environmentId, { forTeardown: true });
 
 export const activityUnavailableMessage = "Zenith cannot check current deployment activity. Try again when the deployment service is available.";
 export const teardownSettlingMessage = "Earlier deploy activity has not settled yet. Teardown can start once every earlier deploy credential and workflow has provably stopped: about 80 minutes after an AWS deploy's last credential expires. Activity through static credentials, runners or other providers does not settle on its own.";

@@ -1190,6 +1190,54 @@ describe.skipIf(!PG_URL)("native cleanup writer barrier [postgres; modeled hoste
       values($1,$2,'aws','static_dev','{}'::jsonb,'revoked','fixture',clock_timestamp()-interval '2 days')`, [`conn_${randomUUID()}`, s.ws]);
     await expect(settlementRow(s,"plan","plan_artifact_uses",use)).rejects.toThrow(/refused before its horizon/);
   });
+  // Schema 73: `uncertain` is final in the ledger too. Every other rule of a settlement still has to hold.
+  async function uncertainScope(kind: "ended" | "open" | "restored"): Promise<SettlementScope> {
+    const s = await settlementScope();
+    await peer.query("update platform.operations set status='uncertain', finished_at=case when $3::boolean then clock_timestamp()-interval '2 hours' end where workspace_id=$1 and id=$2", [s.ws, s.id, kind !== "open"]);
+    if (kind === "restored") await peer.query("insert into platform.recovery_items(id,workspace_id,epoch,kind,ref,environment_id,prior_state,allowed) values($1,$2,0,'operation',$3,$4,'running','{keep_uncertain}')",
+      [`ri_${sha(s.id).slice(0, 40)}`, s.ws, s.id, s.environment]);
+    return s;
+  }
+  it("the deliveries of an operation without a confirmed result settle like those of any other that ended, unless it never recorded its end or a restore had to judge it",async()=>{
+    const cases=[["ended",true],["open",false],["restored",false]] as const;
+    vi.stubEnv("ZENITH_SECRET_KEY",settlementKey);
+    for (const [kind,settles] of cases) {
+      const s=await uncertainScope(kind), start=await settlementIntent(s,"-2 hours"), use=await planUse(s), jti=await settlementGrant(s,"-2 hours");
+      await settlementRow(s,"grant","capability_grants",jti);
+      for (const [family,source,identity] of [["workflow","workflow_start_intents",start],["plan","plan_artifact_uses",use]] as const) {
+        const row=settlementRow(s,family,source,identity);
+        if (settles) await row; else await expect(row).rejects.toThrow(/refused before its horizon/);
+      }
+      expect(Object.values(await cleanup.preview(observer,s.ws,s.project,s.environment)).slice(1).every(n=>n===0)).toBe(settles);
+    }
+  });
+  it("neither horizon is shorter for an operation without a confirmed result, and its start needs a closed workflow",async()=>{
+    const early=await uncertainScope("ended"), start=await settlementIntent(early,"-5 minutes"), use=await planUse(early);
+    await settlementGrant(early,"-60 minutes");
+    await expect(settlementRow(early,"workflow","workflow_start_intents",start)).rejects.toThrow(/refused before its horizon/);
+    await expect(settlementRow(early,"plan","plan_artifact_uses",use)).rejects.toThrow(/refused before its horizon/);
+    const running=await uncertainScope("ended"); await settlementIntent(running,"-2 hours");
+    let answer:"open"|"unknown"|"closed"="open";
+    const settle=async()=>{let pass;do pass=await cleanup.writeDeliverySettlements(peer,{startClosure:async b=>b.workflowId===`fixture:${running.id}`?answer:"unknown"},{cipher:settlementCipher(),limit:10000});while(pass.written>0);
+      return (await observer.query("select 1 from platform.cleanup_writer_settlements where family='workflow' and operation_id=$1",[running.id])).length;};
+    expect(await settle()).toBe(0); answer="unknown"; expect(await settle()).toBe(0); answer="closed"; expect(await settle()).toBe(1);
+  });
+  it("a teardown that received its credential blocks the next one until that credential settled; without a confirmed result it keeps deploys out even then",async()=>{
+    for (const status of ["succeeded","uncertain"] as const) {
+      const o=await owning(),ws=o.f.op.workspaceId,env=o.f.op.environmentId!,project=o.f.op.projectId!,read=()=>cleanup.preview(observer,ws,project,env);
+      await consume(o,async()=>{await createExecutionBroker(db).issueGrant(o.d.op.id,"worker",o.d.access.lease,{capability:"infrastructure.destroy"});});
+      await peer.query("update platform.operations set status=$3,finished_at=clock_timestamp(),lease_holder=null,lease_until=null where workspace_id=$1 and id=$2",[ws,o.d.op.id,status]);
+      await repos.leases.release(peer,o.d.access.lease);
+      vi.stubEnv("ZENITH_SECRET_KEY",settlementKey);
+      expect(await read()).toMatchObject({grants:1,reservations:1});
+      const settle=async()=>{let pass;do pass=await cleanup.writeDeliverySettlements(peer,{},{cipher:settlementCipher(),limit:10000});while(pass.written>0);await artifacts.releaseDrainedHolds(db);};
+      await settle();expect(await read()).toMatchObject({grants:1,reservations:1});
+      await peer.query("update platform.capability_grants set issued_at=clock_timestamp()-interval '1 day',expires_at=clock_timestamp()-interval '2 hours' where workspace_id=$1 and operation_id=$2 and capability='infrastructure.destroy'",[ws,o.d.op.id]);
+      await settle();expect(await read()).toEqual({unknownHistory:0,grants:0,handoffs:0,reservations:0});
+      const next=recordGrant(o,(await sibling(o)).id);
+      if(status==="succeeded")await expect(next).resolves.toBeDefined();else await expect(next).rejects.toThrow(/refuses a new possible delivery/);
+    }
+  });
   it("the writer seals grants and plan uses past their horizons, and the counted inventory drains to zero",async()=>{
     const s=await settlementScope(true);
     await planUse(s); const jti=await settlementGrant(s,"-2 hours");

@@ -102,12 +102,18 @@ export async function runDestroyReview(rt: Runtime, broker: Broker, input: { wor
       const basis = digest({ environment: product.environment, revision: await teardownRevision(rt, op.workspaceId, product.environment),
         resources: rows.map((row) => ({ address: row.address, provider: row.provider, ownership: row.ownership, specDigest: row.specDigest, externalId: row.externalId })).sort((a, b) => a.address.localeCompare(b.address)) });
       const pending: OperationRecord[] = [];
+      let unconfirmed = false;
       let cursor: string | undefined;
       do {
         const page = await broker.deps.store.listOperations(op.workspaceId, { environmentId: op.environmentId, capability: "infrastructure.destroy", status: ["proposed", "awaiting_approval", "approved", "queued", "running", "uncertain"] }, { limit: 100, cursor });
-        pending.push(...page.items); cursor = page.nextCursor;
+        pending.push(...page.items.filter((current) => current.status !== "uncertain")); cursor = page.nextCursor;
+        unconfirmed ||= page.items.some((current) => current.status === "uncertain");
       } while (cursor);
       if (pending.some((current) => current.status !== "awaiting_approval")) throw new BrokerError("conflict", "An existing teardown has been approved, started or has an uncertain outcome. Inspect it before requesting a new review.");
+      // One without a confirmed result may be followed by another once it provably stopped: this review holds the lease, and its workflow and credentials are over.
+      const projectId = op.projectId ?? op.proposal.scope.projectId;
+      if (unconfirmed && !(projectId && await rt.d.ops.uncertainOperationsStopped({ workspaceId: op.workspaceId, projectId, environmentId: intent.data.environmentId })))
+        throw new BrokerError("conflict", "An earlier teardown ended without a confirmed result, and Zenith cannot prove yet that it stopped. Inspect it before requesting a new review.");
       for (const current of pending) {
         const proposal = current.proposal as BrokerProposal;
         const storedBasis = (proposal.input as { reviewBasis?: string } | null)?.reviewBasis;

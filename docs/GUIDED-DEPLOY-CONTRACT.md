@@ -69,7 +69,8 @@ deploy session, and changes nothing when the reservation has ended.
 
 An unconfirmed start stays `running` in the platform ledger while its lease stands. In that time the durable relay reads the
 original start back, or resends the identical request that Temporal deduplicates. When the lease lapses the operation becomes
-`uncertain`, which is final there: nothing is sent again.
+`uncertain`, which is final there: nothing is sent again. If the retained start shows that no attempt was ever made, the
+reservation ends as not started. A start that came back in a restore cannot show that, so it stays `uncertain`.
 
 ### Teardown of the same environment
 
@@ -93,6 +94,12 @@ teardown before it changes anything; it can be reviewed again after the deployme
 An approved teardown never waits for a reservation: it starts, and the reservation ends. Reviewing or proposing a new teardown
 is refused while a deployment is reserved. The reservation can be cancelled at any time and ends by itself after
 `hold_ttl_seconds`. An approved teardown that nobody starts stops counting when its approval period ends, or when it is cancelled.
+
+An operation without a confirmed result, a deployment an operator released or an earlier teardown, does not stop a later teardown
+for good. It stops counting for teardowns alone once it provably cannot act: it ended in the ledger and no restore had to judge it,
+nobody holds the environment lease, and the earlier-writer inventory settled, which needs a closed workflow and expired
+credentials. Until then, and when any of that cannot be read, a teardown is refused. New deployments stay refused after an
+unconfirmed teardown until a later one is confirmed.
 
 ### Limits
 
@@ -128,8 +135,9 @@ the stored reservation whose workspace, project, environment, deployment and rev
 
 `reviewedDeploymentPass()` (`src/lib/bridge/reviewed-pass.ts`) continues interrupted reservations, settles ended ones and
 closes operations a cancellation left behind. It also finishes ordinary deployments that stopped between their record and their
-platform operation, after ten minutes; one whose operation ended without starting ends with it, and one whose author can no
-longer deploy is ended, operation first. A record that cannot be
+platform operation, after ten minutes; one whose operation already ended ends with that outcome, a minute later so that the
+worker's own record comes first, and one whose author can no longer deploy is ended, operation first. One whose operation ended
+without a confirmed result stays open and says so, unless its start was never sent. A record that cannot be
 repaired is counted as failed and leaves the others their turn. Last, it frees places after confirmed teardowns. A click runs the same consumer for its own reservation; other recovery needs the schedule.
 
 ## What is proven, and how

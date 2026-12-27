@@ -33,6 +33,7 @@
  * any worker's activity can extend the claim.
  */
 import { claimOperation, cancelOperation, cancelRunningOperation, completeOperation, suspendForApproval, setPlanDigest, setPolicyDecision } from "@/lib/controlplane/operations";
+import { uncertainOperationsStopped } from "@/lib/controlplane/authority";
 import { emitForOperation } from "@/lib/controlplane/events";
 import * as repos from "@/lib/controlplane/db/repos";
 import { HEX64 } from "@/lib/controlplane/db/sql";
@@ -67,6 +68,8 @@ export function createOperationsPort(sql: Sql): OperationsPort {
     },
 
     latestAttemptedRevision: (workspaceId, environmentId) => repos.operations.latestAttemptedRevision(sql, workspaceId, environmentId),
+
+    uncertainOperationsStopped: (scope) => uncertainOperationsStopped(sql, scope),
 
     async transition({ workspaceId, operationId, to, error }) {
       const op = await current(workspaceId, operationId);

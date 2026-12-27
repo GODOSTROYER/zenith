@@ -5793,6 +5793,24 @@ export const CLEANUP_WRITER_BARRIER_POSTGRES_REQUIREMENTS = [
   {
     "file": "tests/controlplane/cleanup-writer-barriers.test.ts",
     "suite": "native cleanup writer barrier [postgres; modeled hosted association and policy]",
+    "test": "the deliveries of an operation without a confirmed result settle like those of any other that ended, unless it never recorded its end or a restore had to judge it",
+    "backend": "postgres"
+  },
+  {
+    "file": "tests/controlplane/cleanup-writer-barriers.test.ts",
+    "suite": "native cleanup writer barrier [postgres; modeled hosted association and policy]",
+    "test": "neither horizon is shorter for an operation without a confirmed result, and its start needs a closed workflow",
+    "backend": "postgres"
+  },
+  {
+    "file": "tests/controlplane/cleanup-writer-barriers.test.ts",
+    "suite": "native cleanup writer barrier [postgres; modeled hosted association and policy]",
+    "test": "a teardown that received its credential blocks the next one until that credential settled; without a confirmed result it keeps deploys out even then",
+    "backend": "postgres"
+  },
+  {
+    "file": "tests/controlplane/cleanup-writer-barriers.test.ts",
+    "suite": "native cleanup writer barrier [postgres; modeled hosted association and policy]",
     "test": "the writer seals grants and plan uses past their horizons, and the counted inventory drains to zero",
     "backend": "postgres"
   },

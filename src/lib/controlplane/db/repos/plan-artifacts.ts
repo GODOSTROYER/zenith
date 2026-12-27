@@ -467,6 +467,8 @@ async function releaseDrainedScopeHold(tx:Sql,workspaceId:string,projectId:strin
       -- A live claimed attempt keeps its freeze: a fresh zero-inventory hold must not be released before its grant.
       and not exists(select 1 from platform.plan_artifact_uses u where u.workspace_id=h.workspace_id and u.operation_id=h.operation_id
         and u.attempt_id=h.attempt_id and u.phase='claimed')
+      -- A teardown without a confirmed result keeps the freeze: only a newer teardown may follow it, never a deploy.
+      and not exists(select 1 from platform.operations o where o.workspace_id=h.workspace_id and o.id=h.operation_id and o.status='uncertain')
     on conflict do nothing returning hold_seq::text as hold_seq`,[workspaceId,projectId,environmentId,releasedBy,JSON.stringify(inventory)]);
   return rows.length;
 }

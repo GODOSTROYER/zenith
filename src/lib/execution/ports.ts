@@ -86,6 +86,8 @@ export interface OperationsPort {
   get(operationId: string): Promise<OperationRecord | null>;
   /** The revision of the latest deployment that ran in this environment, whatever its outcome; null when none ever did. */
   latestAttemptedRevision(workspaceId: string, environmentId: string): Promise<string | null>;
+  /** For the holder of the environment lease: every operation there whose outcome is unknown has provably stopped. Throws when that cannot be read. */
+  uncertainOperationsStopped(scope: { workspaceId: string; projectId: string; environmentId: string }): Promise<boolean>;
   transition(input: { workspaceId: string; operationId: string; to: WorkflowOperationStatus; error?: string }): Promise<OperationRecord | null>;
   /**
    * Record that the outcome of a running operation cannot be proven (a lease

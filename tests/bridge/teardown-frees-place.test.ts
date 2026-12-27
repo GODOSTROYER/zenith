@@ -2,14 +2,17 @@
  * From a deployment that ran and failed to its place in the limits: real ledger, broker, worker activities, plan custody
  * up to its claim, and product SQL in one PGlite database. The cloud and OpenTofu are explicit fakes; no live execution.
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Sql } from "@/lib/controlplane/types";
 import type { Observation } from "@/lib/resources/types";
 
-const platform = vi.hoisted(() => ({ db: undefined as unknown }));
+const platform = await vi.hoisted(async () => {
+  (await import("../_support/data-dir")).tempDataDir("zenith-teardown-frees-");
+  return { db: undefined as unknown };
+});
 vi.mock("@/lib/controlplane/db", async (original) => ({ ...await original<typeof import("@/lib/controlplane/db")>(), platformDb: async () => platform.db }));
 // Whether the REST store and this database are one deployment is modeled, as in plan-artifact-product-authority.test.ts.
 vi.mock("@/lib/controlplane/db/repos/workflow-start-deploy-authority", async (original) => ({ ...await original<typeof import("@/lib/controlplane/db/repos/workflow-start-deploy-authority")>(), assertFinalMcpProductTopology: async () => undefined }));
@@ -19,6 +22,7 @@ import { requestDestroyReview, getDestroyReview } from "@/lib/capabilities/destr
 import { setDestroyReviewDispatcherForTests } from "@/lib/capabilities/destroy-review-dispatch";
 import { operationPlanReview } from "@/lib/controlplane/db/repos/operation-review";
 import { repos } from "@/lib/controlplane/db";
+import { writeDeliverySettlements, type DeliveryStartClosure } from "@/lib/controlplane/db/repos/cleanup-writer-barriers";
 import { claim } from "@/lib/controlplane/db/repos/plan-artifacts";
 import { resetPgClient } from "@/lib/db/postgres-store";
 import { createExecutionActivities } from "@/lib/execution/activities";
@@ -26,6 +30,7 @@ import { createDestroyActivities } from "@/lib/execution/destroy";
 import { createPlatformPorts } from "@/lib/execution/platform";
 import { createRuntime } from "@/lib/execution/runtime";
 import { createExecutionBroker } from "@/lib/platform/broker";
+import { vaultCipherFromEnv } from "@/lib/secrets";
 import { upgradeManifest } from "@/lib/resources/upgrade";
 import { allowDecision, closeSharedPgliteAfterAll, makeHarness, scriptedEngine, sessionFor, sharedDatabase, user } from "../capabilities/support";
 import { bucketManifest, change, connectionConfig, makePlan } from "../execution/fakes/fixtures";
@@ -72,7 +77,7 @@ async function setup() {
   await db.query("insert into public.members (id, workspace_id, email, role, data) values ('alice', $1, 'alice@example.test', 'admin', '{}'), ('erin', $1, 'erin@example.test', 'admin', '{}')", [ws]);
   await db.query("insert into public.connections (id, workspace_id, provider, status, data) values ($1, $2, 'aws', 'healthy', $3::text::jsonb)", [env.connectionId, ws, text({ region: env.region, platformConnectionId: connectionId })]);
   await db.query("insert into public.projects (id, workspace_id, slug, name, data) values ($1, $2, 'p', 'P', '{}')", [projectId, ws]);
-  await db.query("insert into public.environments (id, workspace_id, project_id, class, connection_id, data) values ($1, $2, $3, 'staging', $4, $5::text::jsonb)",
+  await db.query("insert into public.environments (id, workspace_id, project_id, class, connection_id, data, created_at) values ($1, $2, $3, 'staging', $4, $5::text::jsonb, clock_timestamp())",
     [environmentId, ws, projectId, env.connectionId, text({ name: env.name, region: env.region, baseDomain: env.baseDomain, policies: env.policies })]);
   let revisions = 0;
   const revise = async (...names: string[]) => {
@@ -195,6 +200,92 @@ describe("teardown gives a place back", () => {
     expect(await taken(f.scope.environmentId)).toBe(true);
     await f.teardown();
     expect(await pass()).toEqual({ freed: 1, failed: 0 });
+  });
+});
+
+describe("a teardown after an operation without a confirmed result", () => {
+  const key = randomBytes(32).toString("hex");
+  type Fixture = Awaited<ReturnType<typeof setup>>;
+  /** The environment's two answers to "may a teardown be proposed here", and the one every other change asks. */
+  async function gates({ scope }: Fixture) {
+    const { environmentBusy, teardownBusy, teardownSettling } = await import("@/lib/actions/defs/env");
+    const env = { id: scope.environmentId, projectId: scope.projectId };
+    return { teardown: (await teardownBusy(scope, env.id))?.status ?? await teardownSettling(scope, env), other: (await environmentBusy(scope, env.id))?.status };
+  }
+  /** Its start was sent two hours ago, and then nobody could say what became of it. */
+  async function lose({ h, scope, ports }: Fixture, id: string) {
+    const attempt = randomUUID(), binding = JSON.stringify({ format: "zenith.workflow-start.v1", arguments: { workspaceId: scope.workspaceId, operationId: id }, endpointDigest: "a".repeat(64), namespace: "fixture", workflowId: `op-${id}` });
+    await h.db!.query("insert into platform.workflow_start_intents (workspace_id, operation_id, binding, binding_digest, phase, attempt_id, attempted_at) values ($1, $2, $3::text::jsonb, $4, 'attempted', $5, clock_timestamp() - interval '2 hours')", [scope.workspaceId, id, binding, "b".repeat(64), attempt]);
+    await ports.ops.markUncertain({ workspaceId: scope.workspaceId, operationId: id, reason: "The start could not be confirmed." });
+  }
+  const lostDeploy = async (f: Fixture) => {
+    const revisionId = await f.revise("assets");
+    const { operation } = await f.h.broker.propose({ capability: "deployment.deploy", scope: f.scope, input: { revisionId, deploymentId: `dep-${revisionId}` } }, user("alice"));
+    await f.ports.ops.transition({ workspaceId: f.scope.workspaceId, operationId: operation.id, to: "running" });
+    expect((await f.activities.validateDesiredState({ operationId: operation.id })).problems).toEqual([]);
+    f.cloud.add("assets");
+    await lose(f, operation.id);
+    return operation.id;
+  };
+  const lostTeardown = async (f: Fixture) => {
+    await f.deploy(await f.revise("assets"), "failed", ["assets"]);
+    const review = (await getDestroyReview(f.h.broker, f.scope, user("alice"), await f.review())).review as { operationId: string; planDigest: string };
+    const op = (await f.h.store.getOperation(f.scope.workspaceId, review.operationId))!;
+    await f.h.broker.approve({ workspaceId: f.scope.workspaceId, operationId: op.id, proposalDigest: op.proposalDigest, planDigest: review.planDigest, semanticsDigest: operationPlanReview(op)?.semantics?.digest, approver: user("erin"), session: sessionFor("erin") });
+    await f.ports.ops.transition({ workspaceId: f.scope.workspaceId, operationId: op.id, to: "running" });
+    await lose(f, op.id);
+    return op.id;
+  };
+  const settle = async (f: Fixture, answer: DeliveryStartClosure) => writeDeliverySettlements(f.h.db as Sql, { startClosure: async () => answer }, { cipher: vaultCipherFromEnv({ ZENITH_SECRET_KEY: key }), limit: 1000 });
+  beforeEach(() => { vi.stubEnv("ZENITH_SECRET_KEY", key); vi.stubEnv("ZENITH_PLATFORM_BROKER_MEMORY", ""); });
+
+  it.each([["deployment", lostDeploy], ["teardown", lostTeardown]] as const)("whose %s was lost: refused while its workflow may run, possible once that is closed, and nothing else is", async (kind, lost) => {
+    const f = await setup(), id = await lost(f);
+    for (const answer of ["open", "unknown"] as const) {
+      await settle(f, answer);
+      expect(await gates(f)).toEqual({ teardown: expect.stringMatching(/has not settled yet/), other: "uncertain" });
+    }
+    if (kind === "teardown") {
+      const refused = await f.h.store.getOperation(f.scope.workspaceId, await f.review());
+      expect(refused).toMatchObject({ status: "failed", error: expect.stringMatching(/cannot prove yet that it stopped/) });
+    }
+    await settle(f, "closed");
+    expect(await gates(f)).toEqual({ teardown: undefined, other: "uncertain" });
+    const before = await repos.operations.environmentTeardown(f.h.db as Sql, f.scope.workspaceId, f.scope.environmentId);
+    expect(before.unconfirmed).toBe(kind === "teardown" ? id : null); // this is what refuses a new deployment
+    expect((await f.teardown()).verified.status).toBe("passed");
+    expect((await repos.operations.environmentTeardown(f.h.db as Sql, f.scope.workspaceId, f.scope.environmentId)).unconfirmed).toBeNull();
+  });
+
+  it("which was running in a restored backup: refused, although its workflow is closed", async () => {
+    const f = await setup(), id = await lostTeardown(f);
+    await f.h.db!.query("insert into platform.recovery_items (id, workspace_id, epoch, kind, ref, environment_id, prior_state, allowed) values ($1, $2, 0, 'operation', $3, $4, 'running', '{keep_uncertain}')",
+      [`ri_${id.replace(/[^a-f0-9]/g, "").padEnd(40, "0").slice(0, 40)}`, f.scope.workspaceId, id, f.scope.environmentId]);
+    await settle(f, "closed");
+    expect(await gates(f)).toEqual({ teardown: "uncertain", other: "uncertain" });
+    expect(await f.h.store.getOperation(f.scope.workspaceId, await f.review())).toMatchObject({ status: "failed", error: expect.stringMatching(/cannot prove yet that it stopped/) });
+  });
+
+  it("while somebody still holds the environment: refused", async () => {
+    const f = await setup();
+    await lostDeploy(f);
+    await settle(f, "closed");
+    const lease = (await f.ports.leases.acquire({ workspaceId: f.scope.workspaceId, scope: `env:${f.scope.environmentId}`, holder: "worker:late", ttlMs: 60_000 }))!;
+    expect((await gates(f)).teardown).toBe("uncertain");
+    await f.ports.leases.release(lease);
+    expect((await gates(f)).teardown).toBeUndefined();
+  });
+
+  it("when the ledger or the inventory cannot be read: refused", async () => {
+    const f = await setup(), real = platform.db as Sql;
+    await lostTeardown(f);
+    await settle(f, "closed");
+    try {
+      for (const [broken, teardown] of [[/operation_authority/, "authority_unavailable"], [/unknownHistory/, expect.stringMatching(/cannot check current deployment activity/)]] as const) {
+        platform.db = { ...real, query: async (text: string, params?: readonly unknown[]) => { if (broken.test(text)) throw new Error("unreadable"); return real.query(text, params); } };
+        expect((await gates(f)).teardown).toEqual(teardown);
+      }
+    } finally { platform.db = real; }
   });
 });
 

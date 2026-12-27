@@ -17,6 +17,7 @@
  * outside `db/repos` so it joins no unreviewed cross-tenant surface.
  */
 import { ControlStoreError } from "@/lib/controlplane/db/errors";
+import { preview as cleanupInventory } from "@/lib/controlplane/db/repos/cleanup-writer-barriers";
 import { transition, type OperationPatch } from "@/lib/controlplane/db/repos/operations";
 import { emitForOperation } from "@/lib/controlplane/events";
 import type { OperationRecord, OperationStatus, PlatformEventType, Sql } from "@/lib/controlplane/types";
@@ -174,12 +175,23 @@ export async function projectOperation(sql: Sql, workspaceId: string, operationI
 export interface EnvironmentActivity { readonly operationId: string; readonly status: OperationStatus; readonly capability: string }
 
 /**
+ * An operation `o` whose outcome is unknown and that the ledger alone cannot call over: it never recorded its end, or a restore
+ * had to judge it, so the ledger may lack what it started. `platform.cleanup_operation_ended` holds the same rule.
+ */
+const UNCERTAIN_MAY_ACT = `(o.status = 'uncertain' and (o.finished_at is null
+  or exists (select 1 from platform.recovery_items i where i.workspace_id = o.workspace_id and i.kind = 'operation' and i.ref = o.id)))`;
+
+/**
  * Operations that currently occupy an environment, derived from the authority
  * record: running, queued or uncertain, or approved with a retained start
  * intent. This is the dispatch/concurrency decision; the product Deployment
  * status is display only and is never consulted for a real (workflow) executor.
+ *
+ * `forTeardown` leaves out an uncertain operation that ended in the ledger while nobody holds the environment lease. That is
+ * half of the proof that it stopped. The other half is the earlier-writer inventory (`cleanupWriterBarriers`), which stays
+ * open until its workflow is closed and its credentials ran out: a teardown needs both. Nothing else may ask this way.
  */
-export async function environmentActivity(sql: Sql, workspaceId: string, environmentId: string): Promise<EnvironmentActivity[]> {
+export async function environmentActivity(sql: Sql, workspaceId: string, environmentId: string, options: { forTeardown?: boolean } = {}): Promise<EnvironmentActivity[]> {
   const rows = await sql.query<{ operation_id: string; status: OperationStatus; capability: string }>(
     `select a.operation_id, a.status, o.capability
        from platform.operation_authority a
@@ -187,6 +199,14 @@ export async function environmentActivity(sql: Sql, workspaceId: string, environ
       where a.workspace_id = $1 and o.environment_id = $2
         and (a.status in ('queued','running','uncertain')
           or (a.status = 'approved' and exists (select 1 from platform.workflow_start_intents i where i.workspace_id = a.workspace_id and i.operation_id = a.operation_id)))
-      order by a.updated_at desc limit 20`, [workspaceId, environmentId]);
+        and (not $3::boolean or a.status <> 'uncertain' or ${UNCERTAIN_MAY_ACT}
+          or exists (select 1 from platform.leases l where l.scope = 'env:' || o.environment_id and l.released_at is null and l.expires_at > clock_timestamp()))
+      order by a.updated_at desc limit 20`, [workspaceId, environmentId, options.forTeardown ?? false]);
   return rows.map((r) => Object.freeze({ operationId: r.operation_id, status: r.status, capability: r.capability }));
+}
+
+/** For the holder of the environment lease: every operation there whose outcome is unknown has provably stopped. Throws when that cannot be read. */
+export async function uncertainOperationsStopped(sql: Sql, scope: { workspaceId: string; projectId: string; environmentId: string }): Promise<boolean> {
+  const open = await sql.query(`select 1 from platform.operations o where o.workspace_id = $1 and o.environment_id = $2 and ${UNCERTAIN_MAY_ACT} limit 1`, [scope.workspaceId, scope.environmentId]);
+  return open.length === 0 && Object.values(await cleanupInventory(sql, scope.workspaceId, scope.projectId, scope.environmentId)).every((count) => count === 0);
 }

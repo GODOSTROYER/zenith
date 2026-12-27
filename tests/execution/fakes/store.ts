@@ -197,6 +197,9 @@ export class FakeOps implements OperationsPort {
     return ran.map((op) => (op.proposal.input as { revisionId?: string } | undefined)?.revisionId).find(Boolean) ?? null;
   }
 
+  /** the fake keeps no delivery inventory, so it can prove nothing */
+  async uncertainOperationsStopped(): Promise<boolean> { return false; }
+
   async transition({ workspaceId, operationId, to, error }: { workspaceId: string; operationId: string; to: OperationStatus; error?: string }): Promise<OperationRecord | null> {
     if (this.failTransitions > 0) {
       this.failTransitions--;

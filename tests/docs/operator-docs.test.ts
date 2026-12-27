@@ -133,7 +133,7 @@ describe("wave 7 operator claims retain their implementation wiring", () => {
   it("admin browser teardown consumes recorded evidence and starts only after approval", () => {
     expect(source("src/lib/actions/defs/index.ts")).toContain('import "./env-teardown"');
     const action = source("src/lib/actions/defs/env-teardown.ts");
-    for (const value of ['id: "env.teardown"', 'requiredRole: "admin"', "teardownPlan(ctx, env)", "proposeTeardown(ctx, env)", "const busy = await environmentBusy(ctx, env.id);", "if (busy) return", "activityUnavailableMessage"]) expect(action).toContain(value);
+    for (const value of ['id: "env.teardown"', 'requiredRole: "admin"', "teardownPlan(ctx, env)", "proposeTeardown(ctx, env)", "const busy = await teardownBusy(ctx, env.id);", "if (busy) return", "activityUnavailableMessage"]) expect(action).toContain(value);
     const proof = source("src/lib/bridge/teardown-session.ts");
     for (const value of ['"authorization", "x-zenith-actor", "x-zenith-actor-key"', 'h.get("origin") !== origin', "verifyRequestIdentity("]) expect(proof).toContain(value);
     const bridge = source("src/lib/bridge/destroy.ts");

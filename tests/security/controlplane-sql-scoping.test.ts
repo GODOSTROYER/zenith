@@ -855,7 +855,7 @@ describe("control-store repositories: workspace scoping is present in every func
     const hash = (value: string) => createHash("sha256").update(value).digest("hex");
     expect([...pinned.keys()].sort()).toEqual(["releaseDrainedHolds", "releaseDrainedScopeHold"]);
     expect(hash(pinned.get("releaseDrainedHolds")!)).toBe("0142d0a3f8358162064fbf45b3650723c73c96488bcb1b0f5faec523392cac4a");
-    expect(hash(pinned.get("releaseDrainedScopeHold")!)).toBe("7aed855d22d6757440426853e0761ce198151c7aaddf3c80ead5cf81715abd76");
+    expect(hash(pinned.get("releaseDrainedScopeHold")!)).toBe("f4ec0fea1e04ab85efb21db2f43474bd0e176907755ebaa54b580cb31481ba12");
     for (const body of pinned.values()) expect(/\$\{/.test(body), "release SQL must not interpolate").toBe(false);
   });
 
@@ -870,12 +870,12 @@ describe("control-store repositories: workspace scoping is present in every func
     visit(sf);
     const hash = (value: string) => createHash("sha256").update(value).digest("hex");
     expect([...pinned.keys()].sort()).toEqual(["inventoryWithSettlements", "verifiedDeliverySettlements", "writeDeliverySettlements"]);
-    expect(hash(pinned.get("inventoryWithSettlements")!)).toBe("b638adcec7da5a47ce7f3187cf200610ec599cd69e6c0b39736b8349385cf3bd");
+    expect(hash(pinned.get("inventoryWithSettlements")!)).toBe("7217514cb9f3494dfee42209f5df10ea3c01802f8bb08f0c7d40e368136c1d35");
     expect(hash(pinned.get("verifiedDeliverySettlements")!)).toBe("34293625e6284e94b7d8f4919fd9e304126fe5f2fdfab869cdafdf3a4e9ceb85");
     // WP3 (schema 63): the writer's text is pinned too; it inserts only through the guarded settlement table.
     expect(hash(pinned.get("writeDeliverySettlements")!)).toBe("d703bad9d320a346ec9a24757417b0232dca59fc13e180123a57a2383e5bae20");
-    // Seven counted families (schema 63 adds plan uses) each exclude a delivery only through the settlement predicate.
-    expect(pinned.get("inventoryWithSettlements")!.match(/platform\.cleanup_delivery_settled\(/g)).toHaveLength(7);
+    // Eight counts (seven families, and the reserved teardown credential) each exclude a delivery only through the settlement predicate.
+    expect(pinned.get("inventoryWithSettlements")!.match(/platform\.cleanup_delivery_settled\(/g)).toHaveLength(8);
     for (const body of pinned.values()) expect(/\$\{/.test(body), "inventory SQL must not interpolate").toBe(false);
   });
 });

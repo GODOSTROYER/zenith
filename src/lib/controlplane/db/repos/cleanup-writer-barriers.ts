@@ -159,6 +159,8 @@ async function inventoryWithSettlements(sql:Sql,workspaceId:string,projectId:str
     (select count(*) from platform.cleanup_owner_grants g join platform.cleanup_writer_holds h
       on h.workspace_id=g.workspace_id and h.operation_id=g.operation_id and h.attempt_id=g.attempt_id and h.generation=g.generation
       where g.workspace_id=$1 and h.project_id=$2 and h.environment_id=$3
+      -- The reserved credential is a grant like any other: its own settlement, past its own horizon, ends the reservation.
+      and not platform.cleanup_delivery_settled(g.workspace_id,'grant','capability_grants',g.jti,$10::text::jsonb)
       and not (g.operation_id is not distinct from $4::text and g.attempt_id is not distinct from $5::text
         and g.generation is not distinct from $6::text and g.jti is not distinct from $7::text))::integer as reservations`,
     [workspaceId,projectId,environmentId,owner?.operationId??null,owner?.attemptId??null,owner?.generation??null,owner?.jti??null,owner?.controlIdentity??null,settlements,verified]);

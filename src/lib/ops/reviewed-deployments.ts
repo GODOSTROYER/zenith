@@ -18,13 +18,15 @@ import { ApiError } from "@/lib/server/errors";
 import { WORKFLOW_ID } from "@/lib/workflows/types";
 
 export type WorkflowEvidence = "running" | "closed" | "absent" | "unreachable";
-/** Asks Temporal, read-only, whether this exact workflow still runs. Anything but a clear answer is `unreachable`. */
-export async function readWorkflow(operationId: string): Promise<WorkflowEvidence> {
+/** Asks Temporal, read-only, whether the workflow that was started for this operation still runs. Anything but a clear answer is `unreachable`. */
+export async function readWorkflow(operationId: string, workspaceId: string): Promise<WorkflowEvidence> {
   try {
-    const { workflowClient } = await import("@/lib/workflows/client");
+    const [{ workflowClient }, { platformDb }, startIntents] = await Promise.all([import("@/lib/workflows/client"), import("@/lib/controlplane/db"), import("@/lib/controlplane/db/repos/workflow-start-intents")]);
+    // The retained start names its workflow: after a restore the id carries the recovery epoch. Only without one is it the plain id, and an unreadable one is no answer.
+    const workflowId = (await startIntents.get(await platformDb(), workspaceId, operationId))?.binding.workflowId ?? WORKFLOW_ID(operationId);
     const client = await workflowClient();
     try {
-      const { status } = await client.withDeadline(Date.now() + 10_000, () => client.workflow.getHandle(WORKFLOW_ID(operationId)).describe());
+      const { status } = await client.withDeadline(Date.now() + 10_000, () => client.workflow.getHandle(workflowId).describe());
       if (status.name === "RUNNING" || status.name === "PAUSED") return "running";
       return status.name === "UNKNOWN" || status.name === "UNSPECIFIED" ? "unreachable" : "closed";
     } catch (error) {
@@ -69,7 +71,7 @@ const REFUSED: Record<string, string> = {
   note_required: "A note is required.",
 };
 
-export async function releaseReservation(input: z.infer<typeof ReleaseBody>, operatorId: string, workflow: (operationId: string) => Promise<WorkflowEvidence> = readWorkflow): Promise<ReviewedReservation> {
+export async function releaseReservation(input: z.infer<typeof ReleaseBody>, operatorId: string, workflow: (operationId: string, workspaceId: string) => Promise<WorkflowEvidence> = readWorkflow): Promise<ReviewedReservation> {
   requireStore();
   const row = await reviewedReservation(input.workspaceId, input.deploymentId).catch(unreadable);
   if (!row) throw new ApiError("This reservation was not found.", 404);
@@ -78,7 +80,7 @@ export async function releaseReservation(input: z.infer<typeof ReleaseBody>, ope
     const op = await (await bridgeDeps().broker()).deps.store.getOperation(row.workspaceId, row.operationId).catch(unreadable);
     if (op && !SETTLED.has(op.status)) throw new ApiError(`The platform operation is still ${op.status}, so this deployment may yet act.`, 409,
       { fix: "Wait for the operation to end. One whose worker stopped is marked uncertain when its lease lapses, within a few minutes." });
-    const evidence = await workflow(row.operationId);
+    const evidence = await workflow(row.operationId, row.workspaceId);
     if (evidence === "unreachable") throw new ApiError("Temporal could not say whether this workflow is running, so nothing was released.", 503, { fix: "Restore the Temporal connection and try again." });
     if (evidence === "running") throw new ApiError("The deployment workflow is still running in Temporal, so nothing was released.", 409, { fix: "Cancel or terminate the workflow first, then release the reservation." });
   }

@@ -9,7 +9,7 @@ import { principalFromAction } from "@/lib/capabilities/action-bridge";
 import { isBrokerError } from "@/lib/capabilities/errors";
 import type { Broker } from "@/lib/capabilities/platform";
 import type { OperationView } from "@/lib/capabilities/types";
-import type { Principal } from "@/lib/controlplane/types";
+import { TERMINAL_OPERATION_STATUSES, type OperationRecord, type Principal } from "@/lib/controlplane/types";
 import { db, flushPendingAsync, isPostgres, q, save } from "@/lib/db/store";
 import { id, type Changeset, type CloudConnection, type Deployment, type Environment, type Revision } from "@/lib/domain/types";
 import { bridgeDeps } from "@/lib/bridge/deps";
@@ -154,6 +154,8 @@ async function bindProposal(ctx: ActionContext, d: Deployment, env: Environment,
 
 /** Far longer than a proposal takes, so a request that is still running is never repaired under itself. */
 const UNBOUND_AFTER_MS = 10 * 60_000;
+/** The worker writes the record right after its operation ends. Write over it only when it did not. */
+const PROJECTION_GRACE_MS = 60_000;
 /** Reads the operation proposed for a deployment, oldest first. */
 export type FindDeploymentOperation = (workspaceId: string, deploymentId: string) => Promise<string | undefined>;
 const findDeploymentOperation: FindDeploymentOperation = async (workspaceId, deploymentId) => {
@@ -173,16 +175,15 @@ export interface RepairOptions {
 
 /**
  * Finish deployments whose process stopped between the record and its operation.
- * With an operation, bind it and continue; without one, nothing was ever proposed,
- * so end the record. One record that cannot be repaired never stops the others.
+ * With an operation, bind it and continue, or end the record with an operation that
+ * ran and ended; without one, nothing was ever proposed, so end the record. One record that cannot be repaired never stops the others.
  * Runs inside a store scope. Returns how many were repaired.
  */
 export async function repairUnboundDeployments(find: FindDeploymentOperation = findDeploymentOperation, now = Date.now(), options: RepairOptions = {}): Promise<number> {
   let repaired = 0;
   for (const d of db().deployments.filter((x) => (!options.only || x.id === options.only) && needsBindingRepair(x, now))) {
     try {
-      await repairUnbound(d, find);
-      repaired++;
+      if (await repairUnbound(d, find, now)) repaired++;
     } catch (error) {
       // Still unfinished, so it stays unbound and the next pass reads the ledger again.
       if (d.status === "planning") delete d.operationId;
@@ -193,17 +194,41 @@ export async function repairUnboundDeployments(find: FindDeploymentOperation = f
   return repaired;
 }
 
-async function repairUnbound(d: Deployment, find: FindDeploymentOperation): Promise<void> {
+/** False: its operation ended just now, so the worker may still write the record. The next pass looks again. */
+async function repairUnbound(d: Deployment, find: FindDeploymentOperation, now: number): Promise<boolean> {
   const env = q.environment(d.environmentId), workspaceId = q.project(d.projectId)?.workspaceId;
   if (!env || !workspaceId) throw new Error("The deployment's environment or project is missing.");
   const operationId = await find(workspaceId, d.id);
-  if (!operationId) return failDeployment(d, "This deployment was interrupted before it was proposed. Nothing was started; deploy again.");
+  if (!operationId) { failDeployment(d, "This deployment was interrupted before it was proposed. Nothing was started; deploy again."); return true; }
   const ctx: ActionContext = { workspaceId, projectId: d.projectId, environmentId: d.environmentId, actor: d.actor };
   const broker = await bridgeDeps().broker(), principal = principalFromAction(ctx);
+  const ran = await broker.deps.store.getOperation(workspaceId, operationId);
+  if (ran?.startedAt && TERMINAL_OPERATION_STATUSES.includes(ran.status)) {
+    if (now - Date.parse(ran.finishedAt ?? ran.updatedAt) < PROJECTION_GRACE_MS) return false;
+    await endWithOperation(d, workspaceId, ran);
+    return true;
+  }
   const { role } = await broker.deps.roles.resolve(principal, workspaceId);
-  if (role !== "admin" && role !== "editor") return endWithoutAuthor(broker, d, workspaceId, operationId);
+  if (role !== "admin" && role !== "editor") { await endWithoutAuthor(broker, d, workspaceId, operationId); return true; }
   const { operation } = await broker.getOperationDetail({ workspaceId, operationId, principal });
   await bindProposal(ctx, d, env, q.revision(d.revisionId)?.number ?? 0, operation);
+  return true;
+}
+
+/** Its operation ran and ended, but the worker's record of that never arrived. Record the ledger's outcome as the worker would have. */
+async function endWithOperation(d: Deployment, workspaceId: string, op: OperationRecord): Promise<void> {
+  // Read first: a failure here leaves the record as it was.
+  const neverSent = op.status === "uncertain" && await (await import("@/lib/bridge/reviewed-dispatch")).startNeverSent(workspaceId, op.id);
+  d.operationId = op.id;
+  delete d.error;
+  if (neverSent) return failDeployment(d, "The deployment was interrupted before its workflow was sent. Nothing was started; deploy again.");
+  // Something else was published there since, so this revision is not what runs now.
+  if (op.status === "succeeded" && q.environment(d.environmentId)?.deployedRevisionId !== d.previousRevisionId)
+    return finishUnstartedDeployment(d, "cancelled", "Superseded: the environment changed after this deployment finished, so its revision was not published.");
+  const { createProductPort } = await import("@/lib/execution/product-port");
+  await createProductPort({ scope: (body) => body() }).commitOutcome({ workspaceId, environmentId: d.environmentId, deploymentId: d.id,
+    outcome: op.status === "succeeded" || op.status === "cancelled" || op.status === "uncertain" || op.status === "expired" ? op.status : "failed",
+    ...(op.error ? { error: op.error } : {}), at: op.finishedAt ?? op.updatedAt });
 }
 
 /** Its author can no longer deploy here, so nobody may start it for them. End the operation first; the store's compare-and-set proves that nothing started. */

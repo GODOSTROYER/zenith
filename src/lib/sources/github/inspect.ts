@@ -181,6 +181,8 @@ export function createGithubSourceInspector(deps: GithubImmutableSourceDeps & { 
         root: plan.value.root, strategy: plan.value.strategy, ...(plan.value.dockerfile ? { dockerfile: plan.value.dockerfile } : {}),
         ...(plan.value.language ? { language: plan.value.language } : {}), needsDockerfile: plan.value.needsDockerfile, confidence: plan.confidence, note: plan.value.note,
       }));
+      // A folder with no build found in it may still be real. One that isn't in the commit is refused, never read as an app with nothing in it.
+      if (root !== "" && !candidates.length) await treeReader(deps, location, identity.commitSha, token, signal)(root, "tree");
       const unknowns = [...analysis.unknowns];
       const named = input.root !== undefined && input.root !== "";
       let selected = candidates.find(c => c.root === root);

@@ -9,7 +9,7 @@ import { digest } from "@/lib/controlplane/digest";
 import type { Sql } from "@/lib/controlplane/types";
 import type { Project, Service } from "@/lib/domain/types";
 import { githubBuildRepository, type GitSource } from "@/lib/view/github-build-draft";
-import { importQuestions, importReviewBlock, suppliedEnv, type ImportFindings, type ImportReviewList, type ImportReviewService } from "@/lib/view/setup-import-review";
+import { importQuestions, importReviewBlock, sourceAccessBlock, suppliedEnv, type ImportFindings, type ImportReviewList, type ImportReviewService } from "@/lib/view/setup-import-review";
 import { repositoryIdentity } from "@/lib/view/setup-repository-rule";
 import { normalizeInspectionRoot, type SourceInspection, type SourceInspectionRequest } from "./inspect";
 import { getProjectRepository } from "./project-source";
@@ -67,7 +67,7 @@ export async function listImportReviews(db: Sql, project: DraftProject): Promise
     const stored = record?.review as ImportFindings | undefined;
     const findings = stored?.format === "zenith.github-import.v1" ? stored : undefined;
     const questions = importQuestions(project.workingManifest, service, findings);
-    const acknowledgementDigest = digest({ format: "zenith.github-import-acknowledgement.v1", sourceDigest, port: service.port ?? null, healthPath: service.healthPath ?? null, questions: questions.map(q => [q.id, q.text]) });
+    const acknowledgementDigest = digest({ format: "zenith.github-import-acknowledgement.v1", sourceDigest, port: service.port ?? null, healthPath: service.healthPath ?? null, questions: questions.map(q => [q.id, q.text, ...(q.names ? [q.names] : [])]) });
     const ack = accepted.find(a => a.service_id === service.id && a.acknowledgement_digest === acknowledgementDigest);
     const state = bindings.get(repositoryIdentity(service.source.repo));
     const check = state ? checks.get(state.bindingId) : undefined;
@@ -129,10 +129,11 @@ export async function acknowledgeImport(db: Sql, input: { project: DraftProject;
 }
 
 /**
- * For deployment planning and admission: why the named services may not deploy from their sources yet, or undefined.
- * Refuses when GitHub access was revoked or when an open question has not been accepted. Nothing here reads GitHub.
+ * For deployment planning and admission (`deploy-gate.ts`): why this draft may not deploy from its sources yet, or undefined.
+ * `serviceIds` are the services the deployment changes: their open questions must be accepted. Access must stand for every
+ * repository, because a deployment builds all of them. Nothing here reads GitHub.
  */
 export async function importDeployBlock(db: Sql, project: DraftProject, serviceIds: readonly string[]): Promise<string | undefined> {
   const { services } = await listImportReviews(db, project);
-  return importReviewBlock(services.filter(s => serviceIds.includes(s.serviceId)));
+  return services.map(sourceAccessBlock).find(Boolean) ?? importReviewBlock(services.filter(s => serviceIds.includes(s.serviceId)));
 }

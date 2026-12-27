@@ -1,4 +1,5 @@
 /** Runs the inventory for every AWS connection an environment uses, from housekeeping, and reads the stored results. */
+import { isSupportedAwsConnectionRegion } from "@/lib/aws-bootstrap-input";
 import { platformBroker } from "@/lib/capabilities/platform";
 import { awsPrivateBetaEnabled } from "@/lib/beta/profile";
 import { repos } from "@/lib/controlplane/db";
@@ -93,7 +94,9 @@ export async function inventoryHousekeeping(db: Sql, options: { limit?: number; 
   const due = connections.flatMap((c) => {
     const key = keyOf(c.workspace_id, c.id), environments = environmentsOf.get(key), reading = last.get(key);
     if (!environments) return []; // nothing can be deployed through it, and an observe grant is always for one environment
-    const used = [...new Set(environments.flatMap((e) => [e.data?.region, e.data?.target?.region]).filter((r): r is string => typeof r === "string" && r !== ""))];
+    // A region that is not one of AWS's (kept from the Sandbox, or planned for another cloud) has no endpoint and would fail the whole reading. It is left
+    // out and so not listed as read, which holds that one environment as `inventory_missing`.
+    const used = [...new Set(environments.flatMap((e) => [e.data?.region, e.data?.target?.region]).filter(isSupportedAwsConnectionRegion))];
     // A region that an environment started using is read now: until then the last reading holds its deployments.
     const uncovered = reading?.outcome === "complete" && used.some((r) => !reading.regions?.includes(r));
     if (!uncovered && !inventoryDue(reading, now())) return [];

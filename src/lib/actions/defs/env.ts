@@ -842,9 +842,11 @@ export async function liveResourceBlock(ctx: ActionContext, env: Environment, ta
     const resources = await repos.resources.listByEnvironment(sql, ctx.workspaceId, env.id, { includeDeleted: true });
     const left = resources.filter((r) => r.ownership === "managed" && r.status !== "deleted").length;
     if (!left && (resources.length || !aws || !deployed)) return undefined;
-    // Deployments that never started left nothing, and there is no teardown of nothing. The ledger says so for every workflow deployment.
+    // Deployments that never started left nothing, and there is no teardown of nothing; nor is anything left after a confirmed teardown,
+    // also when no resource was ever recorded. The ledger says so for every workflow deployment.
     if (!left && !env.deployedRevisionId && q.deploymentsOf(env.id).every((d) => d.executor === "workflow") &&
-        !(await repos.operations.latestAttemptedRevision(sql, ctx.workspaceId, env.id))) return undefined;
+        (!(await repos.operations.latestAttemptedRevision(sql, ctx.workspaceId, env.id)) ||
+          await (await import("@/lib/bridge/deployment-places")).nothingRanSinceTeardown(sql, { workspaceId: ctx.workspaceId, environmentId: env.id }))) return undefined;
     return `${env.name} may still have cloud resources that cost money${left ? ` (${left} recorded)` : ""}. Tear it down first, then delete ${target}.`;
   } catch {
     if (!aws && !deployed) return undefined;

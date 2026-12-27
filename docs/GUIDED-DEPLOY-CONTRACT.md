@@ -100,10 +100,12 @@ Counted inside the reservation transaction under one lock, so two reservations c
 3 workspaces, 5 running environments (2 per workspace), 5 deployments in progress (2 per workspace), one build (one per
 workspace). An environment takes its place with its first reservation. A deployment that never started gives the place back at
 once. One that ran keeps it, whether it succeeded or failed, until its resources are proven gone: the platform ledger has a
-succeeded teardown that began after every other change there had ended, and no managed resource is still recorded. The scheduled
+succeeded teardown that began after every other change there had ended, and no managed resource is still recorded. A change that
+is proven never sent does not count as one, unless a restore had to judge its operation. The scheduled
 pass then frees the place and clears the environment's deployed revision. With nothing deployed, a teardown compiles the revision
 of the latest deployment that ran there and recorded resources, by the ledger, plus every resource still recorded; with no such
-deployment it refuses, and the environment can be deleted. A reservation that needs a build holds its build place
+deployment it refuses, and the environment can be deleted. The same proof lets an environment be deleted after a confirmed
+teardown, also when no resource was ever recorded. A reservation that needs a build holds its build place
 from the moment it is reserved. A rollback is never refused for want of a place, so it may be a second build.
 
 ### Cloud dispatch
@@ -126,7 +128,8 @@ the stored reservation whose workspace, project, environment, deployment and rev
 
 `reviewedDeploymentPass()` (`src/lib/bridge/reviewed-pass.ts`) continues interrupted reservations, settles ended ones and
 closes operations a cancellation left behind. It also finishes ordinary deployments that stopped between their record and their
-platform operation, after ten minutes; one whose author can no longer deploy is ended, operation first. A record that cannot be
+platform operation, after ten minutes; one whose operation ended without starting ends with it, and one whose author can no
+longer deploy is ended, operation first. A record that cannot be
 repaired is counted as failed and leaves the others their turn. Last, it frees places after confirmed teardowns. A click runs the same consumer for its own reservation; other recovery needs the schedule.
 
 ## What is proven, and how

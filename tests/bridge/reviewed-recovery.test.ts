@@ -17,6 +17,7 @@ const { resetPgClient } = await import("@/lib/db/postgres-store");
 const { setBridgeDepsForTests } = await import("@/lib/bridge/deps");
 const { repos } = await import("@/lib/controlplane/db");
 const { reviewedDeploymentPass } = await import("@/lib/bridge/reviewed-pass");
+const { nothingRanSinceTeardown } = await import("@/lib/bridge/deployment-places");
 const { setReviewedDispatchDepsForTests } = await import("@/lib/bridge/reviewed-dispatch");
 const { claimReviewedDeployments, advanceReviewedDeployment, controlReviewedDeployment, readReviewedDeployments, writeReviewedDeployHold } = await import("@/lib/db/pg/reviewed-deployment");
 const { createBroker, setPlatformBrokerForTests } = await import("@/lib/capabilities/platform");
@@ -136,6 +137,16 @@ describe("interrupted ordinary deployments", () => {
     expect((await h.store.getOperation(ws, op))!.status).toBe("running");
     expect(await deployment("d-1")).toMatchObject({ status: "planning", data: { operationId: op } });
     expect((await environment("env-d-1")).active_deployment_id).toBe("d-1");
+  });
+
+  it("one whose operation was cancelled before anyone claimed it ends as cancelled, and says that nothing started; one that ran does not", async () => {
+    await interrupted("d-1", "editor", 40); await interrupted("d-2", "editor", 30);
+    const op = await proposed("d-1", "editor", { status: "cancelled", finished: -20 });
+    await proposed("d-2", "editor", { status: "failed", started: -30, finished: -20 });
+    expect(await reviewedDeploymentPass()).toMatchObject({ repaired: 2, failed: 0 });
+    expect(await deployment("d-1")).toMatchObject({ status: "cancelled", data: { operationId: op, error: expect.stringMatching(/Nothing was started/) } });
+    expect((await environment("env-d-1")).active_deployment_id).toBeNull();
+    expect((await deployment("d-2")).data.error ?? "").not.toMatch(/Nothing was started/);
   });
 
   it("a list of interrupted deployments that cannot be read is a counted failure, not an empty one", async () => {
@@ -265,6 +276,45 @@ describe("a place in the limits", () => {
     await reviewedDeploymentPass();
     expect((await environment("one")).deployed_revision_id).toBeNull();
     expect(await hold("two", 2)).toMatchObject({ outcome: "held" });
+  });
+
+  describe("after a teardown, when an ordinary deployment there", () => {
+    /** The start intent an operation got, and whether a restore had to judge the operation. */
+    async function later(status: "failed" | "uncertain", phase: "prepared" | "attempted" | null, restored = false) {
+      await run("one", 1, "succeeded", { started: -60, finished: -50 });
+      await teardown("one", -30);
+      const op = await operation("deployment.deploy", "one", { status, started: -20, finished: -19 });
+      if (phase) await h.db!.query("insert into platform.workflow_start_intents (workspace_id, operation_id, binding, binding_digest) values ($1,$2,$3::text::jsonb,$4)",
+        [ws, op, JSON.stringify({ format: "zenith.workflow-start.v1", arguments: { workspaceId: ws, operationId: op }, workflowId: `op-${op}` }), "b".repeat(64)]);
+      if (phase === "attempted") await h.db!.query("update platform.workflow_start_intents set phase='attempted', attempt_id='00000000-0000-4000-8000-000000000001', attempted_at=clock_timestamp() where operation_id=$1", [op]);
+      if (restored) await h.db!.query("insert into platform.recovery_items (id, workspace_id, epoch, kind, ref, environment_id, prior_state, allowed) values ($1,$2,0,'operation',$3,'one','running','{keep_uncertain}')", [`ri_${op.replace(/[^a-f0-9]/g, "").padEnd(40, "0").slice(0, 40)}`, ws, op]);
+    }
+    const proven = async () => nothingRanSinceTeardown(h.db!, { workspaceId: ws, environmentId: "one" });
+    it.each([
+      ["failed before its prepared start was sent", ["failed", "prepared"], true],
+      ["was interrupted before its prepared start was sent", ["uncertain", "prepared"], true],
+      ["failed after an attempt", ["failed", "attempted"], false],
+      ["left no start intent", ["failed", null], false],
+      ["was running in a restored backup", ["uncertain", "prepared", true], false],
+    ] as [string, Parameters<typeof later>, boolean][])("%s", async (_name, ended, freed) => {
+      await later(...ended);
+      expect(await proven()).toBe(freed);
+      await reviewedDeploymentPass();
+      expect((await environment("one")).deployed_revision_id === null).toBe(freed);
+      expect(await hold("two", 2)).toMatchObject(freed ? { outcome: "held" } : full);
+    });
+  });
+
+  it("proves that nothing ran only from the ledger: never deployed, claimed and never sent, ran, unreadable", async () => {
+    const proven = async () => nothingRanSinceTeardown(h.db!, { workspaceId: ws, environmentId: "one" });
+    expect(await proven()).toBe(true);
+    await run("one", 1, "failed", { started: -60, finished: -50 }, true);
+    expect(await proven()).toBe(true);
+    broken = (text) => /zenith_read_reviewed_deployments/.test(text);
+    await expect(proven()).rejects.toThrow();
+    broken = undefined;
+    await run("one", 2, "failed", { started: -40, finished: -30 });
+    expect(await proven()).toBe(false);
   });
 
   it("stays taken, and is counted, when the ledger cannot be read", async () => {

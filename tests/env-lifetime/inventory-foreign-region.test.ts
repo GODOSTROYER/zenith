@@ -47,3 +47,10 @@ it.each([["moved from the Sandbox", { region: "sim-a" }], ["planned for the Sand
   await inventoryHousekeeping(sql, { ports });
   expect(h.recorded[0]).toMatchObject({ outcome: "complete" });
 });
+it("lists only the regions that were read, so the odd environment stays without a reading, and does not read again for it", async () => {
+  h.tables.environments.push(environment("other", { region: "sim-a" }));
+  await inventoryHousekeeping(sql, { ports });
+  expect(h.recorded[0].regions).toEqual(["eu-west-1", "us-east-1"]);
+  h.tables.aws_inventory_readings = [{ workspace_id: "ws", connection_id: "aws", outcome: "complete", observed_at: new Date().toISOString(), regions: h.recorded[0].regions }];
+  expect(await inventoryHousekeeping(sql, { ports })).toEqual({ read: 0, unreadable: 0 });
+});

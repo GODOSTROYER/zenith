@@ -18,6 +18,18 @@ export function useLandingNavigation(root: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const element = root.current;
     if (!element) return;
+    // Preserve shared links from the previous homepage without adding history entries.
+    const legacy = new Map([["#agents", "navigator"], ["#gimbal", "navigator"], ["#before", "problem"], ["#scenarios", "plan-first"]]);
+    const followLegacyLink = () => {
+      const section = legacy.get(window.location.hash);
+      if (!section) return;
+      const target = element.querySelector<HTMLElement>("#" + section);
+      if (!target) return;
+      window.history.replaceState(window.history.state, "", "#" + section);
+      target.scrollIntoView({ block: "start" });
+    };
+    followLegacyLink();
+    window.addEventListener("hashchange", followLegacyLink);
     const onClick = (event: MouseEvent) => {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const link = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
@@ -49,6 +61,9 @@ export function useLandingNavigation(root: RefObject<HTMLElement | null>) {
     };
     // Capture, so the decision is made before Next's <Link> and the smooth scroller see the click.
     element.addEventListener("click", onClick, true);
-    return () => element.removeEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("hashchange", followLegacyLink);
+      element.removeEventListener("click", onClick, true);
+    };
   }, [root, router]);
 }

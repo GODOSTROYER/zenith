@@ -39,11 +39,12 @@ export function hostedRewrite(request: NextRequest): NextResponse | null {
 
 /**
  * Paths the platform serves as plain files and must not gate behind sign-in:
- * the favicon, the bundled fonts and image files. This used to live in the
+ * the favicon, bundled fonts, image files, and the public export example. This used to live in the
  * middleware matcher; it moved here so app hosts (which need their own
  * `.svg`/`.png` assets admitted by the gateway) still reach the middleware.
  */
 export const isPlatformStaticPath = (pathname: string): boolean =>
   pathname === "/favicon.ico" ||
+  pathname === "/examples/zenith-export-example.tf" ||
   /^\/fonts\/[^/]+\.woff2$/.test(pathname) ||
   /\.(?:svg|png|jpg|jpeg|gif|webp|ico)$/.test(pathname);

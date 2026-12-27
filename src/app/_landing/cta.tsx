@@ -14,10 +14,12 @@ type Label = (typeof LABELS)[number];
 // A real, safe destination while identity is loading or unavailable.
 const SIGNED_OUT: Me = { signedIn: false, hasWorkspace: false, configured: true, waitlistRequired: true };
 export interface Cta {
+  text?: Label;
   href: string;
   label: React.ReactNode;
   signedIn?: boolean;
   pending?: boolean;
+  waitlistDialog?: boolean;
 }
 export function ctaFor(me: Me): { href: string; text: Label } {
   if (me.configured && me.waitlistRequired)
@@ -33,7 +35,7 @@ export function useCta(): Cta {
   const me = data ?? SIGNED_OUT;
   const { href, text } = ctaFor(me);
   const pending = loading && data === undefined;
-  return { href, label: <CtaLabel text={text} pending={pending} />, signedIn: me.signedIn || !me.configured, pending };
+  return { href, text, label: <CtaLabel text={text} pending={pending} />, signedIn: me.signedIn || !me.configured, pending };
 }
 function CtaLabel({ text, pending }: { text: Label; pending: boolean }) {
   return <span className="inline-grid" aria-busy={pending || undefined}>

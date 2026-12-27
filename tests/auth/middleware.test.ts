@@ -54,6 +54,14 @@ describe("middleware matcher", () => {
       expect(gated(p), p).toBe(true);
     }
   });
+
+  it("serves the exact public export example before sign-in", () => {
+    const example = "/examples/zenith-export-example.tf";
+    expect(matched(example)).toBe(true);
+    expect(gated(example)).toBe(false);
+    for (const p of ["/examples/other.tf", "/api/zenith-export-example.tf", `${example}/private`])
+      expect(gated(p), p).toBe(true);
+  });
 });
 
 describe("public paths", () => {

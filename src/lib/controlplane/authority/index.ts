@@ -18,7 +18,7 @@
  */
 import { ControlStoreError } from "@/lib/controlplane/db/errors";
 import { preview as cleanupInventory } from "@/lib/controlplane/db/repos/cleanup-writer-barriers";
-import { transition, type OperationPatch } from "@/lib/controlplane/db/repos/operations";
+import { judgedByRestoreSql, transition, type OperationPatch } from "@/lib/controlplane/db/repos/operations";
 import { emitForOperation } from "@/lib/controlplane/events";
 import type { OperationRecord, OperationStatus, PlatformEventType, Sql } from "@/lib/controlplane/types";
 
@@ -178,8 +178,7 @@ export interface EnvironmentActivity { readonly operationId: string; readonly st
  * An operation `o` whose outcome is unknown and that the ledger alone cannot call over: it never recorded its end, or a restore
  * had to judge it, so the ledger may lack what it started. `platform.cleanup_operation_ended` holds the same rule.
  */
-const UNCERTAIN_MAY_ACT = `(o.status = 'uncertain' and (o.finished_at is null
-  or exists (select 1 from platform.recovery_items i where i.workspace_id = o.workspace_id and i.kind = 'operation' and i.ref = o.id)))`;
+const UNCERTAIN_MAY_ACT = `(o.status = 'uncertain' and (o.finished_at is null or ${judgedByRestoreSql("o")}))`;
 
 /**
  * Operations that currently occupy an environment, derived from the authority

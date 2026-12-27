@@ -60,7 +60,7 @@ const SYSTEM: Principal = { kind: "system", id: "reviewed-dispatch", name: "Revi
 export interface ReviewedDispatchDeps {
   /** The operation an idempotency key created, if any. Read-only: looking never proposes. */
   findOperation(workspaceId: string, idempotencyKey: string): Promise<string | undefined>;
-  /** What the durable start intent proves. `never_sent`: no attempt was ever committed, so nothing reached Temporal. An intent that came back in a restore cannot prove that. */
+  /** What the durable start intent proves. `never_sent`: no attempt was ever committed, so nothing reached Temporal. */
   startEvidence(workspaceId: string, operationId: string): Promise<{ state: "never_sent" | "unconfirmed" } | { state: "acknowledged"; startedAt?: string }>;
   /** Take the newest fence for this reservation in the platform store. From then on no earlier consumer can claim its operation. */
   takeGuard(row: { workspaceId: string; deploymentId: string }): Promise<{ scope: string; fenceToken: number }>;
@@ -76,12 +76,8 @@ const defaults: ReviewedDispatchDeps = {
   },
   async startEvidence(workspaceId, operationId) {
     const [{ platformDb }, intents] = await Promise.all([import("@/lib/controlplane/db"), import("@/lib/controlplane/db/repos/workflow-start-intents")]);
-    const sql = await platformDb(), intent = await intents.get(sql, workspaceId, operationId);
-    if (!intent || intent.phase === "prepared") {
-      // A restore had to judge this operation: the time that was lost may hold its start.
-      const judged = await sql.query("select 1 from platform.recovery_items where workspace_id = $1 and kind = 'operation' and ref = $2 limit 1", [workspaceId, operationId]);
-      return { state: judged.length ? "unconfirmed" : "never_sent" };
-    }
+    const intent = await intents.get(await platformDb(), workspaceId, operationId);
+    if (!intent || intent.phase === "prepared") return { state: "never_sent" };
     if (intent.phase !== "acknowledged") return { state: "unconfirmed" };
     return { state: "acknowledged", ...(intent.observed_start_at ? { startedAt: new Date(intent.observed_start_at).toISOString() } : {}) };
   },
@@ -104,8 +100,14 @@ export function setReviewedDispatchDepsForTests(value: Partial<ReviewedDispatchD
   (globalThis as G).__zenithReviewedDispatchDeps = value ?? undefined;
 }
 
+/** A restore had to judge this operation. The time that was lost may hold its start, so a ledger without one proves nothing. */
+async function judgedByRestore(workspaceId: string, operationId: string): Promise<boolean> {
+  const { platformDb } = await import("@/lib/controlplane/db");
+  return (await (await platformDb()).query("select 1 from platform.recovery_items where workspace_id = $1 and kind = 'operation' and ref = $2 limit 1", [workspaceId, operationId])).length > 0;
+}
 /** Only for an operation that ended: then no attempt until now means there can never be one. */
-export const startNeverSent = async (workspaceId: string, operationId: string): Promise<boolean> => (await deps().startEvidence(workspaceId, operationId)).state === "never_sent";
+export const startNeverSent = async (workspaceId: string, operationId: string): Promise<boolean> =>
+  (await deps().startEvidence(workspaceId, operationId)).state === "never_sent" && !(await judgedByRestore(workspaceId, operationId));
 
 /* ------------------------------ small pieces ------------------------------ */
 
@@ -185,7 +187,7 @@ async function follow(row: Row, op: OperationRecord | null, acknowledged = false
   }
   if (TERMINAL.has(op.status)) {
     if (!op.startedAt) {
-      if (row.state !== "claimed") return advance(row, { step: "settle", result: op.status === "cancelled" ? "cancelled" : "failed", reason: `operation_${op.status}`, message: safe(op.error) ?? ENDED[op.status]?.message, notStarted: true });
+      if (row.state !== "claimed") return advance(row, { step: "settle", result: op.status === "cancelled" ? "cancelled" : "failed", reason: `operation_${op.status}`, message: safe(op.error) ?? ENDED[op.status]?.message, notStarted: !(await judgedByRestore(row.workspaceId, op.id)) });
       if (op.status === "cancelled") return advance(row, { step: "release", result: "cancelled", reason: "operation_cancelled", notStarted: true });
       return advance(row, { step: "release", ...(ENDED[op.status] ?? ENDED.failed!), notStarted: true });
     }
@@ -205,7 +207,7 @@ async function follow(row: Row, op: OperationRecord | null, acknowledged = false
   if (op.status === "uncertain") {
     // `uncertain` is final in the ledger and an attempt needs a running operation, so
     // no attempt now means there can never be one: this deployment did not start.
-    if (evidence.state === "never_sent") return advance(row, { step: "settle", result: "failed", reason: "start_never_sent", message: "The deployment was interrupted before its workflow was sent. Nothing was started; review the change again.", notStarted: true });
+    if (evidence.state === "never_sent" && !(await judgedByRestore(row.workspaceId, op.id))) return advance(row, { step: "settle", result: "failed", reason: "start_never_sent", message: "The deployment was interrupted before its workflow was sent. Nothing was started; review the change again.", notStarted: true });
     return advance(row, { step: "uncertain", reason: "operation_uncertain", message: safe(op.error) ?? UNCONFIRMED, retrySeconds: RETRY.uncertain });
   }
   if (evidence.state === "acknowledged") return advance(row, { step: "dispatched", startedAt: evidence.startedAt, retrySeconds: RETRY.poll });

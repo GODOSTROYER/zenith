@@ -117,16 +117,23 @@ export function toOperation(row: OperationRow): ReviewedOperation {
 /* ---------------------------- what last ran there --------------------------- */
 
 /**
- * The revision of the latest deployment that ran in an environment, whatever its outcome, as one scalar subquery over SQL
+ * A restore had to judge the operation `alias`: the time that was lost may hold its claim, its start or its end, so what the
+ * ledger lacks about it proves nothing. `alias` is an SQL alias the caller wrote, never a value.
+ */
+export const judgedByRestoreSql = (alias: string): string =>
+  `exists (select 1 from platform.recovery_items judged where judged.workspace_id = ${alias}.workspace_id and judged.kind = 'operation' and judged.ref = ${alias}.id)`;
+
+/**
+ * The revision of the latest deployment that ran in an environment, or may have in time that a restore lost, whatever its outcome, as one scalar subquery over SQL
  * expressions the caller wrote (never values). One that recorded resources wins over a later one that recorded none: only
  * the first can have made anything. Rows count when `deleted` too, so the answer holds while a teardown is being confirmed.
  */
 export const attemptedRevisionSql = (workspace: string, environment: string): string => `(select attempt.proposal->'input'->>'revisionId' from platform.operations attempt
-  where attempt.workspace_id = ${workspace} and attempt.environment_id = ${environment} and attempt.started_at is not null
+  where attempt.workspace_id = ${workspace} and attempt.environment_id = ${environment} and (attempt.started_at is not null or ${judgedByRestoreSql("attempt")})
     and attempt.capability in ('infrastructure.apply', 'deployment.deploy', 'deployment.rollback') and attempt.proposal->'input'->>'revisionId' <> ''
   order by exists (select 1 from platform.resources made where made.workspace_id = attempt.workspace_id
       and made.environment_id = attempt.environment_id and made.revision_id = attempt.proposal->'input'->>'revisionId') desc,
-    attempt.started_at desc, attempt.seq desc limit 1)`;
+    coalesce(attempt.started_at, attempt.created_at) desc, attempt.seq desc limit 1)`;
 
 /** Null when no deployment ever ran there. Read from the ledger alone; the revision is the caller's to load and to check. */
 export async function latestAttemptedRevision(sql: Sql, workspaceId: string, environmentId: string): Promise<string | null> {
@@ -143,7 +150,7 @@ export interface EnvironmentTeardown {
   active: string | null;
   /** The latest one that ever began, however it ended. Whatever was read before it may no longer be there. */
   lastBegan: string | null;
-  /** One whose result nobody could confirm, with no change confirmed since. */
+  /** One whose result nobody could confirm, with no change confirmed since. One that provably was never sent changed nothing and is not among them. */
   unconfirmed: string | null;
 }
 export async function environmentTeardown(sql: Sql, workspaceId: string, environmentId: string): Promise<EnvironmentTeardown> {
@@ -152,7 +159,9 @@ export async function environmentTeardown(sql: Sql, workspaceId: string, environ
      select (select t.id from teardown t where t.status = 'running' or (t.expires_at > clock_timestamp()
                 and (t.status in ('approved','queued') or (t.status = 'awaiting_approval' and t.started_at is not null))) order by t.seq limit 1) as active,
             (select t.id from teardown t where t.started_at is not null order by t.started_at desc, t.seq desc limit 1) as last_began,
-            (select t.id from teardown t where t.status = 'uncertain' and not exists (select 1 from platform.operations later
+            (select t.id from teardown t where t.status = 'uncertain'
+              and (${judgedByRestoreSql("t")} or not exists (select 1 from platform.workflow_start_intents s where s.workspace_id = t.workspace_id and s.operation_id = t.id and s.phase = 'prepared'))
+              and not exists (select 1 from platform.operations later
                 where later.workspace_id = $1 and later.environment_id = $2 and later.status = 'succeeded' and later.started_at > t.started_at
                   and later.capability in ('infrastructure.destroy', 'infrastructure.apply', 'deployment.deploy', 'deployment.rollback')) order by t.seq desc limit 1) as unconfirmed`,
     [requireText("workspaceId", workspaceId), requireText("environmentId", environmentId)]);

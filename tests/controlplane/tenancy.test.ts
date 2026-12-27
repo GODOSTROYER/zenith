@@ -225,6 +225,7 @@ const EXEMPT: Record<string, string> = {
   "jobs.expireStale": "system reaper",
   "operations.toOperation": "pure row mapper",
   "operations.attemptedRevisionSql": "pure SQL text; every use names the workspace it reads",
+  "operations.judgedByRestoreSql": "pure SQL text; it joins on the workspace of the operation it is asked about",
   "runners.generateRegistrationToken": "pure helper",
   "runners.hashRegistrationToken": "pure helper",
   "runners.consumeRegistrationToken": "keyed by the token hash; the workspace comes FROM the token",

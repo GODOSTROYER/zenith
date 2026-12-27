@@ -18,13 +18,13 @@ export const reservesDeployments = (env: Environment): boolean =>
 /** The latest teardown that ever began here, or why a teardown stops a new deployment. Unreadable stops it too. */
 async function teardownBefore(ctx: ActionContext, env: Environment): Promise<{ ok: true; lastTeardown: string | null } | { ok: false; error: string }> {
   try {
-    const [{ platformDb }, { environmentTeardown }, { tornDownPlaces }] = await Promise.all([import("@/lib/controlplane/db"), import("@/lib/controlplane/db/repos/operations"), import("@/lib/bridge/deployment-places")]);
+    const [{ platformDb }, { environmentTeardown }, { tornDownSince }] = await Promise.all([import("@/lib/controlplane/db"), import("@/lib/controlplane/db/repos/operations"), import("@/lib/bridge/deployment-places")]);
     const sql = await platformDb();
     const found = await environmentTeardown(sql, ctx.workspaceId, env.id);
     if (found.active) return { ok: false, error: `A teardown of ${env.name} is approved or running. Wait for it to end, or cancel it, then review the change again.` };
     if (found.unconfirmed) return { ok: false, error: `The last teardown of ${env.name} ended without a confirmed result, so nothing new is deployed there. Ask an operator to inspect it.` };
     // Torn down, and the record still names what ran before. The scheduled pass clears it, so this ends by itself.
-    if (env.deployedRevisionId && (await tornDownPlaces(sql, [{ workspaceId: ctx.workspaceId, environmentId: env.id, environmentVersion: 1 }])).length)
+    if (env.deployedRevisionId && await tornDownSince(sql, { workspaceId: ctx.workspaceId, environmentId: env.id }))
       return { ok: false, error: `${env.name} was just torn down. Its record is updated within a few minutes; review the change again then.` };
     return { ok: true, lastTeardown: found.lastBegan };
   } catch {

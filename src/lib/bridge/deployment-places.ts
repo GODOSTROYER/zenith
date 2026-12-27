@@ -67,6 +67,12 @@ async function empty(where: Where, ledger: Ledger | undefined): Promise<boolean>
 export const nothingRanSinceTeardown = async (sql: Sql, where: Where): Promise<boolean> =>
   empty(where, (await readLedger(sql, [where])).get(where.environmentId));
 
+/** True when a teardown there was confirmed and no change ran since. Throws when the ledger cannot be read. */
+export async function tornDownSince(sql: Sql, where: Where): Promise<boolean> {
+  const ledger = (await readLedger(sql, [where])).get(where.environmentId);
+  return ledger?.tornDown === true && empty(where, ledger);
+}
+
 /** One pass over every environment that counts. Returns how many places were freed and how many could not be. */
 export async function freeTornDownPlaces(): Promise<{ freed: number; failed: number }> {
   const result = { freed: 0, failed: 0 };

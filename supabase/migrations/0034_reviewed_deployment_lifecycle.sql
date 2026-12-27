@@ -60,6 +60,8 @@ alter table public.reviewed_deployment_outbox
   -- what the review showed, as the locked rows had it; and the exact cloud target
   add column if not exists reviewed jsonb,
   add column if not exists reviewed_target jsonb,
+  -- the platform ledger's latest teardown of the environment that had begun by then, by operation id
+  add column if not exists last_teardown text,
   add column if not exists updated_at timestamptz not null default clock_timestamp();
 
 alter table public.reviewed_deployment_outbox
@@ -213,7 +215,7 @@ as $$
     'requiresApproval', o.requires_approval, 'approvedBy', o.approved_by, 'requiresBuild', o.requires_build,
     'costDeltaUsd', o.cost_delta_usd, 'projectedMonthlyUsd', o.projected_monthly_usd,
     'startAuthorized', o.start_authorized_at is not null, 'waitReason', o.wait_reason,
-    'reviewedTarget', o.reviewed_target,
+    'reviewedTarget', o.reviewed_target, 'lastTeardown', o.last_teardown,
     'outcome', o.outcome, 'reason', o.reason, 'endedBy', o.ended_by, 'operationClosed', o.operation_closed_at is not null, 'resourcesCleared', o.resources_cleared,
     'deploymentStatus', (select d.status from public.deployments d where d.id = o.deployment_id),
     'createdAt', o.created_at, 'endedAt', o.ended_at);
@@ -488,11 +490,11 @@ begin
   insert into public.reviewed_deployment_outbox (workspace_id, project_id, environment_id, review_token,
     requested_by, revision_id, revision_number, deployment_id, previous_revision_id, connection_id, platform_connection_id,
     project_version, environment_version, connection_version, requires_approval, state, created_at,
-    kind, requires_build, cost_delta_usd, projected_monthly_usd, next_attempt_at, updated_at, reviewed, reviewed_target)
+    kind, requires_build, cost_delta_usd, projected_monthly_usd, next_attempt_at, updated_at, reviewed, reviewed_target, last_teardown)
   values (w, p, e, token, a, revision, rev_no, deployment, environment.deployed_revision_id, conn.id, conn.data->>'platformConnectionId',
     project.version, environment.version, conn.version, approval_required, 'held', created,
     reservation_kind, needs_build, estimate, projected, created, created,
-    public.zenith_reviewed_deployment_facts(environment, conn, manifest), target);
+    public.zenith_reviewed_deployment_facts(environment, conn, manifest), target, left(nullif(p_request->>'lastTeardown', ''), 160));
 
   perform public.zenith_touch_project(w, p);
   return jsonb_build_object('outcome', 'held', 'replayed', false, 'state', 'held',

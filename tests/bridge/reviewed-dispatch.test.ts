@@ -553,6 +553,12 @@ describe("the operator", () => {
     expect(await deploymentReservation({ workspaceId: ws, deploymentId: row.deploymentId, operationId: row.operationId! })).toBeUndefined();
   });
 
+  it("gets no answer about a workflow whose retained start cannot be read", async () => {
+    (globalThis as PlatformHolder).__zenithPlatformDb = Promise.resolve({ query: async () => { throw new Error("ledger unavailable"); } });
+    const { readWorkflow } = await import("@/lib/ops/reviewed-deployments");
+    expect(await readWorkflow("op-1", ws)).toBe("unreachable");
+  });
+
   it("cannot release a deployment that is simply running", async () => {
     await click();
     const row = await only();
@@ -876,6 +882,146 @@ describe("what a reservation does not survive", () => {
     expect((await readReviewedDeployments({ workspaceId: "other-ws" })).reservations).toEqual([]);
     expect(await deploymentReservation({ workspaceId: "other-ws", deploymentId: row.deploymentId })).toBeUndefined();
     expect((await only()).state).toBe("held");
+  });
+});
+
+describe("a teardown of the reserved environment", () => {
+  /** One teardown in the platform ledger, with its times in minutes from now. */
+  async function teardown(status: string, at: { started?: number; finished?: number } = {}, input: Record<string, unknown> = {}): Promise<string> {
+    const { operation } = await repos.operations.create(h.db!, { workspaceId: ws, principal: { kind: "user", id: "admin", name: "admin" },
+      proposal: { capability: "infrastructure.destroy", scope: { workspaceId: ws, projectId, environmentId }, input: { environmentId }, ...input }, status: "approved", approvalRequired: false } as Parameters<typeof repos.operations.create>[1]);
+    await becomes(operation.id, status, at);
+    return operation.id;
+  }
+  const becomes = (id: string, status: string, at: { started?: number; finished?: number } = {}) => h.db!.query(`update platform.operations set status=$2, started_at = coalesce(clock_timestamp() + $3::float8 * interval '1 minute', started_at),
+    finished_at = clock_timestamp() + $4::float8 * interval '1 minute' where id=$1`, [id, status, at.started ?? null, at.finished ?? null]);
+  const held = async () => { vi.stubEnv("ZENITH_CLOUD_DISPATCH", "off"); await click(); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on"); await lapse(); };
+  const pass = async () => { await lapse(); return runReviewedDispatch(); };
+
+  it("that was approved but has not begun: the reservation waits, and starts by itself when the teardown is cancelled", async () => {
+    await held();
+    const id = await teardown("approved");
+    expect(await pass()).toMatchObject({ waiting: 1 });
+    expect(await only()).toMatchObject({ state: "held", waitReason: "teardown_active", lastTeardown: null });
+    await becomes(id, "cancelled", { finished: 0 });
+    expect(await pass()).toMatchObject({ dispatched: 1 });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
+  });
+
+  it("that was approved and never used: it stops counting when its approval expires", async () => {
+    await held();
+    const id = await teardown("approved");
+    expect(await pass()).toMatchObject({ waiting: 1 });
+    await h.db!.query("update platform.operations set expires_at = clock_timestamp() - interval '1 second' where id=$1", [id]);
+    expect(await pass()).toMatchObject({ dispatched: 1 });
+  });
+
+  it.each(["succeeded", "failed", "uncertain"])("that began and %s: the reservation waits for its end, then gives the environment back", async (result) => {
+    await requireProductApproval();
+    await held();
+    const id = await teardown("running", { started: 0 });
+    expect(await pass()).toMatchObject({ waiting: 1 });
+    expect(await only()).toMatchObject({ state: "held", waitReason: "teardown_active" });
+    await becomes(id, result, { finished: 0 });
+    expect(await pass()).toMatchObject({ released: 1 });
+    expect(await only()).toMatchObject({ state: "released", reason: "target_changed", resourcesCleared: "not_started" });
+    expect((await environment()).active_deployment_id).toBeNull();
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
+  });
+
+  it("approved between the consumer's check and its claim: the ledger refuses the claim, and the bound operation ends with the reservation", async () => {
+    await held();
+    let id = "";
+    setReviewedDispatchDepsForTests({ startEvidence: async () => ({ state: evidence }), teardown: async (row) => {
+      const before = await repos.operations.environmentTeardown(h.db!, row.workspaceId, row.environmentId);
+      id ||= await teardown("approved");
+      return before;
+    } });
+    expect(await pass()).toMatchObject({ waiting: 1, dispatched: 0, failed: 0 });
+    const row = await only();
+    expect(row).toMatchObject({ state: "held", waitReason: "teardown_active", startAuthorized: false });
+    expect((await h.store.getOperation(ws, row.operationId!))).toMatchObject({ status: "approved" });
+    setReviewedDispatchDepsForTests({ startEvidence: async () => ({ state: evidence }) });
+    await becomes(id, "succeeded", { started: 0, finished: 0 });
+    expect(await pass()).toMatchObject({ released: 1 });
+    expect((await h.store.getOperation(ws, row.operationId!))).toMatchObject({ status: "cancelled" });
+    expect(gateway.startDeploy).not.toHaveBeenCalled();
+  });
+
+  it("starts although a reservation is waiting there", async () => {
+    await held();
+    const startDestroy = vi.fn(async () => ({ started: true as const }));
+    // The recorded plan a destroy needs is proven elsewhere. The claim in the ledger is the real one.
+    const claim = async (input: { workspaceId: string; operationId: string; holder: string }) =>
+      h.store.claimForExecution({ workspaceId: input.workspaceId, id: input.operationId, expectedDigest: op.proposalDigest, holder: input.holder });
+    setBridgeDepsForTests({ workflows: { ...gateway, startDestroy } as never, broker: async () => ({ ...h.broker, beginExecution: claim }) as never });
+    const { startApprovedDestroy } = await import("@/lib/bridge/destroy");
+    const op = (await h.store.getOperation(ws, await teardown("approved", {}, { planDigest: "a".repeat(64) })))!;
+    expect(await request("admin", () => startApprovedDestroy(op as never))).toEqual({ delivered: true });
+    expect(startDestroy).toHaveBeenCalledTimes(1);
+    expect((await h.store.getOperation(ws, op.id))!.status).toBe("running");
+    expect(await pass()).toMatchObject({ waiting: 1, dispatched: 0 });
+  });
+
+  it("whose state cannot be read: a waiting reservation does not start, and is tried again", async () => {
+    await held();
+    setReviewedDispatchDepsForTests({ startEvidence: async () => ({ state: evidence }), teardown: async () => { throw new Error("ledger unavailable"); } });
+    expect(await pass()).toMatchObject({ failed: 1, dispatched: 0 });
+    setReviewedDispatchDepsForTests({ startEvidence: async () => ({ state: evidence }) });
+    expect(await pass()).toMatchObject({ dispatched: 1 });
+  });
+
+  it("reserves nothing while one is approved, running, unconfirmed or unreadable, in the plan and in execute", async () => {
+    const plan = () => request("editor", async () => (await runAction("deploy.plan", actor("editor"), {}, { mode: "plan" })).plan!);
+    const refused = async (why: RegExp) => {
+      expect(await click()).toMatchObject({ ok: false, error: expect.stringMatching(why) });
+      expect((await plan()).blocked).toMatch(why);
+      expect(await reservations()).toEqual([]);
+    };
+    const id = await teardown("approved");
+    await refused(/teardown of Beta is approved or running/);
+    await becomes(id, "running", { started: -10 });
+    await refused(/teardown of Beta is approved or running/);
+    expect(await repos.operations.environmentTeardown(h.db!, `other-${ws}`, environmentId)).toEqual({ active: null, lastBegan: null, unconfirmed: null });
+    await becomes(id, "uncertain", { finished: -9 });
+    await refused(/without a confirmed result/);
+    const real = h.db!;
+    (globalThis as PlatformHolder).__zenithPlatformDb = Promise.resolve(new Proxy(real, { get: (target, key) => key === "query" ? async (text: string, params: unknown[]) => {
+      if (text.includes("with teardown as")) throw new Error("ledger unavailable");
+      return target.query(text, params);
+    } : Reflect.get(target, key) }));
+    await refused(/cannot check whether Beta is being torn down/);
+    (globalThis as PlatformHolder).__zenithPlatformDb = Promise.resolve(real);
+    // A later confirmed teardown answers for the unconfirmed one. It is the one this reservation knows, so it does not stop it.
+    const later = await teardown("succeeded", { started: -5, finished: -4 });
+    expect(await click()).toMatchObject({ ok: true });
+    expect(await only()).toMatchObject({ state: "dispatched", lastTeardown: later });
+  });
+
+  it("reserves nothing against a revision that was just torn down, until the record says so", async () => {
+    await click();
+    const first = await only();
+    await workerFinishes(first.operationId!, "succeeded"); await aged(first.operationId!); await pass();
+    await teardown("succeeded", { started: -2, finished: -1 });
+    const { reviewedTarget } = await import("@/lib/bridge/reviewed-reserve");
+    expect(await request("editor", () => reviewedTarget(actor("editor"), q.environment(environmentId)!))).toMatchObject({ ok: false, error: expect.stringMatching(/just torn down/) });
+    const { reviewedDeploymentPass } = await import("@/lib/bridge/reviewed-pass");
+    await reviewedDeploymentPass();
+    expect((await environment()).deployed_revision_id).toBeNull();
+    expect(await click()).toMatchObject({ ok: true, data: { status: "dispatched" } });
+  });
+});
+
+describe("an operation that was reopened after a restore", () => {
+  it("starts once its new round is approved", async () => {
+    h.setEngine(scriptedEngine("reviewed-v1", () => requireApproval(1, "admin")));
+    await click();
+    const row = await only();
+    await h.db!.query("update platform.operations set approval_round=approval_round+1 where id=$1", [row.operationId]);
+    await lapse();
+    expect(await runReviewedDispatch()).toMatchObject({ waiting: 1, failed: 0 });
+    expect(await act("deploy.approve", { deploymentId: row.deploymentId }, "admin")).toMatchObject({ ok: true, data: { status: "dispatched" } });
+    expect(gateway.startDeploy).toHaveBeenCalledTimes(1);
   });
 });
 

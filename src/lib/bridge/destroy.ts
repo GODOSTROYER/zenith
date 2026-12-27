@@ -62,7 +62,11 @@ export async function proposeTeardown(ctx: ActionContext, env: Environment): Pro
 }
 
 const starts = new Map<string, Promise<{ delivered: boolean; reason?: "unavailable" }>>();
-/** Called only after the browser-only broker approval endpoint has finalized. */
+/**
+ * Called only after the browser-only broker approval endpoint has finalized. A deployment that is only reserved does not stop
+ * it: the reservation waits, and ends once this teardown began (`reviewed-dispatch.ts`). One that already runs holds the
+ * environment lease and leaves unsettled deliveries, so the worker refuses this teardown before it changes anything.
+ */
 export function startApprovedDestroy(op: OperationView): Promise<{ delivered: boolean; reason?: "unavailable" }> {
   const key = `${op.workspaceId}:${op.id}`;
   const existing = starts.get(key);

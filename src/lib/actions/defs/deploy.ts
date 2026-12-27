@@ -380,7 +380,7 @@ defineAction<ApplyInput>({
       await settleEnded(ctx, env).catch(() => undefined);
       return answerReservation(ctx, env, await holdReviewedAwsDeployment({ ...ctx, projectId: project.id, environmentId: env.id }, input.reviewedToken!,
         { deltaUsd: changeset.totalCostDeltaUsd, projectedMonthlyUsd: changeset.projectedMonthlyUsd },
-        { changeSummary: tally(changeset), message: input.message?.trim(), reviewedTarget: reviewed.target }));
+        { changeSummary: tally(changeset), message: input.message?.trim(), reviewedTarget: reviewed.target, lastTeardown: reviewed.lastTeardown }));
     }
     // The checks above can await, and a background completion may advance the
     // serving revision, or somebody may edit the draft, while they do.
@@ -897,7 +897,7 @@ defineAction<RollbackInput>({
       const cs = diffManifests(current?.manifest ?? emptyManifest(), resolved.revision.manifest, environmentPricer(env));
       await settleEnded(ctx, env).catch(() => undefined);
       return answerReservation(ctx, env, await holdReviewedRollback({ ...ctx, projectId: env.projectId, environmentId: env.id }, resolved.revision.id,
-        { deltaUsd: cs.totalCostDeltaUsd, projectedMonthlyUsd: cs.projectedMonthlyUsd }, { reviewedTarget: reviewed.target }));
+        { deltaUsd: cs.totalCostDeltaUsd, projectedMonthlyUsd: cs.projectedMonthlyUsd }, { reviewedTarget: reviewed.target, lastTeardown: reviewed.lastTeardown }));
     }
     if (route.kind === "workflow") return startWorkflowRollback({ ctx, env, revision: resolved.revision, changeset: diffManifests(current?.manifest ?? emptyManifest(), resolved.revision.manifest, environmentPricer(env)) });
     const engine = await getEngine();

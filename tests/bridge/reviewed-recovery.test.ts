@@ -258,6 +258,15 @@ describe("a place in the limits", () => {
     expect(await cleared()).toEqual([expected]);
   });
 
+  it("is given back although a later deployment was refused before its first attempt", async () => {
+    await run("one", 1, "succeeded", { started: -60, finished: -50 });
+    await teardown("one", -30);
+    await run("one", 2, "failed", { started: -20, finished: -19 }, true); // claimed, never sent, before a pass read the teardown
+    await reviewedDeploymentPass();
+    expect((await environment("one")).deployed_revision_id).toBeNull();
+    expect(await hold("two", 2)).toMatchObject({ outcome: "held" });
+  });
+
   it("stays taken, and is counted, when the ledger cannot be read", async () => {
     await run("one", 1, "failed", { started: -60, finished: -50 });
     await teardown("one", -30);

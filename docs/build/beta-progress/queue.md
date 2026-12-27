@@ -41,14 +41,14 @@ See the table in the contract for what is real in each.
 
 Local results, 2026-12-25, PostgreSQL 16.15 and Temporal server 1.33.0. No cloud and no execution worker took part.
 
-- `scripts/reviewed-deployment-live.mjs`: 12 of 12. Two processes racing one review give one reservation, one operation and one
+- `scripts/reviewed-deployment-live.mjs`: 18 of 18 on 2026-12-27 (PostgreSQL 16.16), with this branch and the recovery branch merged. Two processes racing one review give one reservation, one operation and one
   workflow. Processes ended with `SIGKILL` before the claim, after it, before the operation was recorded, after the start was
   authorized, after Temporal accepted it, after it was acknowledged, and before settling: another process finished each, with
   one workflow. A lost acknowledgement was read back to the same run. An operator could not release a start while its operation
   or workflow could still act.
 - `scripts/reviewed-deployment-postgres.mjs`: 16 of 16. Races and limits on separate connections, no partial writes, privileges,
   workspace scope.
-- `tests/bridge/reviewed-dispatch.test.ts`: 26 of 26 on PGlite with a fake workflow gateway.
+- `tests/bridge/reviewed-dispatch.test.ts`: 63 of 63 on PGlite with a fake workflow gateway.
 
 ## Good to know
 

@@ -16,6 +16,8 @@ vi.mock("@/lib/db/pg/sync-rest", async (original) => ({ ...(await original<typeo
 const { resetPgClient } = await import("@/lib/db/postgres-store");
 const { setBridgeDepsForTests } = await import("@/lib/bridge/deps");
 const { repos } = await import("@/lib/controlplane/db");
+const { digest } = await import("@/lib/controlplane/digest");
+const startIntents = await import("@/lib/controlplane/db/repos/workflow-start-intents");
 const { reviewedDeploymentPass } = await import("@/lib/bridge/reviewed-pass");
 const { nothingRanSinceTeardown } = await import("@/lib/bridge/deployment-places");
 const { setReviewedDispatchDepsForTests } = await import("@/lib/bridge/reviewed-dispatch");
@@ -84,6 +86,18 @@ async function operation(capability: string, environmentId: string, { status, st
   return op.id;
 }
 
+/** The retained start of an operation, as `prepare` writes it for a deploy, and the item a restore opens for an operation that was in flight. */
+async function startIntent(op: string, phase: "prepared" | "attempted") {
+  const args = startIntents.snapshotWorkflowArguments("deploy", { workspaceId: ws, operationId: op, projectId, environmentId: "one", revisionId: "r-1", deploymentId: "d-1", connectionId: "linked-aws", preApproved: true, build: false });
+  const proposalDigest = "b".repeat(64), inputDigest = "c".repeat(64), argumentsDigest = digest(args);
+  const binding = { kind: "deploy", arguments: args, namespace: "default", endpointDigest: "d".repeat(64), taskQueue: "zenith", format: "zenith.workflow-start.v1", workflowType: startIntents.WORKFLOW_START_TYPES.deploy,
+    workflowId: `op-${op}`, argumentsDigest, proposalDigest, inputDigest, sourceDigest: digest({ proposalDigest, inputDigest, argumentsDigest }), configDigest: digest(startIntents.START_CONFIG) };
+  await h.db!.query("insert into platform.workflow_start_intents (workspace_id, operation_id, binding, binding_digest) values ($1,$2,$3::text::jsonb,$4)", [ws, op, JSON.stringify(binding), digest(binding)]);
+  if (phase === "attempted") await h.db!.query("update platform.workflow_start_intents set phase='attempted', attempt_id='00000000-0000-4000-8000-000000000001', attempted_at=clock_timestamp() where operation_id=$1", [op]);
+}
+const restoredItem = (op: string, environmentId: string) => h.db!.query("insert into platform.recovery_items (id, workspace_id, epoch, kind, ref, environment_id, prior_state, allowed) values ($1,$2,0,'operation',$3,$4,'running','{keep_uncertain}')",
+  [`ri_${op.replace(/[^a-f0-9]/g, "").padEnd(40, "0").slice(0, 40)}`, ws, op, environmentId]);
+
 describe("interrupted ordinary deployments", () => {
   /** The rows a request leaves when it stops between its own record and the operation, each in its own environment, oldest first. */
   async function interrupted(id: string, author: string, minutesAgo: number) {
@@ -149,6 +163,62 @@ describe("interrupted ordinary deployments", () => {
     expect((await deployment("d-2")).data.error ?? "").not.toMatch(/Nothing was started/);
   });
 
+  describe("whose operation ran and ended, though the worker never wrote the record", () => {
+    /** One deployment, and its operation with the ledger's outcome. */
+    async function ended(status: string, author = "editor", finished = -20) {
+      await interrupted("d-1", author, 40);
+      const op = await proposed("d-1", author, { status, started: -30, finished });
+      await h.db!.query("update platform.operations set error = 'the ledger says why' where id=$1 and status <> 'succeeded'", [op]);
+      return op;
+    }
+    it.each([["failed", "failed"], ["cancelled", "cancelled"], ["succeeded", "succeeded"]])("%s: ends with that outcome and gives the environment back", async (status, recorded) => {
+      const op = await ended(status);
+      expect(await reviewedDeploymentPass()).toMatchObject({ repaired: 1, failed: 0 });
+      const { status: now, data } = await deployment("d-1");
+      expect({ now, op: data.operationId, error: data.error }).toEqual({ now: recorded, op, error: status === "succeeded" ? undefined : "the ledger says why" });
+      expect(await environment("env-d-1")).toMatchObject({ active_deployment_id: null, deployed_revision_id: status === "succeeded" ? "r-d-1" : null });
+      expect(await reviewedDeploymentPass()).toMatchObject({ repaired: 0, failed: 0 });
+    });
+
+    it("needs nobody's access: its author may have left", async () => {
+      await ended("failed");
+      await pg.exec("delete from public.members where id='editor'");
+      expect(await reviewedDeploymentPass()).toMatchObject({ repaired: 1, failed: 0 });
+      expect(await deployment("d-1")).toMatchObject({ status: "failed", data: { error: "the ledger says why" } });
+    });
+
+    it("just now: the worker's own record comes first, and the next pass looks again", async () => {
+      const op = await ended("failed", "editor", 0);
+      expect(await reviewedDeploymentPass()).toMatchObject({ repaired: 0, failed: 0 });
+      expect(await deployment("d-1")).toMatchObject({ status: "planning", data: expect.not.objectContaining({ operationId: expect.anything() }) });
+      await h.db!.query("update platform.operations set finished_at = clock_timestamp() - interval '2 minutes' where id=$1", [op]);
+      expect(await reviewedDeploymentPass()).toMatchObject({ repaired: 1, failed: 0 });
+      expect((await deployment("d-1")).status).toBe("failed");
+    });
+
+    it("succeeded, but something else was published there since: its revision is not", async () => {
+      await ended("succeeded");
+      await rows("insert into public.revisions (id, workspace_id, project_id, number, created_at) values ('r-later',$1,$2,99,now())", [ws, projectId]);
+      await pg.exec("update public.environments set deployed_revision_id='r-later', active_deployment_id=null where id='env-d-1'");
+      expect(await reviewedDeploymentPass()).toMatchObject({ repaired: 1, failed: 0 });
+      expect(await deployment("d-1")).toMatchObject({ status: "cancelled", data: { error: expect.stringMatching(/^Superseded/) } });
+      expect((await environment("env-d-1")).deployed_revision_id).toBe("r-later");
+    });
+
+    it.each([
+      ["with a start that was never sent: it ends as not started", "prepared", false, "failed", /Nothing was started/],
+      ["with a start that was attempted: it stays open and says that the outcome is unknown", "attempted", false, "planning", /outcome of this deployment is uncertain/],
+      ["in a restored ledger: the retained start proves nothing", "prepared", true, "planning", /outcome of this deployment is uncertain/],
+    ] as const)("uncertain, %s", async (_name, phase, restored, status, error) => {
+      const op = await ended("uncertain");
+      await startIntent(op, phase);
+      if (restored) await restoredItem(op, "env-d-1");
+      expect(await reviewedDeploymentPass()).toMatchObject({ repaired: 1, failed: 0 });
+      expect(await deployment("d-1")).toMatchObject({ status, data: { operationId: op, error: expect.stringMatching(error) } });
+      expect((await environment("env-d-1")).active_deployment_id).toBe(status === "failed" ? null : "d-1");
+    });
+  });
+
   it("a list of interrupted deployments that cannot be read is a counted failure, not an empty one", async () => {
     broken = (text) => /from public\."deployments".*order by/.test(text);
     expect(await reviewedDeploymentPass()).toMatchObject({ repaired: 0, failed: 1 });
@@ -211,6 +281,43 @@ describe("a place in the limits", () => {
     await reviewedDeploymentPass();
     expect((await environment("one")).deployed_revision_id).toBeNull();
     expect(await hold("two", 2)).toMatchObject({ outcome: "held" });
+  });
+
+  describe("of an unconfirmed start, whose retained intent says that no attempt was made", () => {
+    const follow = async (restored: boolean) => {
+      const held = await hold("one", 1);
+      if (held.outcome !== "held") throw new Error(held.outcome);
+      const op = await operation("deployment.deploy", "one", { status: "uncertain", started: -20, finished: -10 });
+      await startIntent(op, "prepared");
+      if (restored) await restoredItem(op, "one");
+      const [row] = await claimReviewedDeployments({ holder: "test", dispatch: true, deploymentId: held.deploymentId });
+      for (const step of [{ step: "bind", operationId: op }, { step: "authorize" }, { step: "uncertain", reason: "start_unconfirmed" }] as const) await advanceReviewedDeployment(row, step);
+      await pg.exec("update public.reviewed_deployment_outbox set next_attempt_at = clock_timestamp(), lease_holder = null, lease_until = null");
+      return held.deploymentId;
+    };
+    const state = async (deploymentId: string) => (await readReviewedDeployments({ workspaceId: ws, deploymentId, limit: 1 })).reservations[0];
+    it("is given back: it never started", async () => {
+      const deploymentId = await follow(false);
+      expect(await reviewedDeploymentPass()).toMatchObject({ settled: 1 });
+      expect(await state(deploymentId)).toMatchObject({ state: "settled", outcome: "failed", reason: "start_never_sent", resourcesCleared: "not_started" });
+      expect((await environment("one")).active_deployment_id).toBeNull();
+    });
+    it("is kept when the intent came back in a restore: the lost time may hold its start", async () => {
+      const deploymentId = await follow(true);
+      expect(await reviewedDeploymentPass()).toMatchObject({ settled: 0, uncertain: 1 });
+      expect(await state(deploymentId)).toMatchObject({ state: "uncertain", resourcesCleared: null });
+      expect((await environment("one")).active_deployment_id).toBe(deploymentId);
+    });
+    it("is kept when that cannot be read", async () => {
+      const deploymentId = await follow(false);
+      const sql = h.db!;
+      (globalThis as PlatformHolder).__zenithPlatformDb = Promise.resolve({ ...sql, query: async (text: string, params?: readonly unknown[]) => {
+        if (/platform\.recovery_items/.test(text)) throw new Error("ledger unavailable");
+        return sql.query(text, params);
+      } });
+      expect((await reviewedDeploymentPass()).settled).toBe(0);
+      expect(await state(deploymentId)).toMatchObject({ state: "uncertain", resourcesCleared: null });
+    });
   });
 
   it("is not given back by a teardown that began before the last change ended, or of another environment", async () => {
@@ -284,10 +391,8 @@ describe("a place in the limits", () => {
       await run("one", 1, "succeeded", { started: -60, finished: -50 });
       await teardown("one", -30);
       const op = await operation("deployment.deploy", "one", { status, started: -20, finished: -19 });
-      if (phase) await h.db!.query("insert into platform.workflow_start_intents (workspace_id, operation_id, binding, binding_digest) values ($1,$2,$3::text::jsonb,$4)",
-        [ws, op, JSON.stringify({ format: "zenith.workflow-start.v1", arguments: { workspaceId: ws, operationId: op }, workflowId: `op-${op}` }), "b".repeat(64)]);
-      if (phase === "attempted") await h.db!.query("update platform.workflow_start_intents set phase='attempted', attempt_id='00000000-0000-4000-8000-000000000001', attempted_at=clock_timestamp() where operation_id=$1", [op]);
-      if (restored) await h.db!.query("insert into platform.recovery_items (id, workspace_id, epoch, kind, ref, environment_id, prior_state, allowed) values ($1,$2,0,'operation',$3,'one','running','{keep_uncertain}')", [`ri_${op.replace(/[^a-f0-9]/g, "").padEnd(40, "0").slice(0, 40)}`, ws, op]);
+      if (phase) await startIntent(op, phase);
+      if (restored) await restoredItem(op, "one");
     }
     const proven = async () => nothingRanSinceTeardown(h.db!, { workspaceId: ws, environmentId: "one" });
     it.each([

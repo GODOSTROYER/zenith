@@ -444,3 +444,11 @@ describe.skipIf(!PG_URL)("paired plan product dispatch authority [postgres; mode
     await immutable(f);
   });
 });
+
+describe("which revision a teardown is of when nothing is deployed", () => {
+  it("is asked with the same SQL when the plan is used as when it is made", async () => {
+    const { attemptedRevisionSql } = await import("@/lib/controlplane/db/repos/operations");
+    const source = (await import("node:fs")).readFileSync("src/lib/controlplane/db/repos/plan-artifact-product-authority.ts", "utf8");
+    expect(source).toContain(attemptedRevisionSql("$1", "e.id"));
+  });
+});

@@ -10,7 +10,7 @@ import { ManifestPolicies } from "@/lib/domain/types";
 import { immutableSourceSnapshot, sourceSnapshotDigest, sourceSnapshotSetDigest, sourceRecipeMatches } from "@/lib/execution/source-snapshot";
 import * as evidence from "./evidence";
 import * as resources from "./resources";
-import { attemptedRevisionSql, latestAttemptedRevision } from "./operations";
+import { latestAttemptedRevision } from "./operations";
 import { PORTABLE_KINDS, type ResourceNode } from "@/lib/resources/types";
 import type { CurrentDispatchRequirement, DispatchApprovalSnapshot } from "@/lib/execution/ports";
 import { isCurrentNativeLinkedCredentialFor, isCurrentNativeOAuthGrantFor } from "@/lib/capabilities/current-integration-grants";
@@ -440,7 +440,12 @@ export function planProductDispatchPredicate(current: PlanProductDispatchAuthori
       and jsonb_build_object('id',c.id,'workspace_id',c.workspace_id,'provider',c.provider,'mode',c.mode,'config',c.config,'status',c.status,'revoked_at',c.revoked_at)=$8::text::jsonb->'provider')
     and ($8::text::jsonb->'artifact'->'manifest'->>'purpose'<>'destroy' or exists(select 1 from public.environments e where e.workspace_id=$1
       and e.id=$8::text::jsonb->'environment'->>'id' and e.deployed_revision_id is not distinct from $8::text::jsonb->'reconstruction'->>'deployedRevisionId'
-      and (e.deployed_revision_id is not null or $8::text::jsonb->'reconstruction'->>'revisionId'=${attemptedRevisionSql("$1", "e.id")})))
+      and (e.deployed_revision_id is not null or $8::text::jsonb->'reconstruction'->>'revisionId'=(select attempt.proposal->'input'->>'revisionId' from platform.operations attempt
+  where attempt.workspace_id = $1 and attempt.environment_id = e.id and (attempt.started_at is not null or exists (select 1 from platform.recovery_items judged where judged.workspace_id = attempt.workspace_id and judged.kind = 'operation' and judged.ref = attempt.id))
+    and attempt.capability in ('infrastructure.apply', 'deployment.deploy', 'deployment.rollback') and attempt.proposal->'input'->>'revisionId' <> ''
+  order by exists (select 1 from platform.resources made where made.workspace_id = attempt.workspace_id
+      and made.environment_id = attempt.environment_id and made.revision_id = attempt.proposal->'input'->>'revisionId') desc,
+    coalesce(attempt.started_at, attempt.created_at) desc, attempt.seq desc limit 1))))
     and ($8::text::jsonb->'destroyResources'='null'::jsonb or coalesce((select jsonb_agg(jsonb_build_object(
       'workspace_id',r.workspace_id,'project_id',r.project_id,'environment_id',r.environment_id,'address',r.address,'kind',r.kind,'provider',r.provider,
       'region',r.region,'native_type',r.native_type,'ownership',r.ownership,'spec',r.spec,'spec_digest',r.spec_digest,'origin',r.origin,

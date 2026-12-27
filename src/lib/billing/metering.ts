@@ -64,15 +64,19 @@ export async function collectUsageSamples(sql: Sql, workspaceId: string, period:
   const samples: UsageSample[] = [];
   const truncated: string[] = [];
 
-  const resources = await sql.query<{ id: string; status: string; created_at: string; updated_at: string; kind: string; provider: string }>(
-    `select id, status, created_at, updated_at, kind, provider from platform.resources
+  const resources = await sql.query<{ id: string; status: string; created_at: string; updated_at: string; kind: string; provider: string; since: string; earlier_life: boolean }>(
+    // A resource that was torn down and deployed again starts over. The hours recorded for its earlier life keep their own row.
+    `select id, status, created_at, updated_at, kind, provider, extract(epoch from created_at)::text as since,
+        exists (select 1 from platform.billing_usage_events u where u.workspace_id = $1 and u.meter = 'managed_resource_hours' and u.source_id = r.id
+          and u.detail->>'since' <> extract(epoch from r.created_at)::text) as earlier_life
+       from platform.resources r
       where workspace_id = $1 and ownership = 'managed' and status in ('provisioning','active','updating','deleting','deleted')
         and created_at < $3::timestamptz and (status <> 'deleted' or updated_at > $2::timestamptz)
       order by id limit $4::int`, [workspaceId, startIso, endIso, COLLECTION_ROW_LIMIT + 1]);
   if (resources.length > COLLECTION_ROW_LIMIT) truncated.push("managed_resource_hours");
   for (const r of resources.slice(0, COLLECTION_ROW_LIMIT)) {
     const hours = resourceHours(r, period, now);
-    if (hours > 0) samples.push({ meter: "managed_resource_hours", sourceId: r.id, quantity: hours, detail: { kind: r.kind, provider: r.provider, status: r.status } });
+    if (hours > 0) samples.push({ meter: "managed_resource_hours", sourceId: r.earlier_life ? `${r.id}@${r.since}` : r.id, quantity: hours, detail: { kind: r.kind, provider: r.provider, status: r.status, since: r.since } });
   }
 
   const builds = await sql.query<{ operation_id: string; service_address: string; accepted_at: string; finished: string | null; terminal_status: string | null }>(

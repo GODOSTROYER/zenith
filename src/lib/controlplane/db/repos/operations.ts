@@ -135,9 +135,11 @@ export const attemptedRevisionSql = (workspace: string, environment: string): st
       and made.environment_id = attempt.environment_id and made.revision_id = attempt.proposal->'input'->>'revisionId') desc,
     coalesce(attempt.started_at, attempt.created_at) desc, attempt.seq desc limit 1)`;
 
+const ATTEMPTED_REVISION = attemptedRevisionSql("$1", "$2");
+
 /** Null when no deployment ever ran there. Read from the ledger alone; the revision is the caller's to load and to check. */
 export async function latestAttemptedRevision(sql: Sql, workspaceId: string, environmentId: string): Promise<string | null> {
-  const rows = await sql.query<{ revision_id: string | null }>(`select ${attemptedRevisionSql("$1", "$2")} as revision_id`,
+  const rows = await sql.query<{ revision_id: string | null }>(`select ${ATTEMPTED_REVISION} as revision_id`,
     [requireText("workspaceId", workspaceId), requireText("environmentId", environmentId)]);
   return rows[0]?.revision_id ?? null;
 }
@@ -153,6 +155,7 @@ export interface EnvironmentTeardown {
   /** One whose result nobody could confirm, with no change confirmed since. One that provably was never sent changed nothing and is not among them. */
   unconfirmed: string | null;
 }
+const TEARDOWN_JUDGED_BY_RESTORE = judgedByRestoreSql("t");
 export async function environmentTeardown(sql: Sql, workspaceId: string, environmentId: string): Promise<EnvironmentTeardown> {
   const rows = await sql.query<{ active: string | null; last_began: string | null; unconfirmed: string | null }>(
     `with teardown as (select * from platform.operations where workspace_id = $1 and environment_id = $2 and capability = 'infrastructure.destroy')
@@ -160,7 +163,7 @@ export async function environmentTeardown(sql: Sql, workspaceId: string, environ
                 and (t.status in ('approved','queued') or (t.status = 'awaiting_approval' and t.started_at is not null))) order by t.seq limit 1) as active,
             (select t.id from teardown t where t.started_at is not null order by t.started_at desc, t.seq desc limit 1) as last_began,
             (select t.id from teardown t where t.status = 'uncertain'
-              and (${judgedByRestoreSql("t")} or not exists (select 1 from platform.workflow_start_intents s where s.workspace_id = t.workspace_id and s.operation_id = t.id and s.phase = 'prepared'))
+              and (${TEARDOWN_JUDGED_BY_RESTORE} or not exists (select 1 from platform.workflow_start_intents s where s.workspace_id = t.workspace_id and s.operation_id = t.id and s.phase = 'prepared'))
               and not exists (select 1 from platform.operations later
                 where later.workspace_id = $1 and later.environment_id = $2 and later.status = 'succeeded' and later.started_at > t.started_at
                   and later.capability in ('infrastructure.destroy', 'infrastructure.apply', 'deployment.deploy', 'deployment.rollback')) order by t.seq desc limit 1) as unconfirmed`,

@@ -12,37 +12,33 @@ Branch `claude/beta-queue`. The contract is [GUIDED-DEPLOY-CONTRACT.md](../../GU
 - Operator route `/api/admin/ops/reviewed-deployments`: list, limits, release.
 - Ordinary deployments write their record before the proposal; `repairUnboundDeployments` finishes an interrupted one.
 
+- `runner-reaper` runs `reviewedDeploymentPass` after the relay, so an interrupted reservation continues without another click.
+- Expiry, AWS inventory, size limits, the operator pause and the GitHub import are checked at the click and again right before the start.
+- The reviewed AWS target is stored with the reservation and compared again by the dispatcher and by the worker.
+- `deploy.rollback` asks for the recorded release of that revision, in the plan and at the click.
+- A deployment that ran keeps its place in the limits until a confirmed teardown. A failed first deployment can be torn down.
+- A teardown and a reservation of the same environment exclude each other.
+- A held deployment reads "On hold", without a running dot.
+
 ## Next
 
-- Wire the evidence stream's rollback decision into `deploy.rollback` when its Request arrives.
-
-## Requests
-
-1. **`src/lib/platform/critical-jobs.ts` (no owner). Needed for recovery without another click.** In `"runner-reaper"`, after the relay:
-   ```ts
-   const { reviewedDeploymentPass } = await import("@/lib/bridge/reviewed-pass");
-   const reviewed = await reviewedDeploymentPass({ limit: 10 }).catch(() => null);
-   ```
-   and add `...(reviewed ? { reviewedClaimed: reviewed.claimed, reviewedSettled: reviewed.settled, reviewedUncertain: reviewed.uncertain, repaired: reviewed.repaired } : { reviewedFailed: 1 })` to `counts`.
-   Until then only a click on the same environment moves an interrupted reservation.
-2. Done: a held deployment reads "On hold", without a running dot, in the deploys screen and on the first-deploy screen.
-3. Done here: `src/lib/bridge/deployment-places.ts` clears `deployed_revision_id` and frees the place after a confirmed teardown.
-4. **orchestrator:** regenerate `docs/ops/ENV-INVENTORY.md` if needed; this stream adds no variable.
+- A teardown after an operation without a confirmed result: prepared on `claude/beta-teardown-unconfirmed`, with platform migration 73. It
+  changes the cleanup barrier, so it needs its own review. Until then such an environment stays closed to teardown.
 
 ## Proven
 
 See the table in the contract for what is real in each.
 
-Local results, 2026-12-25, PostgreSQL 16.15 and Temporal server 1.33.0. No cloud and no execution worker took part.
+Local results, 2026-12-27, PostgreSQL 16.16 and Temporal server 1.33.0. No cloud and no execution worker took part.
 
-- `scripts/reviewed-deployment-live.mjs`: 18 of 18 on 2026-12-27 (PostgreSQL 16.16), with this branch and the recovery branch merged. Two processes racing one review give one reservation, one operation and one
+- `scripts/reviewed-deployment-live.mjs`: 21 of 21. Two processes racing one review give one reservation, one operation and one
   workflow. Processes ended with `SIGKILL` before the claim, after it, before the operation was recorded, after the start was
   authorized, after Temporal accepted it, after it was acknowledged, and before settling: another process finished each, with
   one workflow. A lost acknowledgement was read back to the same run. An operator could not release a start while its operation
   or workflow could still act.
-- `scripts/reviewed-deployment-postgres.mjs`: 16 of 16. Races and limits on separate connections, no partial writes, privileges,
+- `scripts/reviewed-deployment-postgres.mjs`: 25 of 25. Races and limits on separate connections, no partial writes, privileges,
   workspace scope.
-- `tests/bridge/reviewed-dispatch.test.ts`: 63 of 63 on PGlite with a fake workflow gateway.
+- `tests/bridge/**`: on PGlite with a fake workflow gateway.
 
 ## Good to know
 

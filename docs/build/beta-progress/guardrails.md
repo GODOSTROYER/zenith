@@ -14,11 +14,11 @@
 9. **Canary app**: `fixtures/canary-app`, with deployment steps in its README.
 10. **Expiry on screen**: the environments list, the environment page, the environment menu and project settings show expiry and the next step. The list and the environment page also show an open teardown review.
 
-Still to wire: expiry, inventory and the size limits do not stop a deployment at admission yet. The change and its tests are ready in `guardrails-wiring.patch`, waiting for the queue stream's work to be merged.
+Expiry, inventory and the size limits stop a new deployment at admission and again before its start (merged with the queue stream).
 
 ## Requests
 
-1. **Wiring at admission** (this stream applies it after the queue stream is merged): `git apply docs/build/beta-progress/guardrails-wiring.patch`, then delete the patch. It touches `supabase/migrations/0034_reviewed_deployment_lifecycle.sql`, `src/lib/db/pg/reviewed-deployment.ts`, `src/lib/bridge/{reviewed-reserve,lifecycle}.ts`, `src/lib/actions/defs/deploy.ts` and two test files. 0035 must be applied with 0034. `scripts/reviewed-deployment-postgres.mjs` and the live review scenarios then need an expiry date and an inventory reading in their fixtures.
+1. **Wiring at admission**: done with the queue stream. 0035 must be applied with 0034.
 2. **orchestrator**: run `node scripts/ops/env-inventory.mjs --write` (new `ZENITH_SPEND_ALERT_TOPIC_ARNS` and `ZENITH_FIXTURE_PG_BIN`); `tests/ops/env-inventory.test.ts` fails on this branch until then. In `tests/ci/platform-coverage.test.ts`, queue and this branch both change the migration slice; with 0034, 0035 and 0039 it is `-21`.
 3. **installer**: pass `ZENITH_SPEND_ALERT_TOPIC_ARNS` to the web app. The host needs outbound HTTPS to `sns.<region>.amazonaws.com`.
 

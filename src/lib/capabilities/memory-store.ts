@@ -377,6 +377,9 @@ export class MemoryBrokerStore implements BrokerStore {
     }
     if (op.proposalDigest !== input.expectedDigest) throw new BrokerError("digest_mismatch", "The digest to execute does not match the reviewed proposal digest.");
     if (Date.parse(op.expiresAt) <= this.nowMs()) throw new BrokerError("operation_expired", "The operation expired before it could be executed.");
+    // Only reservations ask this, and those live on the shared store. Refused here, not ignored.
+    if (input.lastTeardown !== undefined) throw new BrokerError("platform_store_unavailable", "Teardowns can only be checked in the platform control store.");
+    if (input.guard) this.assertFence(input.guard.scope, input.guard.fenceToken);
     if (input.lease) this.assertFence(input.lease.scope, input.lease.fenceToken);
 
     if (op.approvalRequired) {

@@ -22,18 +22,23 @@
  *    dispatch token bucket and its active-operation quota. A pause (not
  *    read-only maintenance) still starts teardown and rollback.
  *
- * Admission is protection, never a dependency: when the control store cannot
- * be read, quotas fall back to the last known value or the defaults, and the
- * maintenance state to the last known value (see runtime.ts). The only
- * absolute refusals are the ones an operator asked for.
+ * For requests, admission is protection, never a dependency: when the control
+ * store cannot be read, quotas and the maintenance state fall back to the last
+ * known value or the defaults (see runtime.ts).
+ *
+ * Starting work fails closed. Every start reads the pause from the store. When
+ * it cannot be read, or not in time, only teardown and rollback may start: an
+ * unread pause is treated as a pause, whatever this process saw earlier. A
+ * read-only window that was seen earlier, or that this host sets, still
+ * refuses those too. An unreadable quota or operation count refuses any start.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Sql } from "@/lib/controlplane/types";
 import { log } from "@/lib/log";
 import { BackpressureError, isBackpressureError } from "./errors";
 import { startsWhilePaused } from "@/lib/env-lifetime/pause";
-import { assertApiWritable, assertDispatchAllowed, isControlLane, type MaintenanceState } from "./maintenance";
-import { apiSpecFor, currentMaintenance, opsRuntime, platformConfigured } from "./runtime";
+import { assertApiWritable, assertDispatchAllowed, effectiveMaintenance, isControlLane, type MaintenanceState } from "./maintenance";
+import { apiSpecFor, currentMaintenance, dispatchMaintenance, opsRuntime, platformConfigured } from "./runtime";
 import { activeOperationCount, operationCapability, type TenantQuota } from "./store";
 import { noteAdmission, noteRefusal, opsMetrics, routeClassOf, statusClassOf } from "./telemetry/catalog";
 import { tenantLabeler } from "./telemetry/metrics";
@@ -161,10 +166,10 @@ export interface DispatchAdmissionInput {
   operationId?: string;
 }
 
-/** The refusal for an unreadable quota: the client gets a fixed message, the cause only goes to the operator log. */
-function admissionUnavailable(input: DispatchAdmissionInput, cause: unknown): BackpressureError {
-  log.warn("dispatch refused: quota check unavailable", { scope: "ops", workspaceId: input.workspaceId, cause: cause instanceof Error ? cause.name : "unknown" });
-  return new BackpressureError("admission_unavailable", "dispatch", "This workspace's dispatch quota could not be checked, so the operation was not started. Retry shortly.", 5, input.workspaceId);
+/** The refusal for an unreadable pause or quota: the client gets a fixed message, the cause only goes to the operator log. */
+function admissionUnavailable(input: DispatchAdmissionInput, cause: unknown, what = "dispatch quota"): BackpressureError {
+  log.warn(`dispatch refused: ${what} check unavailable`, { scope: "ops", workspaceId: input.workspaceId, cause: cause instanceof Error ? cause.name : "unknown" });
+  return new BackpressureError("admission_unavailable", "dispatch", `The ${what} could not be checked, so the operation was not started. Retry shortly.`, 5, input.workspaceId);
 }
 
 /**
@@ -197,8 +202,18 @@ export async function assertDispatchAdmitted(input: DispatchAdmissionInput): Pro
     attributes: { "zenith.tenant.id": input.workspaceId, "zenith.operation.id": input.operationId, "zenith.operation.class": "dispatch", "zenith.dispatch.kind": input.kind },
   });
   try {
-    const maintenance = await currentMaintenance(rt);
-    if (!(await allowedDuringPause(maintenance, input, rt.store))) assertDispatchAllowed(maintenance, input.workspaceId);
+    let maintenance: MaintenanceState, unread: unknown;
+    try { maintenance = await dispatchMaintenance(rt); }
+    catch (error) {
+      // Unknown is treated as paused: only teardown and rollback may start. A read-only window already seen still refuses those.
+      const known = effectiveMaintenance(rt.maintenance.peek(), rt.limits.maintenanceOverride);
+      if (known.mode !== "read_only") unread = error;
+      maintenance = unread ? { ...known, mode: "dispatch_paused" } : known;
+    }
+    if (!(await allowedDuringPause(maintenance, input, rt.store))) {
+      if (unread) throw admissionUnavailable(input, unread, "maintenance pause");
+      assertDispatchAllowed(maintenance, input.workspaceId);
+    }
     const configured = platformConfigured();
     let quota: TenantQuota | null = null;
     try { quota = await rt.quotas.get(input.workspaceId, { failClosed: configured }); } catch (error) { throw admissionUnavailable(input, error); }

@@ -31,7 +31,8 @@ export interface ImportFindings {
 export const DEFAULT_WEB_PORT = 3000;
 
 export type ImportQuestionKind = "assumption" | "mismatch" | "unknown" | "missing";
-export interface ImportQuestion { id: string; kind: ImportQuestionKind; text: string; evidence: EvidenceRef[] }
+/** `names`: every variable the text stands for, when the text lists only the first ones. */
+export interface ImportQuestion { id: string; kind: ImportQuestionKind; text: string; evidence: EvidenceRef[]; names?: string[] }
 
 /** `apps/web/Dockerfile:12` */
 export const evidenceLabel = (e: EvidenceRef): string => `${e.path}${e.line ? `:${e.line}` : ""}`;
@@ -82,8 +83,10 @@ export function importQuestions(manifest: Pick<AnyManifest, "services" | "resour
     add("context", "assumption", `The build folder is assumed to be ${service.source.contextDir || "the repository root"}. The Dockerfile does not settle it.`, findings.context.evidence);
   const supplied = suppliedEnv(manifest, service);
   const missing = findings.envVars.filter(v => !supplied.has(v.name));
-  if (missing.length)
+  if (missing.length) {
     add("env", "missing", `${missing.length === 1 ? "1 variable the code reads has" : `${missing.length} variables the code reads have`} no value in the draft: ${missing.slice(0, 12).map(v => v.name).join(", ")}${missing.length > 12 ? ` and ${missing.length - 12} more` : ""}.`, missing.flatMap(v => v.evidence.slice(0, 1)).slice(0, 12));
+    if (missing.length > 12) out[out.length - 1].names = missing.map(v => v.name);
+  }
   const connected = new Set<string>();
   for (const b of manifest.bindings) if (b.from === service.id) { const r = manifest.resources.find(x => x.id === b.to); if (r) connected.add(r.kind); }
   for (const d of findings.datastores) if (!connected.has(d.kind))
@@ -146,7 +149,7 @@ export function sourceAccessBlock(service: ImportReviewService): string | undefi
   return `Zenith can no longer read ${service.repository}${service.access.revokedReason ? `: ${REVOKED[service.access.revokedReason]}` : ""}. Reconnect it before deploying ${service.name}.`;
 }
 
-/** Why Deploy stays off for the services this deployment changes, or undefined when nothing is outstanding. */
+/** Why Deploy stays off for the services this deployment changes, or undefined when nothing is outstanding. The server decides the same in `deploy-gate.ts`. */
 export function importReviewBlock(services: readonly ImportReviewService[]): string | undefined {
   for (const s of services) { const revoked = sourceAccessBlock(s); if (revoked) return revoked; }
   const open = services.filter(s => s.questions.length > 0 && !s.acknowledged);

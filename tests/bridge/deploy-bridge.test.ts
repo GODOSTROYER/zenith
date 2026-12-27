@@ -5,6 +5,7 @@ import type { DeployWorkflowInput } from "@/lib/workflows/types";
 import type { Deployment } from "@/lib/domain/types";
 import type { Client } from "@temporalio/client";
 import { tempDataDir } from "../_support/data-dir";
+import { awsAllowed } from "../_support/aws-target";
 tempDataDir("zenith-bridge-deploy-", { fast: true });
 const { ctx, seed, ready, manifest } = await import("./support");
 const { db, q, readEvents, readAudit } = await import("@/lib/db/store");
@@ -18,6 +19,8 @@ const { BrokerError } = await import("@/lib/capabilities/errors");
 const { TemporalUnavailableError, startDeploy: startTemporalDeploy } = await import("@/lib/workflows/client");
 const { createProductPort } = await import("@/lib/execution/product-port");
 const { makeHarness, scriptedEngine, allowDecision, requireApproval, closeSharedPgliteAfterAll } = await import("../capabilities/support");
+const { confirmImports } = await import("../_support/github-import");
+const { platformDb } = await import("@/lib/controlplane/db");
 closeSharedPgliteAfterAll();
 await import("@/lib/actions/defs");
 
@@ -30,7 +33,7 @@ const exec = async (action: string, input: unknown = {}, context: ActionContext 
 const plan = async (action = "deploy.apply", input: unknown = {}, context: ActionContext = ctx) => (await runAction(action, context, input, { mode: "plan" })).plan!;
 const latest = () => db().deployments.at(-1)!;
 const browserCtx = { ...ctx, actor: { type: "user" as const, id: "admin-b", name: "Admin B" } };
-const browser = () => setBridgeDepsForTests({ workflows: gateway, readiness, platformConnection, browserSession: async (c) => ({ method: "browser_session", subject: c.actor.id, verifiedAtMs: Date.now() }) });
+const browser = () => setBridgeDepsForTests({ workflows: gateway, readiness, platformConnection, ...awsAllowed, browserSession: async (c) => ({ method: "browser_session", subject: c.actor.id, verifiedAtMs: Date.now() }) });
 
 beforeEach(async () => {
   vi.restoreAllMocks(); vi.clearAllMocks(); gateway.startDeploy.mockResolvedValue({ started: true }); gateway.signalApproval.mockResolvedValue({ delivered: true }); gateway.cancelOperation.mockResolvedValue({ delivered: true });
@@ -40,7 +43,7 @@ beforeEach(async () => {
   broker = createBroker({ ...h.deps, scopes: productScopeResolver(), roles: productRoleResolver() });
   setPlatformBrokerForTests(broker);
   readiness.mockResolvedValue(ready); platformConnection.mockResolvedValue({ status: "verified" });
-  setBridgeDepsForTests({ workflows: gateway, readiness, platformConnection });
+  setBridgeDepsForTests({ workflows: gateway, readiness, platformConnection, ...awsAllowed });
 });
 afterEach(() => { setBridgeDepsForTests(null); setPlatformBrokerForTests(null); vi.restoreAllMocks(); });
 
@@ -84,6 +87,7 @@ describe("routing and proposals", () => {
   });
   it("source builds set build=true", async () => {
     q.project(ctx.projectId!)!.workingManifest.services[0].source = { type: "git", repo: "acme/web", ref: "main" };
+    await confirmImports(await platformDb(), q.project(ctx.projectId!)!);
     expect((await exec("deploy.apply")).ok).toBe(true); expect(gateway.startDeploy.mock.calls[0][0].build).toBe(true);
   });
   it("blueprint sources do not declare a git build pipeline", async () => {

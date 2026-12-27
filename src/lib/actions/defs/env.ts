@@ -101,7 +101,8 @@ export function inFlight(environmentId: string): Deployment | undefined {
  */
 export async function environmentBusy(ctx: { workspaceId: string }, environmentId: string): Promise<{ status: string; source: "authority" | "product" } | undefined> {
   const product = inFlight(environmentId);
-  const simulated = product && product.executor !== "workflow" ? product : undefined;
+  // A reserved deployment that has not started has no platform operation yet, or none that is active. The product record says so.
+  const simulated = product && (product.executor !== "workflow" || product.guidedReviewHeld) ? product : undefined;
   try {
     const { isMemoryStoreEnabled } = await import("@/lib/capabilities/platform");
     if (isMemoryStoreEnabled()) return product ? { status: product.status, source: "product" } : undefined;
@@ -837,9 +838,15 @@ export async function liveResourceBlock(ctx: ActionContext, env: Environment, ta
   const deployed = !!env.deployedRevisionId || q.deploymentsOf(env.id).length > 0;
   try {
     const { platformDb, repos } = await import("@/lib/controlplane/db");
-    const resources = await repos.resources.listByEnvironment(await platformDb(), ctx.workspaceId, env.id, { includeDeleted: true });
+    const sql = await platformDb();
+    const resources = await repos.resources.listByEnvironment(sql, ctx.workspaceId, env.id, { includeDeleted: true });
     const left = resources.filter((r) => r.ownership === "managed" && r.status !== "deleted").length;
     if (!left && (resources.length || !aws || !deployed)) return undefined;
+    // Deployments that never started left nothing, and there is no teardown of nothing; nor is anything left after a confirmed teardown,
+    // also when no resource was ever recorded. The ledger says so for every workflow deployment.
+    if (!left && !env.deployedRevisionId && q.deploymentsOf(env.id).every((d) => d.executor === "workflow") &&
+        (!(await repos.operations.latestAttemptedRevision(sql, ctx.workspaceId, env.id)) ||
+          await (await import("@/lib/bridge/deployment-places")).nothingRanSinceTeardown(sql, { workspaceId: ctx.workspaceId, environmentId: env.id }))) return undefined;
     return `${env.name} may still have cloud resources that cost money${left ? ` (${left} recorded)` : ""}. Tear it down first, then delete ${target}.`;
   } catch {
     if (!aws && !deployed) return undefined;

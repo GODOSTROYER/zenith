@@ -75,6 +75,20 @@ describe.each(STORE_KINDS)("beginExecution [%s]", (kind) => {
     expect(await h.store.consumeGrant({ workspaceId: h.ids.wsA, jti: claims.jti, audience: "runner:r1" })).toBe(false);
   });
 
+  it("claims only while the caller's guard is the live one, and never records the guard on the operation", async () => {
+    const h = await makeHarness({ kind });
+    const op = await approvedProd(h);
+    const old = await h.acquireLease(h.ids.envASbx);
+    await h.loseLease(old.scope);
+    await expectBrokerError(begin(h, op.id, { guard: old }), "lease_lost");
+    expect((await h.store.getOperation(h.ids.wsA, op.id))?.status).toBe("approved");
+    const guard = await h.acquireLease(h.ids.envASbx);
+    const { claims } = await begin(h, op.id, { guard });
+    expect(claims.fence).toBeUndefined();
+    const claimed = await h.store.getOperation(h.ids.wsA, op.id);
+    expect([claimed?.leaseScope ?? null, claimed?.fenceToken ?? null]).toEqual([null, null]);
+  });
+
   it("carries the lease fence, and refuses a stale one without consuming anything", async () => {
     const h = await makeHarness({ kind });
     const op = await approvedProd(h);

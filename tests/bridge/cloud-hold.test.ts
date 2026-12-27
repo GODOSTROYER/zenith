@@ -1,6 +1,7 @@
 /** The web path under the cloud-dispatch hold. Real broker and product store; the workflow gateway is a fake. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { tempDataDir } from "../_support/data-dir";
+import { awsAllowed } from "../_support/aws-target";
 tempDataDir("zenith-bridge-hold-", { fast: true });
 const { ctx, seed, ready } = await import("./support");
 const { db } = await import("@/lib/db/store");
@@ -25,7 +26,7 @@ beforeEach(async () => {
   h = await makeHarness({ engine: scriptedEngine("hold-v1", () => allowDecision()) });
   broker = createBroker({ ...h.deps, scopes: productScopeResolver(), roles: productRoleResolver() });
   setPlatformBrokerForTests(broker);
-  setBridgeDepsForTests({ workflows: gateway, readiness: async () => ready, platformConnection: async () => ({ status: "verified" as const }) });
+  setBridgeDepsForTests({ ...awsAllowed, workflows: gateway, readiness: async () => ready, platformConnection: async () => ({ status: "verified" as const }) });
 });
 afterEach(() => { setBridgeDepsForTests(null); setPlatformBrokerForTests(null); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 

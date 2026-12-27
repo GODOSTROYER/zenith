@@ -674,9 +674,10 @@ describe("mandatory unchanged APPLY authority continuation [report models]", () 
     expect(manifest.prerequisites.some(value => value.startsWith("ZENITH_TEST_PLAN_PRODUCT_AUTHORITY_REQUIRED=1;"))).toBe(true);
     const source = fs.readFileSync(path.join(root, required[0].file), "utf8");
     // Historical fixture bindings: 3fb495f33a29736991f966c2c7c521552e864fea17d99ac39b94e63ca972e9ff, a30a056f3e5a8a1d402e9828011978aa599bf0c081355108209e15d4f727f561
-    // (before the unclassified-apply cause assertion).
+    // (before the unclassified-apply cause assertion), 53d14a30c729d1f5f7e791f1bbcd620625033da8c3c538f4ca2972c3a967dc88
+    // (before the reviewed target cases and the case that plans a deleted resource again).
     // The reviewed native fixture now binds real SQL semantics and audit writes.
-    expect(createHash("sha256").update(source).digest("hex")).toBe("53d14a30c729d1f5f7e791f1bbcd620625033da8c3c538f4ca2972c3a967dc88");
+    expect(createHash("sha256").update(source).digest("hex")).toBe("1e7fa96788c2b15c1ba9b313c0f473e8ea70d5bc2133bf84fd4356c27bc078ae");
     expect(source).toContain("semantics:createPlatformSemanticsStore(h.db!)");
     expect(source).toContain("semanticsDigest:review.semantics.digest");
     const preApproval = source.indexOf("select semantics_digest from platform.approved_semantics");
@@ -868,7 +869,7 @@ describe("mandatory native custody, retention and Kubernetes target execution", 
     const declaration = script.match(/^MIGRATIONS=\(\r?\n([\s\S]*?)^\)/m)?.[1];
     expect(declaration).toBeDefined();
     expect([...(declaration ?? "").matchAll(/"([^"\n]+\.sql)"/g)].map(match => match[1])).toEqual(committed);
-    expect(committed.slice(-20)).toEqual(["0016_platform_core.sql", "0017_platform_core.sql", "0018_platform_core.sql", "0019_platform_core.sql", "0020_platform_core.sql", "0021_platform_core.sql", "0022_platform_core.sql", "0023_platform_core.sql", "0024_platform_core.sql", "0025_platform_core.sql", "0026_platform_core.sql", "0027_product_flush_atomic.sql", "0028_github_waitlist_identity.sql", "0029_platform_core.sql", "0030_member_email_rebind_to_invites.sql", "0031_revoked_sessions.sql", "0032_reviewed_deployment_outbox.sql", "0033_waitlist_open_access.sql", "0035_environment_lifetime_and_inventory.sql", "0039_waitlist_access_by_email.sql"]);
+    expect(committed.slice(-21)).toEqual(["0016_platform_core.sql", "0017_platform_core.sql", "0018_platform_core.sql", "0019_platform_core.sql", "0020_platform_core.sql", "0021_platform_core.sql", "0022_platform_core.sql", "0023_platform_core.sql", "0024_platform_core.sql", "0025_platform_core.sql", "0026_platform_core.sql", "0027_product_flush_atomic.sql", "0028_github_waitlist_identity.sql", "0029_platform_core.sql", "0030_member_email_rebind_to_invites.sql", "0031_revoked_sessions.sql", "0032_reviewed_deployment_outbox.sql", "0033_waitlist_open_access.sql", "0034_reviewed_deployment_lifecycle.sql", "0035_environment_lifetime_and_inventory.sql", "0039_waitlist_access_by_email.sql"]);
     expect(fs.readFileSync(path.join(root, "scripts/ci/apply-platform-migrations.sh"), "utf8")).toContain("scripts/platform/migrate.ts");
     expect(script).toContain('"$TSX" "$PLATFORM_VERIFIER"');
   });

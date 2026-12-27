@@ -170,7 +170,8 @@ describe("wave 7 operator claims retain their implementation wiring", () => {
     for (const value of ["await run.approvalGate()", "destroy.finalDestroyPlan(", "destroy.applyDestroyInfrastructure(", "destroy.verifyDestroyedInfrastructure("]) expect(workflow).toContain(value);
     expect(source("src/lib/workflows/definitions/index.ts")).toContain('infrastructureDestroyWorkflow } from "./destroy"');
     const destroy = source("src/lib/execution/destroy.ts");
-    for (const value of ["ec.product.environment.deployedRevisionId", "rt.d.resources.list(ec.workspaceId, ec.environmentId)", "if (!node || node.ownership !== \"managed\")", "await checkDestroyApproval(rt, operationId)", "status.approved === true && !!approvalId", 'presence === "missing" ? "deleted" : "unknown"', 'kind: "verification"', 'kind: "tofu_apply"']) expect(destroy).toContain(value);
+    for (const value of ["teardownRevision(rt, ec.workspaceId, ec.product.environment)", "rt.d.resources.list(ec.workspaceId, ec.environmentId)", "if (!node || node.ownership !== \"managed\")", "await checkDestroyApproval(rt, operationId)", "status.approved === true && !!approvalId", 'presence === "missing" ? "deleted" : "unknown"', 'kind: "verification"', 'kind: "tofu_apply"']) expect(destroy).toContain(value);
+    expect(source("src/lib/execution/teardown-revision.ts")).toContain("environment.deployedRevisionId ?? attempted");
     expect(teardown).toContain("teardown does not delete the product environment");
     expect(teardown).toContain("non-simulated observation reports `missing`");
   });

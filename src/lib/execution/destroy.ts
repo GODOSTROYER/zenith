@@ -35,6 +35,7 @@ import { SemanticsChangedError } from "./semantics/errors";
 import { driverContext, LONG_SESSION_SEC, OBSERVE_CAPABILITY, PLAN_CAPABILITY, withProviderSession } from "./session";
 import { errorText, safeText } from "./text";
 import { buildDesiredState } from "./graph";
+import { teardownRevision } from "./teardown-revision";
 import { z } from "zod";
 import { platformBroker, type Broker } from "@/lib/capabilities/platform";
 import { acceptCleanupEffect, beginCleanupEffect, priorCleanupResult, uncertainCleanupEffect, type CleanupEffectScope } from "@/lib/effects/cleanup";
@@ -244,13 +245,8 @@ async function context(rt: Runtime, operationId: string, lease: LeaseRef, planni
   if (ec.op.capability !== "infrastructure.destroy" && !readOnlyPlan) throw new StepFailedError("Teardown requires an infrastructure.destroy operation (or infrastructure.plan for read-only review).");
   assertLeaseFor(ec, lease);
   await rt.d.leases.assertFence(lease.scope, lease.fenceToken);
-  // Teardown compiles the deployed graph, never a caller's replacement revision.
-  const deployed = ec.product.environment.deployedRevisionId;
-  if (deployed) {
-    const revision = await rt.d.product.loadRevision({ workspaceId: ec.workspaceId, environmentId: ec.environmentId, revisionId: deployed });
-    if (!revision) throw new StepFailedError("The deployed revision could not be loaded; refusing teardown.");
-    ec.product = { ...ec.product, revision };
-  }
+  // Teardown compiles what stored records say ran here, never a caller's replacement revision.
+  ec.product = { ...ec.product, revision: await teardownRevision(rt, ec.workspaceId, ec.product.environment) };
   // C1 discovers owned live objects itself; teardown does not need every
   // deployment driver to compile (e.g. the derived log_group on Kubernetes).
   const desired = isDirect(ec) ? buildDesiredState(ec.product) : undefined;

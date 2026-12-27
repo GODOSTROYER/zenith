@@ -26,15 +26,15 @@ Branch `claude/beta-import`.
 
 ## Limits today
 
-- The confirmation and the "source access" check hold on the review page. Other ways to start a deployment need the queue
-  stream's change below.
+- `src/lib/sources/github/deploy-gate.ts` enforces the confirmation, repository access and the one-repository rule on the server:
+  in `deploy.plan`, in `deploy.apply`, and again when a workflow is about to start, about the saved revision. Records that can't be
+  read refuse. A waiting reservation stays on hold with the reason `import_review`, until the check passes or its hold time ends.
+  Rollback, promotion of a deployed revision, a Sandbox retry and teardown do not ask. Agent access v3 starts its own workflows
+  and does not ask yet; the private beta refuses those, because they have no reservation.
 - The periodic re-check needs the scheduler entry below. Until then it runs when someone opens Review, deploys from it or syncs.
 
 ## Requests
 
-- **queue** (`src/lib/actions/defs/{deploy,reviewed-deploy,deploy-retry}.ts`, build admission): refuse when either returns text.
-  - `singleRepositoryViolation(manifest)` from `@/lib/view/setup-repository-rule`
-  - `await importDeployBlock(db, project, serviceIds)` from `@/lib/sources/github/import-review`
 - **scheduler owner** (`src/lib/platform/critical-jobs.ts`): add
   `"github-bindings": { cadenceMs: 60_000, leaseTtlMs: 120_000, kind: "observation", durableOnly: true }` and a `MAINTENANCE_JOBS`
   entry that calls `reconcileGithubBindings(db)` from `@/lib/sources/github/reconcile`.

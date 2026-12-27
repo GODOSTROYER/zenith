@@ -88,6 +88,23 @@ describe("platform composition", () => {
       expect(()=>composeExecutionActivities({db,workerIdentity:"test",planDir:world.planDir,secretKey:"1".repeat(64),ports:{planArtifacts:world.deps.planArtifacts,tofu:world.tofu}})).toThrow("only in the test environment");
     } finally {world.dispose();}
   });
+  it("the composed worker asks for the reviewed AWS target, and applies nothing for a beta deployment that has none", async () => {
+    vi.stubEnv("ZENITH_BETA_PROFILE", "aws-private"); vi.stubEnv("ZENITH_CLOUD_DISPATCH", "on");
+    const { createWorld } = await import("../execution/fakes/world"), { OP, bucketManifest } = await import("../execution/fakes/fixtures");
+    const world = createWorld();
+    world.product.setManifest(bucketManifest());
+    world.broker.approval = { approved: true, rejected: false, approvalId: "isolated-reviewed-human-fixture" };
+    try {
+      // Everything but the reviewed target check is a fake, so the refusal can only come from the composition's own port.
+      const activities = composeExecutionActivities({ db, workerIdentity: "test", planDir: world.planDir, secretKey: "1".repeat(64), ports: world.deps });
+      await activities.markOperation({ operationId: OP, status: "running" });
+      const lease = await world.lease();
+      const plan = await activities.planInfrastructure({ operationId: OP, lease });
+      await expect(activities.applyInfrastructure({ operationId: OP, planDigest: plan.planDigest, lease })).rejects.toThrow("This deployment has no reviewed AWS target. Review the change again. Nothing was applied.");
+      expect(world.credentials.sessions.filter((s) => s.purpose === "deploy")).toHaveLength(0);
+      expect(world.tofu.applyCalls).toHaveLength(0);
+    } finally { world.dispose(); }
+  });
   it.skipIf(!PG_URL).each(["absent","present"] as const)("captures optional tool authority %s at composition before lazy resolution",async label=> {
     const initiallyPresent=label==="present";
     const {createWorld}=await import("../execution/fakes/world");

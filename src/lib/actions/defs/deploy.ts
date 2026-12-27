@@ -7,6 +7,8 @@
 import { z } from "zod";
 import { awsPrivateBetaEnabled } from "@/lib/beta/profile";
 import { privateDeployBlock } from "@/lib/bridge/guided-beta-admission";
+import { bridgeDeps } from "@/lib/bridge/deps";
+import { answerReservation, heldNotice, reservesDeployments, reviewedTarget, settleEnded } from "@/lib/bridge/reviewed-reserve";
 import { existingReviewedOutcome, reviewedRevisionId, reviewToken, staleReview } from "./reviewed-deploy";
 import { defineAction, type ActionContext, type ActionPlan } from "@/lib/actions/core";
 import { db, flushPendingAsync, isPostgres, q, revisionManifestAsync, save } from "@/lib/db/store";
@@ -30,7 +32,10 @@ import { sandboxRetryRefusal } from "./retry-sandbox-guard";
 import { isV2 } from "@/lib/resources/manifest-v2";
 import { environmentPricer } from "@/lib/cost/environment";
 import { fmtUsd } from "@/lib/format";
-import { executionRoute, addWorkflowCheck, startWorkflowDeployment, startWorkflowRollback } from "@/lib/bridge/deploy";
+import { betaCeilingBlock } from "@/lib/env-lifetime/ceilings";
+import { environmentLifetimeBlock } from "@/lib/env-lifetime/lifetime";
+import { githubDeployBlock } from "@/lib/sources/github/deploy-gate";
+import { executionRoute, type ExecutionRoute, addWorkflowCheck, startWorkflowDeployment, startWorkflowRollback } from "@/lib/bridge/deploy";
 import { approveWorkflowDeployment, cancelWorkflowDeployment, workflowApprovalPlan } from "@/lib/bridge/lifecycle";
 import { providerBlock, connectionBlock, statefulDeletionBlock, approvalSeparation } from "@/lib/bridge/guards";
 import { findSecret } from "@/lib/capabilities/secret-guard";
@@ -59,14 +64,25 @@ function manualModeBlock(env: Environment): string | undefined {
   return `${env.name} is in Manual mode, so Zenith does not deploy it. Download the OpenTofu workspace from the Deploys page and run it yourself, or switch the environment to Zenith-managed.`;
 }
 
+/** Expiry and size limits of the beta. They stop a new deploy, never a rollback or a teardown. */
+const guardrailBlock = (env: Environment, manifest: AnyManifest): string | undefined =>
+  environmentLifetimeBlock(env, q.connection(env.connectionId), Date.now(), awsPrivateBetaEnabled()) ?? betaCeilingBlock(manifest);
+
+/** What a draft built from GitHub still needs. The reservation's consumer asks again, about the saved revision, before it starts. */
+const importBlock = (env: Environment, project: Project): Promise<string | undefined> =>
+  githubDeployBlock({ workspaceId: project.workspaceId, projectId: project.id, manifest: project.workingManifest, deployedRevisionId: env.deployedRevisionId });
+
 async function deployBlock(env: Environment, project: Project, cs: Changeset): Promise<string | undefined> {
-  const betaBlock = privateDeployBlock(env);
+  // A target with durable reservations may be reviewed and reserved while dispatch is held.
+  const betaBlock = reservesDeployments(env) ? undefined : privateDeployBlock(env);
   if (betaBlock) return betaBlock;
   const reasons = [
     manualModeBlock(env),
     await providerBlock(env),
     connectionBlock(env),
+    guardrailBlock(env, project.workingManifest),
     await statefulDeletionBlock(env, cs),
+    await importBlock(env, project),
     ...blockingIssues(project.workingManifest),
   ].filter((r): r is string => Boolean(r));
   return reasons.length ? reasons.join(" ") : undefined;
@@ -118,6 +134,30 @@ function blockingIssues(m: AnyManifest): string[] {
     .map((i) => `${i.message}${i.fix ? ` ${i.fix}` : ""}`);
 }
 
+/** Name the exact AWS target on the plan of a reserved deployment, or block it when there is none. */
+async function addTarget(ctx: ActionContext, env: Environment, plan: ActionPlan): Promise<void> {
+  if (!reservesDeployments(env)) return;
+  const reviewed = await reviewedTarget(ctx, env);
+  if (reviewed.ok) plan.details.push(`Deploys to AWS account ${reviewed.target.accountId} in ${reviewed.target.region}.`);
+  else {
+    plan.blocked = [plan.blocked, reviewed.error].filter(Boolean).join(" ");
+    plan.details.push(reviewed.error);
+  }
+}
+
+/** Why the records do not allow a return to this revision, if they do not. The worker decides again before the first change. */
+async function rollbackAdmissionBlock(ctx: ActionContext, env: Environment, revision: Revision, route: ExecutionRoute): Promise<string | undefined> {
+  if (route.kind !== "workflow") return undefined;
+  const services = revision.manifest.services.filter((s) => s.ownership === "managed" && s.kind !== "static")
+    .map((s) => `${s.kind === "cron" ? "scheduled_job" : "container_service"}/${s.name}`);
+  try {
+    const admission = await bridgeDeps().rollbackAdmission({ workspaceId: ctx.workspaceId, environmentId: env.id, provider: q.connection(env.connectionId)?.provider ?? "", revisionId: revision.id, services });
+    return admission.ok ? undefined : admission.reason;
+  } catch {
+    return "The recorded releases of this environment could not be read, so a rollback cannot be checked. Try again shortly.";
+  }
+}
+
 async function deployPlan(ctx: ActionContext, env: Environment, project: Project): Promise<ActionPlan> {
   const before = reviewToken(project, env);
   const cs = await changesetForAsync(env, project);
@@ -143,7 +183,7 @@ async function deployPlan(ctx: ActionContext, env: Environment, project: Project
     risk: maxRisk(cs.items.map((i) => i.risk)),
     // Warnings are advisory only. Anything that stops the deploy is in
     // `blocked`, so a surface disables its button instead of parsing prose.
-    warnings: [...cs.warnings, ...budgetWarnings(env, cs), ...warnings],
+    warnings: [...(reservesDeployments(env) ? [heldNotice()] : []).filter((w): w is string => !!w), ...cs.warnings, ...budgetWarnings(env, cs), ...warnings],
     requiresApproval: env.policies.approvalRequired,
     blocked,
     /**
@@ -153,7 +193,10 @@ async function deployPlan(ctx: ActionContext, env: Environment, project: Project
      */
     requiredRole: "editor",
   };
-  if (!blocked && (await executionRoute(env)).kind === "workflow") await addWorkflowCheck(ctx, env, plan);
+  if (!blocked && (await executionRoute(env)).kind === "workflow") {
+    await addTarget(ctx, env, plan);
+    await addWorkflowCheck(ctx, env, plan);
+  }
   const currentProject = requireProject(ctx, project.id);
   const currentEnv = requireEnvironment(ctx, env.id);
   if (currentEnv.projectId !== currentProject.id || reviewToken(currentProject, currentEnv) !== before)
@@ -239,7 +282,7 @@ defineAction<ApplyInput>({
   async plan(ctx, input) {
     const env = requireEnvironment(ctx, input.environmentId);
     const project = requireProject(ctx, input.projectId ?? env.projectId);
-    const hold = privateDeployBlock(env) ?? (awsPrivateBetaEnabled() && !input.reviewedToken
+    const hold = (reservesDeployments(env) ? undefined : privateDeployBlock(env)) ?? (awsPrivateBetaEnabled() && !input.reviewedToken
       ? "Open Review changes and confirm the reviewed plan; an unreviewed apply is disabled in the private beta." : undefined);
     if (hold) return { summary: "Apply is unavailable.", blocked: hold, details: [], warnings: [], costDeltaUsd: 0, risk: "high", requiresApproval: false };
     if (project.id !== env.projectId || (input.reviewedToken && input.reviewedToken !== reviewToken(project, env)))
@@ -251,10 +294,16 @@ defineAction<ApplyInput>({
     const project = requireProject(ctx, input.projectId ?? env.projectId);
     const refuse = (error: string) => ({ ok: false as const, summary: "Deployment not started.", error });
     if (env.projectId !== project.id) return refuse(staleReview);
-    const betaBlock = privateDeployBlock(env);
+    const reserves = reservesDeployments(env);
+    const betaBlock = reserves ? undefined : privateDeployBlock(env);
     if (betaBlock) return refuse(betaBlock);
     if (awsPrivateBetaEnabled() && !input.reviewedToken)
       return refuse("Open Review changes and confirm the reviewed plan; an unreviewed apply is disabled in the private beta.");
+    if (reserves && input.reviewedToken !== reviewToken(project, env)) {
+      // A repeat of a review that already has its reservation: read it back. Anything else is stale; neither reserves.
+      const { holdReviewedAwsDeployment } = await import("@/lib/db/pg/reviewed-deployment");
+      return answerReservation(ctx, env, await holdReviewedAwsDeployment({ ...ctx, projectId: project.id, environmentId: env.id }, input.reviewedToken!, 0));
+    }
     const localReviewed = !!input.reviewedToken && !isPostgres() && !isServerless() && ["sandbox", "localstack"].includes(q.connection(env.connectionId)?.provider ?? "");
     const reservedId = input.reviewedToken && localReviewed ? reviewedRevisionId(ctx.workspaceId, project.id, env.id, input.reviewedToken) : undefined;
     if (reservedId) {
@@ -265,7 +314,7 @@ defineAction<ApplyInput>({
       const p = requireProject(ctx, project.id), e = requireEnvironment(ctx, env.id);
       if (e.projectId !== p.id || (input.reviewedToken && input.reviewedToken !== reviewToken(p, e))) return staleReview;
       if (e.activeDeploymentId && input.reviewedToken) return "Another deployment is active. Review its result before deploying this draft.";
-      return manualModeBlock(e) ?? privateDeployBlock(e);
+      return manualModeBlock(e) ?? guardrailBlock(e, p.workingManifest) ?? (reserves ? undefined : privateDeployBlock(e));
     };
     const invalidReview = currentBlock();
     if (invalidReview) return refuse(invalidReview);
@@ -318,10 +367,24 @@ defineAction<ApplyInput>({
 
     if (route.kind === "workflow" && findSecret(input.message))
       return { ok: false, summary: "Deployment message refused.", error: "Remove secret material from the message; use references only." };
-    // Acquire the engine before the final check: initialization can await, and a
-    // background completion may advance the serving revision while it does.
-    const engine = route.kind === "workflow" ? undefined : await getEngine();
-    const beforeWrite = currentBlock();
+    // Engine initialization can await, so it comes before the last checks.
+    const engine = reserves || route.kind === "workflow" ? undefined : await getEngine();
+    const checkedDraft = digest(working);
+    const importRefusal = await importBlock(env, project);
+    if (importRefusal) return refuse(importRefusal);
+    if (reserves) {
+      if (route.kind !== "workflow") return refuse("This environment is not ready for a managed deployment. Check its AWS connection, then review the change again.");
+      const { holdReviewedAwsDeployment } = await import("@/lib/db/pg/reviewed-deployment");
+      const reviewed = await reviewedTarget(ctx, env);
+      if (!reviewed.ok) return refuse(reviewed.error);
+      await settleEnded(ctx, env).catch(() => undefined);
+      return answerReservation(ctx, env, await holdReviewedAwsDeployment({ ...ctx, projectId: project.id, environmentId: env.id }, input.reviewedToken!,
+        { deltaUsd: changeset.totalCostDeltaUsd, projectedMonthlyUsd: changeset.projectedMonthlyUsd },
+        { changeSummary: tally(changeset), message: input.message?.trim(), reviewedTarget: reviewed.target, lastTeardown: reviewed.lastTeardown }));
+    }
+    // The checks above can await, and a background completion may advance the
+    // serving revision, or somebody may edit the draft, while they do.
+    const beforeWrite = currentBlock() ?? (digest(requireProject(ctx, project.id).workingManifest) === checkedDraft ? undefined : staleReview);
     if (beforeWrite) return refuse(beforeWrite);
     const number = q.revisionsOf(project.id).reduce((max, r) => Math.max(max, r.number), 0) + 1;
     const changeSummary = tally(changeset);
@@ -450,8 +513,10 @@ defineAction<RequestApproval>({
     if (!changeset.items.length) return refused("There are no draft changes to request approval for.");
     const destructive = await statefulDeletionBlock(target.env, changeset);
     if (destructive) return refused(destructive);
+    const unconfirmed = await importBlock(target.env, target.project);
+    if (unconfirmed) return refused(unconfirmed);
     const engine = await getEngine();
-    // The read above yields. Look up all authority/policy and content again
+    // The reads above yield. Look up all authority/policy and content again
     // inside the single-writer gate, then stage both rows without another await.
     const { project, env } = approvalTarget(ctx);
     const latest = requestBlocked(ctx, input, project, env);
@@ -518,6 +583,14 @@ async function retryApprovalBlock(ctx: ActionContext, deployment: Deployment, en
   return await statefulDeletionBlock(environment, changes);
 }
 
+/** The durable reservation of a workflow deployment, read from the store: what lets its approval pass under the beta. */
+async function reservationOf(ctx: ActionContext, d: Deployment) {
+  if (d.executor !== "workflow" || !isPostgres()) return undefined;
+  const { reservationIds, reviewedReservation } = await import("@/lib/db/pg/reviewed-deployment");
+  const row = await reviewedReservation(ctx.workspaceId, d.id);
+  return row && !row.endedAt ? reservationIds(row) : undefined;
+}
+
 defineAction<DeploymentApproval>({
   id: "deploy.approve",
   title: "Approve deployment",
@@ -530,7 +603,7 @@ defineAction<DeploymentApproval>({
     const d = requireDeployment(ctx, input.deploymentId);
     const env = q.environment(d.environmentId);
     const separation = approvalSeparation(ctx, d, env);
-    const profileBlock = env && privateDeployBlock(env);
+    const profileBlock = env && privateDeployBlock(env, await reservationOf(ctx, d));
     if (profileBlock) return { summary: "Approval cannot start a deployment.", blocked: profileBlock, details: [], warnings: [], costDeltaUsd: 0, risk: "high", requiresApproval: true };
     const retryBlock = await retryApprovalBlock(ctx, d, env);
     if (d.executor === "workflow") {
@@ -568,7 +641,7 @@ defineAction<DeploymentApproval>({
     // The same rule the plan renders as `blocked`, enforced again here: execute
     // can be called without a plan, and this is the wall.
     const currentEnv = q.environment(deployment.environmentId);
-    const profileBlock = currentEnv && privateDeployBlock(currentEnv);
+    const profileBlock = currentEnv && privateDeployBlock(currentEnv, await reservationOf(ctx, deployment));
     if (profileBlock) return { ok: false, summary: "Approval cannot start a deployment.", error: profileBlock };
     const separation = approvalSeparation(ctx, deployment, currentEnv);
     if (separation.blocked && deployment.status === "awaiting_approval")
@@ -612,7 +685,7 @@ defineAction<DeploymentRef>({
     const finished = ["succeeded", "failed", "cancelled", "rolled_back"].includes(d.status);
     return {
       summary: "Cancel this deployment.",
-      details: [
+      details: d.guidedReviewHeld ? ["This deployment is reserved and nothing has started. Cancelling frees the environment."] : [
         ...(d.executor === "workflow" ? [`Cancellation routes through platform operation ${d.operationId}; running workflows stop by signal, and the worker records the outcome.`] : []),
         `${done} of ${d.steps.length} step(s) already finished; remaining steps are skipped.`,
         done > 0
@@ -732,8 +805,10 @@ defineAction<RollbackInput>({
       };
     const target = resolved.revision;
     const cs = diffManifests(current?.manifest ?? emptyManifest(), target.manifest, environmentPricer(env));
+    const route = await executionRoute(env);
     const blocked =
-      [privateDeployBlock(env) ?? (await providerBlock(env)) ?? connectionBlock(env), await statefulDeletionBlock(env, cs, "rollback")]
+      [(reservesDeployments(env) ? undefined : privateDeployBlock(env)) ?? (await providerBlock(env, route)) ?? connectionBlock(env),
+        await rollbackAdmissionBlock(ctx, env, target, route), await statefulDeletionBlock(env, cs, "rollback")]
         .filter((r): r is string => Boolean(r))
         .join(" ") || undefined;
     const plan: ActionPlan = {
@@ -747,18 +822,24 @@ defineAction<RollbackInput>({
         "Rollback runs as a normal deployment, with its own steps and logs.",
         env.policies.approvalRequired
           ? `${env.name} requires approval, and a rollback is a deployment: it will wait at "awaiting approval" until an admin approves it.`
-          : `${env.name} applies without an approval step, so this starts immediately.`,
+          : reservesDeployments(env) && heldNotice()
+            ? `${env.name} applies without an approval step.`
+            : `${env.name} applies without an approval step, so this starts immediately.`,
       ],
       costDeltaUsd: cs.totalCostDeltaUsd,
       risk: "high",
       warnings: [
+        ...(reservesDeployments(env) ? [heldNotice()] : []).filter((w): w is string => !!w),
         ...cs.warnings,
         "Rollback restores the system definition, not data written since the last deploy.",
       ],
       requiresApproval: env.policies.approvalRequired,
       blocked,
     };
-    if (!blocked && (await executionRoute(env)).kind === "workflow") await addWorkflowCheck(ctx, env, plan, "deployment.rollback");
+    if (!blocked && route.kind === "workflow") {
+      await addTarget(ctx, env, plan);
+      await addWorkflowCheck(ctx, env, plan, "deployment.rollback");
+    }
     return plan;
   },
   async execute(ctx, input) {
@@ -780,7 +861,8 @@ defineAction<RollbackInput>({
     // an environment that cannot be deployed to should say so before it starts
     // discussing what it might roll back to.
     if (input.toRevisionId && "refusal" in resolved) return refuse(resolved.refusal);
-    const profileBlock = privateDeployBlock(env);
+    const reserves = reservesDeployments(env);
+    const profileBlock = reserves ? undefined : privateDeployBlock(env);
     if (profileBlock) return refuse(profileBlock);
     const route = await executionRoute(env);
     const blocked = (await providerBlock(env, route)) ?? connectionBlock(env);
@@ -805,6 +887,18 @@ defineAction<RollbackInput>({
         error: statefulRefusal,
       };
 
+    const inadmissible = await rollbackAdmissionBlock(ctx, env, resolved.revision, route);
+    if (inadmissible) return refuse(inadmissible);
+    if (reserves) {
+      if (route.kind !== "workflow") return refuse("This environment is not ready for a managed rollback. Check its AWS connection first.");
+      const reviewed = await reviewedTarget(ctx, env);
+      if (!reviewed.ok) return refuse(reviewed.error);
+      const { holdReviewedRollback } = await import("@/lib/db/pg/reviewed-deployment");
+      const cs = diffManifests(current?.manifest ?? emptyManifest(), resolved.revision.manifest, environmentPricer(env));
+      await settleEnded(ctx, env).catch(() => undefined);
+      return answerReservation(ctx, env, await holdReviewedRollback({ ...ctx, projectId: env.projectId, environmentId: env.id }, resolved.revision.id,
+        { deltaUsd: cs.totalCostDeltaUsd, projectedMonthlyUsd: cs.projectedMonthlyUsd }, { reviewedTarget: reviewed.target, lastTeardown: reviewed.lastTeardown }));
+    }
     if (route.kind === "workflow") return startWorkflowRollback({ ctx, env, revision: resolved.revision, changeset: diffManifests(current?.manifest ?? emptyManifest(), resolved.revision.manifest, environmentPricer(env)) });
     const engine = await getEngine();
     // The resolved id, never the caller's string: `engine.rollback` deploys

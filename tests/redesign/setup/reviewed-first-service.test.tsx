@@ -118,6 +118,17 @@ describe("what an imported service builds", () => {
     await act(async () => confirm().click());
     expect(state.run).toHaveBeenCalledTimes(1);
   });
+  it("asks for the plan again after the confirmation, because the server refuses the one from before it", async () => {
+    let saved = false;
+    const accepted = service({ acknowledged: { actorId: "me", at: new Date().toISOString() } });
+    answers = { get: () => ok([saved ? accepted : service()]), post: () => { saved = true; return ok([accepted]); } };
+    const allowed = await state.plan();
+    state.plan.mockImplementation(async () => saved ? allowed : { ...allowed, reviewedDeployment: undefined, blocked: "Review what Zenith is unsure about in Portfolio and confirm it." });
+    await draw();
+    expect(confirm().disabled).toBe(true);
+    await act(async () => labelled("I've read").click());
+    expect(confirm().disabled).toBe(false);
+  });
   it("stops when access is withdrawn while the page is open, and says what revoking leaves behind", async () => {
     const accepted = service({ acknowledged: { actorId: "me", at: new Date().toISOString() } });
     let reads = 0;

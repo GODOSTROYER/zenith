@@ -211,6 +211,10 @@ export interface ClaimRequest {
   holder: string;
   leaseMs?: number;
   lease?: { scope: string; fenceToken: number };
+  /** a lease deciding who may claim; checked in the claim's own transaction, never recorded on the operation */
+  guard?: { scope: string; fenceToken: number };
+  /** the latest teardown of this environment the caller knows of (null: none); another one, begun or approved, is a `conflict` */
+  lastTeardown?: string | null;
   /** only approvals granted under exactly this bundle count (the broker omits it: it validates approvals against the CURRENT requirement itself) */
   expectedPolicyVersion?: string;
 }

@@ -7,6 +7,7 @@ import { tempDataDir } from "../_support/data-dir";
 tempDataDir("zenith-pause-drill-", { fast: true });
 const { ctx, seed, ready } = await import("../bridge/support");
 const { makePlan, change } = await import("../execution/fakes/fixtures");
+const { awsAllowed } = await import("../_support/aws-target");
 const { makeHarness, scriptedEngine, allowDecision, sessionFor, closeSharedPgliteAfterAll } = await import("../capabilities/support");
 const { db: product } = await import("@/lib/db/store");
 const { runAction } = await import("@/lib/actions/core");
@@ -44,7 +45,7 @@ beforeEach(async () => {
   await sql.query("delete from platform.ops_maintenance");
   broker = createBroker({ ...h.deps, scopes: productScopeResolver(), roles: productRoleResolver() });
   setPlatformBrokerForTests(broker);
-  setBridgeDepsForTests({ broker: async () => broker, workflows: gateway, readiness: async () => ready, platformConnection: async () => ({ status: "verified" as const }), teardownSession: async (c) => sessionFor(c.actor.id) });
+  setBridgeDepsForTests({ broker: async () => broker, workflows: gateway, readiness: async () => ready, platformConnection: async () => ({ status: "verified" as const }), ...awsAllowed, teardownSession: async (c) => sessionFor(c.actor.id) });
   vi.spyOn(cleanupWriterBarriers, "preview").mockResolvedValue({ unknownHistory: 0, grants: 0, handoffs: 0, reservations: 0 });
   runtime = buildRuntime(opsLimitsFromEnv({}), async () => sql);
   setOpsRuntimeForTests(runtime);

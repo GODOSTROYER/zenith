@@ -5,10 +5,10 @@
  */
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ApplicationFailure } from "@temporalio/activity";
 import { LeaseLostError, StepFailedError, TofuPlanChangedError } from "@/lib/execution/errors";
-import { CANARY_GRANT, CANARY_SECRET, CANARY_SESSION_KEY, ENV, OP, bucketManifest, change, makePlan } from "./fakes/fixtures";
+import { CANARY_GRANT, CANARY_SECRET, CANARY_SESSION_KEY, DEPLOYMENT, ENV, OP, PLATFORM_CONNECTION, PROJECT, WS, bucketManifest, change, makePlan } from "./fakes/fixtures";
 import { PLAN_FILE_CANARY } from "./fakes/tofu";
 import { createWorld, type World, type WorldOptions } from "./fakes/world";
 
@@ -91,12 +91,52 @@ describe("applyInfrastructure", () => {
     expect(w.ops.ops.get(OP)?.status).toBe("running");
   });
 
+  describe("the reviewed AWS target", () => {
+    const deploys = (w: World) => w.credentials.sessions.filter((s) => s.purpose === "deploy").length;
+    const refusal = { ok: false as const, message: "The AWS account changed after review." };
+    const seeded = (capability: string) => ({ capability }) as WorldOptions["op"];
+
+    it.each(["deployment.deploy", "deployment.rollback"])("%s: is asked once, for exactly this operation and target, before the first deploy session", async (capability) => {
+      let before = -1;
+      const w: World = world({ op: seeded(capability), reviewedTarget: vi.fn(async () => { before = deploys(w); return { ok: true as const }; }) });
+      const { lease, plan } = await planned(w);
+      await w.activities.applyInfrastructure({ operationId: OP, planDigest: plan.planDigest, lease });
+      expect(w.deps.reviewedTarget).toHaveBeenCalledExactlyOnceWith({ workspaceId: WS, projectId: PROJECT, environmentId: ENV, operationId: OP, deploymentId: DEPLOYMENT, connectionId: PLATFORM_CONNECTION, region: "us-east-1" });
+      expect(before).toBe(0);
+      expect(w.tofu.applyCalls).toHaveLength(1);
+    });
+
+    it.each([
+      ["another target", async () => refusal, /^The AWS account changed after review\. Nothing was applied\.$/],
+      ["a check that cannot be read", async () => { throw new Error("away"); }, /did not start; nothing was changed/],
+    ] as const)("%s: no deploy session is opened and nothing is applied", async (_what, reviewedTarget, message) => {
+      const w = world({ reviewedTarget });
+      const { lease, plan } = await planned(w);
+      const err = await w.activities.applyInfrastructure({ operationId: OP, planDigest: plan.planDigest, lease }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(StepFailedError);
+      expect((err as Error).message).toMatch(message);
+      expect(deploys(w)).toBe(0);
+      expect(w.tofu.applyCalls).toHaveLength(0);
+      expect(w.evidence.ofKind("tofu_apply")).toHaveLength(0);
+      expect(w.ops.uncertain).toHaveLength(0); // it is known that nothing ran
+    });
+  });
+
   it("marks deleted nodes deleted when the plan deleted them", async () => {
     const w = world();
     w.tofu.planFactory = () => makePlan({ changes: [change({ address: "aws_s3_bucket.assets", nodeAddress: "object_store/assets", type: "aws_s3_bucket", action: "delete", destroysData: true })] });
     const { lease, plan } = await planned(w);
     await w.activities.applyInfrastructure({ operationId: OP, planDigest: plan.planDigest, lease });
     expect(w.resources.byAddress("object_store/assets")?.status).toBe("deleted");
+  });
+
+  it("marks a resource that was deleted before active once it is applied again", async () => {
+    const w = world();
+    await w.activities.validateDesiredState({ operationId: OP });
+    w.resources.byAddress("object_store/assets")!.status = "deleted";
+    const { lease, plan } = await planned(w);
+    await w.activities.applyInfrastructure({ operationId: OP, planDigest: plan.planDigest, lease });
+    expect(w.resources.byAddress("object_store/assets")?.status).toBe("active");
   });
 
   it("heartbeats, renews the environment lease and extends the operation's execution lease while tofu runs", async () => {
@@ -306,7 +346,6 @@ describe("applyInfrastructure", () => {
 /** Real PostgreSQL authority and pinned OpenTofu; hosted association, scope, credentials and drivers are explicit fixtures. */
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { vi } from "vitest";
 import { createExecutionActivities } from "@/lib/execution/activities";
 import { createPlatformPorts, executionHolder } from "@/lib/execution/platform";
 import { createExecutionBroker } from "@/lib/platform/broker";

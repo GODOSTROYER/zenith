@@ -84,6 +84,8 @@ export type { WorkflowOperationStatus };
 export interface OperationsPort {
   /** System-level lookup by id (see the tenancy note in the module comment). */
   get(operationId: string): Promise<OperationRecord | null>;
+  /** The revision of the latest deployment that ran in this environment, whatever its outcome; null when none ever did. */
+  latestAttemptedRevision(workspaceId: string, environmentId: string): Promise<string | null>;
   transition(input: { workspaceId: string; operationId: string; to: WorkflowOperationStatus; error?: string }): Promise<OperationRecord | null>;
   /**
    * Record that the outcome of a running operation cannot be proven (a lease
@@ -661,6 +663,11 @@ export interface ExecutionDeps {
   provenance?: BuildProvenanceAuthority;
   /** Build isolation admission policy; default refuses unrestricted egress. */
   buildIsolation?: import("./build-isolation").BuildIsolationPolicy;
+  /**
+   * Is this deployment's AWS target still the reviewed one? Asked once, right before the first session that may change the
+   * account. The platform composition always supplies it; isolated contract compositions may omit it.
+   */
+  reviewedTarget?: (input: { workspaceId: string; projectId: string; environmentId: string; operationId: string; deploymentId?: string; connectionId: string; region: string }) => Promise<{ ok: true } | { ok: false; message: string }>;
   workloads?: WorkloadsPort;
   migrations?: MigrationsPort;
   /**

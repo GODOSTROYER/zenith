@@ -2,7 +2,7 @@
  * The first-deploy screen (04c deploying, 04d completed, 04e stopped) as one model.
  *
  * One route renders all three from `Deployment.status`, plus the states the
- * design does not draw: waiting for approval, rolling back, and "not found"
+ * design does not draw: on hold, waiting for approval, rolling back, and "not found"
  * (an unknown id, or a deployment of another project).
  *
  * Reads only real fields:
@@ -13,6 +13,7 @@
  *     changeset prices are estimates, not deployment or reachability evidence.
  * Pure — no React, no store.
  */
+import { isHeldDeployment } from "@/lib/domain/deployment-status";
 import { roleShortfall, type WorkspaceRole } from "@/lib/domain/roles";
 import type { Changeset, Deployment, DeploymentStatus, Environment, Resource, Service } from "@/lib/domain/types";
 import { serviceMonthlyUsd, money } from "./cost";
@@ -66,7 +67,7 @@ export interface SetupDeployInput {
   deployment:
     | Pick<
         Deployment,
-        "id" | "projectId" | "environmentId" | "revisionId" | "status" | "steps" | "error" | "previousRevisionId" | "outputs" | "executor"
+        "id" | "projectId" | "environmentId" | "revisionId" | "status" | "steps" | "error" | "previousRevisionId" | "outputs" | "executor" | "guidedReviewHeld"
       >
     | null
     | undefined;
@@ -192,6 +193,13 @@ export function setupDeployView(input: SetupDeployInput): SetupDeployView {
 
   switch (state) {
     case "deploying": {
+      if (isHeldDeployment(deployment))
+        return {
+          ...base,
+          title: "Deployment on hold",
+          subtitle: `Your change is reserved for ${where}. Nothing has started yet. It starts by itself when it can, and you can cancel it in the deployment details.`,
+          status: { word: "On hold", tone: "idle", moving: false },
+        };
       const active = phases.find((p) => p.state === "active");
       const subtitle =
         deployment.status === "verifying" || active?.key === "verify"

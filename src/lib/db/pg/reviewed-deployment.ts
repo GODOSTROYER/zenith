@@ -21,6 +21,8 @@ export const ADVANCE_REVIEWED_DEPLOYMENT_RPC = "zenith_advance_reviewed_deployme
 export const CONTROL_REVIEWED_DEPLOYMENT_RPC = "zenith_control_reviewed_deployment";
 export const READ_REVIEWED_DEPLOYMENTS_RPC = "zenith_read_reviewed_deployments";
 export const SET_REVIEWED_DEPLOYMENT_LIMITS_RPC = "zenith_set_reviewed_deployment_limits";
+export const READ_DEPLOYMENT_PLACES_RPC = "zenith_read_deployment_places";
+export const FREE_DEPLOYMENT_PLACE_RPC = "zenith_free_deployment_place";
 const Id = z.string().min(1).max(160);
 const ReviewToken = z.string().regex(/^[a-f0-9]{64}$/);
 const Version = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -170,7 +172,7 @@ const View = z.object({
   requiresApproval: z.boolean(), approvedBy: Id.nullable(), requiresBuild: z.boolean(),
   costDeltaUsd: z.number(), projectedMonthlyUsd: z.number().nullable(), startAuthorized: z.boolean(),
   waitReason: z.string().nullable(), reviewedTarget: z.record(z.string(), z.unknown()).nullable(), outcome: z.enum(["succeeded", "failed", "cancelled"]).nullable(), reason: z.string().nullable(), endedBy: z.string().nullable(),
-  operationClosed: z.boolean(), deploymentStatus: z.string().nullable(), createdAt: z.string(), endedAt: z.string().nullable(),
+  operationClosed: z.boolean(), resourcesCleared: z.enum(["not_started", "teardown"]).nullable(), deploymentStatus: z.string().nullable(), createdAt: z.string(), endedAt: z.string().nullable(),
 });
 export type ReviewedReservation = z.infer<typeof View>;
 const Claimed = View.extend({ expired: z.boolean() });
@@ -189,7 +191,8 @@ export type AdvanceStep =
   | { step: "dispatched"; startedAt?: string; retrySeconds?: number }
   | { step: "uncertain"; reason: string; message?: string; retrySeconds?: number }
   | { step: "wait"; reason?: string; retrySeconds?: number; notStarted?: boolean }
-  | { step: "settle"; result: "succeeded" | "failed" | "cancelled"; reason: string; message?: string }
+  /** `notStarted`: the workflow service was never asked to start it, so it left nothing behind and gives its place back. */
+  | { step: "settle"; result: "succeeded" | "failed" | "cancelled"; reason: string; message?: string; notStarted?: boolean }
   | { step: "release"; reason: string; message?: string; notStarted?: boolean; result?: "cancelled" };
 const Advanced = z.object({
   outcome: z.enum(["lost", "refused", "bound", "authorized", "dispatched", "uncertain", "waiting", "settled", "released", "cancelled"]),
@@ -240,6 +243,19 @@ export async function setReviewedDeploymentLimits(
   return z.discriminatedUnion("outcome", [
     z.object({ outcome: z.literal("updated"), limits: Limits }), z.object({ outcome: z.literal("conflict") }),
   ]).parse(await call(SET_REVIEWED_DEPLOYMENT_LIMITS_RPC, change));
+}
+
+const Place = z.object({ workspaceId: Id, environmentId: Id, environmentVersion: Version });
+/** An environment that counts in the limits, as it was when it was read. */
+export type DeploymentPlace = z.infer<typeof Place>;
+/** One page of the environments that count in the limits and have nothing in progress, by id. */
+export async function readDeploymentPlaces(page: { after?: string; limit?: number } = {}): Promise<DeploymentPlace[]> {
+  if (!isPostgres()) return [];
+  return z.array(Place).parse((await call(READ_DEPLOYMENT_PLACES_RPC, page)) ?? []);
+}
+/** Give a place back after a confirmed teardown. `changed`: something happened there since the read, so nothing was freed. */
+export async function freeDeploymentPlace(place: DeploymentPlace): Promise<"freed" | "changed"> {
+  return z.object({ outcome: z.enum(["freed", "changed"]) }).parse(await call(FREE_DEPLOYMENT_PLACE_RPC, place)).outcome;
 }
 
 const idsOf = (row: ReviewedReservation): DeploymentReservation =>

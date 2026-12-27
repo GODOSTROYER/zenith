@@ -24,6 +24,10 @@
 --   the limits row, so two reservations cannot both take the last slot.
 -- * Every terminal row says why, and frees the environment in the same
 --   transaction.
+-- * An environment keeps its place in the limits from its first reservation
+--   until its resources are proven gone. A deployment that never started gives
+--   its place back at once; one that ran keeps it, whatever its outcome, until
+--   a confirmed teardown (`zenith_free_deployment_place`).
 --
 -- The functions are the whole interface: the tables are readable by nobody else,
 -- and only `service_role` may execute them. Re-runnable.
@@ -51,6 +55,8 @@ alter table public.reviewed_deployment_outbox
   add column if not exists ended_by text,
   add column if not exists ended_at timestamptz,
   add column if not exists operation_closed_at timestamptz,
+  -- why an ended reservation no longer takes a place in the limits; null while its resources may exist
+  add column if not exists resources_cleared text,
   -- what the review showed, as the locked rows had it; and the exact cloud target
   add column if not exists reviewed jsonb,
   add column if not exists reviewed_target jsonb,
@@ -74,6 +80,7 @@ alter table public.reviewed_deployment_outbox
     and (state <> 'held' or start_authorized_at is null)
     and (state <> 'claimed' or (lease_holder is not null and lease_until is not null))
     and (approved_by is null) = (approved_at is null)
+    and (resources_cleared is null or (resources_cleared in ('not_started', 'teardown') and ended_at is not null))
   );
 
 -- One unfinished reservation per environment, whatever stage it is in.
@@ -116,6 +123,22 @@ revoke all on table public.reviewed_deployment_limits from public, anon, authent
 
 /* -------------------------------- internals ------------------------------- */
 
+-- Every environment that takes a place in the limits: it runs on a real cloud, it
+-- has an unfinished reservation, or a deployment ran there and nothing has proven
+-- since that its resources are gone.
+create or replace function public.zenith_reviewed_deployment_places()
+returns table (environment_id text, workspace_id text)
+language sql
+stable
+set search_path = pg_catalog, pg_temp
+as $$
+  select v.id, v.workspace_id
+    from public.environments v join public.connections c on c.id = v.connection_id
+    where v.deployed_revision_id is not null and c.provider not in ('sandbox', 'localstack')
+  union
+  select o.environment_id, o.workspace_id from public.reviewed_deployment_outbox o where o.resources_cleared is null;
+$$;
+
 -- The first quota a new reservation would exceed, or null. The caller holds the
 -- lock on the limits row. A stuck or uncertain reservation still counts.
 create or replace function public.zenith_reviewed_deployment_quota(
@@ -130,8 +153,8 @@ declare
   env_all integer; env_ws integer; workspaces integer;
   verdict text; maximum integer;
 begin
-  -- Returning to an earlier revision takes no new slot: the environment already
-  -- runs. It is never refused for want of quota.
+  -- Returning to an earlier revision takes no new place: the environment already
+  -- runs. It is never refused for want of quota, so it may be a second build.
   if reservation_kind = 'rollback' then return null; end if;
 
   select count(*), count(*) filter (where o.workspace_id = w),
@@ -140,18 +163,10 @@ begin
     from public.reviewed_deployment_outbox o
     where o.state in ('held', 'claimed', 'dispatched', 'uncertain');
 
-  -- Environments that run, or are reserved to run, on a real cloud, other than this one.
-  with occupied as (
-    select v.id, v.workspace_id
-      from public.environments v join public.connections c on c.id = v.connection_id
-      where v.deployed_revision_id is not null and c.provider not in ('sandbox', 'localstack')
-    union
-    select o.environment_id, o.workspace_id from public.reviewed_deployment_outbox o
-      where o.state in ('held', 'claimed', 'dispatched', 'uncertain')
-  )
-  select count(*) filter (where id <> e), count(*) filter (where id <> e and workspace_id = w),
-         count(distinct workspace_id) filter (where workspace_id <> w)
-    into env_all, env_ws, workspaces from occupied;
+  -- This environment's own place is not a new one.
+  select count(*) filter (where o.environment_id <> e), count(*) filter (where o.environment_id <> e and o.workspace_id = w),
+         count(distinct o.workspace_id) filter (where o.workspace_id <> w)
+    into env_all, env_ws, workspaces from public.zenith_reviewed_deployment_places() o;
 
   if workspaces >= l.max_workspaces then verdict := 'workspaces'; maximum := l.max_workspaces;
   elsif env_ws >= l.max_running_environments_per_workspace then verdict := 'workspace_environments'; maximum := l.max_running_environments_per_workspace;
@@ -199,7 +214,7 @@ as $$
     'costDeltaUsd', o.cost_delta_usd, 'projectedMonthlyUsd', o.projected_monthly_usd,
     'startAuthorized', o.start_authorized_at is not null, 'waitReason', o.wait_reason,
     'reviewedTarget', o.reviewed_target,
-    'outcome', o.outcome, 'reason', o.reason, 'endedBy', o.ended_by, 'operationClosed', o.operation_closed_at is not null,
+    'outcome', o.outcome, 'reason', o.reason, 'endedBy', o.ended_by, 'operationClosed', o.operation_closed_at is not null, 'resourcesCleared', o.resources_cleared,
     'deploymentStatus', (select d.status from public.deployments d where d.id = o.deployment_id),
     'createdAt', o.created_at, 'endedAt', o.ended_at);
 $$;
@@ -254,6 +269,8 @@ begin
   update public.reviewed_deployment_outbox
     set state = final_state, outcome = final_outcome, reason = left(final_reason, 200), ended_by = left(who, 160), ended_at = moment,
         lease_holder = null, lease_until = null, wait_reason = null, updated_at = moment, fence = fence + 1,
+        -- a cancellation, or an end before any authorized start, leaves nothing behind
+        resources_cleared = case when final_state = 'cancelled' or start_authorized_at is null then 'not_started' end,
         operation_closed_at = case when final_state = 'settled' or attempts = 0 then moment else operation_closed_at end
     where deployment_id = o.deployment_id;
 
@@ -676,6 +693,10 @@ begin
       return jsonb_build_object('outcome', 'refused', 'reason', 'not_authorized');
     end if;
     perform public.zenith_finish_reviewed_deployment(o, 'settled', p_request->>'result', why, 'platform-operation', message);
+    -- The caller proved that this authorized start never reached the workflow service.
+    if not_started and p_request->>'result' <> 'succeeded' then
+      update public.reviewed_deployment_outbox set resources_cleared = 'not_started' where deployment_id = o.deployment_id;
+    end if;
     return jsonb_build_object('outcome', 'settled');
 
   elsif step = 'release' then
@@ -688,6 +709,7 @@ begin
       return jsonb_build_object('outcome', 'cancelled');
     end if;
     perform public.zenith_finish_reviewed_deployment(o, 'released', null, why, 'dispatcher', message);
+    update public.reviewed_deployment_outbox set resources_cleared = 'not_started' where deployment_id = o.deployment_id;
     return jsonb_build_object('outcome', 'released');
   end if;
   raise exception 'reviewed deployment advance: unknown step' using errcode = '22023';
@@ -808,6 +830,58 @@ as $$
         limit least(greatest(coalesce((p_request->>'limit')::integer, 20), 1), 200)) picked), '[]'::jsonb));
 $$;
 
+/* --------------------------------- places --------------------------------- */
+
+-- Environments that take a place and have nothing in progress, by id: the ones a
+-- teardown may have emptied. `environmentVersion` ties the answer to what was read.
+create or replace function public.zenith_read_deployment_places(p_request jsonb)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object('workspaceId', picked.workspace_id, 'environmentId', picked.id, 'environmentVersion', picked.version) order by picked.id), '[]'::jsonb)
+    from (
+      select v.id, v.workspace_id, v.version from public.environments v
+        where v.id > coalesce(p_request->>'after', '') and v.active_deployment_id is null
+          and v.id in (select places.environment_id from public.zenith_reviewed_deployment_places() places)
+          and not exists (select 1 from public.reviewed_deployment_outbox o
+            where o.environment_id = v.id and o.state in ('held', 'claimed', 'dispatched', 'uncertain'))
+        order by v.id
+        limit least(greatest(coalesce((p_request->>'limit')::integer, 200), 1), 500)) picked;
+$$;
+
+-- Give back the place of an environment whose teardown the caller confirmed from
+-- the platform ledger: it runs nothing now. Every deployment there raises the
+-- environment's version, so one that came after the read refuses this.
+create or replace function public.zenith_free_deployment_place(p_request jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  environment public.environments%rowtype;
+  moment timestamptz;
+begin
+  select * into environment from public.environments
+    where workspace_id = p_request->>'workspaceId' and id = p_request->>'environmentId' for update;
+  if not found or environment.version is distinct from (p_request->>'environmentVersion')::bigint
+     or environment.active_deployment_id is not null or exists (
+       select 1 from public.reviewed_deployment_outbox o
+         where o.environment_id = environment.id and o.state in ('held', 'claimed', 'dispatched', 'uncertain')) then
+    return jsonb_build_object('outcome', 'changed');
+  end if;
+  moment := clock_timestamp();
+  update public.reviewed_deployment_outbox set resources_cleared = 'teardown', updated_at = moment
+    where environment_id = environment.id and resources_cleared is null;
+  update public.environments set deployed_revision_id = null, version = version + 1, updated_at = moment where id = environment.id;
+  perform public.zenith_touch_project(environment.workspace_id, environment.project_id);
+  return jsonb_build_object('outcome', 'freed');
+end;
+$$;
+
 create or replace function public.zenith_set_reviewed_deployment_limits(p_request jsonb)
 returns jsonb
 language plpgsql
@@ -839,6 +913,7 @@ $$;
 /* --------------------------------- grants --------------------------------- */
 
 revoke all on function public.zenith_reviewed_deployment_quota(public.reviewed_deployment_limits, text, text, boolean, text) from public, anon, authenticated, service_role;
+revoke all on function public.zenith_reviewed_deployment_places() from public, anon, authenticated, service_role;
 revoke all on function public.zenith_reviewed_deployment_facts(public.environments, public.connections, jsonb) from public, anon, authenticated, service_role;
 revoke all on function public.zenith_reviewed_deployment_view(public.reviewed_deployment_outbox) from public, anon, authenticated, service_role;
 revoke all on function public.zenith_mark_reviewed_deployment(public.reviewed_deployment_outbox, text) from public, anon, authenticated, service_role;
@@ -851,9 +926,13 @@ revoke all on function public.zenith_advance_reviewed_deployment(jsonb) from pub
 revoke all on function public.zenith_control_reviewed_deployment(jsonb) from public, anon, authenticated;
 revoke all on function public.zenith_read_reviewed_deployments(jsonb) from public, anon, authenticated;
 revoke all on function public.zenith_set_reviewed_deployment_limits(jsonb) from public, anon, authenticated;
+revoke all on function public.zenith_read_deployment_places(jsonb) from public, anon, authenticated;
+revoke all on function public.zenith_free_deployment_place(jsonb) from public, anon, authenticated;
 grant execute on function public.zenith_hold_reviewed_deployment(jsonb) to service_role;
 grant execute on function public.zenith_claim_reviewed_deployments(jsonb) to service_role;
 grant execute on function public.zenith_advance_reviewed_deployment(jsonb) to service_role;
 grant execute on function public.zenith_control_reviewed_deployment(jsonb) to service_role;
 grant execute on function public.zenith_read_reviewed_deployments(jsonb) to service_role;
 grant execute on function public.zenith_set_reviewed_deployment_limits(jsonb) to service_role;
+grant execute on function public.zenith_read_deployment_places(jsonb) to service_role;
+grant execute on function public.zenith_free_deployment_place(jsonb) to service_role;

@@ -838,9 +838,13 @@ export async function liveResourceBlock(ctx: ActionContext, env: Environment, ta
   const deployed = !!env.deployedRevisionId || q.deploymentsOf(env.id).length > 0;
   try {
     const { platformDb, repos } = await import("@/lib/controlplane/db");
-    const resources = await repos.resources.listByEnvironment(await platformDb(), ctx.workspaceId, env.id, { includeDeleted: true });
+    const sql = await platformDb();
+    const resources = await repos.resources.listByEnvironment(sql, ctx.workspaceId, env.id, { includeDeleted: true });
     const left = resources.filter((r) => r.ownership === "managed" && r.status !== "deleted").length;
     if (!left && (resources.length || !aws || !deployed)) return undefined;
+    // Deployments that never started left nothing, and there is no teardown of nothing. The ledger says so for every workflow deployment.
+    if (!left && !env.deployedRevisionId && q.deploymentsOf(env.id).every((d) => d.executor === "workflow") &&
+        !(await repos.operations.latestAttemptedRevision(sql, ctx.workspaceId, env.id))) return undefined;
     return `${env.name} may still have cloud resources that cost money${left ? ` (${left} recorded)` : ""}. Tear it down first, then delete ${target}.`;
   } catch {
     if (!aws && !deployed) return undefined;

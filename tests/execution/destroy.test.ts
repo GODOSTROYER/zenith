@@ -69,6 +69,21 @@ describe("destroy execution activities", () => {
     await expect(w.activities.planDestroyInfrastructure({ operationId: OP, lease })).rejects.toThrow(/infrastructure.destroy/);
     expect(w.tofu.planCalls).toHaveLength(0);
   });
+  it("with nothing deployed, tears down the last attempted revision and never one the request names", async () => {
+    const w = world(); await allow(w);
+    delete w.product.base.environment.deployedRevisionId;
+    const lease = await w.lease();
+    // The operation's own input names a revision that exists. Only a deployment that started counts.
+    await expect(w.activities.planDestroyInfrastructure({ operationId: OP, lease })).rejects.toThrow(/No deployment has run in this environment/);
+    const attempt = { capability: "deployment.deploy" as const, status: "failed" as const };
+    w.ops.ops.set("op-held", { ...w.ops.ops.get(OP)!, ...attempt, id: "op-held" });
+    await expect(w.activities.planDestroyInfrastructure({ operationId: OP, lease })).rejects.toThrow(/No deployment has run in this environment/);
+    w.ops.ops.set("op-ran", { ...w.ops.ops.get(OP)!, ...attempt, id: "op-ran", startedAt: "2026-09-30T01:00:00.000Z" });
+    expect((await w.activities.planDestroyInfrastructure({ operationId: OP, lease })).delete).toBe(1);
+    const ran = w.ops.ops.get("op-ran")!;
+    w.ops.ops.set("op-later", { ...ran, id: "op-later", startedAt: "2026-09-30T02:00:00.000Z", proposal: { ...ran.proposal, input: { revisionId: "rev-gone" } } });
+    await expect(w.activities.planDestroyInfrastructure({ operationId: OP, lease })).rejects.toThrow(/last attempted revision could not be loaded/);
+  });
   it("supports an infrastructure.plan operation for review before proposing destroy", async () => {
     const w = world(); await allow(w); w.ops.ops.get(OP)!.capability = "infrastructure.plan";
     const lease = await w.lease();

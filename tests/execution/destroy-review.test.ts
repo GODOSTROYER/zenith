@@ -163,7 +163,7 @@ describe("first destroy review", () => {
   it("the memory ledger also stops replacement when approval wins at cancellation", async () => {
     const h = await makeHarness({ kind: "memory" }); const w = createWorld(); worlds.push(w);
     const scope = { workspaceId: h.ids.wsA, projectId: h.ids.projA, environmentId: h.ids.envASbx };
-    w.product.base.environment.id = scope.environmentId;
+    w.product.base.environment.id = scope.environmentId; w.product.base.environment.deployedRevisionId = REVISION;
     vi.spyOn(w.product, "loadContext").mockImplementation(async () => ({ ...structuredClone(w.product.base), revision: structuredClone(w.product.revisions.get(REVISION)!) }));
     const pending = (await h.store.createOperation({ id: "memory-destroy-review", decisionId: "memory-review-policy", workspaceId: scope.workspaceId,
       principal: user("bob"), proposal: { capability: "infrastructure.destroy", scope, input: {}, summary: "Recorded destroy review", details: [], risk: "high" },

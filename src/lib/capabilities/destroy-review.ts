@@ -11,6 +11,7 @@ import type { OperationRecord, Principal, Scope } from "@/lib/controlplane/types
 import { projectPlanReview } from "@/lib/controlplane/db/repos/operation-review";
 import { withKeepAlive } from "@/lib/execution/keepalive";
 import { StepFailedError } from "@/lib/execution/errors";
+import { teardownRevision } from "@/lib/execution/teardown-revision";
 import { errorText } from "@/lib/execution/text";
 import type { Runtime } from "@/lib/execution/runtime";
 import type { LeaseRef, PlanSummary } from "@/lib/workflows/types";
@@ -98,7 +99,7 @@ export async function runDestroyReview(rt: Runtime, broker: Broker, input: { wor
       const product = await rt.d.product.loadContext({ workspaceId: op.workspaceId, environmentId: intent.data.environmentId });
       if (product.environment.activeDeploymentId) throw new BrokerError("conflict", "Finish the active deployment before reviewing teardown.");
       const rows = await rt.d.resources.list(op.workspaceId, intent.data.environmentId);
-      const basis = digest({ environment: product.environment, revision: product.revision,
+      const basis = digest({ environment: product.environment, revision: await teardownRevision(rt, op.workspaceId, product.environment),
         resources: rows.map((row) => ({ address: row.address, provider: row.provider, ownership: row.ownership, specDigest: row.specDigest, externalId: row.externalId })).sort((a, b) => a.address.localeCompare(b.address)) });
       const pending: OperationRecord[] = [];
       let cursor: string | undefined;
@@ -123,7 +124,7 @@ export async function runDestroyReview(rt: Runtime, broker: Broker, input: { wor
       // Recheck input freshness before binding it into the immutable proposal.
       const latest = await rt.d.product.loadContext({ workspaceId: op.workspaceId, environmentId: intent.data.environmentId });
       const latestRows = await rt.d.resources.list(op.workspaceId, intent.data.environmentId);
-      if (digest({ environment: latest.environment, revision: latest.revision,
+      if (digest({ environment: latest.environment, revision: await teardownRevision(rt, op.workspaceId, latest.environment),
         resources: latestRows.map((row) => ({ address: row.address, provider: row.provider, ownership: row.ownership, specDigest: row.specDigest, externalId: row.externalId })).sort((a, b) => a.address.localeCompare(b.address)) }) !== basis) throw new BrokerError("conflict", "The environment changed during review. Request a new review.");
       for (const stale of pending) {
         const reason = Date.parse(stale.expiresAt) <= broker.deps.clock.now().getTime() ? "Superseded by a new teardown review: the previous review expired."

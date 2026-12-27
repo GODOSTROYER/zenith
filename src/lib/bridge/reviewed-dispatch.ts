@@ -9,7 +9,8 @@
  *
  *   the operation is …                      the reservation becomes …
  *   absent, waiting for an approval         held again, with the reason
- *   approved, never claimed                 started, once `authorize` agrees
+ *   approved, never claimed                 started, once `authorize` agrees; held while something temporary stops it
+ *   approved, but the approval lapsed       released
  *   claimed, start acknowledged             dispatched
  *   claimed, start not acknowledged         uncertain: read back, never sent again here
  *   ended before anyone claimed it          released or cancelled
@@ -47,6 +48,11 @@ const TERMINAL: ReadonlySet<OperationStatus> = new Set(["succeeded", "failed", "
 /** Refusals that a later attempt of the same proposal cannot change. */
 const FINAL_REFUSALS: ReadonlySet<BrokerErrorCode> = new Set(["invalid_request", "scope_incomplete", "secret_material", "not_found",
   "role_insufficient", "policy_denied", "plan_feature_unavailable", "idempotency_conflict"]);
+
+/** What stops a start for now and clears without changing what was reviewed. The reservation waits, and starts once it has passed. */
+const WAITS: ReadonlySet<string> = new Set(["lifetime_missing", "environment_expired", "inventory_missing", "inventory_unreadable", "inventory_stale", "permissions_expired", "size_limits"]);
+/** The operation was approved, but not by anyone or anything that counts now. Its ledger takes no second approval, so it can never start. */
+const APPROVAL_LAPSED: ReadonlySet<string> = new Set(["approval_required", "reapproval_required", "standing_grant_lapsed"]);
 
 const SYSTEM: Principal = { kind: "system", id: "reviewed-dispatch", name: "Reviewed deployment dispatcher" };
 
@@ -135,6 +141,7 @@ const wait = (row: Row, reason: string, retrySeconds: number, notStarted = true)
 const REFUSED = {
   authority_revoked: "The person who confirmed this deployment can no longer deploy in this workspace. Nothing was started; review it again.",
   target_changed: "The environment or its AWS connection changed after the review. Nothing was started; review the change again.",
+  approval_lapsed: "The approval recorded on this deployment's platform operation no longer counts. Nothing was started; review the change again.",
   hold_expired: "This reservation was not started within its time limit. Nothing was started; review the change again.",
 } as const;
 
@@ -254,6 +261,8 @@ async function dispatchClaimed(row: Row, held: boolean): Promise<ReviewedStep> {
     const env = q.environment(row.environmentId), connectionId = env && q.connection(env.connectionId)?.platformConnectionId;
     if (!env || !connectionId) { refusal = "target_changed"; return undefined; }
     const target = await bridgeDeps().releaseTarget.recheck({ workspaceId: row.workspaceId, projectId: row.projectId, environmentId: row.environmentId, connectionId, region: env.region }, row.reviewedTarget);
+    // Only the age of the last permission check: the target is still the reviewed one, and the next check clears it.
+    if (!target.ok && target.reason === "permissions_expired") { refusal = target.reason; return undefined; }
     if (!target.ok) { refusal = "target_changed"; changed = `${target.message} Nothing was started.`; return undefined; }
     return beginReservedWorkflow(ctx, d, {
       reservation: reservationIds(row),
@@ -264,12 +273,14 @@ async function dispatchClaimed(row: Row, held: boolean): Promise<ReviewedStep> {
         refusal = verdict.outcome === "lost" ? "lost" : verdict.reason ?? "refused";
         return "The deployment reservation no longer allows this start.";
       },
+      refused: (code) => { refusal ??= APPROVAL_LAPSED.has(code) ? "approval_lapsed" : code; },
       started: () => undefined, unconfirmed: () => undefined, failed: () => undefined,
     });
   });
   if (refusal === "lost") return "lost";
-  if (refusal === "awaiting_approval") return wait(row, "awaiting_approval", RETRY.approval);
-  if (refusal === "authority_revoked" || refusal === "target_changed") return abandon(row, refusal, changed ?? REFUSED[refusal], op);
+  if (refusal === "awaiting_approval" || refusal && WAITS.has(refusal)) return wait(row, refusal, RETRY.approval);
+  if (refusal === "environment_missing") refusal = "target_changed";
+  if (refusal === "authority_revoked" || refusal === "target_changed" || refusal === "approval_lapsed") return abandon(row, refusal, changed ?? REFUSED[refusal], op);
   const after = await readOperation(row, op.id);
   // Refused or deferred before the claim (pause, quota, an unreadable authority): nothing started, try again later.
   if (after && !after.startedAt && ["approved", "queued"].includes(after.status)) {
@@ -325,14 +336,24 @@ export async function runReviewedDispatch(options: { limit?: number; deploymentI
   return result;
 }
 
+/** `uncertain` is final in the ledger as well: nothing claims it again. */
+const ended = (status: OperationStatus | undefined): boolean => !status || status === "uncertain" || TERMINAL.has(status);
 /** A cancelled or released reservation may leave an unclaimed operation behind. It can never start; end it so nobody approves it. */
 async function closeLeftovers(): Promise<number> {
   let closed = 0;
   for (const row of (await readReviewedDeployments({ unclosed: true, limit: 20 })).reservations) {
-    const id = row.operationId ?? await deps().findOperation(row.workspaceId, storedKey(row));
-    if (id) await closeOperation(row, id, "The deployment reservation ended before this operation started.");
-    await controlReviewedDeployment({ workspaceId: row.workspaceId, deploymentId: row.deploymentId, actorId: SYSTEM.id }, { command: "operation_closed" });
-    closed++;
+    try {
+      const id = row.operationId ?? await deps().findOperation(row.workspaceId, storedKey(row));
+      // An operation that ran and ended is closed too. Anything else is not, and is looked at again.
+      if (id && !(await closeOperation(row, id, "The deployment reservation ended before this operation started.")) && !ended((await readOperation(row, id))?.status)) {
+        log.warn("an ended reservation still has an open operation", { scope: "reviewed-dispatch", deploymentId: row.deploymentId, operationId: id });
+        continue;
+      }
+      await controlReviewedDeployment({ workspaceId: row.workspaceId, deploymentId: row.deploymentId, actorId: SYSTEM.id }, { command: "operation_closed" });
+      closed++;
+    } catch (error) {
+      log.warn("an ended reservation's operation could not be closed", { scope: "reviewed-dispatch", deploymentId: row.deploymentId, error: error instanceof Error ? error.name : "unknown" });
+    }
   }
   return closed;
 }

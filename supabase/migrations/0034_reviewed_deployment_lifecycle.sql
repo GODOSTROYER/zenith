@@ -769,8 +769,13 @@ begin
       select 1 from public.members m where m.workspace_id = w and m.role = 'admin' and m.id <> a) then
       return jsonb_build_object('outcome', 'separation_required');
     end if;
+    -- The first approval stands while its approver is still an admin here; otherwise this one takes its place.
+    if o.approved_by is not null and not exists (
+      select 1 from public.members m where m.workspace_id = w and m.id = o.approved_by and m.role = 'admin') then
+      o.approved_by := null; o.approved_at := null;
+    end if;
     update public.reviewed_deployment_outbox
-      set approved_by = coalesce(approved_by, a), approved_at = coalesce(approved_at, moment), next_attempt_at = moment, updated_at = moment
+      set approved_by = coalesce(o.approved_by, a), approved_at = coalesce(o.approved_at, moment), next_attempt_at = moment, updated_at = moment
       where deployment_id = o.deployment_id;
     perform public.zenith_touch_project(o.workspace_id, o.project_id);
     return jsonb_build_object('outcome', 'approved', 'operationId', o.operation_id);

@@ -83,6 +83,8 @@ export interface StartRecord {
   readonly guard?: { scope: string; fenceToken: number };
   /** The last durable check, after admission and before the claim. A returned reason refuses the start; nothing was claimed. */
   authorize?(): Promise<string | undefined>;
+  /** Why the start was refused before the claim: `size_limits`, or the code of the platform's refusal. */
+  refused?(code: string): void;
   started(d: Deployment): void;
   unconfirmed(d: Deployment, message: string): void;
   failed(d: Deployment, message: string): void;
@@ -143,7 +145,10 @@ async function start(ctx: ActionContext, d: Deployment, record: StartRecord = pr
     const manifest = await revisionManifestAsync(d.revisionId);
     if (!env || !manifest || !d.operationId) throw new Error("Missing deployment context.");
     const tooLarge = op.capability === "deployment.rollback" ? undefined : betaCeilingBlock(manifest);
-    if (tooLarge) return { ok: false, summary: "Workflow was not started.", error: tooLarge, data: deploymentData(d, op) };
+    if (tooLarge) {
+      record.refused?.("size_limits");
+      return { ok: false, summary: "Workflow was not started.", error: tooLarge, data: deploymentData(d, op) };
+    }
     const input = {
       operationId: d.operationId, workspaceId: ctx.workspaceId, projectId: d.projectId,
       environmentId: d.environmentId, revisionId: d.revisionId, deploymentId: d.id,
@@ -162,6 +167,7 @@ async function start(ctx: ActionContext, d: Deployment, record: StartRecord = pr
     record.started(d);
     return { ok: true, summary: "Deployment workflow started; the worker will project progress here.", data: deploymentData(d) };
   } catch (error) {
+    if (authorityRead && !claimed && (isBrokerError(error) || isBackpressureError(error))) record.refused?.(error.code);
     // A failed initial authority read cannot prove that an earlier start was
     // absent. Do not settle the operation or release its product writer here.
     if (authorityRead && !claimed && isBackpressureError(error)) {

@@ -5,7 +5,9 @@
  * runtime are three different questions.
  *
  *  - Identity is `(environment_id, address)`; `upsertDesired` keeps the same
- *    resource id across updates.
+ *    resource id across updates. A `deleted` resource that is desired again is
+ *    `planned` again: its next deployment may create it, so nothing may read it
+ *    as gone.
  *  - **Ownership is explicit and never inferred.** `upsertDesired` refuses to
  *    change a resource's ownership as a side effect (`conflict`); only
  *    `changeOwnership` does, deliberately. Only `managed` resources are ever
@@ -105,7 +107,7 @@ export interface UpsertResourceInput {
   /** the desired node; `externalRef` is stored as `external_id` */
   node: Pick<ResourceNode, "address" | "kind" | "provider" | "region" | "nativeType" | "ownership" | "externalRef" | "spec" | "origin" | "dependsOn" | "specDigest" | "labels">;
   revisionId?: string;
-  /** default: `planned` on insert, unchanged on update */
+  /** default: `planned` on insert and for a deleted resource that is desired again, otherwise unchanged */
   status?: ResourceStatus;
 }
 
@@ -133,7 +135,9 @@ export async function upsertDesired(sql: Sql, input: UpsertResourceInput): Promi
            spec_digest = excluded.spec_digest, spec = excluded.spec, depends_on = excluded.depends_on,
            origin = excluded.origin, labels = excluded.labels,
            revision_id = coalesce(excluded.revision_id, r.revision_id),
-           status = coalesce($18::text, r.status),
+           status = coalesce($18::text, case when r.status = 'deleted' then 'planned' else r.status end),
+           -- a deleted resource that is desired again starts over, so the time it did not exist is never counted as use
+           created_at = case when r.status = 'deleted' and coalesce($18::text, 'planned') <> 'deleted' then clock_timestamp() else r.created_at end,
            updated_at = clock_timestamp()
      where r.workspace_id = excluded.workspace_id and r.ownership = excluded.ownership
      returning ${RESOURCE_COLUMNS}`,

@@ -163,7 +163,7 @@ async function follow(row: Row, op: OperationRecord | null, acknowledged = false
   }
   if (TERMINAL.has(op.status)) {
     if (!op.startedAt) {
-      if (row.state !== "claimed") return advance(row, { step: "settle", result: op.status === "cancelled" ? "cancelled" : "failed", reason: `operation_${op.status}`, message: safe(op.error) ?? ENDED[op.status]?.message });
+      if (row.state !== "claimed") return advance(row, { step: "settle", result: op.status === "cancelled" ? "cancelled" : "failed", reason: `operation_${op.status}`, message: safe(op.error) ?? ENDED[op.status]?.message, notStarted: true });
       if (op.status === "cancelled") return advance(row, { step: "release", result: "cancelled", reason: "operation_cancelled", notStarted: true });
       return advance(row, { step: "release", ...(ENDED[op.status] ?? ENDED.failed!), notStarted: true });
     }
@@ -175,13 +175,15 @@ async function follow(row: Row, op: OperationRecord | null, acknowledged = false
       return wait(row, "projection_pending", RETRY.poll, false);
     }
     const result = op.status === "succeeded" ? "succeeded" : op.status === "cancelled" ? "cancelled" : "failed";
-    return advance(row, { step: "settle", result, reason: `operation_${op.status}`, message: safe(op.error) });
+    // Claimed, then refused before the first attempt: nothing ran, and an ended operation takes no later attempt.
+    const notStarted = result !== "succeeded" && (await deps().startEvidence(row.workspaceId, op.id)).state === "never_sent";
+    return advance(row, { step: "settle", result, reason: `operation_${op.status}`, message: safe(op.error), notStarted });
   }
   const evidence = acknowledged ? { state: "acknowledged" as const, startedAt: undefined } : await deps().startEvidence(row.workspaceId, op.id);
   if (op.status === "uncertain") {
     // `uncertain` is final in the ledger and an attempt needs a running operation, so
     // no attempt now means there can never be one: this deployment did not start.
-    if (evidence.state === "never_sent") return advance(row, { step: "settle", result: "failed", reason: "start_never_sent", message: "The deployment was interrupted before its workflow was sent. Nothing was started; review the change again." });
+    if (evidence.state === "never_sent") return advance(row, { step: "settle", result: "failed", reason: "start_never_sent", message: "The deployment was interrupted before its workflow was sent. Nothing was started; review the change again.", notStarted: true });
     return advance(row, { step: "uncertain", reason: "operation_uncertain", message: safe(op.error) ?? UNCONFIRMED, retrySeconds: RETRY.uncertain });
   }
   if (evidence.state === "acknowledged") return advance(row, { step: "dispatched", startedAt: evidence.startedAt, retrySeconds: RETRY.poll });

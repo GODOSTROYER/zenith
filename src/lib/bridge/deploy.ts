@@ -7,7 +7,9 @@
 import type { ActionContext, ActionPlan, ActionResult } from "@/lib/actions/core";
 import { principalFromAction } from "@/lib/capabilities/action-bridge";
 import { isBrokerError } from "@/lib/capabilities/errors";
+import type { Broker } from "@/lib/capabilities/platform";
 import type { OperationView } from "@/lib/capabilities/types";
+import type { Principal } from "@/lib/controlplane/types";
 import { db, flushPendingAsync, isPostgres, q, save } from "@/lib/db/store";
 import { id, type Changeset, type CloudConnection, type Deployment, type Environment, type Revision } from "@/lib/domain/types";
 import { bridgeDeps } from "@/lib/bridge/deps";
@@ -16,6 +18,7 @@ import { plannedWorkflowSteps } from "@/lib/bridge/steps";
 import { failDeployment, noteUnconfirmedDeployment, setProjectedStatus } from "@/lib/bridge/projection";
 import { privateWorkflowBlock } from "@/lib/bridge/guided-beta-admission";
 import { beginWorkflow, bridgeFailure, deploymentData } from "@/lib/bridge/lifecycle";
+import { log } from "@/lib/log";
 
 export type ExecutionRoute =
   | { kind: "engine" }
@@ -148,29 +151,63 @@ const findDeploymentOperation: FindDeploymentOperation = async (workspaceId, dep
   return rows[0]?.id;
 };
 
+export interface RepairOptions {
+  /** Repair just this deployment. */
+  only?: string;
+  /** Told of each record that could not be repaired now. It stays as it was and is tried again. */
+  failed?(deploymentId: string): void;
+}
+
 /**
  * Finish deployments whose process stopped between the record and its operation.
  * With an operation, bind it and continue; without one, nothing was ever proposed,
- * so end the record. Runs inside a store scope. Returns how many were repaired.
+ * so end the record. One record that cannot be repaired never stops the others.
+ * Runs inside a store scope. Returns how many were repaired.
  */
-export async function repairUnboundDeployments(find: FindDeploymentOperation = findDeploymentOperation, now = Date.now()): Promise<number> {
+export async function repairUnboundDeployments(find: FindDeploymentOperation = findDeploymentOperation, now = Date.now(), options: RepairOptions = {}): Promise<number> {
   let repaired = 0;
-  for (const d of db().deployments.filter((x) => needsBindingRepair(x, now))) {
-    const env = q.environment(d.environmentId), workspaceId = q.project(d.projectId)?.workspaceId;
-    if (!env || !workspaceId) continue;
-    const operationId = await find(workspaceId, d.id);
-    if (!operationId) {
-      failDeployment(d, "This deployment was interrupted before it was proposed. Nothing was started; deploy again.");
+  for (const d of db().deployments.filter((x) => (!options.only || x.id === options.only) && needsBindingRepair(x, now))) {
+    try {
+      await repairUnbound(d, find);
       repaired++;
-      continue;
+    } catch (error) {
+      // Still unfinished, so it stays unbound and the next pass reads the ledger again.
+      if (d.status === "planning") delete d.operationId;
+      log.warn("interrupted deployment was not repaired", { scope: "bridge", deploymentId: d.id, error: error instanceof Error ? error.name : "unknown" });
+      options.failed?.(d.id);
     }
-    const ctx: ActionContext = { workspaceId, projectId: d.projectId, environmentId: d.environmentId, actor: d.actor };
-    const { operation } = await (await bridgeDeps().broker()).getOperationDetail({ workspaceId, operationId, principal: principalFromAction(ctx) });
-    await bindProposal(ctx, d, env, q.revision(d.revisionId)?.number ?? 0, operation);
-    repaired++;
   }
   return repaired;
 }
+
+async function repairUnbound(d: Deployment, find: FindDeploymentOperation): Promise<void> {
+  const env = q.environment(d.environmentId), workspaceId = q.project(d.projectId)?.workspaceId;
+  if (!env || !workspaceId) throw new Error("The deployment's environment or project is missing.");
+  const operationId = await find(workspaceId, d.id);
+  if (!operationId) return failDeployment(d, "This deployment was interrupted before it was proposed. Nothing was started; deploy again.");
+  const ctx: ActionContext = { workspaceId, projectId: d.projectId, environmentId: d.environmentId, actor: d.actor };
+  const broker = await bridgeDeps().broker(), principal = principalFromAction(ctx);
+  const { role } = await broker.deps.roles.resolve(principal, workspaceId);
+  if (role !== "admin" && role !== "editor") return endWithoutAuthor(broker, d, workspaceId, operationId);
+  const { operation } = await broker.getOperationDetail({ workspaceId, operationId, principal });
+  await bindProposal(ctx, d, env, q.revision(d.revisionId)?.number ?? 0, operation);
+}
+
+/** Its author can no longer deploy here, so nobody may start it for them. End the operation first; the store's compare-and-set proves that nothing started. */
+async function endWithoutAuthor(broker: Broker, d: Deployment, workspaceId: string, operationId: string): Promise<void> {
+  const message = "The person who started this deployment can no longer deploy in this workspace. Nothing was started; deploy again.";
+  const { store } = broker.deps;
+  let op = await store.getOperation(workspaceId, operationId);
+  if (op && !op.startedAt) op = await store.cancelOperation({ workspaceId, id: operationId, reason: message, actor: REPAIR }) ?? await store.getOperation(workspaceId, operationId);
+  if (!op || (!op.startedAt && !["cancelled", "denied", "rejected", "expired", "failed"].includes(op.status))) throw new Error("The operation could not be ended.");
+  d.operationId = operationId;
+  delete d.error;
+  // Somebody already started it: the record only learns its operation, and the worker reports the rest.
+  if (op.startedAt) save(d.projectId);
+  else failDeployment(d, message);
+}
+const REPAIR: Principal = { kind: "system", id: "deployment-repair", name: "Deployment repair" };
+
 /** A workflow deployment that never learned its operation, and is too old for its request to be still running. */
 export const needsBindingRepair = (d: Deployment, now = Date.now()): boolean =>
   d.executor === "workflow" && d.status === "planning" && !d.operationId && !d.guidedReviewHeld && now - Date.parse(d.createdAt) >= UNBOUND_AFTER_MS;

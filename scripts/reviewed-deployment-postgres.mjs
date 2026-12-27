@@ -63,12 +63,15 @@ const active = async (env = "fixture-env") => (await db`select active_deployment
 const state = async () => (await db`select state, outcome, reason from public.reviewed_deployment_outbox order by created_at`).map(r => ({ ...r }));
 /** The lease lapses, as it does after the process holding it is killed. */
 const holderDies = () => db`update public.reviewed_deployment_outbox set lease_until = clock_timestamp() - interval '1 second' where lease_until is not null`;
+/** A deployment needs an unexpired environment and a current inventory of its AWS account (migration 0035). */
+const EXPIRES = "2099-01-01T00:00:00.000Z";
+const inventoried = (workspace, connection) => db`insert into public.aws_inventory_readings (workspace_id, connection_id, outcome, observed_at) values (${workspace}, ${connection}, 'complete', clock_timestamp())`;
 const count = async () => (await db`select count(*)::int as total from public.reviewed_deployment_outbox`)[0].total;
 async function fixture() {
   await db.unsafe(`update public.reviewed_deployment_limits set max_workspaces=3, max_running_environments=5, max_running_environments_per_workspace=2,
       max_active_deployments=5, max_active_deployments_per_workspace=2, max_builds=1, max_builds_per_workspace=1, hold_ttl_seconds=86400;
     truncate public.workspaces, public.members, public.connections, public.projects, public.environments,
-    public.revisions, public.revision_manifests, public.deployments, public.reviewed_deployment_outbox, public.deployment_events, public.workspace_versions cascade;
+    public.revisions, public.revision_manifests, public.deployments, public.reviewed_deployment_outbox, public.deployment_events, public.workspace_versions, public.aws_inventory_readings cascade;
     insert into public.workspaces (id,workspace_id,slug,name) values ('fixture-w','fixture-w','f','Fixture');
     insert into public.members (id,workspace_id,role,email,data) values ('fixture-actor','fixture-w','editor','editor@example.test','{"name":"Fixture Editor"}'),
       ('fixture-admin','fixture-w','admin','admin@example.test','{"name":"Fixture Admin"}');
@@ -77,7 +80,8 @@ async function fixture() {
     insert into public.projects (id,workspace_id,slug,name,data) values
       ('fixture-p','fixture-w','f','Fixture','{"workingManifest":{"version":1,"services":[],"resources":[],"routes":[],"bindings":[]}}');
     insert into public.environments (id,workspace_id,project_id,class,connection_id,data) values
-      ('fixture-env','fixture-w','fixture-p','staging','fixture-aws-link','{"managementMode":"zenith_managed","policies":{"approvalRequired":true}}');`);
+      ('fixture-env','fixture-w','fixture-p','staging','fixture-aws-link','{"managementMode":"zenith_managed","policies":{"approvalRequired":true},"expiresAt":"${EXPIRES}"}');`);
+  await inventoried("fixture-w", "fixture-aws-link");
 }
 /** Another environment, in another workspace or in the first one, whose project builds from Git. */
 async function addTarget(name, { workspace = name, git = true } = {}) {
@@ -85,7 +89,8 @@ async function addTarget(name, { workspace = name, git = true } = {}) {
   await db`insert into public.members (id,workspace_id,role,email,data) values ('fixture-actor',${workspace},'editor','editor@example.test','{"name":"E"}') on conflict do nothing`;
   await db`insert into public.connections (id,workspace_id,provider,status,data) values (${`${name}-link`},${workspace},'aws','healthy',${db.json({ platformConnectionId: `${name}-platform` })})`;
   await db`insert into public.projects (id,workspace_id,slug,name,data) values (${`${name}-p`},${workspace},${name},${name},${db.json({ workingManifest: manifest })})`;
-  await db`insert into public.environments (id,workspace_id,project_id,class,connection_id,data) values (${`${name}-env`},${workspace},${`${name}-p`},'staging',${`${name}-link`},${db.json({ managementMode: "zenith_managed", policies: { approvalRequired: false } })})`;
+  await db`insert into public.environments (id,workspace_id,project_id,class,connection_id,data) values (${`${name}-env`},${workspace},${`${name}-p`},'staging',${`${name}-link`},${db.json({ managementMode: "zenith_managed", policies: { approvalRequired: false }, expiresAt: EXPIRES })})`;
+  await inventoried(workspace, `${name}-link`);
   return req({ workspaceId: workspace, projectId: `${name}-p`, environmentId: `${name}-env`, witness: { ...req().witness, connectionId: `${name}-link` } });
 }
 const written = async () => ({ ...(await db`select (select count(*)::int from public.revisions) as revisions, (select count(*)::int from public.revision_manifests) as manifests,
@@ -140,7 +145,7 @@ try {
     if not exists (select from pg_roles where rolname='service_role') then create role service_role nologin; end if;
   end $$;`);
   await admin.unsafe(`create database ${database}`);
-  for (const f of ["0001_system_of_record.sql","0027_product_flush_atomic.sql","0032_reviewed_deployment_outbox.sql","0034_reviewed_deployment_lifecycle.sql"]) {
+  for (const f of ["0001_system_of_record.sql","0027_product_flush_atomic.sql","0032_reviewed_deployment_outbox.sql","0034_reviewed_deployment_lifecycle.sql","0035_environment_lifetime_and_inventory.sql"]) {
     await db.unsafe(await readFile(new URL(`../supabase/migrations/${f}`, import.meta.url), "utf8"));
   }
   const version = (await db`show server_version`)[0].server_version;
@@ -298,7 +303,7 @@ try {
     await assert.rejects(() => clientB.begin(async tx => { await tx.unsafe(`set local role ${role}`); await tx`select * from public.reviewed_deployment_outbox`; }), { code: "42501" });
     await assert.rejects(() => clientB.begin(async tx => { await tx.unsafe(`set local role ${role}`); await tx`update public.reviewed_deployment_limits set max_builds=9`; }), { code: "42501" });
   }
-  for (const name of ["claim_reviewed_deployments", "advance_reviewed_deployment", "control_reviewed_deployment", "read_reviewed_deployments", "set_reviewed_deployment_limits"]) {
+  for (const name of ["claim_reviewed_deployments", "advance_reviewed_deployment", "control_reviewed_deployment", "read_reviewed_deployments", "set_reviewed_deployment_limits", "read_deployment_places", "free_deployment_place"]) {
     await assert.rejects(() => clientB.begin(async tx => { await tx.unsafe("set local role authenticated"); await rpc(tx, `zenith_${name}`, {}); }), { code: "42501" });
   }
   const seen = await rpc(clientB, "zenith_read_reviewed_deployments", { workspaceId: "other-w" });
@@ -322,22 +327,71 @@ try {
     assert.equal(await authorizedAfter(() => db`update public.environments set data = data || '{"region":"eu-west-1"}'::jsonb, version = version + 1`), "refused"));
   await review("an approval stops counting when its approver loses access before the start", async () =>
     assert.equal(await authorizedAfter(() => db`delete from public.members where id = 'fixture-admin'`), "refused"));
-  await review("a rollback that builds respects the build limit", async () => {
+  await review("a rollback is never refused by the build limit, so it may be a second build; a new deployment is", async () => {
     assert.equal((await invoke(clientA, await addTarget("alpha"))).outcome, "held");
     await db`insert into public.revisions (id,workspace_id,project_id,number,data) values ('old','fixture-w','fixture-p',1,'{}')`;
     await db`insert into public.revision_manifests (revision_id,workspace_id,manifest) values ('old','fixture-w',${db.json({ version: 1, services: [{ id: "web", ownership: "managed", source: { type: "git" } }] })})`;
     await db`update public.environments set deployed_revision_id='current' where id='fixture-env'`;
-    await invoke(clientA, req({ kind: "rollback", revisionId: "old", witness: { ...req().witness, previousRevisionId: "current" } }));
-    assert.equal((await db`select count(*)::int as n from public.reviewed_deployment_outbox where requires_build and state = 'held'`)[0].n, 1);
+    assert.equal((await invoke(clientA, req({ kind: "rollback", revisionId: "old", witness: { ...req().witness, previousRevisionId: "current" } }))).outcome, "held");
+    assert.equal((await db`select count(*)::int as n from public.reviewed_deployment_outbox where requires_build and state = 'held'`)[0].n, 2);
+    assert.deepEqual(await invoke(clientB, await addTarget("beta")), { outcome: "quota_exceeded", limit: "builds", maximum: 1 });
   });
-  await review("a first deployment that ran and failed keeps its place until its resources are gone", async () => {
+  /** One deployment on the first environment, run to its end; then another environment asks for the workspace's only place. */
+  const ran = async (result, settle = {}) => {
     await db`update public.reviewed_deployment_limits set max_running_environments_per_workspace=1`;
     await invoke(clientA, req()); const row = only(await claim(clientA));
     await advance(clientA, row, "bind", { operationId: "op-f" }); await approve(clientB, row); await advance(clientA, row, "authorize");
     assert.equal((await advance(clientA, row, "dispatched")).outcome, "dispatched");
     const again = only(await claim(clientA, { deploymentId: row.deploymentId }));
-    assert.equal((await advance(clientA, again, "settle", { result: "failed", reason: "operation_failed" })).outcome, "settled");
-    assert.equal((await invoke(clientB, await addTarget("gamma", { workspace: "fixture-w", git: false }))).outcome, "quota_exceeded");
+    assert.equal((await advance(clientA, again, "settle", { result, reason: `operation_${result}`, ...settle })).outcome, "settled");
+    return addTarget("gamma", { workspace: "fixture-w", git: false });
+  };
+  const full = { outcome: "quota_exceeded", limit: "workspace_environments", maximum: 1 };
+  const places = (s, extra = {}) => rpc(s, "zenith_read_deployment_places", extra);
+  const free = (s, place) => rpc(s, "zenith_free_deployment_place", place);
+  await review("a first deployment that ran and failed keeps its place until its resources are gone", async () => {
+    const next = await ran("failed");
+    assert.deepEqual(await invoke(clientB, next), full);
+    const [place, ...others] = await places(clientA);
+    assert.deepEqual([place.environmentId, others], ["fixture-env", []]);
+    assert.deepEqual(await free(clientA, place), { outcome: "freed" });
+    assert.deepEqual(await places(clientA), []);
+    assert.equal((await invoke(clientB, next)).outcome, "held");
+  });
+  await review("a confirmed teardown of a running environment gives its place back, and the environment runs nothing", async () => {
+    const next = await ran("succeeded");
+    assert.deepEqual(await invoke(clientB, next), full);
+    assert.deepEqual(await free(clientA, only(await places(clientA))), { outcome: "freed" });
+    assert.equal((await db`select deployed_revision_id as id from public.environments where id='fixture-env'`)[0].id, null);
+    assert.equal((await invoke(clientB, next)).outcome, "held");
+  });
+  await review("a deployment that never started gives its place back at once", async () => {
+    assert.equal((await invoke(clientB, await ran("failed", { notStarted: true }))).outcome, "held");
+  });
+  await review("an uncertain deployment that an operator closed keeps its place", async () => {
+    await db`update public.reviewed_deployment_limits set max_running_environments_per_workspace=1`;
+    const held = await invoke(clientA, req()); const row = only(await claim(clientA));
+    await advance(clientA, row, "bind", { operationId: "op-u" }); await approve(clientB, row); await advance(clientA, row, "authorize");
+    await advance(clientA, row, "uncertain", { reason: "start_unconfirmed" });
+    assert.equal((await control(clientB, held, "operator_release", { note: "no workflow found" })).outcome, "released");
+    assert.deepEqual(await invoke(clientB, await addTarget("gamma", { workspace: "fixture-w", git: false })), full);
+  });
+  await review("a deployment reserved while a teardown is confirmed keeps its place, on independent sockets", async () => {
+    await ran("failed");
+    const place = only(await places(clientA));
+    const environmentVersion = place.environmentVersion;
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    const reserving = clientA.begin(async (tx) => {
+      assert.equal((await invoke(tx, req({ reviewedToken: "e".repeat(64), witness: { ...req().witness, environmentVersion } }))).outcome, "held");
+      entered.resolve(); await release.promise;
+    });
+    reserving.catch(entered.reject);
+    await entered.promise;
+    const freeing = free(clientB, place);
+    await wait(150); release.resolve(); await reserving;
+    assert.deepEqual(await freeing, { outcome: "changed" });
+    assert.deepEqual(await places(clientA), []);
+    assert.equal((await db`select count(*)::int as n from public.reviewed_deployment_outbox where resources_cleared is null`)[0].n, 2);
   });
   if (findings.length) throw new Error(`${findings.length} review scenario(s) failed`);
   console.log(`All scenarios passed on disposable PostgreSQL ${version} at loopback only.`);

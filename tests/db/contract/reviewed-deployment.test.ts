@@ -260,6 +260,29 @@ describe("product reviewed deployment transaction (held)", () => {
       .toBe(result.outcome === "held" ? result.deploymentId : "");
   });
 
+  it("frees a place only for the environment it was read from, unchanged and with nothing in progress", async () => {
+    const call = async (name: string, payload: unknown) => (await rows<{ result: unknown }>(`select public.${name}($1::jsonb) as result`, [JSON.stringify(payload)]))[0].result;
+    for (const name of ["zenith_read_deployment_places", "zenith_free_deployment_place"]) expect(await rows(
+      `select has_function_privilege('anon', $1, 'EXECUTE') as anon, has_function_privilege('authenticated', $1, 'EXECUTE') as "signedIn", has_function_privilege('service_role', $1, 'EXECUTE') as service`, [`public.${name}(jsonb)`],
+    )).toEqual([{ anon: false, signedIn: false, service: true }]);
+    await pg.exec("set role service_role");
+    try {
+      expect(await call("zenith_read_deployment_places", {})).toEqual([]);
+      await pg.exec("reset role; update public.environments set deployed_revision_id='r-1' where id='beta'; set role service_role");
+      const place = { workspaceId: "demo-ws", environmentId: "beta", environmentVersion: 1 };
+      expect(await call("zenith_read_deployment_places", {})).toEqual([place]);
+      expect(await call("zenith_read_deployment_places", { after: "beta" })).toEqual([]);
+      for (const other of [{ workspaceId: "other-ws" }, { environmentVersion: 2 }, { environmentVersion: null }]) expect(await call("zenith_free_deployment_place", { ...place, ...other })).toEqual({ outcome: "changed" });
+      await pg.exec("reset role; update public.environments set active_deployment_id='busy' where id='beta'; set role service_role");
+      expect(await call("zenith_read_deployment_places", {})).toEqual([]);
+      expect(await call("zenith_free_deployment_place", place)).toEqual({ outcome: "changed" });
+      await pg.exec("reset role; update public.environments set active_deployment_id=null where id='beta'; set role service_role");
+      expect(await call("zenith_free_deployment_place", place)).toEqual({ outcome: "freed" });
+      expect(await call("zenith_free_deployment_place", place)).toEqual({ outcome: "changed" });
+    } finally { await pg.exec("reset role"); }
+    expect(await rows("select deployed_revision_id, version::int from public.environments")).toEqual([{ deployed_revision_id: null, version: 2 }]);
+  });
+
   it("builds a server-side product snapshot witness and refuses to reserve from unsaved changes", async () => {
     const client = storeClient();
     resetPgClient(client);
